@@ -1,0 +1,43 @@
+package com.clipverse.app.data.model
+
+/** One comment inside the `comments` array of a video document (written by the website). */
+data class CvComment(
+    val uid: String,
+    val user: String,
+    val text: String,
+    val time: Long
+)
+
+/** A Short, read from Firestore `videos/{id}`. Every field is parsed defensively (missing = default). */
+data class ShortVideo(
+    val id: String,
+    val url: String,
+    val caption: String,
+    val title: String,
+    val user: String,
+    val uid: String,
+    val views: Long,
+    val likedBy: List<String>,
+    val comments: List<CvComment>,
+    val soundBy: String,
+    val createdAt: Long,
+    val savedBy: List<String> = emptyList(),
+    val type: String = "short",
+    val duration: Int = 0
+) {
+    /** Text shown as the video title: the optional title, else the caption. */
+    val headline: String get() = title.ifBlank { caption }
+}
+
+/** A person's public profile, read from `users/{uid}` (the same document the website uses). */
+data class ProfileUser(
+    val uid: String,
+    val name: String,
+    val photo: String,
+    val cover: String,
+    val bio: String,
+    val verified: Boolean,
+    val isPrivate: Boolean,
+    val following: List<String>,
+    val exists: Boolean
+)

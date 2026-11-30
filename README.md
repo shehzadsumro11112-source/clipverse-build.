@@ -1,1 +1,169 @@
-clipverse-build.
+# ClipVerse Native (Hybrid) - FINAL 1G (Play Store)
+Package: com.clipverse.app | versionCode 1 | versionName 1.0
+Isme: 1A (skeleton, theme, bottom bar) + 1B (Login, Profile) + 1C (native Shorts feed) + 1D (Upload) + 1E (Premium Profile, comments likhna) + 1F (Home + Long videos player) + 1G (Play Store ready).
+google-services.json is ZIP me JAAN BOOJH KAR NAHI hai - tum apni nayi file daaloge (Step 2).
+
+## 1. PC par kholna
+1. Android Studio (latest stable) install karo.
+2. ZIP extract karo. Android Studio > Open > folder **ClipVerse-Native** > "Trust project".
+3. **Pehle** apni google-services.json yahan rakho: `ClipVerse-Native/app/google-services.json`
+   (Firebase Console > Project settings > Your apps > com.clipverse.app > Download google-services.json).
+4. File > Sync Project with Gradle Files. Pehli sync 5-15 minute leti hai (internet chahiye).
+   Agar Android Studio AGP upgrade poochhe to "Upgrade" ya ignore, dono theek.
+5. Phone USB se lagao (USB debugging ON) ya emulator chalao, green Run button dabao.
+   Agar build error aaye to poora error text / screenshot bhej do.
+
+## 2. SHA-1 nikalna aur Firebase me daalna (Google login ke liye)
+Email login SHA-1 ke bina chalta hai. Google login ke liye zaroori hai.
+1. Android Studio: right side **Gradle** panel > ClipVerse > app > Tasks > android > **signingReport** (double click).
+   Neeche Run window me variant **debug** ka **SHA-1** copy karo.
+   (Ya terminal: `keytool -list -v -keystore %USERPROFILE%\.android\debug.keystore -alias androiddebugkey -storepass android -keypass android`)
+2. Firebase Console > Project settings (gear) > Your apps > com.clipverse.app > **Add fingerprint** > SHA-1 paste > Save.
+3. Firebase me abhi NAYI google-services.json dobara download karo aur app/ me purani ki jagah rakho.
+4. Sync + Run dobara.
+5. Authentication > Sign-in method me **Email/Password** aur **Google** dono Enabled hon.
+6. Play Store wali build ke liye baad me Play Console > App integrity > App signing ka SHA-1 bhi isi tarah add karna.
+
+## 3. Pehle ye test karo (is order me)
+1. **Login:** Profile tab > Log in / Sign up. Email se account banao, phir logout, phir Continue with Google. Profile me naam + photo dikhna chahiye.
+2. **Swipe:** Shorts tab: pehla video turant chale. Upar-neeche swipe se next/previous, black screen nahi. Tap = pause/play.
+3. **Like:** double tap (heart animation) aur Like button. Logout hone par Login screen khulni chahiye. Firebase me video ke `likedBy` me tumhara uid aana chahiye.
+4. **Comment:** Comment button se purane comments ki list khule (abhi sirf padhna; likhna 1D me).
+5. **Share:** Share button se Android share sheet khule, link `https://clipverse.click/s/<id>`.
+6. **Follow:** doosre user ki video par Follow > "Following". (Website me follow uid se save hota hai - dobara check kar lena.)
+7. Bunny wali aur purani Oracle wali, dono video test karo. App background me bhej kar wapas aao: video ruke aur wapas chale.
+
+## Notes
+- Code abhi tak kisi machine par compile nahi hua; pehli build me error aaye to bhej do.
+- Home / Upload / Search / Notifications / Settings abhi "Coming soon" hain, "Open ClipVerse web" se purani web app khulti hai.
+- Release build baad me: Build > Generate Signed App Bundle. Keystore password KABHI kisi ko mat bhejo.
+- Firestore rules me `videos` ka read allowed hona chahiye (website par already hai).
+
+## APK / AAB banana (script)
+Windows: `BUILD-APK-AAB.bat` double click (Android SDK + JDK 17 + app/google-services.json chahiye).
+APK -> app\build\outputs\apk\debug\app-debug.apk (phone me test).
+AAB -> app\build\outputs\bundle\release\app-release.aab (unsigned; Play ke liye Android Studio > Build > Generate Signed App Bundle se apni keystore se sign karo. Keystore password kisi ko mat bhejo).
+
+## Slice 1D - Upload (PC/phone par kya test karna hai)
+Bottom bar ka **+** button. Pehle login hona chahiye.
+1. **Gallery:** "Choose from gallery" > koi video chuno. Preview chalna chahiye.
+2. **Camera:** "Record a video" > phone ka camera khulega > record > OK. Video edit screen par aana chahiye.
+3. **Trim:** RangeSlider ke dono handle hilao. Preview sirf chuna hua hissa loop me chalata hai. Short max 2:00, Long max 5:00.
+4. **Short / Long:** portrait video = Short, wide video = Long (website jaisa rule: wide video Short me nahi, chhota portrait video Long me nahi).
+5. **Thumbnail:** slider se frame chuno, picture badalni chahiye.
+6. **Caption + hashtag:** caption likho, neeche #funny jaise buttons dabao to caption me judte hain.
+7. **Upload:** % chalna chahiye ("Preparing video" > "Uploading X%" > "Processing on the server"). Upload ke dauran app khula rakho (tabs badal sakte ho).
+8. **Result:** "Uploaded!" aane ke baad **Open Shorts**. Naya video Shorts feed me pehle number par aana chahiye.
+9. **Website:** clipverse.click par login karke Profile me wahi video dikhni chahiye (dono ek hi Firestore `videos` collection use karte hain).
+10. Firebase Console > Firestore > videos: naya document (url, caption, user, uid, type, duration, views, likedBy, comments, createdAt).
+
+### Zaroori baatein (1D)
+- Upload server wahi hai jo website use karti hai: `https://clipverse.click/api/bunny-upload` (Vercel me BUNNY_API_KEY pehle se set hona chahiye).
+- Video ko phone par halka (H.264, ~2.5 Mbps, 720p-class) kiya jata hai agar trim ho ya bada ho, bilkul website jaisa.
+- Thumbnail abhi sirf `thumbAt` (second) ke taur par document me save hota hai. Bunny ki asli thumbnail image badalne ke liye ek chhota server endpoint chahiye (abhi website wali automatic thumbnail rehti hai).
+- Upload app band hone par ruk jata hai (background upload / resume abhi nahi).
+
+## Slice 1E - Premium Profile + Comment likhna (kya test karna hai)
+**Profile tab (apni profile):**
+1. Upar bada Cover, neeche gol Profile Photo, naam, @username, Bio, Videos / Followers / Following count. Data wahi `users/{uid}` aur `videos` (website ka Firestore) se aata hai.
+2. **Edit Profile:** Photo, Cover, Bio badlo > Save. Website par bhi (login karke) wahi photo/cover/bio dikhni chahiye (website jaisa 160px photo aur 1000x340 cover banta hai).
+3. **Tabs:** Videos (Long) / Shorts / Liked / Saved. Kisi video par tap = full screen player (like, comment, share).
+4. **Share Profile:** share sheet khulti hai, link `https://clipverse.click/u/<uid>/<naam>`.
+5. Neeche "Open ClipVerse web" aur "Log out" (1B wale) maujood hain.
+
+**Doosre ki profile:** Shorts feed me @username par tap karo.
+1. Wahi layout, back button, **Follow / Following** button (website ki `following` list me uid add/remove hoti hai) aur Followers count +1/-1.
+2. Liked/Saved tabs sirf apni profile me hain (private). Private profile par "This profile is private." dikhta hai.
+
+**Comment likhna:** Shorts me Comment button > neeche box me likho > Send. Comment turant dikhta hai, Firebase me `comments` array me jata hai, website par bhi dikhta hai, aur creator ko bell notification milti hai. Logout ho to "Log in to comment".
+
+### Dhyan rakhne wali baatein (1E)
+- Website ka default cover/avatar (embedded image) native me nahi hai: cover na ho to purple-pink gradient, photo na ho to naam ka pehla akshar.
+- Agar koi sirf app se sign up hua ho aur `users/{uid}` document na ho, to pehli baar Edit Profile Save karne par document ban jata hai (website jaise fields ke saath).
+- Comment reply / comment like abhi nahi (website me hain). Links/Playlists/About/Earnings abhi native nahi.
+
+## Slice 1F - Home + Long Videos (kya test karna hai)
+**Home tab (bottom bar ka Home):**
+1. Long videos ki list: thumbnail (16:9, duration badge), title, channel (photo/akshar), views aur kitna purana. Neeche scroll karo to aur videos load hoti hain. Channel ki photo par tap = uski profile.
+2. Koi video tap karo = **full player** (bottom bar chhup jata hai).
+
+**Full player:**
+1. Upar 16:9 player. Tap karo to controls aate hain (3 second baad khud chhup jate hain): **Play/Pause**, **seek bar** (slider khinch kar aage-peeche), time, **Full screen** button.
+2. **Full screen:** phone landscape ho jata hai aur status/nav bar chhup jate hain. Back button ya dobara icon = wapas. (Manifest me MainActivity par `configChanges` lagaya hai taake rotate par video na ruke.)
+3. Neeche: title, views, channel + **Subscribe** (website ke Follow jaisa, `users/{uid}.following`), phir **Like**, **Share**, **Save** (`savedBy`, Profile > Saved me dikhta hai), **Comments** (padhna + likhna).
+4. **Up Next:** neeche aur long videos ki list; tap karo to wo video khulti hai.
+5. Link kharab ho to player khud agli quality (360 > 240 > 480 > 720) try karta hai.
+
+**Profile > Videos tab:** ab SAB videos (Long + Shorts) hain. Long video par tap = full player, Short par tap = purana full-screen short viewer.
+
+### Dhyan rakhne wali baatein (1F)
+- App abhi bhi **Shorts** se start hota hai (jaisa pehle tha). Home bottom bar se khulta hai.
+- Purani Oracle videos ki thumbnail nahi hoti (sirf Bunny ki hoti hai), un par play icon dikhta hai.
+- Subscribers count, "Up Next" me related/algorithm abhi nahi: bas naye long videos.
+
+## Slice 1G - Play Store tayyari
+- App **Home** se khulta hai, bottom bar me Home pehle selected hota hai.
+- App ka naam **ClipVerse**, icon = ClipVerse logo (adaptive icon), splash screen = logo purple background par.
+- **versionCode 1, versionName 1.0** (app/build.gradle.kts).
+  **WARNING:** Play Console me `com.clipverse.app` par pehle se versionCode 12 wala build upload hai. Play sirf us se BADA versionCode accept karta hai. Agar upload "version code already used / lower" ka error de, to `versionCode = 1` ko `13` (ya us se bada) kar do.
+- Release mode: R8 shrink + resource shrink ON, debuggable OFF, lint release ko rokta nahi.
+- **Release AAB sign karna (2 tareeqe):**
+  1. Android Studio: Build > Generate Signed App Bundle > apni keystore chuno. (Keystore password kabhi kisi ko mat bhejo.)
+  2. Ya `keystore.properties.example` ko `keystore.properties` naam se copy karo, apni details bharo (ye file ZIP/Git me nahi jati), phir `BUILD-APK-AAB.bat` chalao: AAB signed banega: `app\build\outputs\bundle\release\app-release.aab`.
+- Play Console ke liye 512x512 icon: `PlayStore-icon-512.png` (project ke root me, bina transparency).
+- Google login ke liye SHA-1 Firebase me: debug wala test ke liye, aur **Play Console > App integrity > App signing** wala SHA-1 Play Store build ke liye (nayi google-services.json dobara download karna).
+
+## Slice 1H - Editor (Level B)
+Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video chuno, phir **Editor** khulta hai (full screen, bottom bar chhup jata hai).
+
+**Flow:** Editor > (Play karke preview) > **Next** > Title + Description + Thumbnail > **Upload to ClipVerse** > Home/Shorts + Profile me aata hai.
+
+**Level 1:**
+1. **Trim** - timeline par 2 safed handle: start/end khincho. Baaki jagah khincho = playhead.
+2. **Filters** - 10: Original, Bright, Dark, Black & White, Vintage, Warm, Cool, Vivid, Fade, Drama (preview live, final video me bhi lagta hai).
+3. **Text** - likho > Add. Video par khinch kar position, 2 ungli se size, rang ke gol button, size slider, Delete.
+4. **Music** - gallery/phone se gana chuno. Video ki awaz aur music ki awaz ke alag slider (0-200%; preview me 100% tak sunai deta hai, final video me 200% tak).
+5. **Speed** - 0.5x / 1x / 2x.
+6. **Cover** - slider se frame chuno (Details screen par bhi hai).
+
+**Level 2:**
+7. **Stickers** - emoji tap karo, video par khinch kar move, 2 ungli se resize.
+8. **Voice** - Record dabao: video shuru se chalta hai (video ki awaz band), Stop dabao. Pehli baar **microphone permission** poochta hai (RECORD_AUDIO). Voice volume slider alag.
+9. **Split** - playhead rakho > Split at playhead > 2 hisse; hissa tap karke Delete ya alag trim.
+10. **Rotate / Crop** - Rotate 90 (har tap), Crop: Original, 9:16, 1:1, 4:5, 16:9.
+
+**Draft:** Editor me X ya Back dabao to draft save ho jata hai. Dobara + dabao: "Continue editing" card aata hai. Naya video chunne par purana draft badal jata hai; Upload poora hone par draft saaf ho jata hai.
+
+**Version:** versionCode **13** (Play Console me 12 hai), versionName 1.0.
+
+### Kya test karna hai (1H)
+1. Video chuno > Editor khule, Play/Pause chale, bottom bar na dikhe.
+2. Trim handles > Play: sirf bacha hissa chale. Split > ek hissa Delete > preview me wo hissa skip ho.
+3. Har filter tap karo (preview badle). Text/Sticker add karo, move + resize.
+4. Music chuno, dono volume sliders. Speed 0.5x / 2x. Rotate, Crop.
+5. Voice record > Stop > Play karke suno.
+6. Cover slider. Next > Short/Long, title, description > Upload to ClipVerse.
+7. Upload ke baad Home/Shorts/Profile me video dikhe, aur final video me filter, text, sticker, music, voice, speed sab ho.
+8. Beech me X dabao > app band karo > dobara kholo > "Continue editing".
+
+### Dhyan rakhne wali baatein (1H)
+- Ye code abhi compile nahi hua. Editor ka **export** Media3 ke bahut se `@UnstableApi` hisse use karta hai: sabse pehle isi me compile error aa sakte hain. Error aaye to mujhe bhejo.
+- Music video se chhota ho to wo apne end par ruk jata hai (loop nahi).
+- Text ka matn Add ke baad badla nahi ja sakta (Delete karke dobara likho).
+- Phone me video ki awaz (preview) 100% se zyada nahi ho sakti; boost sirf final video me.
+- Cover sirf Bunny ke frame se chuna jata hai (`thumbAt`); alag image upload nahi hoti.
+
+## 1H fix 1
+- Home/Watch: purani (non-Bunny) videos ka thumbnail ab video ke frame se banta hai (pehli baar thora time, phir cache me).
+- Shorts: upar **Following | For You** tabs. For You = sab Shorts, Following = sirf un creators ki jinhe tum follow karte ho.
+- Profile: website wala default cover (banner) aur default profile picture ab app me bhi (jab user ne apni nahi lagayi). Gol photo par gradient ring, Videos/Followers/Following alag boxes me, tabs par icon, aur apni profile par bayen taraf slim icon bar (Explore, Shorts, Subs, Library, History, Videos, Later, Liked, Go Pro). Shorts/Videos/Liked/Library/Later icon related tab kholte hain; baaki "website par available" ya "Go Pro coming soon" dikhate hain. Home par channel ki photo bhi default picture dikhati hai.
+
+## 1H fix 3 - Long video player
+- **Double tap:** player par left half = 10 second peeche, right half = 10 second aage (chhota "10 s" nishan dikhta hai).
+- **Mini player:** player ko ungli se neeche khincho (90 dp se zyada) = video chhota hokar app ke upar floating ho jata hai aur chalta rehta hai. Usay ungli se left/right khincho: chhodte hi nazdeeki kinare par spring ho kar chipak jata hai (beech me nahi rehta). Tap = wapas full player (wahin se chalta hai), ✕ = band, ▶/❚❚ = play/pause. Shorts, Upload ya Login khulne par mini player pause ho jata hai.
+- Back arrow ya phone ka back = pehle ki tarah video band.
+
+## 1I - Verse Book + bottom bar ke website wale naam
+- Bottom bar ab website jaisi: **Home, My World (Shorts), +, Verse Book, My Verse (Profile)**. Search icon bar se hata diya (website me bhi bar me nahi hai).
+- **Verse Book** = website ka community page, wahi Firestore collection `community_posts` (website ke posts app me, app ke posts website me). Posts ki list (naye pehle), post likhna + photo (website ki tarah 900 px tak chhoti ki jati hai), Like, Comment (likhna + padhna), Share, apni post Delete (do tap), naam/photo par tap = us ki profile. Login ke baghair sirf padh sakte ho.
+- Test: Verse Book kholo > post likho > Post. Website par bhi wahi post dikhni chahiye. Like/Comment karo. Photo wali post try karo.

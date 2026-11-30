@@ -1,0 +1,499 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.clipverse.app.feature.upload
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.core.ui.GradientButton
+import com.clipverse.app.feature.editor.EditProject
+import com.clipverse.app.feature.editor.EditorScreen
+import com.clipverse.app.feature.editor.EditorUi
+import com.clipverse.app.feature.editor.EditorViewModel
+import com.clipverse.app.feature.editor.LONG_MAX_MS
+import com.clipverse.app.feature.editor.Stage
+import com.clipverse.app.feature.editor.sourceAt
+import java.io.File
+import java.util.Locale
+
+/** Opens the phone's camera app and saves the recorded video to [input]. */
+private class CaptureVideoContract : ActivityResultContract<Uri, Boolean>() {
+    override fun createIntent(context: Context, input: Uri): Intent =
+        Intent(MediaStore.ACTION_VIDEO_CAPTURE)
+            .putExtra(MediaStore.EXTRA_OUTPUT, input)
+            .putExtra(MediaStore.EXTRA_DURATION_LIMIT, (LONG_MAX_MS / 1000).toInt())
+            .putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Boolean = resultCode == Activity.RESULT_OK
+}
+
+/** Slice 1H: Upload = Pick (or continue the draft) -> Editor -> Details (title, description, cover) -> Upload progress. */
+@Composable
+fun UploadScreen(
+    onLogin: () -> Unit,
+    onOpenShorts: () -> Unit,
+    onOpenHome: () -> Unit = {},
+    vm: EditorViewModel = viewModel()
+) {
+    val me by ServiceLocator.auth.user.collectAsState()
+    val state by UploadManager.state.collectAsState()
+
+    // the full-screen Editor hides the bottom bar
+    val full = me != null && state is UploadState.Idle && vm.stage == Stage.EDIT && vm.project != null
+    LaunchedEffect(full) { EditorUi.fullScreen = full }
+    DisposableEffect(Unit) { onDispose { EditorUi.fullScreen = false } }
+
+    if (full) {
+        EditorScreen(vm)
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CvColors.Background)
+            .statusBarsPadding()
+    ) {
+        when {
+            me == null -> LoginPrompt(onLogin)
+            state !is UploadState.Idle -> ProgressView(
+                state = state,
+                isLong = vm.project?.type == "long",
+                onOpenFeed = {
+                    val long = vm.project?.type == "long"
+                    UploadManager.reset()
+                    vm.finished()
+                    if (long) onOpenHome() else onOpenShorts()
+                },
+                onAnother = {
+                    UploadManager.reset()
+                    vm.finished()
+                }
+            )
+
+            vm.stage == Stage.DETAILS && vm.project != null -> DetailsView(vm)
+            else -> PickView(vm)
+        }
+    }
+}
+
+@Composable
+private fun LoginPrompt(onLogin: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("Upload", color = CvColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Log in to upload your videos.",
+            color = CvColors.TextSecondary,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        GradientButton(text = "Log in", onClick = onLogin)
+    }
+}
+
+// ---------------------------------------------------------------- 1) choose a video
+
+@Composable
+private fun PickView(vm: EditorViewModel) {
+    val ctx = LocalContext.current
+    var camUri by remember { mutableStateOf<Uri?>(null) }
+
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
+        if (u != null) vm.pick(u)
+    }
+    val camera = rememberLauncherForActivityResult(CaptureVideoContract()) { ok ->
+        val u = camUri
+        if (ok && u != null) vm.pick(u)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("Create", color = CvColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text("Record a new video or choose one from your phone, then edit it.", color = CvColors.TextSecondary, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(28.dp))
+
+        if (vm.hasDraft) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(CvColors.Surface)
+                    .border(1.dp, CvColors.Pink, RoundedCornerShape(18.dp))
+                    .padding(20.dp)
+            ) {
+                Text("You have an unfinished draft", color = CvColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text("Continue editing where you stopped.", color = CvColors.TextSecondary, fontSize = 13.sp)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GradientButton(text = "Continue editing", onClick = { vm.continueDraft() })
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = { vm.discardDraft() }) { Text("Discard", color = CvColors.Pink) }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        BigChoice(
+            title = "Record a video",
+            sub = "Open the camera",
+            onClick = {
+                try {
+                    val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
+                    val f = File(dir, "rec_${System.currentTimeMillis()}.mp4")
+                    val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+                    camUri = u
+                    camera.launch(u)
+                } catch (e: Exception) {
+                    Toast.makeText(ctx, "The camera could not be opened.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+        Spacer(Modifier.height(14.dp))
+        BigChoice(
+            title = "Choose from gallery",
+            sub = "Pick a video from your phone",
+            onClick = {
+                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            }
+        )
+        if (vm.busy) {
+            Spacer(Modifier.height(16.dp))
+            Text("Opening your video...", color = CvColors.TextSecondary)
+        }
+        vm.loadError?.let {
+            Spacer(Modifier.height(16.dp))
+            Text(it, color = CvColors.Error, textAlign = TextAlign.Center)
+        }
+        if (vm.hasDraft) {
+            Spacer(Modifier.height(10.dp))
+            Text("Choosing a new video replaces the draft.", color = CvColors.TextSecondary, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun BigChoice(title: String, sub: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CvColors.Surface)
+            .border(1.dp, CvColors.Outline, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(20.dp)
+    ) {
+        Text(title, color = CvColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(sub, color = CvColors.TextSecondary, fontSize = 13.sp)
+    }
+}
+
+private val hashtagIdeas = listOf("#funny", "#comedy", "#gaming", "#vlog", "#trending", "#viral", "#music")
+
+// ---------------------------------------------------------------- 2) title, description, cover
+
+@Composable
+private fun DetailsView(vm: EditorViewModel) {
+    val ctx = LocalContext.current
+    val p = vm.project ?: return
+    BackHandler { vm.backToEdit() }
+    val problem = vm.problem()
+
+    val frame by produceState<ImageBitmap?>(null, p.videoPath, p.coverMs) {
+        kotlinx.coroutines.delay(150)
+        value = VideoPrep.frameAt(ctx, Uri.fromFile(File(p.videoPath)), p.coverMs)?.asImageBitmap()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { vm.backToEdit() }) { Text("< Back to editor", color = CvColors.Pink) }
+            Spacer(Modifier.weight(1f))
+        }
+        Text("Post details", color = CvColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+
+        // ---- cover ----
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(width = 96.dp, height = 128.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CvColors.Surface)
+            ) {
+                frame?.let {
+                    Image(bitmap = it, contentDescription = "Thumbnail", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Thumbnail", color = CvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Slide to choose the picture (${fmt(p.outPosition(p.coverMs))})", color = CvColors.TextSecondary, fontSize = 12.sp)
+                Slider(
+                    value = p.outPosition(p.coverMs).toFloat(),
+                    onValueChange = { vm.setCover(sourceAt(p, it.toLong())) },
+                    valueRange = 0f..p.outDurationMs.toFloat().coerceAtLeast(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = CvColors.Pink,
+                        activeTrackColor = CvColors.Pink,
+                        inactiveTrackColor = CvColors.Outline
+                    )
+                )
+            }
+        }
+
+        // ---- Short / Long ----
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TypeChip("Short (up to 2 min)", p.type == "short") { vm.setMeta(type = "short") }
+            TypeChip("Long (up to 5 min)", p.type == "long") { vm.setMeta(type = "long") }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("Final video length: ${fmt(p.outDurationMs)}", color = CvColors.TextSecondary, fontSize = 12.sp)
+        problem?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, color = CvColors.Error, fontSize = 13.sp)
+        }
+
+        // ---- texts ----
+        Spacer(Modifier.height(18.dp))
+        OutlinedTextField(
+            value = p.title,
+            onValueChange = { vm.setMeta(title = it.take(90)) },
+            label = { Text("Title (optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            colors = fieldColors()
+        )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = p.caption,
+            onValueChange = { vm.setMeta(caption = it.take(500)) },
+            label = { Text("Description and #hashtags") },
+            minLines = 3,
+            modifier = Modifier.fillMaxWidth(),
+            colors = fieldColors()
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            hashtagIdeas.forEach { tag ->
+                Text(
+                    text = tag,
+                    color = CvColors.TextPrimary,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(CvColors.SurfaceHigh)
+                        .clickable {
+                            if (!p.caption.contains(tag)) vm.setMeta(caption = (p.caption.trimEnd() + " " + tag).trim())
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        // ---- upload ----
+        Spacer(Modifier.height(24.dp))
+        GradientButton(
+            text = "Upload to ClipVerse",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val req = vm.request()
+                if (req == null) {
+                    Toast.makeText(ctx, vm.problem() ?: "Choose a video first.", Toast.LENGTH_SHORT).show()
+                } else {
+                    UploadManager.start(ctx, req)
+                }
+            }
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = CvColors.TextPrimary,
+    unfocusedTextColor = CvColors.TextPrimary,
+    focusedBorderColor = CvColors.Pink,
+    unfocusedBorderColor = CvColors.Outline,
+    cursorColor = CvColors.Pink,
+    focusedLabelColor = CvColors.Pink,
+    unfocusedLabelColor = CvColors.TextSecondary
+)
+
+@Composable
+private fun TypeChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text = text,
+        color = CvColors.TextPrimary,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) CvColors.Pink else CvColors.SurfaceHigh)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+    )
+}
+
+// ---------------------------------------------------------------- 3) progress / result
+
+@Composable
+private fun ProgressView(state: UploadState, isLong: Boolean, onOpenFeed: () -> Unit, onAnother: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        when (state) {
+            is UploadState.Working -> {
+                val processing = state.stage.startsWith("Processing") || state.stage == "Saving"
+                Text(
+                    text = if (processing) "${state.stage}..." else if (state.stage == "Uploading") "Uploading your video" else "${state.stage}...",
+                    color = CvColors.TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(18.dp))
+                if (processing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        color = CvColors.Pink,
+                        trackColor = CvColors.Outline
+                    )
+                } else {
+                    Text("${state.percent}%", color = CvColors.TextPrimary, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    LinearProgressIndicator(
+                        progress = { state.percent / 100f },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        color = CvColors.Pink,
+                        trackColor = CvColors.Outline
+                    )
+                }
+                if (state.note.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(state.note, color = CvColors.TextSecondary, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Keep the app open until the upload is finished.",
+                    color = CvColors.TextSecondary,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+                if (!processing) {
+                    Spacer(Modifier.height(18.dp))
+                    TextButton(onClick = { UploadManager.cancel() }) { Text("Cancel", color = CvColors.Pink) }
+                }
+            }
+
+            is UploadState.Done -> {
+                Text("Uploaded!", color = CvColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = if (state.ready) "Your video is live in the app and on the website."
+                    else "Your video is still being processed. It will appear in the app and on the website in a few minutes.",
+                    color = CvColors.TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(24.dp))
+                GradientButton(text = if (isLong) "Open Home" else "Open Shorts", onClick = onOpenFeed)
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onAnother) { Text("Upload another video", color = CvColors.Pink) }
+            }
+
+            is UploadState.Failed -> {
+                Text("Upload failed", color = CvColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Text(state.message, color = CvColors.Error, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(22.dp))
+                GradientButton(text = "Try again", onClick = { UploadManager.reset() })
+            }
+
+            UploadState.Idle -> Unit
+        }
+    }
+}
+
+private fun fmt(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return String.format(Locale.US, "%d:%02d", s / 60, s % 60)
+}

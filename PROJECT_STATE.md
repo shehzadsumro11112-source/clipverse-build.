@@ -1,0 +1,107 @@
+# PROJECT_STATE (ClipVerse Native, HYBRID)
+Updated: slice 1B (login) done on top of 1A. Written by Claude. Paste this file back to the assistant at the start of the next slice.
+
+## Decision
+HYBRID: only the Shorts feed (and login/like) becomes native. All other pages stay in the web app,
+which opens from the "Open ClipVerse web" button through the old Trusted Web Activity
+(`com.google.androidbrowserhelper.trusted.LauncherActivity`, still declared in AndroidManifest.xml).
+Package `com.clipverse.app` (replaces the live Play Store app, whose versionCode is 12 -> this is 13).
+Firebase project: clipverse-df27c. Backend/data stays unchanged (see MASTER BRIEF fields below).
+
+## Stack (slice 1A)
+Kotlin 2.1.0, AGP 8.9.1, Gradle 8.11.1, Jetpack Compose (BOM 2025.01.00) + Material3, Navigation Compose,
+single Activity. NO Hilt (kept simple: repositories get created by a small service locator in a later slice).
+minSdk 24, targetSdk 35, compileSdk 35.
+
+## Files (all under app/src/main/java/com/clipverse/app)
+- MainActivity.kt                         single Activity, edge-to-edge, sets ClipVerseTheme { AppNavigation() }
+- core/theme/Color.kt                     CvColors (Background, Surface, Pink, Purple, Gradient ...)
+- core/theme/Type.kt                      CvTypography
+- core/theme/Theme.kt                     ClipVerseTheme (always dark)
+- core/navigation/Routes.kt               route names: HOME SHORTS UPLOAD SEARCH PROFILE NOTIFICATIONS SETTINGS AUTH
+- core/navigation/ClipBottomBar.kt        bottom bar: Home, Shorts, (+ Upload), Search, Profile; overVideo = see-through on Shorts
+- core/navigation/AppNavigation.kt        NavHost; start = SHORTS; every other route = ComingSoonScreen
+- core/ui/ComingSoonScreen.kt             placeholder + "Open ClipVerse web" button
+- core/ui/GradientButton.kt               pink->purple rounded button
+- core/util/WebLauncher.kt                opens the web app (TWA) from native
+- feature/shorts/ShortsScreen.kt          PLACEHOLDER (replaced in 1C-1E; keep function name ShortsScreen)
+Resources: mipmap launcher icons (copied from the existing TWA project), values/{strings,colors,themes}.xml.
+
+## Added in slice 1B (login)
+- app/google-services.json (project clipverse-df27c, package com.clipverse.app; Web client id in GoogleSignInHelper).
+- Gradle: google-services plugin 4.4.2, Firebase BoM 33.7.0 (firebase-auth), coroutines-play-services, androidx.credentials 1.3.0 + googleid 1.1.1, Coil 2.7.0.
+- ClipVerseApp.kt (Application, calls ServiceLocator.init) - declared in the manifest (android:name).
+- core/di/ServiceLocator.kt: `ServiceLocator.auth` (AuthRepository). Later repositories are added here.
+- data/model/CvUser.kt (uid, name, email, photoUrl)
+- data/repository/AuthRepository.kt (interface: user StateFlow, signInWithEmail, signUpWithEmail, sendPasswordReset, signInWithGoogle(idToken), signOut, getIdToken) + FirebaseAuthRepository.kt
+- feature/auth/AuthScreen.kt (Log in / Sign up tabs, Google button, forgot password), AuthViewModel.kt, AuthErrors.kt (English messages), GoogleSignInHelper.kt (Credential Manager)
+- feature/profile/ProfileScreen.kt: logged out -> "Log in / Sign up" button; logged in -> photo (Coil) or letter circle, name, email, "Open ClipVerse web", "Log out".
+- AppNavigation.kt changed: PROFILE route = ProfileScreen, AUTH route = AuthScreen (pops back after login).
+- Name/photo come from Firebase Auth (Google profile). The web app keeps its own profile in Firestore users/{uid} (name/avatar/cover) -> a later profile slice should read that instead.
+- Login is NOT required to watch Shorts; it will be required for Like/Comment/Follow (slice 1D+).
+
+## How later slices plug in
+Replace the ComingSoonScreen of a route in AppNavigation.kt with the real screen (new package under feature/).
+Never rename existing public classes. Add dependencies in gradle/libs.versions.toml + app/build.gradle.kts.
+
+## NOT done yet (next slices)
+- 1C: Shorts feed basic: VerticalPager + Media3 ExoPlayer pool (3), Firestore `videos` (type == "short") paging 10, tap play/pause.
+- 1D: Shorts overlay (avatar/Like/Comment/Share/More, username, caption, music row), double-tap like, Like via arrayUnion/arrayRemove, comments sheet (read-only), share sheet.
+- 1E: Preload + SimpleCache, saved feed (last 20), 360p-first ladder (video.clipverse.click/<id>/play_360p.mp4), error retry/skip.
+- Later: follow, upload (Bunny TUS), profile, search, notifications, AdMob native ad every 5th item.
+
+## Backend facts for later slices (do not change the backend)
+- Firestore `videos/{id}`: url, caption, title?, user, uid, type ("short"|"long"), duration, views, likedBy[], comments[], sound?, createdAt.
+- Video URLs: https://video.clipverse.click/<videoId>/play_{240|360|480|720}p.mp4 ; thumbnail: /thumbnail.jpg.
+  Old videos: res.cloudinary.com/... or clipverse.duckdns.org/uploads/videos/... -> play the URL as given.
+- Upload (later): POST https://clipverse.click/api/bunny-upload {idToken,title} -> {videoId,libraryId,expire,signature,endpoint}; TUS to endpoint; status GET ?status=<id>.
+
+## Known limitations / to check on first build
+- Written without running Gradle (no Android SDK where it was authored): first build may show small errors; send them back.
+- No gradlew scripts included: Android Studio downloads Gradle 8.11.1 itself (same as the old TWA project).
+- Google login will not work until the SHA-1 is added in Firebase and google-services.json is re-downloaded (see README). Email login needs "Email/Password" enabled in Firebase.
+- Web pages still need a second login (separate session) until a later slice.
+
+## Changes
+(none yet)
+
+## Slice 1C - Native Shorts feed (DONE, not yet compiled)
+- data: model/ShortVideo.kt, repository/VideoRepository.kt + FirestoreVideoRepository.kt (collection `videos`, orderBy createdAt desc, type=="short" filtered in code, likedBy arrayUnion/Remove, views increment once per session, follow = users/{me}.following arrayUnion/Remove(uid)).
+- core/util/VideoUrls.kt: Bunny 360->240->480->720 via video.clipverse.click; Oracle via Cloudinary fetch first, then direct.
+- feature/shorts: ShortsScreen (VerticalPager), ShortPage (overlay, double-tap heart, progress line), ShortsPlayerPool (3 ExoPlayers, page%3, neighbours prepared), ShortsViewModel (paging, optimistic like/follow), CommentsSheet (read only).
+- AppNavigation passes onLogin to ShortsScreen. ServiceLocator.videos added. New deps: firebase-firestore, media3-exoplayer, media3-ui 1.5.1.
+- Next (1D/1E): write comments, SimpleCache preload + saved feed, polish, then Home/Upload/Profile/Search.
+
+- FINAL-1C ZIP: google-services.json intentionally NOT included (user adds his own at app/google-services.json).
+
+## Slice 1D - Upload (DONE, not yet compiled)
+- feature/upload: UploadScreen (pick -> edit -> progress), UploadViewModel (trim range, type, thumb, texts, same checks as web), UploadManager (own scope: prepare -> TUS upload -> save Firestore `videos` -> wait ready -> `published` tick), VideoPrep (MediaMetadataRetriever info/frame, Media3 Transformer trim + H.264 2.5 Mbps).
+- core/util/BunnyApi.kt: POST /api/bunny-upload ticket, TUS 1 MB pieces via OkHttp (retry + HEAD resync), status poll.
+- Repository: createVideo(), loadProfileName(); loadShorts hides Bunny videos newer than 15 min until play_720p.mp4 answers HEAD (like the web's Processing check). ShortsViewModel reloads when UploadManager.published changes. ShortsPlayerPool now rebinds when the video id of a page changes.
+- Manifest: FileProvider (camera output), res/xml/file_paths.xml. Deps: media3-transformer/effect/common 1.5.1, okhttp 4.12.0. Navigation: UPLOAD route -> UploadScreen.
+- Not done: real custom thumbnail on Bunny (needs a server endpoint), background/resumable upload after app close, sounds/effects/duet.
+
+## Slice 1E - Premium Profile + write comments (DONE, not yet compiled)
+- feature/profile: ProfileScreen (LazyVerticalGrid: cover, round avatar, name/@handle/bio, stats, Edit/Follow + Share, tabs Videos(long)/Shorts/Liked/Saved), ProfileViewModel, VideoViewerDialog (full-screen player from a tile, reuses ShortPage + ShortsPlayerPool), EditProfileSheet (photo/cover/bio).
+- data: ProfileRepository + FirestoreProfileRepository (users/{uid}, followers = count of users whose `following` contains uid, videosBy/likedBy/savedBy, saveProfile merge), VideoParser.kt (shared parse), VideoRepository.addComment/notify, core/util/ImageUtil.kt (avatar 160 / cover 1000x340 JPEG data URL like the web).
+- Route user/{uid} (Routes.user(uid)); Shorts @username tap opens that profile. CommentsSheet now writes comments (ShortsViewModel.comment). ShortVideo got savedBy/type/duration.
+
+## Slice 1F - Home + Long videos (DONE, not yet compiled)
+- feature/home: HomeScreen (+ VideoThumb, ChannelAvatar shared), HomeViewModel (loadLongs paging, reload on UploadManager.published).
+- feature/watch: WatchScreen (ExoPlayer with own controls: play/pause, seek Slider, fullscreen via requestedOrientation + hidden system bars, quality ladder fallback), WatchViewModel (getVideo, Up Next via loadLongs, like/save/follow/comment with optimistic updates).
+- Repository: loadLongs, getVideo, setSave. core/util/Misc.kt: ViewTracker, UserCache, Fmt.
+- Navigation: HOME -> HomeScreen, route watch/{id} (bottom bar hidden), Profile tiles: long -> watch, short -> viewer dialog. Profile "Videos" tab = all videos.
+- Manifest: MainActivity configChanges (no recreate on rotate).
+
+## Slice 1G - Play Store final (DONE, not yet compiled)
+- Start destination = HOME. Adaptive launcher icon (mipmap-anydpi-v26 + ic_launcher_foreground, bg color), PlayStore-icon-512.png opaque, core-splashscreen (Theme.ClipVerse.Starting on MainActivity, drawable-nodpi/splash_logo.png).
+- versionCode 1 / versionName 1.0 (NOTE: Play already has 12 -> may need 13+). Release: minify + shrinkResources, signing from keystore.properties (not in project), lint non-blocking, proguard keeps data models.
+- User-visible "coming" texts replaced by neutral "available on the ClipVerse website" texts.
+
+## Slice 1H - Editor Level B (DONE, not yet compiled)
+- New package feature/editor: EditModels (EditProject/Segment/TextItem/StickerItem/Filters, JSON draft), EditorFiles (copies in filesDir/editor + draft.json), EditorViewModel (stage PICK/EDIT/DETAILS, tools, autosave), EditorPlayback (ExoPlayer main + music + voice players, plays only kept parts), EditorScreen (stage with rotate/crop/filter preview, overlays, timeline), EditorPanels (tool panels), EditorExporter (Media3 Composition: parts > rotate > crop > size > filter > speed > overlay; music + voice as extra audio sequences), OverlayRenderer (texts + emoji into one bitmap), VoiceRecorder (MediaRecorder m4a).
+- res/layout/editor_player.xml: PlayerView with texture_view (needed for live filter preview via layer paint).
+- Upload: UploadViewModel removed; UploadScreen = Pick (+ draft card) > Editor > Details > Progress. UploadRequest(project). Plain (unedited) projects use the old trim/transcode path. Draft cleared after upload Done.
+- AppNavigation: bottom bar hidden while EditorUi.fullScreen; Done screen opens Home for Long, Shorts for Short.
+- Manifest: RECORD_AUDIO. versionCode 13.
+- Risk: Media3 effect/transformer API names (EditedMediaItemSequence.Builder, ChannelMixingAudioProcessor, SpeedChangeEffect, Crop) not compile-checked.

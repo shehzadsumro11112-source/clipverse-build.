@@ -1,0 +1,336 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.clipverse.app.feature.shorts
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.data.model.ShortVideo
+import kotlinx.coroutines.delay
+
+private val BottomBarHeight = 60.dp
+
+/** One full-screen Short: video + gestures + TikTok-style overlay. */
+@Composable
+fun ShortPage(
+    video: ShortVideo,
+    player: Player?,
+    isCurrent: Boolean,
+    portrait: Boolean,
+    buffering: Boolean,
+    failed: Boolean,
+    paused: Boolean,
+    liked: Boolean,
+    likeCount: Int,
+    commentCount: Int,
+    canFollow: Boolean,
+    isFollowing: Boolean,
+    onTogglePause: () -> Unit,
+    onDoubleTapLike: () -> Unit,
+    onLikeButton: () -> Unit,
+    onFollow: () -> Unit,
+    onComments: () -> Unit,
+    onShare: () -> Unit,
+    onUserClick: () -> Unit = {}
+) {
+    val bottomInset = BottomBarHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // big heart that pops up on double tap
+    var heartTick by remember { mutableIntStateOf(0) }
+    val heart = remember { Animatable(0f) }
+    LaunchedEffect(heartTick) {
+        if (heartTick > 0) {
+            heart.snapTo(0f)
+            heart.animateTo(1f, tween(650))
+            heart.snapTo(0f)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(video.id) {
+                detectTapGestures(
+                    onTap = { onTogglePause() },
+                    onDoubleTap = {
+                        heartTick++
+                        onDoubleTapLike()
+                    }
+                )
+            }
+    ) {
+        // ---- video ----
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { c ->
+                PlayerView(c).apply {
+                    useController = false
+                }
+            },
+            update = { v ->
+                if (v.player !== player) v.player = player
+                v.resizeMode =
+                    if (portrait) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+            },
+            onRelease = { it.player = null }
+        )
+
+        // ---- dark gradient at the bottom so the text is readable ----
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(280.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+        )
+
+        // ---- states in the middle ----
+        if (buffering && isCurrent && !failed) {
+            CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.Center).size(36.dp),
+                color = Color.White,
+                strokeWidth = 3.dp
+            )
+        }
+        if (paused && isCurrent) {
+            Icon(
+                Icons.Filled.PlayArrow,
+                contentDescription = "Paused",
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.align(Alignment.Center).size(84.dp)
+            )
+        }
+        if (failed) {
+            Text(
+                text = "This video can't be played right now.",
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center).padding(32.dp)
+            )
+        }
+        if (heart.value > 0f) {
+            val v = heart.value
+            Icon(
+                Icons.Filled.Favorite,
+                contentDescription = null,
+                tint = CvColors.Pink,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(110.dp)
+                    .scale(0.6f + 0.6f * v)
+                    .alpha(if (v < 0.7f) 1f else (1f - v) / 0.3f)
+            )
+        }
+
+        // ---- right column: Follow, Like, Comment, Share ----
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 12.dp, bottom = bottomInset + 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (canFollow) {
+                FollowPill(isFollowing = isFollowing, onClick = onFollow)
+                Spacer(Modifier.height(18.dp))
+            }
+            ActionButton(count = likeCount, onClick = onLikeButton) {
+                Icon(
+                    imageVector = if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = "Like",
+                    tint = if (liked) CvColors.Pink else Color.White,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            ActionButton(count = commentCount, onClick = onComments) { CommentIcon() }
+            Spacer(Modifier.height(18.dp))
+            ActionButton(count = null, label = "Share", onClick = onShare) {
+                Icon(
+                    Icons.Filled.Share,
+                    contentDescription = "Share",
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        }
+
+        // ---- bottom left: username, title, music ----
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth(0.76f)
+                .padding(start = 14.dp, bottom = bottomInset + 20.dp)
+        ) {
+            Text(
+                text = "@" + video.user,
+                modifier = Modifier.clickable(onClick = onUserClick),
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (video.headline.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = video.headline,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "♪ " + video.soundBy.ifBlank { "Original audio · " + video.user },
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // ---- thin progress bar just above the bottom bar ----
+        if (isCurrent && player != null) {
+            ProgressLine(
+                player = player,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProgressLine(player: Player, modifier: Modifier) {
+    var progress by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(player) {
+        while (true) {
+            val d = player.duration
+            progress = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
+            delay(250)
+        }
+    }
+    Box(modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f))) {
+        Box(Modifier.fillMaxWidth(progress).height(2.dp).background(Color.White))
+    }
+}
+
+@Composable
+private fun FollowPill(isFollowing: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (isFollowing) Color(0x66FFFFFF) else CvColors.Pink)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = if (isFollowing) "Following" else "Follow",
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun ActionButton(
+    count: Int?,
+    onClick: () -> Unit,
+    label: String? = null,
+    icon: @Composable () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick).padding(4.dp)
+    ) {
+        icon()
+        val text = if (count != null) formatCount(count) else label.orEmpty()
+        if (text.isNotEmpty()) {
+            Spacer(Modifier.height(2.dp))
+            Text(text = text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Speech-bubble icon drawn by hand (the small built-in icon set has no comment icon). */
+@Composable
+internal fun CommentIcon() {
+    Canvas(Modifier.size(32.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.09f)
+        drawRoundRect(
+            color = Color.White,
+            topLeft = Offset(w * 0.08f, h * 0.10f),
+            size = Size(w * 0.84f, h * 0.62f),
+            cornerRadius = CornerRadius(w * 0.18f),
+            style = stroke
+        )
+        val tail = Path().apply {
+            moveTo(w * 0.30f, h * 0.70f)
+            lineTo(w * 0.28f, h * 0.92f)
+            lineTo(w * 0.52f, h * 0.72f)
+        }
+        drawPath(tail, Color.White, style = stroke)
+    }
+}
+
+private fun formatCount(n: Int): String = when {
+    n >= 1_000_000 -> String.format("%.1fM", n / 1_000_000f)
+    n >= 1_000 -> String.format("%.1fK", n / 1_000f)
+    else -> n.toString()
+}

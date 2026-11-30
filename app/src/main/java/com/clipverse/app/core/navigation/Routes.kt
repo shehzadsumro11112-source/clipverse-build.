@@ -1,0 +1,24 @@
+package com.clipverse.app.core.navigation
+
+/**
+ * Every screen of the app has ONE route name here.
+ * A later phase only adds its screen to AppNavigation.kt (and, if needed, a new entry here).
+ */
+object Routes {
+    const val HOME = "home"
+    const val SHORTS = "shorts"
+    const val UPLOAD = "upload"
+    const val SEARCH = "search"
+    const val COMMUNITY = "community" // Verse Book
+    const val PROFILE = "profile"
+
+    // Reachable from other screens (not in the bottom bar).
+    const val NOTIFICATIONS = "notifications"
+    const val SETTINGS = "settings"
+    const val AUTH = "auth"
+    const val USER = "user/{uid}"
+    const val WATCH = "watch/{id}"
+
+    fun user(uid: String) = "user/$uid"
+    fun watch(id: String) = "watch/$id"
+}

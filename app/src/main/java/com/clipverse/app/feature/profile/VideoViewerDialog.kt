@@ -1,0 +1,137 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.clipverse.app.feature.profile
+
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.data.model.CvComment
+import com.clipverse.app.data.model.ShortVideo
+import com.clipverse.app.feature.shorts.CommentsSheet
+import com.clipverse.app.feature.shorts.ShortPage
+import com.clipverse.app.feature.shorts.ShortsPlayerPool
+import kotlinx.coroutines.launch
+
+/** Plays one video full screen (opened from a profile grid) with the same player, like and comments as the Shorts feed. */
+@Composable
+fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> Unit) {
+    val ctx = LocalContext.current
+    val repo = ServiceLocator.videos
+    val me by ServiceLocator.auth.user.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    var v by remember { mutableStateOf(video) }
+    var paused by remember { mutableStateOf(false) }
+    var showComments by remember { mutableStateOf(false) }
+
+    val pool = remember { ShortsPlayerPool(ctx) }
+    DisposableEffect(Unit) { onDispose { pool.release() } }
+    LaunchedEffect(paused) { pool.sync(0, listOf(v), !paused) }
+
+    fun like(toggle: Boolean) {
+        val u = me
+        if (u == null) {
+            onLogin()
+            return
+        }
+        val liked = u.uid in v.likedBy
+        val want = if (toggle) !liked else true
+        if (want == liked) return
+        fun set(on: Boolean) {
+            v = v.copy(likedBy = if (on) (v.likedBy - u.uid) + u.uid else v.likedBy - u.uid)
+        }
+        set(want)
+        scope.launch { repo.setLike(v.id, u.uid, want).onFailure { set(!want) } }
+    }
+
+    fun sendComment(text: String) {
+        val u = me ?: return
+        val t = text.trim().take(200)
+        if (t.isEmpty()) return
+        scope.launch {
+            val name = repo.loadProfileName(u.uid).ifBlank { u.name }.ifBlank { "User" }
+            val c = CvComment(u.uid, name, t, System.currentTimeMillis())
+            v = v.copy(comments = v.comments + c)
+            repo.addComment(v.id, c)
+                .onFailure { v = v.copy(comments = v.comments - c) }
+                .onSuccess { repo.notify(v.uid, u.uid, name, "comment", "v_" + v.id, t) }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            ShortPage(
+                video = v,
+                player = if (pool.boundPage[0] == 0) pool.playerFor(0) else null,
+                isCurrent = true,
+                portrait = pool.portrait[0],
+                buffering = pool.buffering[0],
+                failed = pool.failed[0] == true,
+                paused = paused,
+                liked = me?.let { it.uid in v.likedBy } == true,
+                likeCount = v.likedBy.size,
+                commentCount = v.comments.size,
+                canFollow = false,
+                isFollowing = false,
+                onTogglePause = { paused = !paused },
+                onDoubleTapLike = { like(false) },
+                onLikeButton = { like(true) },
+                onFollow = {},
+                onComments = { showComments = true },
+                onShare = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "https://clipverse.click/s/${v.id}")
+                    }
+                    ctx.startActivity(Intent.createChooser(send, "Share"))
+                }
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+            }
+        }
+    }
+
+    if (showComments) {
+        CommentsSheet(
+            video = v,
+            canComment = me != null,
+            onSend = { sendComment(it) },
+            onLogin = {
+                showComments = false
+                onLogin()
+            },
+            onDismiss = { showComments = false }
+        )
+    }
+}

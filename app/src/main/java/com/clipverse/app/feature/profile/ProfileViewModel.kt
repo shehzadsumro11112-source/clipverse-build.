@@ -1,0 +1,148 @@
+package com.clipverse.app.feature.profile
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.core.util.ImageUtil
+import com.clipverse.app.data.model.ProfileUser
+import com.clipverse.app.data.model.ShortVideo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** One screen, any person: my own profile (edit) or someone else's (follow). */
+class ProfileViewModel(app: Application) : AndroidViewModel(app) {
+    private val profiles = ServiceLocator.profiles
+    private val videosRepo = ServiceLocator.videos
+    private val auth = ServiceLocator.auth
+
+    var uid by mutableStateOf("")
+        private set
+    var loading by mutableStateOf(true)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var user by mutableStateOf<ProfileUser?>(null)
+        private set
+    var followers by mutableStateOf(0L)
+        private set
+    var iFollow by mutableStateOf(false)
+        private set
+    var videos by mutableStateOf<List<ShortVideo>>(emptyList())
+        private set
+    var liked by mutableStateOf<List<ShortVideo>?>(null)
+        private set
+    var saved by mutableStateOf<List<ShortVideo>?>(null)
+        private set
+    var tab by mutableStateOf(0) // 0 Videos (long), 1 Shorts, 2 Liked, 3 Saved
+        private set
+    var saving by mutableStateOf(false)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+
+    val isMe: Boolean get() = uid.isNotBlank() && uid == auth.user.value?.uid
+
+    fun consumeMessage() {
+        message = null
+    }
+
+    fun load(target: String) {
+        if (target == uid && user != null) return
+        uid = target
+        reload()
+    }
+
+    fun reload() {
+        val target = uid
+        if (target.isBlank()) return
+        viewModelScope.launch {
+            loading = true
+            error = null
+            try {
+                user = profiles.loadUser(target)
+                followers = profiles.countFollowers(target)
+                videos = profiles.videosBy(target)
+                liked = null
+                saved = null
+                val me = auth.user.value
+                iFollow = if (me != null && me.uid != target) target in videosRepo.loadFollowing(me.uid) else false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = "Could not load this profile. Check your internet and try again."
+            }
+            loading = false
+            loadTabIfNeeded()
+        }
+    }
+
+    fun selectTab(t: Int) {
+        tab = t
+        loadTabIfNeeded()
+    }
+
+    private fun loadTabIfNeeded() {
+        if (!isMe) return
+        if (tab == 2 && liked == null) viewModelScope.launch {
+            liked = try { profiles.likedBy(uid) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        }
+        if (tab == 3 && saved == null) viewModelScope.launch {
+            saved = try { profiles.savedBy(uid) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        }
+    }
+
+    fun toggleFollow() {
+        val me = auth.user.value ?: return
+        val target = uid
+        if (target.isBlank() || target == me.uid) return
+        val want = !iFollow
+        iFollow = want
+        followers = (followers + if (want) 1 else -1).coerceAtLeast(0)
+        viewModelScope.launch {
+            videosRepo.setFollow(me.uid, target, want).onFailure {
+                iFollow = !want
+                followers = (followers + if (want) -1 else 1).coerceAtLeast(0)
+                message = "Could not update follow. Try again."
+            }.onSuccess {
+                if (want) videosRepo.notify(target, me.uid, me.name.ifBlank { "User" }, "follow", "", "")
+            }
+        }
+    }
+
+    /** Edit Profile: bio always; photo / cover only when a new picture was chosen; [removePhoto] clears the photo. */
+    fun saveProfile(bio: String, newPhoto: Uri?, newCover: Uri?, removePhoto: Boolean, onDone: () -> Unit) {
+        val me = auth.user.value ?: return
+        if (saving) return
+        saving = true
+        viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>()
+                val photo = when {
+                    newPhoto != null -> ImageUtil.toAvatar(ctx, newPhoto)
+                    removePhoto -> ""
+                    else -> null
+                }
+                val cover = if (newCover != null) ImageUtil.toCover(ctx, newCover) else null
+                val name = user?.name.orEmpty().ifBlank { me.name }.ifBlank { "User" }
+                profiles.saveProfile(me.uid, name, bio.trim().take(200), photo, cover).fold(
+                    onSuccess = {
+                        user = profiles.loadUser(me.uid)
+                        message = "Profile saved."
+                        onDone()
+                    },
+                    onFailure = { message = "Could not save your profile. Try again." }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = "This picture could not be used. Please choose another one."
+            }
+            saving = false
+        }
+    }
+}

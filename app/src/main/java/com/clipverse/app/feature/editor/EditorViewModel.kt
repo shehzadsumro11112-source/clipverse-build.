@@ -1,0 +1,344 @@
+package com.clipverse.app.feature.editor
+
+import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.clipverse.app.feature.upload.UploadRequest
+import com.clipverse.app.feature.upload.VideoPrep
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+enum class Stage { PICK, EDIT, DETAILS }
+
+enum class Tool(val label: String) {
+    TRIM("Trim"), SPLIT("Split"), FILTER("Filters"), TEXT("Text"), STICKER("Stickers"), MUSIC("Music"),
+    VOICE("Voice"), SPEED("Speed"), ROTATE("Rotate"), CROP("Crop"), COVER("Cover")
+}
+
+/** Everything about the Editor: the project, the selected tool, the flow Pick -> Edit -> Details, and the draft. */
+class EditorViewModel(app: Application) : AndroidViewModel(app) {
+    var stage by mutableStateOf(Stage.PICK)
+        private set
+    var project by mutableStateOf<EditProject?>(null)
+        private set
+    var tool by mutableStateOf(Tool.TRIM)
+    var selectedSegment by mutableIntStateOf(0)
+    var selectedItem by mutableStateOf<Long?>(null)
+    var busy by mutableStateOf(false)
+        private set
+    var loadError by mutableStateOf<String?>(null)
+        private set
+    var hasDraft by mutableStateOf(false)
+        private set
+
+    /** Playhead as a position of the SOURCE video (ms). The screen writes it, the timeline reads it. */
+    var playheadMs by mutableLongStateOf(0L)
+
+    private var saveJob: Job? = null
+
+    init {
+        refreshDraft()
+    }
+
+    fun refreshDraft() {
+        viewModelScope.launch {
+            hasDraft = withContext(Dispatchers.IO) { EditorFiles.hasDraft(getApplication()) }
+        }
+    }
+
+    // ---------------------------------------------------------------- start / finish
+
+    fun pick(uri: Uri) {
+        if (busy) return
+        loadError = null
+        busy = true
+        viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>()
+                withContext(Dispatchers.IO) { EditorFiles.clear(ctx) }
+                val file = EditorFiles.copyIn(ctx, uri, "video_${System.currentTimeMillis()}.mp4")
+                val info = withContext(Dispatchers.IO) { VideoPrep.readInfo(ctx, Uri.fromFile(file)) }
+                if (info == null) {
+                    file.delete()
+                    loadError = "This video could not be opened. Please choose another one."
+                } else {
+                    project = EditProject(
+                        videoPath = file.absolutePath,
+                        durationMs = info.durationMs,
+                        srcWidth = info.width,
+                        srcHeight = info.height,
+                        segments = listOf(Segment(0L, minOf(info.durationMs, LONG_MAX_MS))),
+                        coverMs = minOf(1_000L, info.durationMs / 2),
+                        type = if (info.portrait) "short" else "long"
+                    )
+                    selectedSegment = 0
+                    selectedItem = null
+                    playheadMs = 0L
+                    tool = Tool.TRIM
+                    stage = Stage.EDIT
+                    saveNow()
+                }
+            } catch (e: Exception) {
+                loadError = "This video could not be opened. Please choose another one."
+            }
+            busy = false
+        }
+    }
+
+    fun continueDraft() {
+        viewModelScope.launch {
+            val p = withContext(Dispatchers.IO) { EditorFiles.loadDraft(getApplication()) }
+            if (p == null) {
+                hasDraft = false
+                loadError = "The draft could not be opened."
+            } else {
+                project = p
+                selectedSegment = 0
+                selectedItem = null
+                playheadMs = p.segments.firstOrNull()?.startMs ?: 0L
+                tool = Tool.TRIM
+                stage = Stage.EDIT
+            }
+        }
+    }
+
+    fun discardDraft() {
+        EditorFiles.clear(getApplication())
+        project = null
+        hasDraft = false
+        stage = Stage.PICK
+    }
+
+    /** Leave the editor but keep the draft (shown as "Continue editing" on the first screen). */
+    fun exitKeepDraft() {
+        saveNow()
+        project = null
+        stage = Stage.PICK
+        refreshDraft()
+    }
+
+    /** After a successful upload. */
+    fun finished() {
+        project = null
+        hasDraft = false
+        stage = Stage.PICK
+    }
+
+    fun goDetails() {
+        selectedItem = null
+        saveNow()
+        stage = Stage.DETAILS
+    }
+
+    fun backToEdit() {
+        saveNow()
+        stage = Stage.EDIT
+    }
+
+    // ---------------------------------------------------------------- draft
+
+    private fun change(block: (EditProject) -> EditProject) {
+        val p = project ?: return
+        project = block(p)
+        scheduleSave()
+    }
+
+    private fun scheduleSave() {
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(600)
+            saveNow()
+        }
+    }
+
+    fun saveNow() {
+        val p = project ?: return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) { EditorFiles.saveDraft(ctx, p) }
+    }
+
+    // ---------------------------------------------------------------- trim / split / delete
+
+    fun selectSegmentAt(ms: Long) {
+        val p = project ?: return
+        val i = p.segments.indexOfFirst { ms >= it.startMs && ms <= it.endMs }
+        if (i >= 0) selectedSegment = i
+    }
+
+    fun setSegmentStart(i: Int, ms: Long) = change { p ->
+        val s = p.segments.getOrNull(i) ?: return@change p
+        val min = p.segments.getOrNull(i - 1)?.endMs ?: 0L
+        val v = ms.coerceIn(min, s.endMs - MIN_PART_MS)
+        p.copy(segments = p.segments.toMutableList().also { it[i] = s.copy(startMs = v) })
+    }
+
+    fun setSegmentEnd(i: Int, ms: Long) = change { p ->
+        val s = p.segments.getOrNull(i) ?: return@change p
+        val max = p.segments.getOrNull(i + 1)?.startMs ?: p.durationMs
+        val v = ms.coerceIn(s.startMs + MIN_PART_MS, max)
+        p.copy(segments = p.segments.toMutableList().also { it[i] = s.copy(endMs = v) })
+    }
+
+    /** Splits the part under the playhead into two parts. Returns false when the playhead is too close to an edge. */
+    fun split(atMs: Long): Boolean {
+        val p = project ?: return false
+        val i = p.segments.indexOfFirst { atMs >= it.startMs + MIN_PART_MS && atMs <= it.endMs - MIN_PART_MS }
+        if (i < 0) return false
+        val s = p.segments[i]
+        val list = p.segments.toMutableList()
+        list[i] = Segment(s.startMs, atMs)
+        list.add(i + 1, Segment(atMs, s.endMs))
+        change { it.copy(segments = list) }
+        selectedSegment = i + 1
+        return true
+    }
+
+    fun canDeleteSegment(): Boolean = (project?.segments?.size ?: 0) > 1
+
+    fun deleteSegment() {
+        val p = project ?: return
+        if (p.segments.size < 2) return
+        val i = selectedSegment.coerceIn(0, p.segments.lastIndex)
+        val list = p.segments.toMutableList().also { it.removeAt(i) }
+        change { it.copy(segments = list) }
+        selectedSegment = i.coerceAtMost(list.lastIndex)
+        playheadMs = list[selectedSegment].startMs
+    }
+
+    // ---------------------------------------------------------------- look
+
+    fun setFilter(id: String) = change { it.copy(filterId = id) }
+    fun setSpeed(v: Float) = change { it.copy(speed = v) }
+    fun rotate() = change { it.copy(rotation = (it.rotation + 90) % 360) }
+    fun setCrop(c: String) = change { it.copy(crop = c) }
+    fun setCover(sourceMs: Long) = change { it.copy(coverMs = sourceMs.coerceIn(0L, it.durationMs)) }
+
+    // ---------------------------------------------------------------- text / sticker
+
+    fun addText(text: String, color: Int) {
+        val t = text.trim().take(80)
+        if (t.isEmpty()) return
+        val p = project ?: return
+        val id = p.nextId
+        change { it.copy(texts = it.texts + TextItem(id, t, color, 0.06f, 0.5f, 0.5f), nextId = id + 1) }
+        selectedItem = id
+    }
+
+    fun addSticker(emoji: String) {
+        val p = project ?: return
+        val id = p.nextId
+        change { it.copy(stickers = it.stickers + StickerItem(id, emoji, 0.14f, 0.5f, 0.5f), nextId = id + 1) }
+        selectedItem = id
+    }
+
+    fun editText(id: Long, text: String? = null, color: Int? = null) = change { p ->
+        p.copy(texts = p.texts.map {
+            if (it.id != id) it else it.copy(text = text?.take(80) ?: it.text, color = color ?: it.color)
+        })
+    }
+
+    fun moveItem(id: Long, dx: Float, dy: Float) = change { p ->
+        p.copy(
+            texts = p.texts.map { if (it.id == id) it.copy(x = (it.x + dx).coerceIn(0f, 1f), y = (it.y + dy).coerceIn(0f, 1f)) else it },
+            stickers = p.stickers.map { if (it.id == id) it.copy(x = (it.x + dx).coerceIn(0f, 1f), y = (it.y + dy).coerceIn(0f, 1f)) else it }
+        )
+    }
+
+    fun setItemSize(id: Long, size: Float) = change { p ->
+        p.copy(
+            texts = p.texts.map { if (it.id == id) it.copy(size = size.coerceIn(0.02f, 0.3f)) else it },
+            stickers = p.stickers.map { if (it.id == id) it.copy(size = size.coerceIn(0.04f, 0.6f)) else it }
+        )
+    }
+
+    fun scaleItem(id: Long, factor: Float) {
+        val p = project ?: return
+        val cur = p.texts.firstOrNull { it.id == id }?.size ?: p.stickers.firstOrNull { it.id == id }?.size ?: return
+        setItemSize(id, cur * factor)
+    }
+
+    fun deleteItem(id: Long) {
+        change { p -> p.copy(texts = p.texts.filter { it.id != id }, stickers = p.stickers.filter { it.id != id }) }
+        if (selectedItem == id) selectedItem = null
+    }
+
+    // ---------------------------------------------------------------- music / voice
+
+    fun setMusic(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>()
+                var name = "Music"
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) name = c.getString(0) ?: "Music"
+                    }
+                }
+                val ext = name.substringAfterLast('.', "").lowercase().takeIf { it.length in 2..4 && it.all { c -> c.isLetterOrDigit() } } ?: "audio"
+                val f = EditorFiles.copyIn(ctx, uri, "music_${System.currentTimeMillis()}.$ext")
+                val old = project?.musicPath
+                change { it.copy(musicPath = f.absolutePath, musicName = name) }
+                if (old != null && old != f.absolutePath) File(old).delete()
+            } catch (e: Exception) {
+                loadError = "The song could not be added."
+            }
+        }
+    }
+
+    fun clearMusic() {
+        val old = project?.musicPath
+        change { it.copy(musicPath = null, musicName = "") }
+        if (old != null) File(old).delete()
+    }
+
+    fun setVideoVolume(v: Float) = change { it.copy(videoVolume = v) }
+    fun setMusicVolume(v: Float) = change { it.copy(musicVolume = v) }
+    fun setVoiceVolume(v: Float) = change { it.copy(voiceVolume = v) }
+
+    fun setVoice(f: File) {
+        val old = project?.voicePath
+        change { it.copy(voicePath = f.absolutePath) }
+        if (old != null && old != f.absolutePath) File(old).delete()
+    }
+
+    fun clearVoice() {
+        val old = project?.voicePath
+        change { it.copy(voicePath = null) }
+        if (old != null) File(old).delete()
+    }
+
+    // ---------------------------------------------------------------- details
+
+    fun setMeta(type: String? = null, title: String? = null, caption: String? = null) = change {
+        it.copy(type = type ?: it.type, title = title ?: it.title, caption = caption ?: it.caption)
+    }
+
+    /** Same rules as the website, checked on the FINAL video. Null = fine. */
+    fun problem(): String? {
+        val p = project ?: return "Choose a video first."
+        val len = p.outDurationMs
+        val max = if (p.type == "short") SHORT_MAX_MS else LONG_MAX_MS
+        if (len < 1_000L) return "The video is too short."
+        if (len > max + 500) return "The video is longer than the limit (${if (p.type == "short") "2 min" else "5 min"}). Go back and trim it."
+        if (p.type == "short" && !p.outPortrait) return "This is a wide (landscape) video. Please use Long."
+        if (p.type == "long" && p.outPortrait && len <= SHORT_MAX_MS + 500) return "This is a Short video. Please use Short."
+        return null
+    }
+
+    fun request(): UploadRequest? {
+        val p = project ?: return null
+        if (problem() != null) return null
+        return UploadRequest(p)
+    }
+}

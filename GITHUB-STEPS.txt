@@ -1,0 +1,6 @@
+1) GitHub me NAYI PRIVATE repo banao (private zaroori: google-services.json andar hai).
+2) Is ZIP ke andar ki cheezein (folders app, gradle, .github, files settings.gradle.kts ...) repo ke ROOT me upload karo.
+   .github folder zaroor jaye (hidden folder hai).
+3) Actions tab > "Build APK" > Run workflow.
+4) 5-15 minute baad: success = neeche Artifacts me ClipVerse-debug-apk (zip) download karo, andar app-debug.apk.
+5) Fail = run kholo, upar "Build errors" summary ka screenshot/text Claude ko do.

@@ -1,0 +1,153 @@
+package com.clipverse.app.core.navigation
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.core.ui.ComingSoonScreen
+import com.clipverse.app.feature.auth.AuthScreen
+import com.clipverse.app.feature.community.CommunityScreen
+import com.clipverse.app.feature.editor.EditorUi
+import com.clipverse.app.feature.home.HomeScreen
+import com.clipverse.app.feature.profile.ProfileScreen
+import com.clipverse.app.feature.shorts.ShortsScreen
+import com.clipverse.app.feature.upload.UploadScreen
+import com.clipverse.app.feature.watch.MiniPlayerOverlay
+import com.clipverse.app.feature.watch.WatchScreen
+import androidx.compose.ui.unit.dp
+
+/**
+ * The single navigation graph of the app.
+ * HOW LATER SLICES PLUG IN: replace the ComingSoonScreen of a route with the real screen. Nothing else changes.
+ */
+@Composable
+fun AppNavigation() {
+    val nav = rememberNavController()
+    val backStack by nav.currentBackStackEntryAsState()
+    val route = backStack?.destination?.route
+    val onShorts = route == Routes.SHORTS
+    // the full player and the full-screen Editor hide the bottom bar
+    val onWatch = route == Routes.WATCH || (route == Routes.UPLOAD && EditorUi.fullScreen)
+
+    Scaffold(
+        containerColor = CvColors.Background,
+        bottomBar = {
+            if (!onWatch) ClipBottomBar(
+                currentRoute = route,
+                overVideo = onShorts,
+                onNavigate = { target ->
+                    nav.navigate(target) {
+                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            )
+        }
+    ) { inner: PaddingValues ->
+        // On Shorts the video goes under the bar; everywhere else the content sits above the bar.
+        val contentModifier = if (onShorts) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(inner)
+        Box(modifier = contentModifier) {
+            NavHost(navController = nav, startDestination = Routes.HOME) {
+                composable(Routes.HOME) {
+                    HomeScreen(
+                        onOpenVideo = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                    )
+                }
+                composable(
+                    route = Routes.WATCH,
+                    arguments = listOf(navArgument("id") { type = NavType.StringType })
+                ) { entry ->
+                    WatchScreen(
+                        id = entry.arguments?.getString("id").orEmpty(),
+                        onBack = { nav.popBackStack() },
+                        onOpenVideo = { nav.navigate(Routes.watch(it)) },
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
+                    )
+                }
+                composable(Routes.SHORTS) {
+                    ShortsScreen(
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                    )
+                }
+                composable(Routes.UPLOAD) {
+                    UploadScreen(
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onOpenShorts = {
+                            nav.navigate(Routes.SHORTS) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onOpenHome = {
+                            nav.navigate(Routes.HOME) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    )
+                }
+                composable(Routes.COMMUNITY) {
+                    CommunityScreen(
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                    )
+                }
+                composable(Routes.SEARCH) {
+                    ComingSoonScreen("Search", "Search is available on the ClipVerse website.")
+                }
+                composable(Routes.PROFILE) {
+                    ProfileScreen(
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
+                    )
+                }
+                composable(Routes.NOTIFICATIONS) {
+                    ComingSoonScreen("Notifications", "Your notifications are available on the ClipVerse website.")
+                }
+                composable(Routes.SETTINGS) {
+                    ComingSoonScreen("Settings", "Settings are available on the ClipVerse website.")
+                }
+                composable(
+                    route = Routes.USER,
+                    arguments = listOf(navArgument("uid") { type = NavType.StringType })
+                ) { entry ->
+                    ProfileScreen(
+                        uid = entry.arguments?.getString("uid"),
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onBack = { nav.popBackStack() },
+                        onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
+                    )
+                }
+                composable(Routes.AUTH) {
+                    AuthScreen(onDone = { nav.popBackStack() })
+                }
+            }
+
+            // long-video mini player (after dragging the player down)
+            MiniPlayerOverlay(
+                onWatchScreen = route == Routes.WATCH,
+                suspended = route == Routes.SHORTS || route == Routes.UPLOAD || route == Routes.AUTH,
+                bottomPadding = if (onShorts) 72.dp else 0.dp,
+                onOpen = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
+            )
+        }
+    }
+}

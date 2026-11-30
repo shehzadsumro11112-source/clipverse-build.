@@ -1,0 +1,115 @@
+import java.io.FileInputStream
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.google.services)
+}
+
+android {
+    namespace = "com.clipverse.app"
+    compileSdk = 35
+
+    defaultConfig {
+        // Package name must stay com.clipverse.app: it replaces the live Play Store app.
+        applicationId = "com.clipverse.app"
+        minSdk = 24
+        targetSdk = 35
+        // Play Console already has versionCode 12, so this build is 13. Every new upload needs a HIGHER number.
+        versionCode = 13
+        versionName = "1.0"
+    }
+
+    // Release signing: put your keystore details in keystore.properties (see keystore.properties.example).
+    // The file is NOT part of the project and NEVER goes into code or chat.
+    val keystoreFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties()
+    if (keystoreFile.exists()) keystoreProps.load(FileInputStream(keystoreFile))
+
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            create("release") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (keystoreFile.exists()) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    lint {
+        // a lint warning must never stop a release build
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        compose = true
+    }
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.navigation.compose)
+
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+
+    // Slice 1B: Firebase login + Google sign-in (Credential Manager) + profile photo
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.google.googleid)
+    implementation(libs.coil.compose)
+
+    // Slice 1C: native video player (Media3 ExoPlayer)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.common)
+
+    // Slice 1D: upload (trim/compress with Media3 Transformer, resumable upload to Bunny with OkHttp)
+    implementation(libs.androidx.media3.transformer)
+    implementation(libs.androidx.media3.effect)
+    implementation(libs.okhttp)
+
+    // Hybrid: the web app (other pages) opens full screen through this (Trusted Web Activity).
+    implementation(libs.google.androidbrowserhelper)
+}

@@ -3,45 +3,47 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
-      - name: Zip ho to khol do
-        run: |
-          for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z" -d unzipped; done || true
-
-      - name: Project folder dhundo
-        id: dir
-        run: |
-          F=$(find . -name settings.gradle.kts | head -1)
-          echo "path=$(dirname "$F")" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-
+      # No gradlew in this project, so Gradle 8.11.1 is installed here.
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.11.1
 
       - name: Build debug APK
-        working-directory: ${{ steps.dir.outputs.path }}
-        run: gradle assembleDebug --stacktrace --no-daemon
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
 
-      - uses: actions/upload-artifact@v4
+      - name: Show errors (only on failure)
+        if: failure()
+        run: |
+          echo "## Build errors" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          grep -E "^e: |error:|What went wrong|Execution failed|FAILED" build.log | head -80 >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save full log
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: ClipVerse-APK
-          path: |
-            **/build/outputs/apk/debug/*.apk
-            
+          name: build-log
+          path: build.log
+
+      - name: Save APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipVerse-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
