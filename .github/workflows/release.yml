@@ -4,6 +4,8 @@ name: Build release (AAB + APK)
 # The signing key is read from GitHub Secrets. It is never stored in the repo or in the code.
 on:
   workflow_dispatch:
+  push:
+    branches: [release]   # Claude pushes main to the 'release' branch to start a release build
 
 jobs:
   release:
