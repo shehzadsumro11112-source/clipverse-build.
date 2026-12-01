@@ -19,7 +19,7 @@ android {
         targetSdk = 35
         // Play Console already has versionCode 12, so this build is 13. Every new upload needs a HIGHER number.
         versionCode = 13
-        versionName = "1.0"
+        versionName = "1.1"
     }
 
     // Release signing: put your keystore details in keystore.properties (see keystore.properties.example).

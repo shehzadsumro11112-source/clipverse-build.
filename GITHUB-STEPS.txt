@@ -4,3 +4,11 @@
 3) Actions tab > "Build APK" > Run workflow.
 4) 5-15 minute baad: success = neeche Artifacts me ClipVerse-debug-apk (zip) download karo, andar app-debug.apk.
 5) Fail = run kholo, upar "Build errors" summary ka screenshot/text Claude ko do.
+
+RELEASE (AAB for Play + APK for APKPure)
+1. GitHub repo > Settings > Secrets and variables > Actions > New repository secret. Make 4 secrets:
+   KEYSTORE_BASE64   (the signing.keystore file as base64 text:  base64 -w0 signing.keystore)
+   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD  (from signing-key-info.txt)
+2. Actions > "Build release (AAB + APK)" > Run workflow.
+3. When it is green, download the artifacts ClipVerse-release-aab and ClipVerse-release-apk.
+The key is never inside the code or the repo. Keep the repo PRIVATE.
