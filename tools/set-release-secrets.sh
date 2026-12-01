@@ -12,6 +12,7 @@ INFO="${2:-$HOME/signing-key-info.txt}"
 [ -f "$INFO" ] || { echo "Info file nahi mili: $INFO (pehle SFTP se upload karo)"; exit 1; }
 
 # 1) GitHub CLI (downloaded straight from GitHub, no sudo / no dnf needed)
+export PATH="$HOME/.local/gh/bin:$PATH"
 if ! command -v gh >/dev/null 2>&1; then
   echo "GitHub CLI (gh) download ho raha hai (1-2 minute)..."
   case "$(uname -m)" in
@@ -28,7 +29,8 @@ if ! command -v gh >/dev/null 2>&1; then
 fi
 if ! gh auth status >/dev/null 2>&1; then
   echo "GitHub login: neeche jo code aur link aaye, phone ke browser me kholo aur code daalo."
-  gh auth login -h github.com -p https -w
+  gh auth login -h github.com -p https -w --skip-ssh-key || true
+  gh auth status >/dev/null 2>&1 || { echo "GitHub login nahi hua. Script dobara chalao."; exit 1; }
 fi
 
 # 2) read values from the info file
