@@ -32,6 +32,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -298,6 +299,27 @@ private fun MusicPanel(vm: EditorViewModel, p: EditProject) {
             LabeledSlider("Music: ${(p.musicVolume * 100).toInt()}%", p.musicVolume, 0f..2f) { vm.setMusicVolume(it) }
         }
         Hint("Above 100% is only heard in the final video. The song starts with the video and ends when the video ends.")
+
+        // sounds saved from other videos (Shorts menu > Save sound)
+        val me by com.clipverse.app.core.di.ServiceLocator.auth.user.collectAsState()
+        androidx.compose.runtime.LaunchedEffect(me?.uid) { me?.uid?.let { com.clipverse.app.feature.sounds.SoundHub.ensureLoaded(it) } }
+        val saved = com.clipverse.app.feature.sounds.SoundHub.saved
+        Text("Saved sounds", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        if (vm.soundBusy) Text("Adding the sound...", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+        vm.soundError?.let { Text(it, color = CvColors.Error, fontSize = 12.sp) }
+        if (saved.isEmpty()) {
+            Hint("No saved sounds yet. On a Short tap the three dots, then Save sound.")
+        } else {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                saved.forEach { s ->
+                    PillButton("♪ " + s.by.ifBlank { "Original" }, selected = p.soundUrl == s.url) { vm.useSound(s) }
+                }
+            }
+            Hint("Using a saved sound turns the original video sound off. You can turn it back on with the Video sound slider.")
+        }
     }
 }
 

@@ -74,14 +74,20 @@ fun ClipBottomBar(currentRoute: String?, onNavigate: (String) -> Unit, overVideo
             } else {
                 Column(
                     modifier = Modifier
-                        .width(64.dp)
+                        .width(72.dp)
                         .clickable { onNavigate(item.route) },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val tint = if (selected) CvColors.Pink else CvColors.TextSecondary
                     if (item.icon != null) Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(26.dp))
                     else PeopleIcon(tint)
-                    Text(text = item.label, color = tint, style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+                    Text(
+                        text = item.label,
+                        color = tint,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = androidx.compose.material3.MaterialTheme.typography.labelSmall
+                    )
                 }
             }
         }

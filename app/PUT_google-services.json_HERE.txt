@@ -1,0 +1,3 @@
+Apni NAYI google-services.json file is folder (app/) me daalo.
+Final path:  ClipVerse-Native/app/google-services.json
+Iske bina Gradle sync error dega ("File google-services.json is missing") - ye normal hai.

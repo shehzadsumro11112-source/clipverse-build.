@@ -30,7 +30,9 @@ internal fun parseVideo(d: DocumentSnapshot, onlyShort: Boolean): ShortVideo? {
             },
             savedBy = (d.get("savedBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
             type = type,
-            duration = (d.get("duration") as? Number)?.toInt() ?: 0
+            duration = (d.get("duration") as? Number)?.toInt() ?: 0,
+            soundUrl = (sound?.get("url") as? String).orEmpty(),
+            soundId = (sound?.get("id") as? String).orEmpty()
         )
     } catch (e: Exception) {
         null // one broken document must never break a list

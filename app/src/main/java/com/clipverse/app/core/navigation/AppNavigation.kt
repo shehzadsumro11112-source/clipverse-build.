@@ -82,7 +82,14 @@ fun AppNavigation() {
                 composable(Routes.SHORTS) {
                     ShortsScreen(
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
+                        onOpenUpload = {
+                            nav.navigate(Routes.UPLOAD) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
                     )
                 }
                 composable(Routes.UPLOAD) {

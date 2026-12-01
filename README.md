@@ -167,3 +167,14 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 - Bottom bar ab website jaisi: **Home, My World (Shorts), +, Verse Book, My Verse (Profile)**. Search icon bar se hata diya (website me bhi bar me nahi hai).
 - **Verse Book** = website ka community page, wahi Firestore collection `community_posts` (website ke posts app me, app ke posts website me). Posts ki list (naye pehle), post likhna + photo (website ki tarah 900 px tak chhoti ki jati hai), Like, Comment (likhna + padhna), Share, apni post Delete (do tap), naam/photo par tap = us ki profile. Login ke baghair sirf padh sakte ho.
 - Test: Verse Book kholo > post likho > Post. Website par bhi wahi post dikhni chahiye. Like/Comment karo. Photo wali post try karo.
+
+## 1I fix 1 - Shorts "..." menu + bottom bar label
+- Every Short has a three-dots button (under Share): Share, Save / Remove from saved, Report (6 reasons, writes reports/{uid_videoId}), Block creator (users_private/{uid}.blocked), and Delete video (only on your own videos, hidden in this menu, asks to confirm).
+- Delete removes videos/{id}; Home and Shorts reload. Duet and Add to playlist are not built yet.
+- Bottom bar: "Verse Book" is now one straight line.
+
+## 1J - Duet, Use this sound, Save sound
+- Short menu (three dots) and a tap on the music line: **Use this sound** (opens Create; the sound is added to your new video as music, original video sound off, like the website), **Save sound** / Remove saved sound (stored in users_private/{uid}.savedSounds), **Duet**.
+- Editor > Music > **Saved sounds**: tap a saved sound to use it on the video you are editing.
+- **Duet**: original video (left) + your video (right), 720x1280, both sounds mixed, as long as the shorter video (max 60 s). Caption is pre-filled "Duet with @name #duet #ClipVerse". Uses the Media3 video compositor (DuetExporter.kt) - the only part not verified on a device.
+- Videos that use a sound also write the website's `sound: {url, by, id}` field.

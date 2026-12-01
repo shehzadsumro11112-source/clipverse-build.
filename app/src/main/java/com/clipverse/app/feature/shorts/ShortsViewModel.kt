@@ -10,6 +10,8 @@ import com.clipverse.app.data.model.CvComment
 import com.clipverse.app.data.model.CvUser
 import com.clipverse.app.data.model.ShortVideo
 import kotlinx.coroutines.CancellationException
+import com.clipverse.app.data.model.SoundRef
+import com.clipverse.app.feature.sounds.SoundHub
 import kotlinx.coroutines.launch
 
 /** Holds the feed list, likes and follows. The screen only reads these values and calls the functions. */
@@ -26,7 +28,14 @@ class ShortsViewModel : ViewModel() {
 
     /** What the pager shows for the selected tab. */
     val items: List<ShortVideo>
-        get() = if (tab == "following") feed.filter { it.uid in following } else feed
+        get() {
+            val visible = feed.filter { it.uid !in blocked && it.id !in hidden }
+            return if (tab == "following") visible.filter { it.uid in following } else visible
+        }
+
+    /** creators I blocked, and videos I reported (hidden for me) */
+    private var blocked by mutableStateOf<Set<String>>(emptySet())
+    private var hidden by mutableStateOf<Set<String>>(emptySet())
     var loading by mutableStateOf(true)
         private set
     var error by mutableStateOf<String?>(null)
@@ -58,6 +67,8 @@ class ShortsViewModel : ViewModel() {
         viewModelScope.launch {
             auth.user.collect { u ->
                 following = if (u == null) emptySet() else repo.loadFollowing(u.uid)
+                blocked = if (u == null) emptySet() else repo.loadBlocked(u.uid)
+                if (u != null) SoundHub.ensureLoaded(u.uid)
                 myName = if (u == null) "" else repo.loadProfileName(u.uid)
             }
         }
@@ -172,6 +183,79 @@ class ShortsViewModel : ViewModel() {
             repo.setFollow(u.uid, v.uid, want).onFailure {
                 following = if (want) following - v.uid else following + v.uid
                 message = "Could not update follow. Try again."
+            }
+        }
+    }
+
+    // ---------- More menu: save, report, block, delete ----------
+
+    fun isMine(v: ShortVideo): Boolean = v.uid.isNotBlank() && v.uid == user?.uid
+
+    fun isSaved(v: ShortVideo): Boolean {
+        val u = user ?: return false
+        return u.uid in v.savedBy
+    }
+
+    fun toggleSave(v: ShortVideo) {
+        val u = user ?: return
+        val want = u.uid !in v.savedBy
+        feed = feed.map { if (it.id == v.id) it.copy(savedBy = if (want) it.savedBy + u.uid else it.savedBy - u.uid) else it }
+        message = if (want) "Saved" else "Removed from saved"
+        viewModelScope.launch {
+            repo.setSave(v.id, u.uid, want).onFailure {
+                feed = feed.map { if (it.id == v.id) it.copy(savedBy = if (want) it.savedBy - u.uid else it.savedBy + u.uid) else it }
+                message = "Could not update saved videos. Try again."
+            }
+        }
+    }
+
+    fun report(v: ShortVideo, reason: String) {
+        val u = user ?: return
+        hidden = hidden + v.id
+        message = "Thanks. We will review this video."
+        viewModelScope.launch { repo.reportVideo(v.id, v.uid, u.uid, reason) }
+    }
+
+    fun block(v: ShortVideo) {
+        val u = user ?: return
+        if (!canFollow(v)) return
+        blocked = blocked + v.uid
+        message = "@" + v.user + " blocked. You can undo it on the ClipVerse website: Menu > Blocked users."
+        viewModelScope.launch {
+            repo.setBlocked(u.uid, v.uid, true).onFailure {
+                blocked = blocked - v.uid
+                message = "Could not block this creator. Try again."
+            }
+        }
+    }
+
+    fun isSoundSaved(v: ShortVideo): Boolean = SoundHub.isSaved(SoundRef.of(v))
+
+    fun toggleSaveSound(v: ShortVideo) {
+        val u = user ?: return
+        viewModelScope.launch {
+            try {
+                val now = SoundHub.toggleSaved(u.uid, SoundRef.of(v))
+                message = if (now) "Sound saved. Find it in the editor: Music > Saved sounds." else "Sound removed from saved sounds"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "Could not update your saved sounds."
+            }
+        }
+    }
+
+    fun delete(v: ShortVideo) {
+        if (!isMine(v)) return
+        val before = feed
+        feed = feed.filter { it.id != v.id }
+        viewModelScope.launch {
+            repo.deleteVideo(v.id).onSuccess {
+                message = "Video deleted"
+                com.clipverse.app.feature.upload.UploadManager.bump()
+            }.onFailure {
+                feed = before
+                message = "Could not delete this video. Try again."
             }
         }
     }

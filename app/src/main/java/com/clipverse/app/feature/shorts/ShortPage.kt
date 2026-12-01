@@ -83,6 +83,8 @@ fun ShortPage(
     onFollow: () -> Unit,
     onComments: () -> Unit,
     onShare: () -> Unit,
+    onMore: () -> Unit = {},
+    onSound: () -> Unit = {},
     onUserClick: () -> Unit = {}
 ) {
     val bottomInset = BottomBarHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -204,6 +206,11 @@ fun ShortPage(
                     modifier = Modifier.size(30.dp)
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            // three dots: Save, Report, Block, Delete (my own video)
+            ActionButton(count = null, onClick = onMore) {
+                Text("⋮", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            }
         }
 
         // ---- bottom left: username, title, music ----
@@ -238,7 +245,8 @@ fun ShortPage(
                 color = Color.White.copy(alpha = 0.9f),
                 fontSize = 13.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable(onClick = onSound)
             )
         }
 
