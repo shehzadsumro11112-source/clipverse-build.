@@ -11,12 +11,20 @@ INFO="${2:-$HOME/signing-key-info.txt}"
 [ -f "$KS" ]   || { echo "Keystore file nahi mili: $KS (pehle SFTP se upload karo)"; exit 1; }
 [ -f "$INFO" ] || { echo "Info file nahi mili: $INFO (pehle SFTP se upload karo)"; exit 1; }
 
-# 1) GitHub CLI
+# 1) GitHub CLI (downloaded straight from GitHub, no sudo / no dnf needed)
 if ! command -v gh >/dev/null 2>&1; then
-  echo "GitHub CLI (gh) install ho raha hai..."
-  sudo dnf install -y 'dnf-command(config-manager)' >/dev/null
-  sudo dnf config-manager --add-repo https://cli.github.com/packages/rpm/gh-cli.repo
-  sudo dnf install -y gh
+  echo "GitHub CLI (gh) download ho raha hai (1-2 minute)..."
+  case "$(uname -m)" in
+    x86_64) A=amd64 ;;
+    aarch64|arm64) A=arm64 ;;
+    *) echo "Ye CPU support nahi: $(uname -m)"; exit 1 ;;
+  esac
+  V="$(curl -fsSLI --max-time 60 -o /dev/null -w '%{url_effective}' https://github.com/cli/cli/releases/latest | sed -E 's#.*/tag/v##')"
+  [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "gh ka version nahi mila (mila: $V). Internet check karo."; exit 1; }
+  D="$HOME/.local/gh"; mkdir -p "$D"
+  curl -fsSL --max-time 300 "https://github.com/cli/cli/releases/download/v${V}/gh_${V}_linux_${A}.tar.gz" | tar -xz -C "$D" --strip-components=1
+  export PATH="$D/bin:$PATH"
+  gh --version | head -1
 fi
 if ! gh auth status >/dev/null 2>&1; then
   echo "GitHub login: neeche jo code aur link aaye, phone ke browser me kholo aur code daalo."
