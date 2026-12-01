@@ -10,16 +10,16 @@ plugins {
 
 android {
     namespace = "com.clipverse.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         // Package name must stay com.clipverse.app: it replaces the live Play Store app.
         applicationId = "com.clipverse.app"
         minSdk = 24
-        targetSdk = 35
-        // Play Console already has versionCode 12, so this build is 13. Every new upload needs a HIGHER number.
-        versionCode = 13
-        versionName = "1.1"
+        targetSdk = 36
+        // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
+        versionCode = 14
+        versionName = "1.2"
     }
 
     // Release signing: put your keystore details in keystore.properties (see keystore.properties.example).

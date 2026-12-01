@@ -187,3 +187,6 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 - The app now starts on Shorts (TikTok style). Home is one tap away in the bottom bar.
 - Home: header (logo, Search, bell with unread dot, menu), stories row (creators + "Add story"), "Trending Clips" tiles with See All / Back, then the feed of Long videos with avatar, name, time, Follow, Long/Short tag, three dots (Save, Report, Block), 16:9 thumbnail with play button, like / comment / share / save, caption and the "likes - views - comments" line.
 - Not in the app: LIVE button (no live in the app), working Search screen (still "coming soon").
+
+## 1K-v4 - Play Store: target API 36
+- Google Play now requires targetSdk 36: compileSdk/targetSdk = 36, versionCode 14, versionName 1.2 (13 was already used by a draft upload).
