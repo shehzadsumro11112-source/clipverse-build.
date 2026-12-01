@@ -60,11 +60,15 @@ fun AppNavigation() {
         // On Shorts the video goes under the bar; everywhere else the content sits above the bar.
         val contentModifier = if (onShorts) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(inner)
         Box(modifier = contentModifier) {
-            NavHost(navController = nav, startDestination = Routes.HOME) {
+            NavHost(navController = nav, startDestination = Routes.SHORTS) {
                 composable(Routes.HOME) {
                     HomeScreen(
                         onOpenVideo = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
+                        onOpenUpload = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
+                        onOpenSearch = { nav.navigate(Routes.SEARCH) { launchSingleTop = true } },
+                        onOpenProfile = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
                     )
                 }
                 composable(

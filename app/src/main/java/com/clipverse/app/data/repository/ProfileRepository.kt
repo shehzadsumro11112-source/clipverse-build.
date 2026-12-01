@@ -16,5 +16,9 @@ interface ProfileRepository {
      * Saves name/bio and, when not null, photo / cover (data URLs like the website).
      * Creates the user document when it does not exist yet.
      */
+    suspend fun setPrivate(uid: String, value: Boolean): Result<Unit>
+    suspend fun loadNotifications(uid: String): List<com.clipverse.app.data.model.CvNotification>
+    suspend fun markNotificationRead(id: String)
+
     suspend fun saveProfile(uid: String, name: String, bio: String, photo: String?, cover: String?): Result<Unit>
 }

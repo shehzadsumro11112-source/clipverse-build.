@@ -76,4 +76,41 @@ class FirestoreProfileRepository(
     } catch (e: Exception) {
         Result.failure(e)
     }
+
+    override suspend fun setPrivate(uid: String, value: Boolean): Result<Unit> = try {
+        db.collection("users").document(uid).set(mapOf("private" to value), SetOptions.merge()).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    override suspend fun loadNotifications(uid: String): List<com.clipverse.app.data.model.CvNotification> = try {
+        db.collection("notifications").whereEqualTo("to", uid).limit(60).get().await().documents.map { d ->
+            com.clipverse.app.data.model.CvNotification(
+                id = d.id,
+                from = d.getString("from").orEmpty(),
+                name = d.getString("fromName").orEmpty().ifBlank { "Someone" },
+                type = d.getString("type").orEmpty(),
+                videoId = d.getString("vid").orEmpty(),
+                text = d.getString("text").orEmpty(),
+                read = d.getBoolean("read") == true,
+                ts = try { d.getTimestamp("createdAt")?.toDate()?.time ?: 0L } catch (e: Exception) { 0L }
+            )
+        }.sortedByDescending { it.ts }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    override suspend fun markNotificationRead(id: String) {
+        try {
+            db.collection("notifications").document(id).update("read", true).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+        }
+    }
 }

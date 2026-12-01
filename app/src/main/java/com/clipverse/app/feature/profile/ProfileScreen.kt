@@ -148,6 +148,10 @@ private fun ProfileBody(
     val photo = u?.photo?.ifBlank { null } ?: if (isMe) me?.photoUrl else null
 
     var editing by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    var showBell by remember { mutableStateOf(false) }
+    var showBlocked by remember { mutableStateOf(false) }
+    var showDash by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<ShortVideo?>(null) }
 
     val tabs = if (isMe) listOf("▶ Videos", "⚡ Shorts", "♥ Liked", "🔖 Saved") else listOf("▶ Videos", "⚡ Shorts")
@@ -197,6 +201,14 @@ private fun ProfileBody(
                             Brush.verticalGradient(listOf(Color(0x33000000), Color.Transparent, Color(0x99000000)))
                         )
                     )
+                    if (isMe) {
+                        ProfileTopButtons(
+                            unread = vm.unread,
+                            onBell = { showBell = true },
+                            onMore = { showMore = true },
+                            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(10.dp)
+                        )
+                    }
                     if (onBack != null) {
                         IconButton(
                             onClick = onBack,
@@ -374,6 +386,21 @@ private fun ProfileBody(
     }
     }
     }
+
+    if (showMore && isMe) {
+        ProfileMoreDialog(
+            isPrivate = u?.isPrivate == true,
+            onDashboard = { showDash = true },
+            onTogglePrivate = { vm.togglePrivate() },
+            onBlocked = { showBlocked = true },
+            onInvite = { inviteFriends(ctx) },
+            onLogout = { ServiceLocator.auth.signOut() },
+            onClose = { showMore = false }
+        )
+    }
+    if (showBell && isMe) NotificationsDialog(vm = vm, onOpenVideo = onOpenWatch, onClose = { showBell = false })
+    if (showBlocked && isMe) BlockedDialog(vm = vm, onClose = { showBlocked = false })
+    if (showDash && isMe) DashboardDialog(vm = vm, onClose = { showDash = false })
 
     viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onLogin = onLogin) }
 

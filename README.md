@@ -178,3 +178,12 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 - Editor > Music > **Saved sounds**: tap a saved sound to use it on the video you are editing.
 - **Duet**: original video (left) + your video (right), 720x1280, both sounds mixed, as long as the shorter video (max 60 s). Caption is pre-filled "Duet with @name #duet #ClipVerse". Uses the Media3 video compositor (DuetExporter.kt) - the only part not verified on a device.
 - Videos that use a sound also write the website's `sound: {url, by, id}` field.
+
+## 1J fix 1 - Profile pictures, bell and menu
+- Profile photo and banner (data URLs, as the website saves them) now show in the whole app: DataUrlMapper + ImageLoaderFactory in ClipVerseApp.
+- My profile: bell (notifications from the website's `notifications` collection, mark as read, tap opens the video) and a three-dots menu: Creator Dashboard, Profile Public/Private, Blocked users (with Unblock), Invite Friends, Log out.
+
+## 1K - App opens on Shorts + Home like the website (V87)
+- The app now starts on Shorts (TikTok style). Home is one tap away in the bottom bar.
+- Home: header (logo, Search, bell with unread dot, menu), stories row (creators + "Add story"), "Trending Clips" tiles with See All / Back, then the feed of Long videos with avatar, name, time, Follow, Long/Short tag, three dots (Save, Report, Block), 16:9 thumbnail with play button, like / comment / share / save, caption and the "likes - views - comments" line.
+- Not in the app: LIVE button (no live in the app), working Search screen (still "coming soon").
