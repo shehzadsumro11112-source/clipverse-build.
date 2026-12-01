@@ -1,0 +1,21 @@
+name: Release compile check (unsigned, temporary)
+on:
+  push:
+    branches: [release-check]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.11.1 }
+      - name: Build release (unsigned, no keystore.properties)
+        run: |
+          set -o pipefail
+          gradle bundleRelease assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: List outputs
+        if: always()
+        run: find app/build/outputs -type f \( -name "*.aab" -o -name "*.apk" \) -exec ls -l {} \;
