@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "135900373061-iaatbpojdudpeh42mqjv9gms11it6tj0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.clipverse.app",
+            "certificate_hash": "3b4b14e84fc990348aa6b39b1b4cf0056587cf72"
+          }
+        },
+        {
           "client_id": "135900373061-n1ijh66pso72cablvk80uvq2dj8en2ov.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

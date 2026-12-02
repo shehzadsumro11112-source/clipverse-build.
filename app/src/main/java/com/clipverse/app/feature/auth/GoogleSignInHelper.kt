@@ -5,6 +5,9 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.Credential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 
 /**
@@ -19,13 +22,25 @@ object GoogleSignInHelper {
     const val WEB_CLIENT_ID = "135900373061-0fs3fmucppk366eu0cqlqo2lii7r3ivl.apps.googleusercontent.com"
 
     suspend fun getIdToken(activityContext: Context): String {
-        val option = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(false)
-            .setServerClientId(WEB_CLIENT_ID)
-            .build()
-        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-        val result = CredentialManager.create(activityContext).getCredential(activityContext, request)
-        val credential = result.credential
+        val manager = CredentialManager.create(activityContext)
+        // 1) Quick account picker (accounts already on the phone).
+        val credential: Credential = try {
+            val option = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(false)
+                .setServerClientId(WEB_CLIENT_ID)
+                .build()
+            manager.getCredential(
+                activityContext,
+                GetCredentialRequest.Builder().addCredentialOption(option).build()
+            ).credential
+        } catch (e: NoCredentialException) {
+            // 2) Fallback: full "Sign in with Google" sheet (also lets the user add an account).
+            val option = GetSignInWithGoogleOption.Builder(WEB_CLIENT_ID).build()
+            manager.getCredential(
+                activityContext,
+                GetCredentialRequest.Builder().addCredentialOption(option).build()
+            ).credential
+        }
         if (credential is CustomCredential &&
             credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
         ) {

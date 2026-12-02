@@ -18,8 +18,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 14
-        versionName = "1.2"
+        versionCode = 15
+        versionName = "1.2.1"
     }
 
     // Release signing: put your keystore details in keystore.properties (see keystore.properties.example).

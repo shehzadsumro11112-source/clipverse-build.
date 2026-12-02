@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -174,7 +177,8 @@ private fun FeedPager(
     DisposableEffect(Unit) { onDispose { pool.release() } }
 
     val pager = rememberPagerState { items.size }
-    val current = pager.settledPage
+    // TikTok-like: the next video becomes "current" as soon as the swipe passes halfway (not after the animation ends).
+    val current = pager.currentPage
 
     // Pause when the app goes to the background (or another screen), resume when it comes back.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -214,6 +218,12 @@ private fun FeedPager(
         state = pager,
         modifier = Modifier.fillMaxSize(),
         beyondViewportPageCount = 1,
+        // Light swipe is enough (20% of the screen) and the snap animation is fast.
+        flingBehavior = PagerDefaults.flingBehavior(
+            state = pager,
+            snapAnimationSpec = spring(stiffness = Spring.StiffnessMedium),
+            snapPositionalThreshold = 0.2f
+        ),
         key = { items[it].id }
     ) { page ->
         val video = items[page]
