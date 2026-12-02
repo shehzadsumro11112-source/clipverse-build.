@@ -54,6 +54,13 @@ jobs:
           grep -E "^e: |error:|What went wrong|Execution failed|FAILED" build.log | head -80 >> "$GITHUB_STEP_SUMMARY" || true
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Show signing fingerprints (public info, for APKPure/Play)
+        run: |
+          AS=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          for f in app/build/outputs/apk/release/*.apk; do
+            "$AS" verify --verbose --print-certs "$f" | grep -E "Verified using|certificate (SHA-1|SHA-256) digest|Signer #1 certificate DN" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
       - name: Remove the key from the runner
         if: always()
         run: rm -f keystore.properties "$RUNNER_TEMP/release.keystore"
