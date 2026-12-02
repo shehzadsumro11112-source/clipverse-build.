@@ -1,0 +1,97 @@
+package com.clipverse.app.core.util
+
+import android.content.Context
+import android.os.Build
+import android.telephony.TelephonyManager
+import com.clipverse.app.core.di.ServiceLocator
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/**
+ * Admin > Visitors: records that this phone opened the app today (one small document per phone per day in `visits`).
+ * Works for people WITHOUT an account too (uid is empty = guest). Only a random phone id, the country, the phone model,
+ * the app version and the day are saved. Nothing else.
+ */
+object VisitTracker {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .build()
+
+    @Volatile private var country: String? = null
+
+    /** [uid] is the logged-in person, or null/blank for a guest. Safe to call again after login. */
+    suspend fun record(uid: String?) {
+        try {
+            val ctx = ServiceLocator.appContext
+            val device = deviceId(ctx)
+            val day = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+            val cc = country ?: lookupCountry(ctx).also { country = it }
+            val data = hashMapOf<String, Any>(
+                "device" to device,
+                "uid" to uid.orEmpty(),
+                "guest" to uid.isNullOrBlank(),
+                "country" to cc,
+                "model" to Build.MODEL.orEmpty().take(40),
+                "app" to versionName(ctx).take(12),
+                "day" to day,
+                "last" to Timestamp.now()
+            )
+            FirebaseFirestore.getInstance().collection("visits").document(device + "_" + day)
+                .set(data, SetOptions.merge())
+                .await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // a missed visit is not important (for example the database rules are not published yet)
+        }
+    }
+
+    private fun versionName(ctx: Context): String = try {
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
+    } catch (e: Exception) {
+        ""
+    }
+
+    private fun deviceId(ctx: Context): String {
+        val p = ctx.getSharedPreferences("cv_visit", Context.MODE_PRIVATE)
+        var id = p.getString("id", null)
+        if (id.isNullOrBlank()) {
+            id = UUID.randomUUID().toString().replace("-", "")
+            p.edit().putString("id", id).apply()
+        }
+        return id
+    }
+
+    /** Country of the internet connection (our server tells us), else the SIM / network country, else the phone language region. */
+    private suspend fun lookupCountry(ctx: Context): String = withContext(Dispatchers.IO) {
+        try {
+            client.newCall(Request.Builder().url("https://clipverse.click/api/geo").build()).execute().use { r ->
+                val c = JSONObject(r.body?.string().orEmpty()).optString("country").uppercase(Locale.US)
+                if (c.length == 2) return@withContext c
+            }
+        } catch (e: Exception) {
+        }
+        try {
+            val tm = ctx.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+            val c = (tm.networkCountryIso.ifBlank { tm.simCountryIso }).uppercase(Locale.US)
+            if (c.length == 2) return@withContext c
+        } catch (e: Exception) {
+        }
+        Locale.getDefault().country.uppercase(Locale.US).take(2)
+    }
+}

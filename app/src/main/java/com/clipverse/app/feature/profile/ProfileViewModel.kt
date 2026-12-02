@@ -9,7 +9,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.util.ImageUtil
-import com.clipverse.app.data.model.CvNotification
 import com.clipverse.app.data.model.ProfileUser
 import com.clipverse.app.data.model.ShortVideo
 import kotlinx.coroutines.CancellationException
@@ -46,13 +45,6 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
         private set
 
-    var notifs by mutableStateOf<List<CvNotification>>(emptyList())
-        private set
-    var blockedNames by mutableStateOf<List<Pair<String, String>>?>(null)
-        private set
-
-    val unread: Int get() = notifs.count { !it.read }
-
     val isMe: Boolean get() = uid.isNotBlank() && uid == auth.user.value?.uid
 
     fun consumeMessage() {
@@ -86,55 +78,6 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
             }
             loading = false
             loadTabIfNeeded()
-            loadNotifs()
-        }
-    }
-
-    fun loadNotifs() {
-        val me = auth.user.value ?: return
-        if (!isMe) return
-        viewModelScope.launch { notifs = profiles.loadNotifications(me.uid) }
-    }
-
-    fun markRead(id: String) {
-        notifs = notifs.map { if (it.id == id) it.copy(read = true) else it }
-        viewModelScope.launch { profiles.markNotificationRead(id) }
-    }
-
-    fun markAllRead() {
-        val pending = notifs.filter { !it.read }
-        notifs = notifs.map { it.copy(read = true) }
-        viewModelScope.launch { pending.forEach { profiles.markNotificationRead(it.id) } }
-    }
-
-    fun togglePrivate() {
-        val me = auth.user.value ?: return
-        val old = user?.isPrivate == true
-        user = user?.copy(isPrivate = !old)
-        viewModelScope.launch {
-            profiles.setPrivate(me.uid, !old).fold(
-                onSuccess = { message = if (!old) "Profile is now Private" else "Profile is now Public" },
-                onFailure = {
-                    user = user?.copy(isPrivate = old)
-                    message = "Could not change this. Try again."
-                }
-            )
-        }
-    }
-
-    fun loadBlockedList() {
-        val me = auth.user.value ?: return
-        viewModelScope.launch {
-            val ids = videosRepo.loadBlocked(me.uid)
-            blockedNames = ids.map { it to videosRepo.loadProfileName(it).ifBlank { "User" } }
-        }
-    }
-
-    fun unblock(target: String) {
-        val me = auth.user.value ?: return
-        blockedNames = blockedNames?.filter { it.first != target }
-        viewModelScope.launch {
-            videosRepo.setBlocked(me.uid, target, false).onSuccess { message = "Unblocked" }
         }
     }
 

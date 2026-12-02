@@ -1,8 +1,6 @@
 package com.clipverse.app.feature.editor
 
 import android.graphics.ColorMatrix
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.min
@@ -40,10 +38,7 @@ data class EditProject(
     val nextId: Long = 1L,
     val type: String = "",
     val title: String = "",
-    val caption: String = "",
-    val soundId: String = "",
-    val soundUrl: String = "",
-    val soundBy: String = ""
+    val caption: String = ""
 ) {
     val keptMs: Long get() = segments.sumOf { it.length }
     val outDurationMs: Long get() = (keptMs / speed).toLong()
@@ -117,7 +112,6 @@ data class EditProject(
         o.put("voicePath", voicePath ?: "").put("voiceVolume", voiceVolume.toDouble())
         o.put("coverMs", coverMs).put("nextId", nextId)
         o.put("type", type).put("title", title).put("caption", caption)
-        o.put("soundId", soundId).put("soundUrl", soundUrl).put("soundBy", soundBy)
         return o.toString()
     }
 
@@ -163,10 +157,7 @@ data class EditProject(
                 nextId = o.optLong("nextId", 1L),
                 type = o.optString("type"),
                 title = o.optString("title"),
-                caption = o.optString("caption"),
-                soundId = o.optString("soundId"),
-                soundUrl = o.optString("soundUrl"),
-                soundBy = o.optString("soundBy")
+                caption = o.optString("caption")
             )
         } catch (e: Exception) {
             null

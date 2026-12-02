@@ -12,9 +12,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -169,10 +166,7 @@ private fun WatchContent(
     val loggedIn = me != null
 
     // ---------------- player ----------------
-    // the player can come from the mini player (then it keeps playing where it was)
-    val acquired = remember(v.id) { WatchPlayerHolder.acquire(ctx, v) }
-    val exo = acquired.first
-    val reused = acquired.second
+    val exo = remember(v.id) { ExoPlayer.Builder(ctx.applicationContext).build() }
     val candidates = remember(v.id) { VideoUrls.candidates(v.url) }
     var attempt by remember(v.id) { mutableIntStateOf(0) }
     var failed by remember(v.id) { mutableStateOf(false) }
@@ -204,16 +198,12 @@ private fun WatchContent(
             }
         }
         exo.addListener(l)
-        isPlaying = exo.isPlaying
-        buffering = exo.playbackState == Player.STATE_BUFFERING
-        if (!reused) {
-            exo.setMediaItem(MediaItem.fromUri(candidates[0]))
-            exo.prepare()
-        }
+        exo.setMediaItem(MediaItem.fromUri(candidates[0]))
+        exo.prepare()
         exo.playWhenReady = true
         onDispose {
             exo.removeListener(l)
-            WatchPlayerHolder.disposed(exo) // released, unless it became the mini player
+            exo.release()
         }
     }
     LaunchedEffect(exo) {
@@ -270,21 +260,6 @@ private fun WatchContent(
 
     var showComments by remember { mutableStateOf(false) }
 
-    // drag the player down = mini player (the video keeps playing)
-    fun minimize() {
-        WatchPlayerHolder.keep = true
-        WatchPlayerHolder.mini = true
-        onBack()
-    }
-    var seekHint by remember { mutableStateOf<String?>(null) }
-    var seekBack by remember { mutableStateOf(false) }
-    LaunchedEffect(seekHint) {
-        if (seekHint != null) {
-            delay(700)
-            seekHint = null
-        }
-    }
-
     Column(Modifier.fillMaxSize().background(CvColors.Background)) {
         // ---- the player box ----
         val outer = if (fs) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
@@ -292,36 +267,10 @@ private fun WatchContent(
             val inner = if (fs) Modifier.fillMaxSize()
             else Modifier.fillMaxWidth().statusBarsPadding().aspectRatio(16f / 9f)
             Box(
-                inner
-                    .pointerInput(v.id) {
-                        detectTapGestures(
-                            onTap = {
-                                controls = !controls
-                                touch++
-                            },
-                            // double tap: left half = back 10 s, right half = forward 10 s
-                            onDoubleTap = { o ->
-                                val back = o.x < size.width / 2f
-                                val max = if (exo.duration > 0) exo.duration else Long.MAX_VALUE
-                                exo.seekTo((exo.currentPosition + if (back) -10_000L else 10_000L).coerceIn(0L, max))
-                                seekBack = back
-                                seekHint = if (back) "⏪ 10 s" else "10 s ⏩"
-                            }
-                        )
-                    }
-                    .pointerInput(v.id, fs) {
-                        if (!fs) {
-                            var total = 0f
-                            detectVerticalDragGestures(
-                                onDragStart = { total = 0f },
-                                onDragEnd = { if (total > 90.dp.toPx()) minimize() },
-                                onVerticalDrag = { change, dy ->
-                                    total += dy
-                                    change.consume()
-                                }
-                            )
-                        }
-                    }
+                inner.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    controls = !controls
+                    touch++
+                }
             ) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
@@ -335,20 +284,6 @@ private fun WatchContent(
                     update = { pv -> if (pv.player !== exo) pv.player = exo },
                     onRelease = { it.player = null }
                 )
-                seekHint?.let { hint ->
-                    Text(
-                        hint,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .align(if (seekBack) Alignment.CenterStart else Alignment.CenterEnd)
-                            .padding(horizontal = 28.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0x88000000))
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
-                }
                 if (buffering && !failed) {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.Center).size(40.dp),

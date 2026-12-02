@@ -9,7 +9,6 @@ object Routes {
     const val SHORTS = "shorts"
     const val UPLOAD = "upload"
     const val SEARCH = "search"
-    const val COMMUNITY = "community" // Verse Book
     const val PROFILE = "profile"
 
     // Reachable from other screens (not in the bottom bar).

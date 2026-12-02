@@ -45,11 +45,6 @@ object UploadManager {
     private val _published = MutableStateFlow(0)
     val published: StateFlow<Int> = _published
 
-    /** Tells Shorts / Home to reload (for example after a video was deleted). */
-    fun bump() {
-        _published.value = _published.value + 1
-    }
-
     val busy: Boolean get() = _state.value is UploadState.Working
 
     fun reset() {
@@ -123,10 +118,7 @@ object UploadManager {
                     uid = me.uid,
                     type = p.type,
                     durationSec = seconds,
-                    thumbAtSec = thumbSec,
-                    soundUrl = if (p.musicPath != null) p.soundUrl else "",
-                    soundBy = if (p.musicPath != null) p.soundBy else "",
-                    soundId = if (p.musicPath != null) p.soundId else ""
+                    thumbAtSec = thumbSec
                 ).getOrElse { throw UploadException("The video was uploaded but could not be saved. Please try again.") }
 
                 // 4) wait until Bunny has converted it (about a minute for a Short)

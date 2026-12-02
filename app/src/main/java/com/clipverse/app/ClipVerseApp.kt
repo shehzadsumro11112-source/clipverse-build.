@@ -1,21 +1,12 @@
 package com.clipverse.app
 
 import android.app.Application
-import coil.ImageLoader
-import coil.ImageLoaderFactory
 import com.clipverse.app.core.di.ServiceLocator
-import com.clipverse.app.core.util.DataUrlMapper
 
 /** Creates the shared objects (repositories) once when the app process starts. */
-class ClipVerseApp : Application(), ImageLoaderFactory {
+class ClipVerseApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ServiceLocator.init(this)
     }
-
-    /** Pictures saved by the website (data URLs) must show in the app too. */
-    override fun newImageLoader(): ImageLoader =
-        ImageLoader.Builder(this)
-            .components { add(DataUrlMapper()) }
-            .build()
 }

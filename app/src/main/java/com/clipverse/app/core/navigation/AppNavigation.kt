@@ -18,15 +18,12 @@ import androidx.navigation.compose.rememberNavController
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.ui.ComingSoonScreen
 import com.clipverse.app.feature.auth.AuthScreen
-import com.clipverse.app.feature.community.CommunityScreen
 import com.clipverse.app.feature.editor.EditorUi
 import com.clipverse.app.feature.home.HomeScreen
 import com.clipverse.app.feature.profile.ProfileScreen
 import com.clipverse.app.feature.shorts.ShortsScreen
 import com.clipverse.app.feature.upload.UploadScreen
-import com.clipverse.app.feature.watch.MiniPlayerOverlay
 import com.clipverse.app.feature.watch.WatchScreen
-import androidx.compose.ui.unit.dp
 
 /**
  * The single navigation graph of the app.
@@ -60,15 +57,11 @@ fun AppNavigation() {
         // On Shorts the video goes under the bar; everywhere else the content sits above the bar.
         val contentModifier = if (onShorts) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(inner)
         Box(modifier = contentModifier) {
-            NavHost(navController = nav, startDestination = Routes.SHORTS) {
+            NavHost(navController = nav, startDestination = Routes.HOME) {
                 composable(Routes.HOME) {
                     HomeScreen(
                         onOpenVideo = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
-                        onOpenUpload = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
-                        onOpenSearch = { nav.navigate(Routes.SEARCH) { launchSingleTop = true } },
-                        onOpenProfile = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
                     )
                 }
                 composable(
@@ -86,14 +79,7 @@ fun AppNavigation() {
                 composable(Routes.SHORTS) {
                     ShortsScreen(
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
-                        onOpenUpload = {
-                            nav.navigate(Routes.UPLOAD) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
                     )
                 }
                 composable(Routes.UPLOAD) {
@@ -113,12 +99,6 @@ fun AppNavigation() {
                                 restoreState = true
                             }
                         }
-                    )
-                }
-                composable(Routes.COMMUNITY) {
-                    CommunityScreen(
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
                     )
                 }
                 composable(Routes.SEARCH) {
@@ -151,14 +131,6 @@ fun AppNavigation() {
                     AuthScreen(onDone = { nav.popBackStack() })
                 }
             }
-
-            // long-video mini player (after dragging the player down)
-            MiniPlayerOverlay(
-                onWatchScreen = route == Routes.WATCH,
-                suspended = route == Routes.SHORTS || route == Routes.UPLOAD || route == Routes.AUTH,
-                bottomPadding = if (onShorts) 72.dp else 0.dp,
-                onOpen = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
-            )
         }
     }
 }

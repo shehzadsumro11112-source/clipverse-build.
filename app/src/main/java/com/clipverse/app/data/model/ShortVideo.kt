@@ -23,9 +23,7 @@ data class ShortVideo(
     val createdAt: Long,
     val savedBy: List<String> = emptyList(),
     val type: String = "short",
-    val duration: Int = 0,
-    val soundUrl: String = "",
-    val soundId: String = ""
+    val duration: Int = 0
 ) {
     /** Text shown as the video title: the optional title, else the caption. */
     val headline: String get() = title.ifBlank { caption }

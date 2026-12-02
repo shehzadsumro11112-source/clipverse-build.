@@ -17,9 +17,9 @@ android {
         applicationId = "com.clipverse.app"
         minSdk = 24
         targetSdk = 36
-        // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 15
-        versionName = "1.2.1"
+        // Play Console already has versionCode 12, so this build is 13. Every new upload needs a HIGHER number.
+        versionCode = 16
+        versionName = "1.3"
     }
 
     // Release signing: put your keystore details in keystore.properties (see keystore.properties.example).

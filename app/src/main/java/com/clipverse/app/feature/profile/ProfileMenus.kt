@@ -69,6 +69,8 @@ private fun MenuLine(text: String, danger: Boolean = false, onClick: () -> Unit)
 @Composable
 internal fun ProfileMoreDialog(
     isPrivate: Boolean,
+    isAdmin: Boolean,
+    onAdmin: () -> Unit,
     onDashboard: () -> Unit,
     onTogglePrivate: () -> Unit,
     onBlocked: () -> Unit,
@@ -83,6 +85,7 @@ internal fun ProfileMoreDialog(
         text = {
             Column {
                 MenuLine("📊  Creator Dashboard") { onClose(); onDashboard() }
+                if (isAdmin) MenuLine("🛡️  Admin Panel") { onClose(); onAdmin() }
                 MenuLine(if (isPrivate) "🔒  Profile: Private (tap to make Public)" else "🌐  Profile: Public (tap to make Private)") { onTogglePrivate() }
                 MenuLine("🚫  Blocked users") { onClose(); onBlocked() }
                 MenuLine("🔗  Invite Friends") { onClose(); onInvite() }
