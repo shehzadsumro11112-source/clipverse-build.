@@ -35,6 +35,9 @@ android {
                 storePassword = keystoreProps.getProperty("storePassword")
                 keyAlias = keystoreProps.getProperty("keyAlias")
                 keyPassword = keystoreProps.getProperty("keyPassword")
+                // APKPure reads the old-style (v1) signature, so keep v1 + v2 both
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }
