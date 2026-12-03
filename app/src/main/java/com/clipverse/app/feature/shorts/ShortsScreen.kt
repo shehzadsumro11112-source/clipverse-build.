@@ -3,6 +3,14 @@ package com.clipverse.app.feature.shorts
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.key
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -34,7 +45,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.data.model.DuetRef
 import com.clipverse.app.data.model.ShortVideo
+import com.clipverse.app.data.model.SoundRef
+import com.clipverse.app.feature.sounds.SoundHub
 import kotlinx.coroutines.delay
 
 /**
@@ -46,6 +60,7 @@ fun ShortsScreen(
     modifier: Modifier = Modifier,
     onLogin: () -> Unit = {},
     onOpenUser: (String) -> Unit = {},
+    onOpenUpload: () -> Unit = {},
     vm: ShortsViewModel = viewModel()
 ) {
     val ctx = LocalContext.current
@@ -61,16 +76,19 @@ fun ShortsScreen(
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         when {
-            items.isNotEmpty() -> FeedPager(
-                items = items,
-                vm = vm,
-                loggedIn = me != null,
-                onOpenUser = onOpenUser,
-                onLogin = {
-                    Toast.makeText(ctx, "Log in to continue", Toast.LENGTH_SHORT).show()
-                    onLogin()
-                }
-            )
+            items.isNotEmpty() -> key(vm.tab) {
+                FeedPager(
+                    items = items,
+                    vm = vm,
+                    loggedIn = me != null,
+                    onOpenUser = onOpenUser,
+                    onOpenUpload = onOpenUpload,
+                    onLogin = {
+                        Toast.makeText(ctx, "Log in to continue", Toast.LENGTH_SHORT).show()
+                        onLogin()
+                    }
+                )
+            }
 
             vm.loading -> CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
@@ -82,7 +100,11 @@ fun ShortsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = vm.error ?: "No Shorts yet.",
+                    text = vm.error ?: when {
+                        vm.tab != "following" -> "No Shorts yet."
+                        me == null -> "Log in and follow creators to see their Shorts here."
+                        else -> "No Shorts from the creators you follow yet."
+                    },
                     color = CvColors.TextSecondary,
                     textAlign = TextAlign.Center
                 )
@@ -90,6 +112,54 @@ fun ShortsScreen(
                 TextButton(onClick = { vm.load() }) { Text("Retry", color = CvColors.Pink) }
             }
         }
+
+        // ---- top tabs: Following | For You (like TikTok) ----
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TopTab("Following", vm.tab == "following") { vm.selectTab("following") }
+            Text("|", color = Color.White.copy(alpha = 0.4f), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 14.dp))
+            TopTab("For You", vm.tab == "foryou") { vm.selectTab("foryou") }
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(text: String, danger: Boolean = false, onClick: () -> Unit) {
+    Text(
+        text = text,
+        color = if (danger) CvColors.Error else CvColors.TextPrimary,
+        fontSize = 16.sp,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp)
+    )
+}
+
+@Composable
+private fun TopTab(text: String, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = text,
+            color = Color.White.copy(alpha = if (selected) 1f else 0.6f),
+            fontSize = 17.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            style = androidx.compose.ui.text.TextStyle(
+                shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), androidx.compose.ui.geometry.Offset(0f, 2f), 6f)
+            )
+        )
+        Spacer(Modifier.height(3.dp))
+        Box(
+            Modifier
+                .width(24.dp)
+                .height(2.dp)
+                .background(if (selected) Color.White else Color.Transparent)
+        )
     }
 }
 
@@ -99,6 +169,7 @@ private fun FeedPager(
     vm: ShortsViewModel,
     loggedIn: Boolean,
     onOpenUser: (String) -> Unit,
+    onOpenUpload: () -> Unit = {},
     onLogin: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -106,7 +177,12 @@ private fun FeedPager(
     DisposableEffect(Unit) { onDispose { pool.release() } }
 
     val pager = rememberPagerState { items.size }
-    val current = pager.settledPage
+    // TikTok-like: the next video becomes "current" as soon as the swipe passes halfway (not after the animation ends).
+    val current = pager.currentPage
+    // History list (My Verse side bar): remember each Short that is opened.
+    LaunchedEffect(current) {
+        items.getOrNull(current)?.let { com.clipverse.app.core.util.LocalLists.addHistory(ctx, ServiceLocator.auth.user.value?.uid, it.id) }
+    }
 
     // Pause when the app goes to the background (or another screen), resume when it comes back.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -122,6 +198,10 @@ private fun FeedPager(
 
     var userPaused by remember { mutableStateOf(false) }
     var commentsFor by remember { mutableStateOf<ShortVideo?>(null) }
+    var menuFor by remember { mutableStateOf<ShortVideo?>(null) }
+    var reportFor by remember { mutableStateOf<ShortVideo?>(null) }
+    var deleteFor by remember { mutableStateOf<ShortVideo?>(null) }
+    var soundFor by remember { mutableStateOf<ShortVideo?>(null) }
 
     LaunchedEffect(current) {
         userPaused = false
@@ -142,6 +222,12 @@ private fun FeedPager(
         state = pager,
         modifier = Modifier.fillMaxSize(),
         beyondViewportPageCount = 1,
+        // Light swipe is enough (20% of the screen) and the snap animation is fast.
+        flingBehavior = PagerDefaults.flingBehavior(
+            state = pager,
+            snapAnimationSpec = spring(stiffness = Spring.StiffnessMedium),
+            snapPositionalThreshold = 0.2f
+        ),
         key = { items[it].id }
     ) { page ->
         val video = items[page]
@@ -165,6 +251,8 @@ private fun FeedPager(
             onFollow = { if (loggedIn) vm.toggleFollow(video) else onLogin() },
             onComments = { commentsFor = video },
             onUserClick = { if (video.uid.isNotBlank()) onOpenUser(video.uid) },
+            onMore = { menuFor = video },
+            onSound = { soundFor = video },
             onShare = {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -175,13 +263,139 @@ private fun FeedPager(
         )
     }
 
+    // ---- three-dots menu ----
+    menuFor?.let { v ->
+        val fresh = items.firstOrNull { it.id == v.id } ?: v
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { menuFor = null },
+            confirmButton = { TextButton(onClick = { menuFor = null }) { Text("Close", color = CvColors.TextSecondary) } },
+            containerColor = CvColors.Surface,
+            text = {
+                Column {
+                    MenuRow("↗  Share") {
+                        menuFor = null
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "https://clipverse.click/s/${fresh.id}")
+                        }
+                        ctx.startActivity(Intent.createChooser(send, "Share"))
+                    }
+                    MenuRow("🎭  Duet") {
+                        menuFor = null
+                        if (loggedIn) {
+                            SoundHub.pending = null
+                            SoundHub.duet = DuetRef(fresh.id, fresh.url, fresh.user)
+                            Toast.makeText(ctx, "Record or choose your video for the Duet", Toast.LENGTH_LONG).show()
+                            onOpenUpload()
+                        } else onLogin()
+                    }
+                    MenuRow("♪  Use this sound") {
+                        menuFor = null
+                        if (loggedIn) {
+                            SoundHub.duet = null
+                            SoundHub.pending = SoundRef.of(fresh)
+                            Toast.makeText(ctx, "Sound selected. Record or choose your video.", Toast.LENGTH_LONG).show()
+                            onOpenUpload()
+                        } else onLogin()
+                    }
+                    MenuRow(if (vm.isSoundSaved(fresh)) "♪  Remove saved sound" else "♪  Save sound") {
+                        menuFor = null
+                        if (loggedIn) vm.toggleSaveSound(fresh) else onLogin()
+                    }
+                    MenuRow(if (vm.isSaved(fresh)) "🔖  Remove from saved" else "🔖  Save") {
+                        menuFor = null
+                        if (loggedIn) vm.toggleSave(fresh) else onLogin()
+                    }
+                    if (!vm.isMine(fresh)) {
+                        MenuRow("🚩  Report") {
+                            menuFor = null
+                            if (loggedIn) reportFor = fresh else onLogin()
+                        }
+                        if (vm.canFollow(fresh)) {
+                            MenuRow("🚫  Block @" + fresh.user) {
+                                menuFor = null
+                                if (loggedIn) vm.block(fresh) else onLogin()
+                            }
+                        }
+                    } else {
+                        MenuRow("🗑  Delete video", danger = true) {
+                            menuFor = null
+                            deleteFor = fresh
+                        }
+                    }
+                }
+            }
+        )
+    }
+    soundFor?.let { v ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { soundFor = null },
+            confirmButton = { TextButton(onClick = { soundFor = null }) { Text("Close", color = CvColors.TextSecondary) } },
+            containerColor = CvColors.Surface,
+            title = { Text("♪ " + v.soundBy.ifBlank { "Original audio · " + v.user }, color = CvColors.TextPrimary, fontSize = 16.sp) },
+            text = {
+                Column {
+                    MenuRow("♪  Use this sound") {
+                        soundFor = null
+                        if (loggedIn) {
+                            SoundHub.duet = null
+                            SoundHub.pending = SoundRef.of(v)
+                            Toast.makeText(ctx, "Sound selected. Record or choose your video.", Toast.LENGTH_LONG).show()
+                            onOpenUpload()
+                        } else onLogin()
+                    }
+                    MenuRow(if (vm.isSoundSaved(v)) "♪  Remove saved sound" else "♪  Save sound") {
+                        soundFor = null
+                        if (loggedIn) vm.toggleSaveSound(v) else onLogin()
+                    }
+                }
+            }
+        )
+    }
+    reportFor?.let { v ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { reportFor = null },
+            confirmButton = { TextButton(onClick = { reportFor = null }) { Text("Cancel", color = CvColors.TextSecondary) } },
+            containerColor = CvColors.Surface,
+            title = { Text("Report this video", color = CvColors.TextPrimary) },
+            text = {
+                Column {
+                    listOf("Spam or scam", "Nudity or sexual content", "Violence or dangerous acts", "Hate or harassment", "Copyright", "Other")
+                        .forEach { reason ->
+                            MenuRow(reason) {
+                                reportFor = null
+                                vm.report(v, reason)
+                            }
+                        }
+                }
+            }
+        )
+    }
+    deleteFor?.let { v ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deleteFor = null },
+            containerColor = CvColors.Surface,
+            title = { Text("Delete this video?", color = CvColors.TextPrimary) },
+            text = { Text("This cannot be undone. The video will also disappear from the website.", color = CvColors.TextSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteFor = null
+                    vm.delete(v)
+                }) { Text("Delete", color = CvColors.Error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text("Cancel", color = CvColors.TextSecondary) } }
+        )
+    }
+
     commentsFor?.let { v ->
         // always show the freshest copy of this video
         val fresh = items.firstOrNull { it.id == v.id } ?: v
         CommentsSheet(
             video = fresh,
             canComment = loggedIn,
-            onSend = { vm.comment(fresh, it) },
+            myUid = vm.user?.uid.orEmpty(),
+            onSend = { text, re -> vm.comment(fresh, text, re) },
+            onLikeComment = { vm.likeComment(fresh, it) },
             onLogin = {
                 commentsFor = null
                 onLogin()

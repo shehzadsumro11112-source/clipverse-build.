@@ -9,15 +9,22 @@ object Routes {
     const val SHORTS = "shorts"
     const val UPLOAD = "upload"
     const val SEARCH = "search"
+    const val COMMUNITY = "community" // Verse Book
     const val PROFILE = "profile"
 
     // Reachable from other screens (not in the bottom bar).
     const val NOTIFICATIONS = "notifications"
     const val SETTINGS = "settings"
+    const val ADMIN = "admin"
     const val AUTH = "auth"
     const val USER = "user/{uid}"
     const val WATCH = "watch/{id}"
+    const val LIST = "list/{kind}"
+    const val EARN = "earnings"
+    const val PRO = "pro"
+    const val LIVE = "live"
 
     fun user(uid: String) = "user/$uid"
     fun watch(id: String) = "watch/$id"
+    fun list(kind: String) = "list/$kind"
 }

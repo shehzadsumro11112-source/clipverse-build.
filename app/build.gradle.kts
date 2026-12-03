@@ -17,9 +17,9 @@ android {
         applicationId = "com.clipverse.app"
         minSdk = 24
         targetSdk = 36
-        // Play Console already has versionCode 12, so this build is 13. Every new upload needs a HIGHER number.
-        versionCode = 16
-        versionName = "1.3"
+        // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
+        versionCode = 19
+        versionName = "4.0"
     }
 
     // Release signing: put your keystore details in keystore.properties (see keystore.properties.example).
@@ -88,18 +88,23 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
+    // the Pro editor uses many icons
+    implementation(libs.androidx.compose.material.icons.extended)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     // Slice 1B: Firebase login + Google sign-in (Credential Manager) + profile photo
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
-    implementation("com.google.firebase:firebase-messaging")   // push (ClipFcmService), version comes from the Firebase BoM
+    // Push notifications
+    implementation(libs.firebase.messaging)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.google.googleid)
     implementation(libs.coil.compose)
+    // Pro editor: video-frame thumbnails on the timeline
+    implementation(libs.coil.video)
 
     // Slice 1C: native video player (Media3 ExoPlayer)
     implementation(libs.androidx.media3.exoplayer)

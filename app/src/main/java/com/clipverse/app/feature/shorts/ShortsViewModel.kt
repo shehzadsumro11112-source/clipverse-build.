@@ -10,6 +10,8 @@ import com.clipverse.app.data.model.CvComment
 import com.clipverse.app.data.model.CvUser
 import com.clipverse.app.data.model.ShortVideo
 import kotlinx.coroutines.CancellationException
+import com.clipverse.app.data.model.SoundRef
+import com.clipverse.app.feature.sounds.SoundHub
 import kotlinx.coroutines.launch
 
 /** Holds the feed list, likes and follows. The screen only reads these values and calls the functions. */
@@ -17,8 +19,23 @@ class ShortsViewModel : ViewModel() {
     private val repo = ServiceLocator.videos
     private val auth = ServiceLocator.auth
 
-    var items by mutableStateOf<List<ShortVideo>>(emptyList())
+    /** Every Short loaded so far (newest first). */
+    private var feed by mutableStateOf<List<ShortVideo>>(emptyList())
+
+    /** "foryou" = everything, "following" = only creators I follow. */
+    var tab by mutableStateOf("foryou")
         private set
+
+    /** What the pager shows for the selected tab. */
+    val items: List<ShortVideo>
+        get() {
+            val visible = feed.filter { it.uid !in blocked && it.id !in hidden }
+            return if (tab == "following") visible.filter { it.uid in following } else visible
+        }
+
+    /** creators I blocked, and videos I reported (hidden for me) */
+    private var blocked by mutableStateOf<Set<String>>(emptySet())
+    private var hidden by mutableStateOf<Set<String>>(emptySet())
     var loading by mutableStateOf(true)
         private set
     var error by mutableStateOf<String?>(null)
@@ -50,9 +67,18 @@ class ShortsViewModel : ViewModel() {
         viewModelScope.launch {
             auth.user.collect { u ->
                 following = if (u == null) emptySet() else repo.loadFollowing(u.uid)
+                blocked = if (u == null) emptySet() else repo.loadBlocked(u.uid)
+                if (u != null) SoundHub.ensureLoaded(u.uid)
                 myName = if (u == null) "" else repo.loadProfileName(u.uid)
             }
         }
+    }
+
+    fun selectTab(t: String) {
+        if (tab == t) return
+        tab = t
+        // creators I follow may be far down the list: keep loading until a few Shorts are found
+        if (t == "following" && items.size < 3) loadMore()
     }
 
     fun consumeMessage() {
@@ -68,7 +94,7 @@ class ShortsViewModel : ViewModel() {
                 endReached = false
                 val acc = LinkedHashMap<String, ShortVideo>()
                 fetchInto(acc, wanted = 5)
-                items = acc.values.toList()
+                feed = acc.values.toList()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -91,9 +117,9 @@ class ShortsViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 val acc = LinkedHashMap<String, ShortVideo>()
-                items.forEach { acc[it.id] = it }
+                feed.forEach { acc[it.id] = it }
                 fetchInto(acc, wanted = acc.size + 5)
-                items = acc.values.toList()
+                feed = acc.values.toList()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -138,7 +164,7 @@ class ShortsViewModel : ViewModel() {
     }
 
     private fun setLikedLocal(id: String, uid: String, liked: Boolean) {
-        items = items.map {
+        feed = feed.map {
             if (it.id != id) it
             else it.copy(likedBy = if (liked) (it.likedBy - uid) + uid else it.likedBy - uid)
         }
@@ -161,21 +187,103 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
+    // ---------- More menu: save, report, block, delete ----------
+
+    fun isMine(v: ShortVideo): Boolean = v.uid.isNotBlank() && v.uid == user?.uid
+
+    fun isSaved(v: ShortVideo): Boolean {
+        val u = user ?: return false
+        return u.uid in v.savedBy
+    }
+
+    fun toggleSave(v: ShortVideo) {
+        val u = user ?: return
+        val want = u.uid !in v.savedBy
+        feed = feed.map { if (it.id == v.id) it.copy(savedBy = if (want) it.savedBy + u.uid else it.savedBy - u.uid) else it }
+        message = if (want) "Saved" else "Removed from saved"
+        viewModelScope.launch {
+            repo.setSave(v.id, u.uid, want).onFailure {
+                feed = feed.map { if (it.id == v.id) it.copy(savedBy = if (want) it.savedBy - u.uid else it.savedBy + u.uid) else it }
+                message = "Could not update saved videos. Try again."
+            }
+        }
+    }
+
+    fun report(v: ShortVideo, reason: String) {
+        val u = user ?: return
+        hidden = hidden + v.id
+        message = "Thanks. We will review this video."
+        viewModelScope.launch { repo.reportVideo(v.id, v.uid, u.uid, reason) }
+    }
+
+    fun block(v: ShortVideo) {
+        val u = user ?: return
+        if (!canFollow(v)) return
+        blocked = blocked + v.uid
+        message = "@" + v.user + " blocked. You can undo it on the ClipVerse website: Menu > Blocked users."
+        viewModelScope.launch {
+            repo.setBlocked(u.uid, v.uid, true).onFailure {
+                blocked = blocked - v.uid
+                message = "Could not block this creator. Try again."
+            }
+        }
+    }
+
+    fun isSoundSaved(v: ShortVideo): Boolean = SoundHub.isSaved(SoundRef.of(v))
+
+    fun toggleSaveSound(v: ShortVideo) {
+        val u = user ?: return
+        viewModelScope.launch {
+            try {
+                val now = SoundHub.toggleSaved(u.uid, SoundRef.of(v))
+                message = if (now) "Sound saved. Find it in the editor: Music > Saved sounds." else "Sound removed from saved sounds"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "Could not update your saved sounds."
+            }
+        }
+    }
+
+    fun delete(v: ShortVideo) {
+        if (!isMine(v)) return
+        val before = feed
+        feed = feed.filter { it.id != v.id }
+        viewModelScope.launch {
+            repo.deleteVideo(v.id).onSuccess {
+                message = "Video deleted"
+                com.clipverse.app.feature.upload.UploadManager.bump()
+            }.onFailure {
+                feed = before
+                message = "Could not delete this video. Try again."
+            }
+        }
+    }
+
     // ---------- Comment ----------
 
-    fun comment(v: ShortVideo, text: String) {
+    fun comment(v: ShortVideo, text: String, replyTo: CvComment? = null) {
         val u = user ?: return
-        val t = text.trim().take(200)
-        if (t.isEmpty()) return
+        if (text.isBlank()) return
         val name = myName.ifBlank { u.name }.ifBlank { "User" }
-        val c = CvComment(uid = u.uid, user = name, text = t, time = System.currentTimeMillis())
-        items = items.map { if (it.id == v.id) it.copy(comments = it.comments + c) else it }
+        val c = CommentOps.build(u.uid, name, text, replyTo)
+        feed = feed.map { if (it.id == v.id) it.copy(comments = it.comments + c) else it }
         viewModelScope.launch {
-            repo.addComment(v.id, c).onFailure {
-                items = items.map { x -> if (x.id == v.id) x.copy(comments = x.comments - c) else x }
+            CommentOps.send(repo, v, c, replyTo).onFailure {
+                feed = feed.map { x -> if (x.id == v.id) x.copy(comments = x.comments - c) else x }
                 message = "Could not send your comment. Try again."
-            }.onSuccess {
-                repo.notify(v.uid, u.uid, name, "comment", "v_" + v.id, t)
+            }
+        }
+    }
+
+    fun likeComment(v: ShortVideo, c: CvComment) {
+        val u = user ?: return
+        val name = myName.ifBlank { u.name }.ifBlank { "User" }
+        val on = u.uid !in c.lk
+        feed = feed.map { if (it.id == v.id) it.copy(comments = CommentOps.withLike(it.comments, c.cid, u.uid, on)) else it }
+        viewModelScope.launch {
+            CommentOps.like(repo, v, c, u.uid, name, on).onFailure {
+                feed = feed.map { x -> if (x.id == v.id) x.copy(comments = CommentOps.withLike(x.comments, c.cid, u.uid, !on)) else x }
             }
         }
     }

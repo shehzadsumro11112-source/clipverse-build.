@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 1H: only asked when the person taps "Record voice-over" in the Editor. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Push notifications (Android 13+ asks the person once after login). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".ClipVerseApp"
@@ -34,6 +36,7 @@
         <!-- NATIVE app: this is the launcher screen. -->
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.ClipVerse.Starting"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="true"
@@ -43,6 +46,24 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Push notifications (Firebase Cloud Messaging) -->
+        <service
+            android:name=".core.push.ClipFcmService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="clipverse_general" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_clipverse" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/cv_pink" />
 
         <!-- WEB part (Home, Upload, Profile, ... until they become native): the old Trusted Web Activity. -->
         <activity

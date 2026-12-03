@@ -13,11 +13,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen() // logo splash, then the normal theme
         super.onCreate(savedInstanceState)
+        com.clipverse.app.core.push.PendingOpen.fromIntent(intent)
         enableEdgeToEdge()
         setContent {
             ClipVerseTheme {
                 AppNavigation()
             }
         }
+    }
+
+    /** A notification was tapped while the app was already open. */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        com.clipverse.app.core.push.PendingOpen.fromIntent(intent)
     }
 }

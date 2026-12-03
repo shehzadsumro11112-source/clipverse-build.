@@ -65,8 +65,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.ui.GradientButton
+import com.clipverse.app.feature.sounds.SoundHub
 import com.clipverse.app.feature.editor.EditProject
-import com.clipverse.app.feature.editor.EditorScreen
+import com.clipverse.app.feature.proeditor.ProEditorScreen
+import com.clipverse.app.core.pro.rememberIsPro
 import com.clipverse.app.feature.editor.EditorUi
 import com.clipverse.app.feature.editor.EditorViewModel
 import com.clipverse.app.feature.editor.LONG_MAX_MS
@@ -104,8 +106,20 @@ fun UploadScreen(
     DisposableEffect(Unit) { onDispose { EditorUi.fullScreen = false } }
 
     if (full) {
-        EditorScreen(vm)
-        return
+        val p = vm.project
+        if (p != null) {
+            val pro = rememberIsPro()
+            ProEditorScreen(
+                sourceFile = File(p.videoPath),
+                startMusic = p.musicPath?.let { File(it) },
+                startMusicName = p.musicName,
+                muteOriginal = p.videoVolume == 0f,
+                isPro = pro,
+                onBack = { vm.discardDraft() },
+                onPost = { vm.useExported(it) }
+            )
+            return
+        }
     }
 
     Column(
@@ -164,11 +178,11 @@ private fun PickView(vm: EditorViewModel) {
     var camUri by remember { mutableStateOf<Uri?>(null) }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
-        if (u != null) vm.pick(u)
+        if (u != null) { if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) }
     }
     val camera = rememberLauncherForActivityResult(CaptureVideoContract()) { ok ->
         val u = camUri
-        if (ok && u != null) vm.pick(u)
+        if (ok && u != null) { if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) }
     }
 
     Column(
@@ -180,6 +194,39 @@ private fun PickView(vm: EditorViewModel) {
         Spacer(Modifier.height(6.dp))
         Text("Record a new video or choose one from your phone, then edit it.", color = CvColors.TextSecondary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(28.dp))
+
+        SoundHub.pending?.let { s ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(CvColors.Surface)
+                    .border(1.dp, CvColors.Pink, RoundedCornerShape(18.dp))
+                    .padding(20.dp)
+            ) {
+                Text("♪ " + s.by.ifBlank { "Original" } + " - original audio", color = CvColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text("Record or choose your video below. This sound will be added to it.", color = CvColors.TextSecondary, fontSize = 13.sp)
+                TextButton(onClick = { SoundHub.pending = null }) { Text("Remove sound", color = CvColors.Pink) }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+        SoundHub.duet?.let { d ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(CvColors.Surface)
+                    .border(1.dp, CvColors.Pink, RoundedCornerShape(18.dp))
+                    .padding(20.dp)
+            ) {
+                Text("🎭 Duet with @" + d.name, color = CvColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text("Record or choose your video below. It will be placed next to the original, with both sounds.", color = CvColors.TextSecondary, fontSize = 13.sp)
+                TextButton(onClick = { SoundHub.duet = null }) { Text("Cancel Duet", color = CvColors.Pink) }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
 
         if (vm.hasDraft) {
             Column(
@@ -228,7 +275,10 @@ private fun PickView(vm: EditorViewModel) {
         )
         if (vm.busy) {
             Spacer(Modifier.height(16.dp))
-            Text("Opening your video...", color = CvColors.TextSecondary)
+            Text(
+                if (vm.duetProgress >= 0) "Making your Duet... ${vm.duetProgress}%" else "Opening your video...",
+                color = CvColors.TextSecondary
+            )
         }
         vm.loadError?.let {
             Spacer(Modifier.height(16.dp))

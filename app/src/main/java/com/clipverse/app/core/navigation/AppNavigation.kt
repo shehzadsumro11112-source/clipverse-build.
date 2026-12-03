@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -15,15 +17,24 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.core.push.AskNotificationPermission
+import com.clipverse.app.core.push.PendingOpen
+import com.clipverse.app.core.push.PushRegistrar
 import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.core.util.VisitTracker
+import com.clipverse.app.feature.admin.AdminScreen
 import com.clipverse.app.core.ui.ComingSoonScreen
 import com.clipverse.app.feature.auth.AuthScreen
+import com.clipverse.app.feature.community.CommunityScreen
 import com.clipverse.app.feature.editor.EditorUi
 import com.clipverse.app.feature.home.HomeScreen
 import com.clipverse.app.feature.profile.ProfileScreen
 import com.clipverse.app.feature.shorts.ShortsScreen
 import com.clipverse.app.feature.upload.UploadScreen
+import com.clipverse.app.feature.watch.MiniPlayerOverlay
 import com.clipverse.app.feature.watch.WatchScreen
+import androidx.compose.ui.unit.dp
 
 /**
  * The single navigation graph of the app.
@@ -37,6 +48,38 @@ fun AppNavigation() {
     val onShorts = route == Routes.SHORTS
     // the full player and the full-screen Editor hide the bottom bar
     val onWatch = route == Routes.WATCH || (route == Routes.UPLOAD && EditorUi.fullScreen)
+
+    // Visitors list (Admin): record this visit, again after login. Push: save this phone's address for the logged-in person.
+    val me by ServiceLocator.auth.user.collectAsState()
+    LaunchedEffect(me?.uid) {
+        VisitTracker.record(me?.uid)
+        me?.uid?.let { PushRegistrar.register(it) }
+        com.clipverse.app.core.pro.ProAccess.watch(me?.uid)
+    }
+    AskNotificationPermission(loggedIn = me != null)
+
+    // Left side bar (My Verse): one handler for the profile and the list pages.
+    val railGo: (String) -> Unit = { key ->
+        val target = when (key) {
+            com.clipverse.app.feature.library.RailKey.EXPLORE -> Routes.HOME
+            com.clipverse.app.feature.library.RailKey.EARN -> Routes.EARN
+            com.clipverse.app.feature.library.RailKey.PRO -> Routes.PRO
+            com.clipverse.app.feature.library.RailKey.LIVE -> Routes.LIVE
+            else -> Routes.list(key)
+        }
+        if (nav.currentBackStackEntry?.destination?.route == Routes.LIST) nav.popBackStack()
+        if (target == Routes.HOME) nav.popBackStack(Routes.HOME, false) else nav.navigate(target) { launchSingleTop = true }
+    }
+
+    // A tapped notification opens that video.
+    val openVideo by PendingOpen.videoId.collectAsState()
+    LaunchedEffect(openVideo) {
+        val id = openVideo
+        if (!id.isNullOrBlank()) {
+            nav.navigate(Routes.watch(id)) { launchSingleTop = true }
+            PendingOpen.videoId.value = null
+        }
+    }
 
     Scaffold(
         containerColor = CvColors.Background,
@@ -57,11 +100,15 @@ fun AppNavigation() {
         // On Shorts the video goes under the bar; everywhere else the content sits above the bar.
         val contentModifier = if (onShorts) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(inner)
         Box(modifier = contentModifier) {
-            NavHost(navController = nav, startDestination = Routes.HOME) {
+            NavHost(navController = nav, startDestination = Routes.SHORTS) {
                 composable(Routes.HOME) {
                     HomeScreen(
                         onOpenVideo = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
+                        onOpenUpload = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
+                        onOpenSearch = { nav.navigate(Routes.SEARCH) { launchSingleTop = true } },
+                        onOpenProfile = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
                     )
                 }
                 composable(
@@ -79,7 +126,14 @@ fun AppNavigation() {
                 composable(Routes.SHORTS) {
                     ShortsScreen(
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
+                        onOpenUpload = {
+                            nav.navigate(Routes.UPLOAD) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
                     )
                 }
                 composable(Routes.UPLOAD) {
@@ -101,14 +155,39 @@ fun AppNavigation() {
                         }
                     )
                 }
+                composable(Routes.COMMUNITY) {
+                    CommunityScreen(
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                    )
+                }
                 composable(Routes.SEARCH) {
                     ComingSoonScreen("Search", "Search is available on the ClipVerse website.")
                 }
                 composable(Routes.PROFILE) {
                     ProfileScreen(
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
-                        onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
+                        onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
+                        onOpenAdmin = { nav.navigate(Routes.ADMIN) { launchSingleTop = true } },
+                        onRail = railGo
                     )
+                }
+                composable(
+                    Routes.LIST,
+                    arguments = listOf(androidx.navigation.navArgument("kind") { type = androidx.navigation.NavType.StringType })
+                ) { entry ->
+                    com.clipverse.app.feature.library.ListScreen(
+                        kind = entry.arguments?.getString("kind").orEmpty(),
+                        onSelect = railGo,
+                        onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
+                    )
+                }
+                composable(Routes.EARN) { com.clipverse.app.feature.library.EarningsScreen(onBack = { nav.popBackStack() }) }
+                composable(Routes.PRO) { com.clipverse.app.feature.pro.PaywallScreen(onClose = { nav.popBackStack() }) }
+                composable(Routes.LIVE) { com.clipverse.app.feature.library.LiveScreen(onBack = { nav.popBackStack() }) }
+                composable(Routes.ADMIN) {
+                    AdminScreen(onBack = { nav.popBackStack() })
                 }
                 composable(Routes.NOTIFICATIONS) {
                     ComingSoonScreen("Notifications", "Your notifications are available on the ClipVerse website.")
@@ -131,6 +210,14 @@ fun AppNavigation() {
                     AuthScreen(onDone = { nav.popBackStack() })
                 }
             }
+
+            // long-video mini player (after dragging the player down)
+            MiniPlayerOverlay(
+                onWatchScreen = route == Routes.WATCH,
+                suspended = route == Routes.SHORTS || route == Routes.UPLOAD || route == Routes.AUTH,
+                bottomPadding = if (onShorts) 72.dp else 0.dp,
+                onOpen = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
+            )
         }
     }
 }

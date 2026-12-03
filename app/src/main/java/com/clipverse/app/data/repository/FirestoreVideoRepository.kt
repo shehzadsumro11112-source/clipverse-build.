@@ -41,6 +41,17 @@ class FirestoreVideoRepository(
         return ShortsPage(items = items, cursor = snap.documents.lastOrNull(), endReached = snap.size() < pageSize)
     }
 
+    override suspend fun loadTrending(limit: Int): List<ShortVideo> = try {
+        db.collection("videos").orderBy("views", Query.Direction.DESCENDING).limit(limit.toLong())
+            .get().await().documents
+            .mapNotNull { parseVideo(it, onlyShort = false) }
+            .filter { it.type == "long" }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
+    }
+
     override suspend fun getVideo(id: String): ShortVideo? = try {
         val d = db.collection("videos").document(id).get().await()
         if (d.exists()) parseVideo(d, onlyShort = false) else null
@@ -99,18 +110,35 @@ class FirestoreVideoRepository(
     }
 
     override suspend fun addComment(videoId: String, comment: CvComment): Result<Unit> = safe {
+        val item = hashMapOf<String, Any>(
+            "uid" to comment.uid,
+            "user" to comment.user,
+            "text" to comment.text,
+            "time" to comment.time
+        )
+        if (comment.re.isNotBlank()) item["re"] = comment.re
         db.collection("videos").document(videoId)
-            .update(
-                "comments",
-                FieldValue.arrayUnion(
-                    hashMapOf<String, Any>(
-                        "uid" to comment.uid,
-                        "user" to comment.user,
-                        "text" to comment.text,
-                        "time" to comment.time
-                    )
-                )
-            ).await()
+            .update("comments", FieldValue.arrayUnion(item)).await()
+    }
+
+    override suspend fun toggleCommentLike(videoId: String, cid: String, uid: String, like: Boolean): Result<Unit> = safe {
+        val ref = db.collection("videos").document(videoId)
+        db.runTransaction { tx ->
+            val snap = tx.get(ref)
+            val list = (snap.get("comments") as? List<*>) ?: emptyList<Any>()
+            val out = list.map { item ->
+                val m = item as? Map<*, *> ?: return@map item
+                val id = (m["uid"] as? String ?: "") + "_" + ((m["time"] as? Number)?.toLong() ?: 0L)
+                if (id != cid) return@map item
+                val lk = ((m["lk"] as? List<*>)?.filterIsInstance<String>() ?: emptyList()).toMutableList()
+                if (like) { if (uid !in lk) lk.add(uid) } else lk.remove(uid)
+                val copy = HashMap<Any?, Any?>(m)
+                copy["lk"] = lk
+                copy
+            }
+            tx.update(ref, "comments", out)
+            null
+        }.await()
     }
 
     /** Same notification document the website writes (the creator sees it in the web bell). */
@@ -127,16 +155,75 @@ class FirestoreVideoRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "read" to false
             )
+            val notifId: String
             if (type == "follow") {
-                db.collection("notifications").document("follow_${from}_$to").set(data).await()
+                notifId = "follow_${from}_$to"
+                db.collection("notifications").document(notifId).set(data).await()
             } else {
-                db.collection("notifications").add(data).await()
+                notifId = db.collection("notifications").add(data).await().id
             }
+            // Push to the receiver's phone (the server sends it; a failure is ignored).
+            com.clipverse.app.core.push.PushApi.send(notifId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // a missed notification is not important
         }
+    }
+
+    override suspend fun deleteVideo(videoId: String): Result<Unit> = safe {
+        db.collection("videos").document(videoId).delete().await()
+    }
+
+    override suspend fun reportVideo(videoId: String, owner: String, by: String, reason: String): Result<Unit> = safe {
+        db.collection("reports").document(by + "_" + videoId).set(
+            hashMapOf<String, Any>(
+                "vid" to videoId,
+                "owner" to owner,
+                "by" to by,
+                "reason" to reason,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    override suspend fun loadBlocked(myUid: String): Set<String> = try {
+        val doc = db.collection("users_private").document(myUid).get().await()
+        (doc.get("blocked") as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptySet()
+    }
+
+    override suspend fun setBlocked(myUid: String, target: String, block: Boolean): Result<Unit> = safe {
+        db.collection("users_private").document(myUid)
+            .set(
+                mapOf("blocked" to if (block) FieldValue.arrayUnion(target) else FieldValue.arrayRemove(target)),
+                SetOptions.merge()
+            ).await()
+    }
+
+    override suspend fun loadSavedSounds(myUid: String): List<com.clipverse.app.data.model.SoundRef> = try {
+        val doc = db.collection("users_private").document(myUid).get().await()
+        (doc.get("savedSounds") as? List<*>)?.mapNotNull { m ->
+            val map = m as? Map<*, *> ?: return@mapNotNull null
+            val url = map["url"] as? String ?: return@mapNotNull null
+            com.clipverse.app.data.model.SoundRef(map["id"] as? String ?: "", url, map["by"] as? String ?: "")
+        } ?: emptyList()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    override suspend fun setSavedSound(myUid: String, sound: com.clipverse.app.data.model.SoundRef, save: Boolean): Result<Unit> = safe {
+        val entry = hashMapOf("id" to sound.id, "url" to sound.url, "by" to sound.by)
+        db.collection("users_private").document(myUid)
+            .set(
+                mapOf("savedSounds" to if (save) FieldValue.arrayUnion(entry) else FieldValue.arrayRemove(entry)),
+                SetOptions.merge()
+            ).await()
     }
 
     private suspend fun isReady(url: String): Boolean = withContext(Dispatchers.IO) {
@@ -169,7 +256,11 @@ class FirestoreVideoRepository(
         uid: String,
         type: String,
         durationSec: Int,
-        thumbAtSec: Int
+        thumbAtSec: Int,
+        soundUrl: String,
+        soundBy: String,
+        soundId: String,
+        pro: Boolean
     ): Result<String> = try {
         val data = hashMapOf<String, Any>(
             "url" to url,
@@ -184,7 +275,9 @@ class FirestoreVideoRepository(
             "createdAt" to FieldValue.serverTimestamp()
         )
         if (title.isNotBlank()) data["title"] = title
+        if (pro) data["pro"] = true
         if (thumbAtSec > 0) data["thumbAt"] = thumbAtSec
+        if (soundUrl.isNotBlank()) data["sound"] = hashMapOf("url" to soundUrl, "by" to soundBy, "id" to soundId)
         val ref = db.collection("videos").add(data).await()
         Result.success(ref.id)
     } catch (e: CancellationException) {

@@ -1,0 +1,237 @@
+@file:OptIn(UnstableApi::class)
+
+package com.clipverse.app.feature.proeditor
+
+import android.net.Uri
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.media3.common.Effect
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Brightness
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.Presentation
+import androidx.media3.effect.RgbAdjustment
+import androidx.media3.effect.ScaleAndRotateTransformation
+import java.util.Locale
+
+/** One video clip on the timeline. start/end are positions inside the SOURCE file. */
+data class Clip(
+    val id: Long,
+    val uri: Uri,
+    val sourceDurationMs: Long,
+    val startMs: Long,
+    val endMs: Long,
+    val width: Int,
+    val height: Int,
+    val speed: Float = 1f,
+    val volume: Float = 1f // 0 = muted
+) {
+    /** Length of this clip on the timeline (speed changes it). */
+    val timelineMs: Long get() = ((endMs - startMs) / speed).toLong()
+}
+
+data class AudioItem(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val volume: Float = 1f)
+
+enum class TextKind { TEXT, CAPTION, STICKER }
+
+/** Text, caption or emoji sticker shown between startMs..endMs (timeline time). */
+data class TextItem(
+    val id: Long,
+    val text: String,
+    val kind: TextKind,
+    val startMs: Long,
+    val endMs: Long,
+    val styleIndex: Int = 0,
+    val fontIndex: Int = 0,
+    val colorArgb: Int? = null,   // null = use the style's colour
+    val sizeFrac: Float,          // font size as a fraction of the video's short side
+    val y: Float                  // vertical centre, 0 = top, 1 = bottom
+)
+
+data class PhotoOverlay(val uri: Uri)
+
+data class EditorState(
+    val clips: List<Clip> = emptyList(),
+    val audio: AudioItem? = null,
+    val texts: List<TextItem> = emptyList(),
+    val photo: PhotoOverlay? = null,
+    val selectedClipId: Long? = null,
+    val selectedTextId: Long? = null,
+    val filterIndex: Int = 0,
+    val filterIntensity: Float = 1f,
+    val mirror: Boolean = false,
+    val rotation: Int = 0,          // clockwise degrees: 0 / 90 / 180 / 270
+    val crop: String = "orig",      // orig, 1:1, 9:16, 16:9, 4:5
+    val voice: AudioItem? = null    // voice-over recording
+) {
+    val totalMs: Long get() = clips.sumOf { it.timelineMs }
+}
+
+enum class CaptionLang(val label: String) { URDU("Urdu"), ROMAN_URDU("Roman Urdu"), ENGLISH("English") }
+
+// ---------------------------------------------------------------- text styles
+
+data class TextStyleSpec(
+    val name: String,
+    val color: Color,
+    val bg: Color? = null,
+    val bold: Boolean = false,
+    val italic: Boolean = false
+)
+
+/** 10 Text Styles */
+val textStyles = listOf(
+    TextStyleSpec("Classic", Color.White),
+    TextStyleSpec("Bold", Color.White, bold = true),
+    TextStyleSpec("Box", Color.Black, bg = Color.White),
+    TextStyleSpec("Dark Box", Color.White, bg = Color(0xCC000000)),
+    TextStyleSpec("Gold", Color(0xFFFFC83D), bold = true),
+    TextStyleSpec("Neon", Color(0xFFFF4DDB), bold = true),
+    TextStyleSpec("Purple Box", Color.White, bg = Color(0xFF7C3AED), bold = true),
+    TextStyleSpec("Italic", Color.White, italic = true),
+    TextStyleSpec("Red", Color(0xFFFF4D4D), bold = true),
+    TextStyleSpec("Cyan", Color(0xFF4DE1FF), bold = true, italic = true)
+)
+
+/** 10 Caption Styles */
+val captionStyles = listOf(
+    TextStyleSpec("Plain", Color.White),
+    TextStyleSpec("Yellow", Color(0xFFFFE23D), bold = true),
+    TextStyleSpec("Black Bar", Color.White, bg = Color(0xCC000000), bold = true),
+    TextStyleSpec("White Bar", Color.Black, bg = Color(0xE6FFFFFF), bold = true),
+    TextStyleSpec("Purple", Color.White, bg = Color(0xFF7C3AED), bold = true),
+    TextStyleSpec("Green", Color(0xFF5CFF8A), bold = true),
+    TextStyleSpec("Pink", Color(0xFFFF6BD6), bold = true),
+    TextStyleSpec("Italic", Color.White, italic = true),
+    TextStyleSpec("Orange Bar", Color.Black, bg = Color(0xFFFFA63D), bold = true),
+    TextStyleSpec("Blue", Color(0xFF6BB8FF), bold = true)
+)
+
+fun styleFor(item: TextItem): TextStyleSpec {
+    val list = if (item.kind == TextKind.CAPTION) captionStyles else textStyles
+    return list[item.styleIndex.coerceIn(0, list.lastIndex)]
+}
+
+data class FontSpec(val name: String, val compose: FontFamily, val android: String)
+
+val fontSpecs = listOf(
+    FontSpec("Sans", FontFamily.SansSerif, "sans-serif"),
+    FontSpec("Serif", FontFamily.Serif, "serif"),
+    FontSpec("Mono", FontFamily.Monospace, "monospace"),
+    FontSpec("Cursive", FontFamily.Cursive, "cursive")
+)
+
+val textColors = listOf(
+    Color.White, Color.Black, Color(0xFFFFE23D), Color(0xFFFF4D4D),
+    Color(0xFFFF6BD6), Color(0xFF4DE1FF), Color(0xFF5CFF8A), Color(0xFF7C3AED)
+)
+
+val stickerEmojis = listOf("😀", "😍", "🔥", "❤️", "⭐", "🎉", "👍", "😎", "💯", "🇵🇰")
+
+// ---------------------------------------------------------------- filters
+
+private fun rgb(r: Float, g: Float, b: Float): Effect =
+    RgbAdjustment.Builder().setRedScale(r).setGreenScale(g).setBlueScale(b).build()
+
+private fun sat(v: Float): Effect = HslAdjustment.Builder().adjustSaturation(v).build()
+
+/** A filter = a function from intensity (0..1) to Media3 effects. Same effects drive preview AND export. */
+class FilterDef(val name: String, val swatch: Color, val build: (Float) -> List<Effect>)
+
+/** 10 Filters */
+val filterDefs = listOf(
+    FilterDef("Original", Color(0xFF9CA3AF)) { emptyList() },
+    FilterDef("Vintage", Color(0xFFB08968)) { i -> listOf(rgb(1f + .12f * i, 1f, 1f - .25f * i), Contrast(-.1f * i), sat(-20f * i)) },
+    FilterDef("Cinematic", Color(0xFF1F4E5F)) { i -> listOf(rgb(1f - .06f * i, 1f, 1f + .08f * i), Contrast(.25f * i)) },
+    FilterDef("Bright", Color(0xFFFFE9A8)) { i -> listOf(Brightness(.2f * i), sat(15f * i)) },
+    FilterDef("Dark Mood", Color(0xFF2B2B3A)) { i -> listOf(Brightness(-.2f * i), Contrast(.25f * i), sat(-15f * i)) },
+    FilterDef("Desi Vibes", Color(0xFFE8892B)) { i -> listOf(rgb(1f + .1f * i, 1f + .03f * i, 1f - .1f * i), sat(45f * i), Contrast(.1f * i)) },
+    FilterDef("Black & White", Color(0xFF6B7280)) { i -> listOf(sat(-100f * i)) },
+    FilterDef("Warm", Color(0xFFFF9F68)) { i -> listOf(rgb(1f + .2f * i, 1f, 1f - .2f * i)) },
+    FilterDef("Cool", Color(0xFF68B7FF)) { i -> listOf(rgb(1f - .2f * i, 1f, 1f + .2f * i)) },
+    // No real face-smoothing in Media3: this is a soft, bright, low-contrast look.
+    FilterDef("Beauty", Color(0xFFFFC2D1)) { i -> listOf(Brightness(.08f * i), Contrast(-.12f * i), sat(10f * i)) }
+)
+
+/** Project-wide video effects (filter + mirror). Used by the preview player and by the exporter. */
+fun projectVideoEffects(state: EditorState): List<Effect> = buildList {
+    if (state.mirror) add(ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build())
+    // ScaleAndRotateTransformation turns counter-clockwise, so a clockwise turn is a negative angle
+    if (state.rotation % 360 != 0) add(ScaleAndRotateTransformation.Builder().setRotationDegrees(-state.rotation.toFloat()).build())
+    cropAspect(state.crop)?.let { add(Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)) }
+    addAll(filterDefs[state.filterIndex.coerceIn(0, filterDefs.lastIndex)].build(state.filterIntensity))
+}
+
+fun formatTime(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return String.format(Locale.US, "%02d:%02d", s / 60, s % 60)
+}
+
+// ---------------------------------------------------------------- auto captions hook
+
+data class CaptionLine(val text: String, val startMs: Long, val endMs: Long)
+
+/**
+ * Plug a speech-to-text engine in here (Whisper, Google Cloud STT, Azure...).
+ * Urdu / Roman Urdu / English all need a real STT service: Android has no built-in
+ * "transcribe this video file" API.
+ */
+interface AutoCaptionProvider {
+    suspend fun transcribe(videoUri: Uri, lang: CaptionLang): List<CaptionLine>
+}
+
+object NotConfiguredCaptionProvider : AutoCaptionProvider {
+    override suspend fun transcribe(videoUri: Uri, lang: CaptionLang): List<CaptionLine> =
+        throw UnsupportedOperationException("No speech-to-text engine connected")
+}
+
+val cropOptions = listOf("orig" to "Original", "9:16" to "9:16", "1:1" to "1:1", "4:5" to "4:5", "16:9" to "16:9")
+
+fun cropAspect(crop: String): Float? = when (crop) {
+    "1:1" -> 1f
+    "9:16" -> 9f / 16f
+    "16:9" -> 16f / 9f
+    "4:5" -> 4f / 5f
+    else -> null
+}
+
+/** Shape of the finished video (used so the preview matches the export). */
+fun outputAspect(state: EditorState): Float {
+    cropAspect(state.crop)?.let { return it }
+    val first = state.clips.firstOrNull() ?: return 16f / 9f
+    val a = first.width.toFloat() / first.height
+    return if (state.rotation % 180 != 0) 1f / a else a
+}
+
+// ---------------------------------------------------------------- templates (a ready-made look: filter + title + sticker)
+
+data class EditorTemplate(
+    val name: String,
+    val emoji: String,
+    val filterIndex: Int,
+    val intensity: Float,
+    val title: String,
+    val titleStyle: Int,
+    val sticker: String,
+    val crop: String = "orig"
+)
+
+/** 15 Trending Templates */
+val editorTemplates = listOf(
+    EditorTemplate("Viral Pop", "🔥", 5, 0.9f, "VIRAL", 4, "🔥"),
+    EditorTemplate("Desi Vibes", "🇵🇰", 5, 1f, "Desi Vibes", 1, "🇵🇰"),
+    EditorTemplate("Cinematic", "🎬", 2, 1f, "Cinematic", 7, "⭐"),
+    EditorTemplate("Neon Night", "🌃", 4, 0.8f, "NIGHT MODE", 5, "✨"),
+    EditorTemplate("Retro", "📼", 1, 1f, "Retro", 2, "📼"),
+    EditorTemplate("Golden Hour", "🌅", 7, 0.9f, "Golden Hour", 4, "☀️"),
+    EditorTemplate("Black & White", "🖤", 6, 1f, "Classic", 3, "🖤"),
+    EditorTemplate("Fresh Vlog", "📹", 3, 0.7f, "My Vlog", 1, "📹"),
+    EditorTemplate("Cool Blue", "🧊", 8, 0.9f, "Cool", 9, "🧊"),
+    EditorTemplate("Glam", "💄", 9, 1f, "Glow Up", 5, "💖"),
+    EditorTemplate("Party", "🎉", 5, 0.7f, "PARTY TIME", 6, "🎉"),
+    EditorTemplate("Funny", "😂", 3, 0.6f, "LOL", 4, "😂"),
+    EditorTemplate("Travel", "✈️", 2, 0.7f, "Travel Diary", 1, "✈️"),
+    EditorTemplate("Love", "❤️", 7, 0.7f, "Love", 8, "❤️"),
+    EditorTemplate("Hype", "💯", 4, 0.6f, "HYPE", 6, "💯")
+)

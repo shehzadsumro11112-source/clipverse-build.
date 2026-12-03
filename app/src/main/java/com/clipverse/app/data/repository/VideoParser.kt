@@ -30,7 +30,10 @@ internal fun parseVideo(d: DocumentSnapshot, onlyShort: Boolean): ShortVideo? {
             },
             savedBy = (d.get("savedBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
             type = type,
-            duration = (d.get("duration") as? Number)?.toInt() ?: 0
+            duration = (d.get("duration") as? Number)?.toInt() ?: 0,
+            soundUrl = (sound?.get("url") as? String).orEmpty(),
+            soundId = (sound?.get("id") as? String).orEmpty(),
+            pro = d.getBoolean("pro") == true
         )
     } catch (e: Exception) {
         null // one broken document must never break a list
@@ -44,6 +47,8 @@ private fun parseComments(raw: Any?): List<CvComment> =
             uid = m["uid"] as? String ?: "",
             user = m["user"] as? String ?: "",
             text = m["text"] as? String ?: "",
-            time = (m["time"] as? Number)?.toLong() ?: 0L
+            time = (m["time"] as? Number)?.toLong() ?: 0L,
+            re = m["re"] as? String ?: "",
+            lk = (m["lk"] as? List<*>)?.filterIsInstance<String>() ?: emptyList()
         )
     } ?: emptyList()

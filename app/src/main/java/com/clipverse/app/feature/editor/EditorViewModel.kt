@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.clipverse.app.data.model.SoundRef
+import com.clipverse.app.feature.sounds.SoundHub
 import com.clipverse.app.feature.upload.UploadRequest
 import com.clipverse.app.feature.upload.VideoPrep
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var hasDraft by mutableStateOf(false)
         private set
+    var soundBusy by mutableStateOf(false)
+        private set
+    var soundError by mutableStateOf<String?>(null)
+    /** 0..100 while a Duet is being made, -1 otherwise */
+    var duetProgress by mutableIntStateOf(-1)
+        private set
 
     /** Playhead as a position of the SOURCE video (ms). The screen writes it, the timeline reads it. */
     var playheadMs by mutableLongStateOf(0L)
@@ -51,10 +59,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         refreshDraft()
     }
 
+    /** The new Pro editor does not keep drafts, so there is never an old draft to continue. */
     fun refreshDraft() {
-        viewModelScope.launch {
-            hasDraft = withContext(Dispatchers.IO) { EditorFiles.hasDraft(getApplication()) }
-        }
+        hasDraft = false
     }
 
     // ---------------------------------------------------------------- start / finish
@@ -88,11 +95,104 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     tool = Tool.TRIM
                     stage = Stage.EDIT
                     saveNow()
+                    // "Use this sound" was chosen on a Short: put that sound on this new video
+                    SoundHub.pending?.let {
+                        SoundHub.pending = null
+                        useSound(it)
+                    }
                 }
             } catch (e: Exception) {
                 loadError = "This video could not be opened. Please choose another one."
             }
             busy = false
+        }
+    }
+
+    /** Duet: the original (downloaded) and the person's own video side by side, then on to the editor. */
+    fun startDuet(uri: Uri) {
+        val d = SoundHub.duet ?: return
+        if (busy) return
+        loadError = null
+        busy = true
+        duetProgress = 0
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            withContext(Dispatchers.IO) { EditorFiles.clear(ctx) }
+            val orig = EditorFiles.newFile(ctx, "orig", "mp4")
+            val mineFile = File(EditorFiles.dir(ctx), "mine_${System.currentTimeMillis()}.mp4")
+            try {
+                SoundHub.download(d.url, orig)
+                val mine = EditorFiles.copyIn(ctx, uri, mineFile.name)
+                val oInfo = withContext(Dispatchers.IO) { VideoPrep.readInfo(ctx, Uri.fromFile(orig)) }
+                val mInfo = withContext(Dispatchers.IO) { VideoPrep.readInfo(ctx, Uri.fromFile(mine)) }
+                if (oInfo == null || mInfo == null) throw com.clipverse.app.core.util.UploadException("One of the videos could not be opened.")
+                val out = EditorFiles.newFile(ctx, "video", "mp4")
+                DuetExporter.export(ctx, orig, oInfo, mine, mInfo, SHORT_MAX_MS, out) { duetProgress = it }
+                val info = withContext(Dispatchers.IO) { VideoPrep.readInfo(ctx, Uri.fromFile(out)) }
+                    ?: throw com.clipverse.app.core.util.UploadException("The Duet could not be opened.")
+                project = EditProject(
+                    videoPath = out.absolutePath,
+                    durationMs = info.durationMs,
+                    srcWidth = info.width,
+                    srcHeight = info.height,
+                    segments = listOf(Segment(0L, minOf(info.durationMs, LONG_MAX_MS))),
+                    coverMs = minOf(1_000L, info.durationMs / 2),
+                    type = "short",
+                    caption = "🎭 Duet with @" + d.name + " #duet #ClipVerse"
+                )
+                SoundHub.duet = null
+                selectedSegment = 0
+                selectedItem = null
+                playheadMs = 0L
+                tool = Tool.TRIM
+                stage = Stage.EDIT
+                saveNow()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.clipverse.app.core.util.UploadException) {
+                loadError = e.message
+            } catch (e: Exception) {
+                loadError = "The Duet could not be made. Please try another video."
+            } finally {
+                try { orig.delete() } catch (e: Exception) { }
+                try { mineFile.delete() } catch (e: Exception) { }
+                duetProgress = -1
+                busy = false
+            }
+        }
+    }
+
+    /** "Use this sound": downloads the sound and makes it the music of the project (the original video sound is turned off, like the website). */
+    fun useSound(s: SoundRef) {
+        if (project == null || soundBusy) return
+        soundBusy = true
+        soundError = null
+        viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>()
+                val f = EditorFiles.newFile(ctx, "music", "mp4")
+                SoundHub.download(s.url, f)
+                val old = project?.musicPath
+                change {
+                    it.copy(
+                        musicPath = f.absolutePath,
+                        musicName = (s.by.ifBlank { "Original" }) + " - original audio",
+                        videoVolume = 0f,
+                        musicVolume = 1f,
+                        soundId = s.id,
+                        soundUrl = s.url,
+                        soundBy = s.by
+                    )
+                }
+                if (old != null && old != f.absolutePath) File(old).delete()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.clipverse.app.core.util.UploadException) {
+                soundError = e.message
+            } catch (e: Exception) {
+                soundError = "The sound could not be added."
+            }
+            soundBusy = false
         }
     }
 
@@ -133,6 +233,37 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         project = null
         hasDraft = false
         stage = Stage.PICK
+    }
+
+    /** The new Pro editor exported a finished video: it becomes a plain project and we go to the details step. */
+    fun useExported(file: File) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val info = withContext(Dispatchers.IO) { VideoPrep.readInfo(ctx, Uri.fromFile(file)) }
+            if (info == null) {
+                loadError = "The exported video could not be opened."
+                return@launch
+            }
+            val old = project
+            val p = EditProject(
+                videoPath = file.absolutePath,
+                durationMs = info.durationMs,
+                srcWidth = info.width,
+                srcHeight = info.height,
+                segments = listOf(Segment(0L, info.durationMs)),
+                coverMs = minOf(1_000L, info.durationMs / 2),
+                type = if (info.portrait) "short" else "long",
+                caption = old?.caption.orEmpty(),
+                soundId = old?.soundId.orEmpty(),
+                soundUrl = old?.soundUrl.orEmpty(),
+                soundBy = old?.soundBy.orEmpty()
+            )
+            project = p
+            selectedSegment = 0
+            selectedItem = null
+            withContext(Dispatchers.IO) { EditorFiles.prune(ctx, p) }
+            stage = Stage.DETAILS
+        }
     }
 
     fun goDetails() {
@@ -288,7 +419,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 val ext = name.substringAfterLast('.', "").lowercase().takeIf { it.length in 2..4 && it.all { c -> c.isLetterOrDigit() } } ?: "audio"
                 val f = EditorFiles.copyIn(ctx, uri, "music_${System.currentTimeMillis()}.$ext")
                 val old = project?.musicPath
-                change { it.copy(musicPath = f.absolutePath, musicName = name) }
+                change { it.copy(musicPath = f.absolutePath, musicName = name, soundId = "", soundUrl = "", soundBy = "") }
                 if (old != null && old != f.absolutePath) File(old).delete()
             } catch (e: Exception) {
                 loadError = "The song could not be added."
@@ -298,7 +429,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearMusic() {
         val old = project?.musicPath
-        change { it.copy(musicPath = null, musicName = "") }
+        change { it.copy(musicPath = null, musicName = "", soundId = "", soundUrl = "", soundBy = "") }
         if (old != null) File(old).delete()
     }
 

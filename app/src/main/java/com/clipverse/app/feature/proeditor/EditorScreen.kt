@@ -1,0 +1,489 @@
+package com.clipverse.app.feature.proeditor
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.rememberUpdatedState
+import com.clipverse.app.feature.editor.EditorFiles
+import com.clipverse.app.feature.editor.VoiceRecorder
+import java.io.File
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+private val Accent = Color(0xFF7C5CFF)
+
+/**
+ * The ClipVerse Pro editor. Layout (top -> bottom): back + Export | preview | timeline | audio track | text track | 7-tab toolbar.
+ *
+ * @param sourceFile the video chosen on the Create screen
+ * @param isPro Pro (free trial or paid)? Pro = no watermark, 1080p/4K and the Pro tools
+ * @param onPost called with the exported file when the person chooses "Post to My World"
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun ProEditorScreen(
+    sourceFile: File,
+    startMusic: File?,
+    startMusicName: String,
+    muteOriginal: Boolean,
+    isPro: Boolean,
+    onBack: () -> Unit,
+    onPost: (File) -> Unit,
+    vm: EditorViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by vm.state.collectAsState()
+    val library by vm.library.collectAsState()
+    val proNow by rememberUpdatedState(isPro)
+
+    val controller = remember { PreviewController(context) }
+    DisposableEffect(Unit) { onDispose { controller.release() } }
+    val recorder = remember { VoiceRecorder(context) }
+    DisposableEffect(Unit) { onDispose { recorder.stopQuiet() } }
+
+    var tab by remember { mutableStateOf<ToolTab?>(null) }
+    var dialog by remember { mutableStateOf<EditorDialog?>(null) }
+    var musicSheet by remember { mutableStateOf(false) }
+    var cropSheet by remember { mutableStateOf(false) }
+    var templatesSheet by remember { mutableStateOf(false) }
+    var voiceDialog by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
+    var showPaywall by remember { mutableStateOf(false) }
+    var exportedFile by remember { mutableStateOf<File?>(null) }
+    var exportProgress by remember { mutableIntStateOf(0) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
+
+    BackHandler { onBack() }
+
+    // ---- load the chosen video once (coming back from another screen keeps the edits), keep the player in sync
+    LaunchedEffect(sourceFile.absolutePath) {
+        if (vm.loadedFor != sourceFile.absolutePath) {
+            vm.loadedFor = sourceFile.absolutePath
+            vm.reset()
+            vm.musicFor = null
+            vm.addVideos(listOf(Uri.fromFile(sourceFile)))
+        }
+        vm.refreshLibrary()
+    }
+    // "Use this sound": the sound may finish downloading a moment after the editor opened
+    LaunchedEffect(startMusic?.absolutePath) {
+        if (startMusic != null && vm.musicFor != startMusic.absolutePath) {
+            vm.musicFor = startMusic.absolutePath
+            vm.setStartMusic(startMusic, startMusicName, muteOriginal)
+        }
+    }
+    LaunchedEffect(Unit) { vm.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+    LaunchedEffect(state.clips) { controller.setClips(state.clips) }
+    LaunchedEffect(state.audio) { controller.setAudio(state.audio) }
+    LaunchedEffect(state.voice) { controller.setVoice(state.voice) }
+    LaunchedEffect(state.filterIndex, state.filterIntensity, state.mirror, state.rotation, state.crop) {
+        controller.setEffects(projectVideoEffects(state))
+    }
+    LaunchedEffect(Unit) { while (true) { controller.refreshPosition(); delay(33) } }
+
+    // ---- pickers (Photo Picker API: no storage permission needed)
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importAudio) }
+    val extractPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::extractAudio) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::setPhotoOverlay) }
+    fun pickVideoForExtract() = extractPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+
+    /** true = this tool is Pro and the person is not Pro: show the lock message and the Go Pro page. */
+    fun locked(): Boolean {
+        if (proNow) return false
+        vm.toast("Go Pro required")
+        showPaywall = true
+        return true
+    }
+
+    fun withTarget(block: (Clip) -> Unit) {
+        val c = vm.targetClip(controller.positionMs)
+        if (c == null) vm.toast("Select a clip first") else block(c)
+    }
+
+    fun beginRecording() {
+        if (recorder.start()) {
+            recording = true
+            controller.seekToGlobal(0)
+            if (!controller.isPlaying) controller.togglePlay()
+        } else vm.toast("The microphone could not be started.")
+    }
+
+    fun endRecording() {
+        val f = recorder.stop()
+        recording = false
+        controller.pause()
+        if (f != null) { vm.setVoice(f); vm.toast("Voice-over added") } else vm.toast("The recording was too short.")
+    }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) beginRecording() else vm.toast("Microphone permission is needed for a voice-over.")
+    }
+
+    fun startExport(q: ExportQuality) {
+        if (q.isPro && locked()) { dialog = null; return }
+        controller.pause()
+        exportProgress = 0
+        dialog = EditorDialog.Exporting
+        exportJob = scope.launch {
+            try {
+                val out = EditorFiles.newFile(context, "video", "mp4")
+                vm.exporter.exportToFile(vm.state.value, q, watermark = !proNow, out = out) { exportProgress = it }
+                exportedFile = out
+            } catch (e: CancellationException) {
+                vm.toast("Export cancelled"); throw e
+            } catch (e: Exception) {
+                vm.toast("Export failed. Please try again.")
+            } finally {
+                dialog = null
+            }
+        }
+    }
+
+    val actions = remember {
+        object : EditorActions {
+            override fun split() = vm.split(controller.positionMs)
+            override fun trim() = withTarget { dialog = EditorDialog.Trim(it.id) }
+            override fun speed() = withTarget { dialog = EditorDialog.Speed(it.id) }
+            override fun volume() = withTarget { dialog = EditorDialog.Volume(it.id) }
+            override fun toggleMute() = withTarget { vm.toggleMute(it.id) }
+            override fun delete() = withTarget { vm.deleteClip(it.id) }
+            override fun duplicate() = withTarget { vm.duplicateClip(it.id) }
+            override fun reverse() = vm.toast("Reverse is coming soon")
+            override fun rotate() = vm.rotate()
+            override fun crop() { tab = null; cropSheet = true }
+
+            override fun musicLibrary() { tab = null; musicSheet = true }
+            override fun extractAudio() { if (!locked()) pickVideoForExtract() }
+            override fun voiceover() { tab = null; voiceDialog = true }
+            override fun soundEffects() = vm.toast("Sound effects are coming soon")
+
+            override fun addText(kind: TextKind) { dialog = EditorDialog.Text(null, kind) }
+            override fun setStyle(i: Int) = vm.setStyle(i)
+            override fun setFont(i: Int) = vm.setFont(i)
+            override fun setColor(argb: Int?) = vm.setColor(argb)
+            override fun autoCaptions(lang: CaptionLang) { if (!locked()) vm.autoCaptions(lang) }
+
+            override fun openFilters() { tab = ToolTab.FILTERS }
+            override fun toggleMirror() = vm.toggleMirror()
+            override fun transitions() = vm.toast("Transitions are coming soon")
+            override fun templates() { if (!locked()) { tab = null; templatesSheet = true } }
+            override fun autoReframe() { if (!locked()) { vm.autoReframe(); vm.toast("Reframed to 9:16") } }
+            override fun backgroundRemove() { if (!locked()) vm.toast("Background Remove is coming soon") }
+            override fun addSticker(emoji: String) { vm.addText(emoji, TextKind.STICKER, controller.positionMs) }
+            override fun photoOverlay() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            override fun videoOverlay() = vm.toast("Video overlay is coming soon")
+
+            override fun setFilter(i: Int) = vm.setFilter(i)
+            override fun setFilterIntensity(v: Float) = vm.setFilterIntensity(v)
+        }
+    }
+
+    // ================================================================ UI
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF0B0B12), Color(0xFF14141E))))
+            .statusBarsPadding()
+    ) {
+        TopBar(
+            onBack = onBack,
+            onExport = { if (state.clips.isEmpty()) vm.toast("Add a video first") else dialog = EditorDialog.ExportOptions }
+        )
+
+        PreviewCard(
+            controller = controller, state = state,
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 150.dp)
+        )
+        Spacer(Modifier.height(12.dp))
+
+        TimelineView(
+            clips = state.clips, selectedClipId = state.selectedClipId,
+            positionMs = controller.positionMs, totalMs = state.totalMs,
+            onScrubStart = controller::pause,
+            onScrub = controller::seekToGlobal,
+            onSelectClip = vm::selectClip,
+            onClipAction = { action, clip ->
+                vm.selectClip(clip.id)
+                when (action) {
+                    ClipAction.SPLIT -> vm.split(controller.positionMs)
+                    ClipAction.TRIM -> dialog = EditorDialog.Trim(clip.id)
+                    ClipAction.DELETE -> vm.deleteClip(clip.id)
+                    ClipAction.DUPLICATE -> vm.duplicateClip(clip.id)
+                    ClipAction.SPEED -> dialog = EditorDialog.Speed(clip.id)
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(164.dp)
+        )
+        Spacer(Modifier.height(12.dp))
+
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            AudioTrackRow(state.audio, onOpenLibrary = { musicSheet = true }, onRemove = vm::removeAudio)
+            Spacer(Modifier.height(10.dp))
+            TextTrackRow(
+                texts = state.texts, selectedId = state.selectedTextId,
+                onAdd = { dialog = EditorDialog.Text(null, TextKind.TEXT) },
+                onEdit = { vm.selectText(it.id); dialog = EditorDialog.Text(it.id, it.kind) }
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+
+        EditorBottomToolbar(selected = tab ?: ToolTab.EDIT, onSelect = { tab = if (tab == it) null else it })
+    }
+
+    // ================================================================ sheets + dialogs
+    tab?.let { t -> ToolSheet(t, state, isPro, actions, onDismiss = { tab = null }) }
+
+    if (musicSheet) {
+        MusicLibrarySheet(
+            tracks = library,
+            onDismiss = { musicSheet = false },
+            onPickFromDevice = { musicPicker.launch(arrayOf("audio/*")) },
+            onExtractFromVideo = { if (!locked()) pickVideoForExtract() },
+            onUse = { vm.useTrack(it); musicSheet = false }
+        )
+    }
+    if (cropSheet) CropSheet(state.crop, onPick = { vm.setCrop(it); cropSheet = false }, onDismiss = { cropSheet = false })
+    if (templatesSheet) {
+        TemplatesSheet(
+            onPick = { vm.applyTemplate(it, controller.positionMs); templatesSheet = false },
+            onDismiss = { templatesSheet = false }
+        )
+    }
+    if (voiceDialog) {
+        VoiceDialog(
+            recording = recording, hasVoice = state.voice != null,
+            onStart = {
+                if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) beginRecording() else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+            },
+            onStop = { endRecording(); voiceDialog = false },
+            onRemove = { vm.removeVoice() },
+            onDismiss = { voiceDialog = false }
+        )
+    }
+    if (showPaywall) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showPaywall = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) { com.clipverse.app.feature.pro.PaywallScreen(onClose = { showPaywall = false }) }
+    }
+    exportedFile?.let { f ->
+        PostToMyWorldDialog(
+            onPost = { exportedFile = null; onPost(f) },
+            onSaveOnly = {
+                exportedFile = null
+                scope.launch {
+                    val ok = try { vm.exporter.saveToGallery(f) != null } catch (e: Exception) { false }
+                    vm.toast(if (ok) "Saved to your gallery (Movies/ClipVerse)" else "The video could not be saved.")
+                }
+            }
+        )
+    }
+
+    when (val d = dialog) {
+        is EditorDialog.Trim -> state.clips.firstOrNull { it.id == d.clipId }?.let { c ->
+            TrimDialog(c, onApply = { s, e -> vm.setTrim(c.id, s, e); dialog = null }, onDismiss = { dialog = null })
+        }
+        is EditorDialog.Speed -> state.clips.firstOrNull { it.id == d.clipId }?.let { c ->
+            SpeedDialog(c, onApply = { vm.setSpeed(c.id, it); dialog = null }, onDismiss = { dialog = null })
+        }
+        is EditorDialog.Volume -> state.clips.firstOrNull { it.id == d.clipId }?.let { c ->
+            VolumeDialog(c, onApply = { vm.setVolume(c.id, it); dialog = null }, onDismiss = { dialog = null })
+        }
+        is EditorDialog.Text -> {
+            val existing = d.itemId?.let { id -> state.texts.firstOrNull { it.id == id } }
+            TextInputDialog(
+                initial = existing?.text ?: "", isNew = existing == null,
+                onConfirm = { txt ->
+                    if (existing == null) vm.addText(txt, d.kind, controller.positionMs) else vm.updateText(existing.id, txt)
+                    dialog = null
+                },
+                onDelete = existing?.let { e -> { vm.removeText(e.id); dialog = null } },
+                onDismiss = { dialog = null }
+            )
+        }
+        EditorDialog.ExportOptions -> ExportOptionsSheet(isPro, onPick = ::startExport, onDismiss = { dialog = null })
+        EditorDialog.Exporting -> ExportProgressDialog(exportProgress, onCancel = { exportJob?.cancel() })
+        null -> {}
+    }
+}
+
+// ==================================================================== top bar
+
+@Composable
+private fun TopBar(onBack: () -> Unit, onExport: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White,
+            modifier = Modifier.size(30.dp).clickable(onClick = onBack)
+        )
+        Spacer(Modifier.width(12.dp))
+        // logo: white ring + dot, small purple accent
+        Box(Modifier.size(36.dp)) {
+            Box(Modifier.fillMaxSize().border(5.dp, Color.White, CircleShape))
+            Box(Modifier.size(11.dp).align(Alignment.Center).background(Color.White, CircleShape))
+            Box(Modifier.size(9.dp).align(Alignment.TopEnd).background(Accent, CircleShape))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text("ClipVerse", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+        Icon(Icons.Filled.AutoAwesome, null, tint = Accent, modifier = Modifier.size(18.dp).padding(bottom = 2.dp))
+        Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(Accent).clickable(onClick = onExport).padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.IosShare, null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Export", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// ==================================================================== preview
+
+/**
+ * Rounded preview: video + live text/sticker/photo overlays, "00:00 / 00:12" chip (top-right),
+ * play/pause button (bottom-centre). Tap the card to play/pause.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+private fun PreviewCard(controller: PreviewController, state: EditorState, modifier: Modifier) {
+    val aspect = outputAspect(state)
+
+    Box(
+        modifier
+            .clip(RoundedCornerShape(28.dp))
+            .background(Color.Black)
+            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { controller.togglePlay() },
+        contentAlignment = Alignment.Center
+    ) {
+        // inner box = exact video rectangle, so overlays line up with the exported video
+        BoxWithConstraints(Modifier.aspectRatio(aspect)) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        player = controller.player
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            val density = LocalDensity.current
+            val shortPx = with(density) { min(maxWidth.toPx(), maxHeight.toPx()) }
+            val pos = controller.positionMs
+
+            state.photo?.let { p ->
+                AsyncImage(
+                    model = p.uri, contentDescription = null,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).width(maxWidth * 0.28f)
+                )
+            }
+            state.texts.filter { pos >= it.startMs && pos < it.endMs }.forEach { t ->
+                val style = styleFor(t)
+                val color = t.colorArgb?.let { Color(it) } ?: style.color
+                Box(
+                    Modifier.layout { m, c ->
+                        val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
+                        layout(c.maxWidth, c.maxHeight) {
+                            p.place((c.maxWidth - p.width) / 2, (c.maxHeight * t.y - p.height / 2f).roundToInt())
+                        }
+                    }
+                ) {
+                    Text(
+                        t.text, color = color,
+                        fontSize = with(density) { (t.sizeFrac * shortPx).toSp() },
+                        fontFamily = fontSpecs[t.fontIndex.coerceIn(0, fontSpecs.lastIndex)].compose,
+                        fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
+                        fontStyle = if (style.italic) FontStyle.Italic else FontStyle.Normal,
+                        modifier = Modifier.background(style.bg ?: Color.Transparent)
+                    )
+                }
+            }
+        }
+
+        // time chip
+        Text(
+            "${formatTime(controller.positionMs)} / ${formatTime(state.totalMs)}",
+            color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)
+                .clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+        // play / pause
+        Box(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).size(60.dp).clip(CircleShape).background(Color(0x66000000)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (controller.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (controller.isPlaying) "Pause" else "Play",
+                tint = Color.White, modifier = Modifier.size(34.dp)
+            )
+        }
+    }
+}

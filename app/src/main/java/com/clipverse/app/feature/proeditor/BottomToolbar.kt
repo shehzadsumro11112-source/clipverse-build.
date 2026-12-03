@@ -1,0 +1,351 @@
+package com.clipverse.app.feature.proeditor
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.CropPortrait
+import androidx.compose.material.icons.filled.AutoAwesomeMosaic
+import androidx.compose.material.icons.filled.PersonOff
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Panel = Color(0xFF1B1B27)
+private val Accent = Color(0xFF7C5CFF)
+private val Muted = Color(0xFF9A9AAE)
+
+/** The 7 scrollable tabs from the design. */
+enum class ToolTab(val label: String, val icon: ImageVector) {
+    EDIT("Edit", Icons.Filled.ContentCut),
+    AUDIO("Audio", Icons.Filled.MusicNote),
+    TEXT("Text", Icons.Filled.TextFields),
+    EFFECTS("Effects", Icons.Filled.AutoAwesome),
+    OVERLAY("Overlay", Icons.Filled.Layers),
+    CAPTIONS("Captions", Icons.Filled.ClosedCaption),
+    FILTERS("Filters", Icons.Filled.Tune)
+}
+
+/** Black rounded toolbar. Selected tab = white icon/label + white underline, others grey (as in the design). */
+@Composable
+fun EditorBottomToolbar(selected: ToolTab, onSelect: (ToolTab) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+            .background(Color(0xFF16161F))
+            .navigationBarsPadding()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        ToolTab.values().forEach { tab ->
+            val active = tab == selected
+            val tint = if (active) Color.White else Color(0xFF8E8E9C)
+            Column(
+                Modifier.width(78.dp).clip(RoundedCornerShape(14.dp)).clickable { onSelect(tab) }.padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(tab.icon, tab.label, tint = tint, modifier = Modifier.size(30.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(tab.label, color = tint, fontSize = 14.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+                Box(Modifier.padding(top = 3.dp).width(34.dp).height(2.dp).background(if (active) Color.White else Color.Transparent))
+            }
+        }
+    }
+}
+
+/** Everything the option sheets can trigger. EditorScreen implements it. */
+interface EditorActions {
+    // Edit
+    fun split(); fun trim(); fun speed(); fun volume(); fun toggleMute(); fun delete(); fun duplicate(); fun reverse()
+    fun rotate(); fun crop()
+    // Audio
+    fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects()
+    // Text + Captions
+    fun addText(kind: TextKind)
+    fun setStyle(i: Int); fun setFont(i: Int); fun setColor(argb: Int?)
+    fun autoCaptions(lang: CaptionLang)
+    // Effects / Overlay
+    fun openFilters(); fun toggleMirror(); fun transitions()
+    fun templates(); fun autoReframe(); fun backgroundRemove()
+    fun addSticker(emoji: String); fun photoOverlay(); fun videoOverlay()
+    // Filters
+    fun setFilter(i: Int); fun setFilterIntensity(v: Float)
+}
+
+private class Act(val label: String, val icon: ImageVector, val pro: Boolean = false, val onClick: () -> Unit)
+
+/**
+ * Bottom sheet for the chosen tab. The scrim is transparent so the preview stays visible
+ * (important while moving the filter slider).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorActions, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel, contentColor = Color.White, scrimColor = Color.Transparent) {
+        Column(
+            Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(tab.label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            when (tab) {
+                ToolTab.EDIT -> ActionGrid(
+                    listOf(
+                        Act("Split", Icons.Filled.CallSplit, onClick = actions::split),
+                        Act("Trim", Icons.Filled.Crop, onClick = actions::trim),
+                        Act("Speed", Icons.Filled.Speed, onClick = actions::speed),
+                        Act("Volume", Icons.Filled.VolumeUp, onClick = actions::volume),
+                        Act("Mute", Icons.Filled.VolumeOff, onClick = actions::toggleMute),
+                        Act("Delete", Icons.Filled.Delete, onClick = actions::delete),
+                        Act("Duplicate", Icons.Filled.ContentCopy, onClick = actions::duplicate),
+                        Act("Reverse", Icons.Filled.Replay, onClick = actions::reverse),
+                        Act("Rotate", Icons.Filled.RotateRight, onClick = actions::rotate),
+                        Act("Crop", Icons.Filled.CropFree, onClick = actions::crop),
+                        Act("Reframe 9:16", Icons.Filled.CropPortrait, pro = true, onClick = actions::autoReframe)
+                    ),
+                    isPro
+                )
+                ToolTab.AUDIO -> ActionGrid(
+                    listOf(
+                        Act("Music Library", Icons.Filled.LibraryMusic, onClick = actions::musicLibrary),
+                        Act("Extract Audio", Icons.Filled.GraphicEq, pro = true, onClick = actions::extractAudio),
+                        Act("Voiceover", Icons.Filled.Mic, onClick = actions::voiceover),
+                        Act("Sound Effects", Icons.Filled.Audiotrack, onClick = actions::soundEffects)
+                    ),
+                    isPro
+                )
+                ToolTab.TEXT -> TextOptions(state, isPro, actions)
+                ToolTab.EFFECTS -> ActionGrid(
+                    listOf(
+                        Act("Filters", Icons.Filled.Tune, onClick = actions::openFilters),
+                        Act(if (state.mirror) "Mirror ON" else "Mirror", Icons.Filled.Flip, onClick = actions::toggleMirror),
+                        Act("Templates", Icons.Filled.AutoAwesomeMosaic, pro = true, onClick = actions::templates),
+                        Act("BG Remove", Icons.Filled.PersonOff, pro = true, onClick = actions::backgroundRemove),
+                        Act("Transitions", Icons.Filled.SwapHoriz, onClick = actions::transitions)
+                    ),
+                    isPro
+                )
+                ToolTab.OVERLAY -> {
+                    ActionGrid(
+                        listOf(
+                            Act("Photo", Icons.Filled.Image, onClick = actions::photoOverlay),
+                            Act("Video", Icons.Filled.VideoLibrary, onClick = actions::videoOverlay)
+                        ),
+                        isPro
+                    )
+                    SectionLabel("Sticker", Icons.Filled.EmojiEmotions)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        stickerEmojis.forEach { e ->
+                            Text(e, fontSize = 30.sp, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF26263A)).clickable { actions.addSticker(e) }.padding(10.dp))
+                        }
+                    }
+                }
+                ToolTab.CAPTIONS -> CaptionOptions(state, isPro, actions)
+                ToolTab.FILTERS -> FilterOptions(state, actions)
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ sheet pieces
+
+@Composable
+private fun ActionGrid(actions: List<Act>, isPro: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        actions.chunked(4).forEach { rowItems ->
+            Row(Modifier.fillMaxWidth()) {
+                rowItems.forEach { a ->
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(onClick = a.onClick).padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF26263A)), contentAlignment = Alignment.Center) {
+                            Icon(a.icon, a.label, tint = Accent, modifier = Modifier.size(26.dp))
+                            if (a.pro) {
+                                Text(
+                                    if (isPro) "PRO" else "\uD83D\uDD12",
+                                    color = Color(0xFFFFC83D), fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp)
+                                )
+                            }
+                        }
+                        Text(a.label, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 5.dp), maxLines = 1)
+                    }
+                }
+                repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) } // keep columns aligned
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, icon: ImageVector? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, null, tint = Muted, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
+        Text(text, color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Text tab: write text, 10 styles, fonts, colours. Style/font/colour change the selected text item. */
+@Composable
+private fun TextOptions(state: EditorState, isPro: Boolean, actions: EditorActions) {
+    val selected = state.texts.firstOrNull { it.id == state.selectedTextId && it.kind != TextKind.CAPTION }
+    ActionGrid(listOf(Act("Add text", Icons.Filled.TextFields) { actions.addText(TextKind.TEXT) }), isPro)
+    SectionLabel("10 Text Styles")
+    StyleRow(textStyles, selected?.styleIndex, actions::setStyle)
+    SectionLabel("Fonts")
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(fontSpecs) { i, f ->
+            Text(
+                f.name, fontFamily = f.compose, fontSize = 16.sp,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                    .background(if (selected?.fontIndex == i) Accent else Color(0xFF26263A))
+                    .clickable { actions.setFont(i) }.padding(horizontal = 18.dp, vertical = 10.dp)
+            )
+        }
+    }
+    SectionLabel("Colors")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        textColors.forEach { c ->
+            Box(Modifier.size(34.dp).clip(CircleShape).background(c).border(1.5.dp, Color(0x66FFFFFF), CircleShape).clickable { actions.setColor(c.toArgb()) })
+        }
+    }
+}
+
+@Composable
+private fun StyleRow(styles: List<TextStyleSpec>, selectedIndex: Int?, onPick: (Int) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(styles) { i, s ->
+            Box(
+                Modifier.size(width = 74.dp, height = 46.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF26263A))
+                    .then(if (selectedIndex == i) Modifier.border(2.dp, Accent, RoundedCornerShape(12.dp)) else Modifier)
+                    .clickable { onPick(i) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "Aa", color = s.color, fontSize = 18.sp,
+                    fontWeight = if (s.bold) FontWeight.Bold else FontWeight.Normal,
+                    fontStyle = if (s.italic) FontStyle.Italic else FontStyle.Normal,
+                    modifier = Modifier.background(s.bg ?: Color.Transparent).padding(horizontal = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+/** Captions tab: Urdu / Roman Urdu / English, auto captions, 10 caption styles, manual captions. */
+@Composable
+private fun CaptionOptions(state: EditorState, isPro: Boolean, actions: EditorActions) {
+    var lang by remember { mutableStateOf(CaptionLang.URDU) }
+    val selected = state.texts.firstOrNull { it.id == state.selectedTextId && it.kind == TextKind.CAPTION }
+    SectionLabel("Language")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CaptionLang.values().forEach { l ->
+            Text(
+                l.label, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .background(if (l == lang) Accent else Color(0xFF26263A))
+                    .clickable { lang = l }.padding(horizontal = 16.dp, vertical = 9.dp)
+            )
+        }
+    }
+    ActionGrid(
+        listOf(
+            Act("Auto Captions", Icons.Filled.AutoAwesome, pro = true) { actions.autoCaptions(lang) },
+            Act("By hand", Icons.Filled.Subtitles) { actions.addText(TextKind.CAPTION) }
+        ),
+        isPro
+    )
+    SectionLabel("10 Caption Styles")
+    StyleRow(captionStyles, selected?.styleIndex, actions::setStyle)
+}
+
+/** Filters tab: 10 filters + intensity slider (Light <-> Strong). */
+@Composable
+private fun FilterOptions(state: EditorState, actions: EditorActions) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        itemsIndexed(filterDefs) { i, f ->
+            Column(Modifier.clickable { actions.setFilter(i) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(58.dp).clip(RoundedCornerShape(14.dp)).background(f.swatch)
+                        .then(if (state.filterIndex == i) Modifier.border(2.5.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier)
+                )
+                Text(f.name, fontSize = 11.sp, color = if (state.filterIndex == i) Color.White else Muted, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Light", color = Muted, fontSize = 12.sp)
+        Slider(
+            value = state.filterIntensity, onValueChange = actions::setFilterIntensity,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+        )
+        Text("Strong", color = Muted, fontSize = 12.sp)
+    }
+}

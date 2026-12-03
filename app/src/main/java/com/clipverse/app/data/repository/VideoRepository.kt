@@ -20,6 +20,9 @@ interface VideoRepository {
     /** One video by its document id (null if it does not exist). */
     suspend fun getVideo(id: String): ShortVideo?
 
+    /** Long videos with the most views (Home > Trending Clips). */
+    suspend fun loadTrending(limit: Int): List<ShortVideo>
+
     suspend fun setSave(videoId: String, uid: String, save: Boolean): Result<Unit>
     suspend fun setLike(videoId: String, uid: String, like: Boolean): Result<Unit>
     suspend fun countView(videoId: String)
@@ -40,11 +43,32 @@ interface VideoRepository {
         uid: String,
         type: String,
         durationSec: Int,
-        thumbAtSec: Int
+        thumbAtSec: Int,
+        soundUrl: String = "",
+        soundBy: String = "",
+        soundId: String = "",
+        pro: Boolean = false
     ): Result<String>
 
     /** Adds one comment to the video (same `comments` array the website uses). */
     suspend fun addComment(videoId: String, comment: CvComment): Result<Unit>
+
+    /** Likes / unlikes one comment (adds or removes [uid] in the comment's `lk` list, like the website). */
+    suspend fun toggleCommentLike(videoId: String, cid: String, uid: String, like: Boolean): Result<Unit>
+
+    /** Deletes my own video (the website does the same: removes the `videos` document). */
+    suspend fun deleteVideo(videoId: String): Result<Unit>
+
+    /** Report a video (same `reports/{uid_videoId}` document as the website). */
+    suspend fun reportVideo(videoId: String, owner: String, by: String, reason: String): Result<Unit>
+
+    /** The creators I blocked (website: users_private/{uid}.blocked). */
+    suspend fun loadBlocked(myUid: String): Set<String>
+    suspend fun setBlocked(myUid: String, target: String, block: Boolean): Result<Unit>
+
+    /** Sounds I saved to use later (users_private/{uid}.savedSounds, a ClipVerse app field). */
+    suspend fun loadSavedSounds(myUid: String): List<com.clipverse.app.data.model.SoundRef>
+    suspend fun setSavedSound(myUid: String, sound: com.clipverse.app.data.model.SoundRef, save: Boolean): Result<Unit>
 
     /** Writes a bell notification for [to] (type: "comment" or "follow"). Never throws. */
     suspend fun notify(to: String, from: String, fromName: String, type: String, videoId: String, text: String)

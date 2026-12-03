@@ -1,0 +1,7 @@
+ClipVerse 4.0 (versionCode 19) - Pro Editor + Go Pro
+
+1) Put this ZIP's content in your PRIVATE GitHub repo (same as before) and run the Release workflow. Play already has versionCode up to 18, so the code is 19 (a code of "4" would be refused).
+2) Publish the new firestore.rules (separate file): it only adds "pro" to the keys nobody can set on their own profile.
+3) Free trial is ON for everyone. To give someone paid Pro by hand: Firebase Console > Firestore > users > <uid> > add field pro (boolean) = true.
+4) Payments are NOT connected. Real money needs Google Play Billing + a subscription product in Play Console (later step).
+5) Uninstall the old debug APK before installing a new debug build.

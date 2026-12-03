@@ -3,6 +3,7 @@
 package com.clipverse.app.feature.shorts
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -39,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -83,6 +86,8 @@ fun ShortPage(
     onFollow: () -> Unit,
     onComments: () -> Unit,
     onShare: () -> Unit,
+    onMore: () -> Unit = {},
+    onSound: () -> Unit = {},
     onUserClick: () -> Unit = {}
 ) {
     val bottomInset = BottomBarHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -204,6 +209,14 @@ fun ShortPage(
                     modifier = Modifier.size(30.dp)
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            // three dots: Save, Report, Block, Delete (my own video)
+            ActionButton(count = null, onClick = onMore) {
+                Text("⋮", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(14.dp))
+            // round turning disc (like the website): tap = use this video's sound on my own video
+            SoundDisc(onClick = onSound)
         }
 
         // ---- bottom left: username, title, music ----
@@ -222,6 +235,15 @@ fun ShortPage(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (video.pro) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "\uD83D\uDC51 Go Pro",
+                    color = Color(0xFFFFC83D),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                )
+            }
             if (video.headline.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -232,13 +254,24 @@ fun ShortPage(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "\uD83D\uDC97 " + com.clipverse.app.core.util.Fmt.count(video.likedBy.size.toLong()) + " Likes \u2022 \uD83D\uDC41 " +
+                    com.clipverse.app.core.util.Fmt.count(video.views) + " Views \u2022 \uD83D\uDCAC " +
+                    com.clipverse.app.core.util.Fmt.count(video.comments.size.toLong()) + " Comments",
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "♪ " + video.soundBy.ifBlank { "Original audio · " + video.user },
                 color = Color.White.copy(alpha = 0.9f),
                 fontSize = 13.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable(onClick = onSound)
             )
         }
 
@@ -250,6 +283,31 @@ fun ShortPage(
             )
         }
     }
+}
+
+/** The turning colourful disc at the bottom of the right column. Tap = the sound sheet (Use this sound / Save sound / Duet). */
+@Composable
+private fun SoundDisc(onClick: () -> Unit) {
+    val turn = androidx.compose.animation.core.rememberInfiniteTransition(label = "disc")
+    val angle by turn.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(4000, easing = androidx.compose.animation.core.LinearEasing)
+        ),
+        label = "discAngle"
+    )
+    Box(
+        Modifier
+            .size(46.dp)
+            .rotate(angle)
+            .clip(CircleShape)
+            .background(Color(0xFF111111))
+            .padding(6.dp)
+            .clip(CircleShape)
+            .background(Brush.sweepGradient(listOf(Color(0xFF8B5CF6), Color(0xFFEC4899), Color(0xFF06B6D4), Color(0xFF8B5CF6))))
+            .clickable(onClick = onClick)
+    )
 }
 
 @Composable

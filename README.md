@@ -152,3 +152,78 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 - Text ka matn Add ke baad badla nahi ja sakta (Delete karke dobara likho).
 - Phone me video ki awaz (preview) 100% se zyada nahi ho sakti; boost sirf final video me.
 - Cover sirf Bunny ke frame se chuna jata hai (`thumbAt`); alag image upload nahi hoti.
+
+## 1H fix 1
+- Home/Watch: purani (non-Bunny) videos ka thumbnail ab video ke frame se banta hai (pehli baar thora time, phir cache me).
+- Shorts: upar **Following | For You** tabs. For You = sab Shorts, Following = sirf un creators ki jinhe tum follow karte ho.
+- Profile: website wala default cover (banner) aur default profile picture ab app me bhi (jab user ne apni nahi lagayi). Gol photo par gradient ring, Videos/Followers/Following alag boxes me, tabs par icon, aur apni profile par bayen taraf slim icon bar (Explore, Shorts, Subs, Library, History, Videos, Later, Liked, Go Pro). Shorts/Videos/Liked/Library/Later icon related tab kholte hain; baaki "website par available" ya "Go Pro coming soon" dikhate hain. Home par channel ki photo bhi default picture dikhati hai.
+
+## 1H fix 3 - Long video player
+- **Double tap:** player par left half = 10 second peeche, right half = 10 second aage (chhota "10 s" nishan dikhta hai).
+- **Mini player:** player ko ungli se neeche khincho (90 dp se zyada) = video chhota hokar app ke upar floating ho jata hai aur chalta rehta hai. Usay ungli se left/right khincho: chhodte hi nazdeeki kinare par spring ho kar chipak jata hai (beech me nahi rehta). Tap = wapas full player (wahin se chalta hai), ✕ = band, ▶/❚❚ = play/pause. Shorts, Upload ya Login khulne par mini player pause ho jata hai.
+- Back arrow ya phone ka back = pehle ki tarah video band.
+
+## 1I - Verse Book + bottom bar ke website wale naam
+- Bottom bar ab website jaisi: **Home, My World (Shorts), +, Verse Book, My Verse (Profile)**. Search icon bar se hata diya (website me bhi bar me nahi hai).
+- **Verse Book** = website ka community page, wahi Firestore collection `community_posts` (website ke posts app me, app ke posts website me). Posts ki list (naye pehle), post likhna + photo (website ki tarah 900 px tak chhoti ki jati hai), Like, Comment (likhna + padhna), Share, apni post Delete (do tap), naam/photo par tap = us ki profile. Login ke baghair sirf padh sakte ho.
+- Test: Verse Book kholo > post likho > Post. Website par bhi wahi post dikhni chahiye. Like/Comment karo. Photo wali post try karo.
+
+## 1I fix 1 - Shorts "..." menu + bottom bar label
+- Every Short has a three-dots button (under Share): Share, Save / Remove from saved, Report (6 reasons, writes reports/{uid_videoId}), Block creator (users_private/{uid}.blocked), and Delete video (only on your own videos, hidden in this menu, asks to confirm).
+- Delete removes videos/{id}; Home and Shorts reload. Duet and Add to playlist are not built yet.
+- Bottom bar: "Verse Book" is now one straight line.
+
+## 1J - Duet, Use this sound, Save sound
+- Short menu (three dots) and a tap on the music line: **Use this sound** (opens Create; the sound is added to your new video as music, original video sound off, like the website), **Save sound** / Remove saved sound (stored in users_private/{uid}.savedSounds), **Duet**.
+- Editor > Music > **Saved sounds**: tap a saved sound to use it on the video you are editing.
+- **Duet**: original video (left) + your video (right), 720x1280, both sounds mixed, as long as the shorter video (max 60 s). Caption is pre-filled "Duet with @name #duet #ClipVerse". Uses the Media3 video compositor (DuetExporter.kt) - the only part not verified on a device.
+- Videos that use a sound also write the website's `sound: {url, by, id}` field.
+
+## 1J fix 1 - Profile pictures, bell and menu
+- Profile photo and banner (data URLs, as the website saves them) now show in the whole app: DataUrlMapper + ImageLoaderFactory in ClipVerseApp.
+- My profile: bell (notifications from the website's `notifications` collection, mark as read, tap opens the video) and a three-dots menu: Creator Dashboard, Profile Public/Private, Blocked users (with Unblock), Invite Friends, Log out.
+
+## 1K - App opens on Shorts + Home like the website (V87)
+- The app now starts on Shorts (TikTok style). Home is one tap away in the bottom bar.
+- Home: header (logo, Search, bell with unread dot, menu), stories row (creators + "Add story"), "Trending Clips" tiles with See All / Back, then the feed of Long videos with avatar, name, time, Follow, Long/Short tag, three dots (Save, Report, Block), 16:9 thumbnail with play button, like / comment / share / save, caption and the "likes - views - comments" line.
+- Not in the app: LIVE button (no live in the app), working Search screen (still "coming soon").
+
+## 1K-v4 - Play Store: target API 36
+- Google Play now requires targetSdk 36: compileSdk/targetSdk = 36, versionCode 14, versionName 1.2 (13 was already used by a draft upload).
+
+
+## 1L - Admin Panel, Share thumbnail, Push notifications (versionCode 16 / 1.2.2)
+
+* **Admin Panel**: My Verse > three dots > "Admin Panel" (only visible when `users/{uid}.admin == true`). Same numbers as the website admin.html
+  (members, joined today/7/30, videos, views, likes, comments, live, 14-day sign-up bars, newest members, top videos/creators, latest uploads)
+  plus **App visitors**: visitors today / 7 / 30 days, how many had no account (guests), countries, recent visits.
+  Data: `visits/{deviceId_yyyyMMdd}` written by `core/util/VisitTracker.kt` (random phone id, country, phone model, app version, day).
+  Country comes from `https://clipverse.click/api/geo` (Vercel header), else SIM/network country.
+* **Share thumbnail**: no app change needed. `api/share.js` (website V88) looks the video up in Firestore by id and returns the Open Graph picture
+  (Bunny thumbnail or Oracle picture), title and creator for `https://clipverse.click/s/<id>`.
+* **Push notifications**: `core/push/*` (Firebase Cloud Messaging). The app saves its token in `users_private/{uid}.fcm`, asks the Android 13 permission once
+  after login, and after writing a notification (like / comment / follow) calls `https://clipverse.click/api/push`, which sends the push.
+  Tapping a push opens that video (MainActivity is singleTop). Needs `FIREBASE_SERVICE_ACCOUNT` in Vercel (see SETUP-1L.txt).
+
+
+## 1M - Home stories (all new users), Trending (all popular videos), Shorts sound disc (versionCode 17 / 1.2.3)
+
+* **Stories row (Home)**: the newest 30 people who joined (`users` ordered by `joined`, new first), like the website. Slide to see all, tap a person = that profile (tap yourself = your own profile). "Add story" stays last. The website's three demo people (Emma, Alex, Sam) are NOT shown in the app.
+* **Trending Clips (Home)**: loaded with its own query (`videos` ordered by `views`, 60 videos), merged with the loaded Home videos, sorted by views + 5 x likes, up to 30 tiles (was 8 from the first loaded page).
+* **Shorts sound disc**: a round turning disc at the bottom of the right column (like the website). Tap = sound sheet of that video: Use this sound / Save sound / Duet. (Same as tapping the music line or the three-dots menu.)
+
+## 1N (v11, version 18 / 1.2.4)
+- Comments panel like the website (close button, avatars, @name, time ago, Reply, comment like heart, quick emoji row, my avatar + Add comment + send).
+- Shorts line: "Likes • Views • Comments".
+- My Verse left side bar now works: Explore, Verscribes, Library, History, Your Videos, Watch Later, Liked Videos, Earnings, LIVE (list of who is live), Pro.
+- Earnings and Go Pro pages (coming soon, same text as the website). History is saved on this phone when you watch.
+
+## 4.0 - Pro Editor + Go Pro (versionCode 19 / versionName 4.0)
+- New video (+ button) -> record or choose a video -> the NEW Pro Editor opens (the old editor screen was removed).
+- Editor: trim/split/delete/duplicate/speed/volume, rotate, crop, 10 filters + strength, text (10 styles, fonts, colours), 10 stickers, captions by hand, music library, voice-over, photo overlay, Duet and "Use this sound" still work (sound is placed on the new editor's audio track).
+- Go Pro lock (Pro tools show a lock): Auto Captions, Background Remove, Templates (15), Auto Reframe 9:16, Extract Audio, 1080p/4K, No Watermark. Free = trim/split, 720p, with watermark.
+- FREE TRIAL: core/pro/ProAccess.kt has FREE_TRIAL_FOR_ALL = true, so everyone has Pro unlocked now. Set it to false when payments are ready. Paid Pro = users/{uid}.pro = true (set in Firebase console; the app cannot set it - see firestore.rules).
+- Paywall: Rs 499 / Month, features list, "Go Pro - Rs 499" (payment not connected yet) and "Try 7 Days Free".
+- After Export: "Post to My World?" -> Yes goes to the title/cover step and uploads. Paid-Pro videos get videos/{id}.pro = true and a "Go Pro" badge on Shorts.
+- Not working yet (shown as coming soon): Urdu Auto Captions (needs a speech-to-text service), Background Remove, Reverse, Transitions, Sound Effects, Video overlay.
+- Drafts were removed (the new editor has no draft save).

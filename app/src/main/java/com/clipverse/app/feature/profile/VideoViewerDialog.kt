@@ -31,6 +31,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.data.model.CvComment
 import com.clipverse.app.data.model.ShortVideo
+import com.clipverse.app.feature.shorts.CommentOps
 import com.clipverse.app.feature.shorts.CommentsSheet
 import com.clipverse.app.feature.shorts.ShortPage
 import com.clipverse.app.feature.shorts.ShortsPlayerPool
@@ -68,17 +69,26 @@ fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> U
         scope.launch { repo.setLike(v.id, u.uid, want).onFailure { set(!want) } }
     }
 
-    fun sendComment(text: String) {
+    fun sendComment(text: String, replyTo: CvComment?) {
         val u = me ?: return
-        val t = text.trim().take(200)
-        if (t.isEmpty()) return
+        if (text.isBlank()) return
         scope.launch {
             val name = repo.loadProfileName(u.uid).ifBlank { u.name }.ifBlank { "User" }
-            val c = CvComment(u.uid, name, t, System.currentTimeMillis())
+            val c = CommentOps.build(u.uid, name, text, replyTo)
             v = v.copy(comments = v.comments + c)
-            repo.addComment(v.id, c)
-                .onFailure { v = v.copy(comments = v.comments - c) }
-                .onSuccess { repo.notify(v.uid, u.uid, name, "comment", "v_" + v.id, t) }
+            CommentOps.send(repo, v, c, replyTo).onFailure { v = v.copy(comments = v.comments - c) }
+        }
+    }
+
+    fun likeComment(c: CvComment) {
+        val u = me ?: return
+        val on = u.uid !in c.lk
+        v = v.copy(comments = CommentOps.withLike(v.comments, c.cid, u.uid, on))
+        scope.launch {
+            val name = repo.loadProfileName(u.uid).ifBlank { u.name }.ifBlank { "User" }
+            CommentOps.like(repo, v, c, u.uid, name, on).onFailure {
+                v = v.copy(comments = CommentOps.withLike(v.comments, c.cid, u.uid, !on))
+            }
         }
     }
 
@@ -126,7 +136,9 @@ fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> U
         CommentsSheet(
             video = v,
             canComment = me != null,
-            onSend = { sendComment(it) },
+            myUid = me?.uid.orEmpty(),
+            onSend = { text, re -> sendComment(text, re) },
+            onLikeComment = { likeComment(it) },
             onLogin = {
                 showComments = false
                 onLogin()

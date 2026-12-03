@@ -5,8 +5,15 @@ data class CvComment(
     val uid: String,
     val user: String,
     val text: String,
-    val time: Long
-)
+    val time: Long,
+    /** Id of the parent comment when this is a reply (website field `re`), else empty. */
+    val re: String = "",
+    /** Uids that liked this comment (website field `lk`). */
+    val lk: List<String> = emptyList()
+) {
+    /** Same id the website uses: uid + "_" + time. */
+    val cid: String get() = uid + "_" + time
+}
 
 /** A Short, read from Firestore `videos/{id}`. Every field is parsed defensively (missing = default). */
 data class ShortVideo(
@@ -23,7 +30,11 @@ data class ShortVideo(
     val createdAt: Long,
     val savedBy: List<String> = emptyList(),
     val type: String = "short",
-    val duration: Int = 0
+    val duration: Int = 0,
+    val soundUrl: String = "",
+    val soundId: String = "",
+    /** Posted by a Go Pro person (shows the Go Pro badge). */
+    val pro: Boolean = false
 ) {
     /** Text shown as the video title: the optional title, else the caption. */
     val headline: String get() = title.ifBlank { caption }

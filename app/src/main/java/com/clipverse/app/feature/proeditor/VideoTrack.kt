@@ -1,0 +1,193 @@
+package com.clipverse.app.feature.proeditor
+
+import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.decode.VideoFrameDecoder
+import coil.request.videoFrameMillis
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+enum class ClipAction(val label: String, val icon: ImageVector) {
+    SPLIT("Split", Icons.Filled.CallSplit),
+    TRIM("Trim", Icons.Filled.Crop),
+    DELETE("Delete", Icons.Filled.Delete),
+    DUPLICATE("Duplicate", Icons.Filled.ContentCopy),
+    SPEED("Speed", Icons.Filled.Speed)
+}
+
+val ThumbWidth = 56.dp
+val StripHeight = 60.dp
+
+/**
+ * The film-strip row. Each clip is as wide as its timeline duration.
+ * Only the thumbnails that are currently on screen are composed (viewStartPx..viewEndPx),
+ * so long videos stay smooth.
+ *
+ * Tap = select (white border). Long press = Split / Trim / Delete / Duplicate / Speed.
+ */
+@Composable
+fun VideoTrack(
+    clips: List<Clip>,
+    selectedClipId: Long?,
+    pxPerMs: Float,
+    viewStartPx: Float,
+    viewEndPx: Float,
+    onSelect: (Long) -> Unit,
+    onAction: (ClipAction, Clip) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    Row(modifier) {
+        var leftPx = 0f
+        clips.forEach { clip ->
+            val widthPx = clip.timelineMs * pxPerMs
+            ClipStrip(
+                clip = clip,
+                selected = clip.id == selectedClipId,
+                widthPx = widthPx,
+                leftPx = leftPx,
+                pxPerMs = pxPerMs,
+                viewStartPx = viewStartPx,
+                viewEndPx = viewEndPx,
+                onClick = { onSelect(clip.id) },
+                onAction = { onAction(it, clip) },
+                modifier = Modifier.width(with(density) { widthPx.toDp() })
+            )
+            leftPx += widthPx
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ClipStrip(
+    clip: Clip,
+    selected: Boolean,
+    widthPx: Float,
+    leftPx: Float,
+    pxPerMs: Float,
+    viewStartPx: Float,
+    viewEndPx: Float,
+    onClick: () -> Unit,
+    onAction: (ClipAction) -> Unit,
+    modifier: Modifier
+) {
+    val density = LocalDensity.current
+    val thumbPx = with(density) { ThumbWidth.toPx() }
+    val shape = RoundedCornerShape(6.dp)
+    var menuOpen by remember { mutableStateOf(false) }
+
+    val count = max(1, ceil(widthPx / thumbPx).toInt())
+    val first = max(0, floor((viewStartPx - leftPx) / thumbPx).toInt())
+    val last = min(count - 1, ceil((viewEndPx - leftPx) / thumbPx).toInt())
+
+    Box(
+        modifier = modifier
+            .height(StripHeight)
+            .clip(shape)
+            .background(Color(0xFF2A2A35))
+            .then(if (selected) Modifier.border(2.dp, Color.White, shape) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+    ) {
+        for (i in first..last) {
+            // timeline time at the centre of this thumbnail -> time inside the source file
+            val tlMs = (i + 0.5f) * thumbPx / pxPerMs
+            val srcMs = (clip.startMs + tlMs * clip.speed).toLong().coerceIn(clip.startMs, max(clip.startMs, clip.endMs - 1))
+            FrameThumb(
+                uri = clip.uri,
+                ms = srcMs,
+                modifier = Modifier
+                    .offset { IntOffset((i * thumbPx).roundToInt(), 0) }
+                    .size(ThumbWidth, StripHeight)
+            )
+        }
+        // film perforations (top + bottom dashed lines)
+        Box(
+            Modifier
+                .matchParentSize()
+                .drawBehind {
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx()))
+                    val sw = 4.dp.toPx()
+                    drawLine(Color(0xAA000000), Offset(0f, 3.dp.toPx()), Offset(size.width, 3.dp.toPx()), sw, pathEffect = dash)
+                    drawLine(Color(0xAA000000), Offset(0f, size.height - 3.dp.toPx()), Offset(size.width, size.height - 3.dp.toPx()), sw, pathEffect = dash)
+                }
+        )
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Color(0xFF22222E)) {
+            ClipAction.values().forEach { a ->
+                DropdownMenuItem(
+                    text = { Text(a.label, color = Color.White) },
+                    leadingIcon = { Icon(a.icon, null, tint = Color.White) },
+                    onClick = { menuOpen = false; onAction(a) }
+                )
+            }
+        }
+    }
+}
+
+/** One video frame, decoded by Coil's VideoFrameDecoder. */
+@Composable
+private fun FrameThumb(uri: Uri, ms: Long, modifier: Modifier) {
+    val context = LocalContext.current
+    val loader = rememberVideoLoader()
+    val quantized = (ms / 500) * 500 // fewer distinct frames = better cache hits
+    val request = remember(uri, quantized) {
+        ImageRequest.Builder(context).data(uri).videoFrameMillis(quantized).size(240).build()
+    }
+    AsyncImage(
+        model = request,
+        imageLoader = loader,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun rememberVideoLoader(): ImageLoader {
+    val context = LocalContext.current
+    return remember { ImageLoader.Builder(context).components { add(VideoFrameDecoder.Factory()) }.build() }
+}

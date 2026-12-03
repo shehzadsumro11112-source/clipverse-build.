@@ -6,6 +6,11 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.userProfileChangeRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,7 +51,16 @@ class FirebaseAuthRepository(
     }
 
     override fun signOut() {
-        auth.signOut()
+        val uid = auth.currentUser?.uid
+        if (uid == null) {
+            auth.signOut()
+            return
+        }
+        // Forget this phone's push address first (so the next person on this phone gets nobody's old pushes), then log out.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            withTimeoutOrNull(3000) { com.clipverse.app.core.push.PushRegistrar.unregister(uid) }
+            auth.signOut()
+        }
     }
 
     override suspend fun getIdToken(): String? = try {

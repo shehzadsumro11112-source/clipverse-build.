@@ -6,7 +6,11 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.res.painterResource
+import com.clipverse.app.R
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -84,6 +88,8 @@ fun ProfileScreen(
     onLogin: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     onOpenWatch: (String) -> Unit = {},
+    onOpenAdmin: () -> Unit = {},
+    onRail: (String) -> Unit = {},
     vm: ProfileViewModel = viewModel(key = "profile_${uid ?: "me"}")
 ) {
     val ctx = LocalContext.current
@@ -111,7 +117,7 @@ fun ProfileScreen(
                     vm.consumeMessage()
                 }
             }
-            ProfileBody(vm = vm, target = target, onBack = onBack, onLogin = onLogin, onOpenWatch = onOpenWatch)
+            ProfileBody(vm = vm, target = target, onBack = onBack, onLogin = onLogin, onOpenWatch = onOpenWatch, onOpenAdmin = onOpenAdmin, onRail = onRail)
         }
     }
 }
@@ -132,7 +138,9 @@ private fun ProfileBody(
     target: String,
     onBack: (() -> Unit)?,
     onLogin: () -> Unit,
-    onOpenWatch: (String) -> Unit
+    onOpenWatch: (String) -> Unit,
+    onOpenAdmin: () -> Unit,
+    onRail: (String) -> Unit
 ) {
     val ctx = LocalContext.current
     val me by ServiceLocator.auth.user.collectAsState()
@@ -144,9 +152,13 @@ private fun ProfileBody(
     val photo = u?.photo?.ifBlank { null } ?: if (isMe) me?.photoUrl else null
 
     var editing by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    var showBell by remember { mutableStateOf(false) }
+    var showBlocked by remember { mutableStateOf(false) }
+    var showDash by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<ShortVideo?>(null) }
 
-    val tabs = if (isMe) listOf("Videos", "Shorts", "Liked", "Saved") else listOf("Videos", "Shorts")
+    val tabs = if (isMe) listOf("▶ Videos", "⚡ Shorts", "♥ Liked", "🔖 Saved") else listOf("▶ Videos", "⚡ Shorts")
     val list: List<ShortVideo>? = when (vm.tab) {
         0 -> vm.videos // ALL videos: Long + Shorts
         1 -> vm.videos.filter { it.type == "short" }
@@ -155,6 +167,9 @@ private fun ProfileBody(
     }
     val hidden = u?.isPrivate == true && !isMe
 
+    Row(Modifier.fillMaxSize()) {
+    if (isMe) com.clipverse.app.feature.library.SideRail(uid = target, selected = null, onSelect = onRail)
+    Box(Modifier.weight(1f).fillMaxHeight()) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
@@ -164,7 +179,7 @@ private fun ProfileBody(
         // ---------------- header ----------------
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth()) {
-                Box(Modifier.fillMaxWidth().height(190.dp)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(2.5f)) {
                     val cover = u?.cover.orEmpty()
                     if (cover.isNotBlank()) {
                         AsyncImage(
@@ -174,13 +189,27 @@ private fun ProfileBody(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Box(Modifier.fillMaxSize().background(CvColors.Gradient))
+                        // same default banner as the website
+                        Image(
+                            painter = painterResource(R.drawable.default_cover),
+                            contentDescription = "Cover photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                     Box(
                         Modifier.fillMaxSize().background(
                             Brush.verticalGradient(listOf(Color(0x33000000), Color.Transparent, Color(0x99000000)))
                         )
                     )
+                    if (isMe) {
+                        ProfileTopButtons(
+                            unread = vm.unread,
+                            onBell = { showBell = true },
+                            onMore = { showMore = true },
+                            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(10.dp)
+                        )
+                    }
                     if (onBack != null) {
                         IconButton(
                             onClick = onBack,
@@ -194,9 +223,10 @@ private fun ProfileBody(
                         .padding(start = 16.dp)
                         .offset(y = (-48).dp)
                         .size(104.dp)
+                        .border(3.dp, CvColors.Gradient, CircleShape)
+                        .padding(4.dp)
                         .clip(CircleShape)
-                        .background(CvColors.SurfaceHigh)
-                        .border(4.dp, CvColors.Background, CircleShape),
+                        .background(CvColors.SurfaceHigh),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!photo.isNullOrBlank()) {
@@ -207,7 +237,13 @@ private fun ProfileBody(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Text(name.take(1).uppercase(), color = CvColors.TextPrimary, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                        // same default picture as the website
+                        Image(
+                            painter = painterResource(R.drawable.default_avatar),
+                            contentDescription = "Profile photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                 }
                 Column(Modifier.offset(y = (-36).dp).padding(horizontal = 16.dp)) {
@@ -239,10 +275,10 @@ private fun ProfileBody(
                     }
 
                     Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        Stat(count(vm.videos.size.toLong()), "Videos")
-                        Stat(count(vm.followers), "Followers")
-                        Stat(count((u?.following?.size ?: 0).toLong()), "Following")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Stat(count(vm.videos.size.toLong()), "Videos", Modifier.weight(1f))
+                        Stat(count(vm.followers), "Followers", Modifier.weight(1f))
+                        Stat(count((u?.following?.size ?: 0).toLong()), "Following", Modifier.weight(1f))
                     }
 
                     Spacer(Modifier.height(14.dp))
@@ -285,7 +321,8 @@ private fun ProfileBody(
                                     label,
                                     color = if (on) CvColors.TextPrimary else CvColors.TextSecondary,
                                     fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                                    fontSize = 14.sp
+                                    fontSize = 13.sp,
+                                    maxLines = 1
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Box(
@@ -348,6 +385,25 @@ private fun ProfileBody(
         }
         item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(24.dp).navigationBarsPadding()) }
     }
+    }
+    }
+
+    if (showMore && isMe) {
+        ProfileMoreDialog(
+            isPrivate = u?.isPrivate == true,
+            isAdmin = vm.isAdmin,
+            onAdmin = onOpenAdmin,
+            onDashboard = { showDash = true },
+            onTogglePrivate = { vm.togglePrivate() },
+            onBlocked = { showBlocked = true },
+            onInvite = { inviteFriends(ctx) },
+            onLogout = { ServiceLocator.auth.signOut() },
+            onClose = { showMore = false }
+        )
+    }
+    if (showBell && isMe) NotificationsDialog(vm = vm, onOpenVideo = onOpenWatch, onClose = { showBell = false })
+    if (showBlocked && isMe) BlockedDialog(vm = vm, onClose = { showBlocked = false })
+    if (showDash && isMe) DashboardDialog(vm = vm, onClose = { showDash = false })
 
     viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onLogin = onLogin) }
 
@@ -363,8 +419,15 @@ private fun ProfileBody(
 }
 
 @Composable
-private fun Stat(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(CvColors.Surface)
+            .border(1.dp, CvColors.Outline, RoundedCornerShape(12.dp))
+            .padding(vertical = 10.dp)
+    ) {
         Text(value, color = CvColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text(label, color = CvColors.TextSecondary, fontSize = 12.sp)
     }
@@ -514,6 +577,58 @@ private fun EditProfileSheet(
                 }
             }
             Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+/** Slim icon bar on the left of my own profile (same list as the website). */
+@Composable
+private fun ProfileRail(onTab: (Int) -> Unit, onSoon: (String) -> Unit) {
+    val items = listOf(
+        Triple("🧭", "Explore", -1),
+        Triple("⚡", "Shorts", 1),
+        Triple("👥", "Subs", -1),
+        Triple("📚", "Library", 3),
+        Triple("🕘", "History", -1),
+        Triple("▶", "Videos", 0),
+        Triple("⏰", "Later", 3),
+        Triple("👍", "Liked", 2)
+    )
+    Column(
+        modifier = Modifier
+            .width(58.dp)
+            .fillMaxHeight()
+            .background(CvColors.Surface)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        items.forEach { (icon, label, tab) ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { if (tab >= 0) onTab(tab) else onSoon("$label is available on the ClipVerse website.") }
+                    .padding(vertical = 6.dp)
+            ) {
+                Text(icon, fontSize = 20.sp)
+                Text(label, color = CvColors.TextSecondary, fontSize = 9.sp, maxLines = 1)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(CvColors.Gradient)
+                .clickable { onSoon("Go Pro is coming soon.") }
+                .padding(vertical = 8.dp, horizontal = 6.dp)
+        ) {
+            Text("👑", fontSize = 18.sp)
+            Text("Go Pro", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }

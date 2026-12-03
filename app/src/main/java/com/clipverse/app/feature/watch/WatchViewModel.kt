@@ -9,6 +9,7 @@ import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.util.UserCache
 import com.clipverse.app.core.util.ViewTracker
 import com.clipverse.app.data.model.CvComment
+import com.clipverse.app.feature.shorts.CommentOps
 import com.clipverse.app.data.model.ProfileUser
 import com.clipverse.app.data.model.ShortVideo
 import kotlinx.coroutines.CancellationException
@@ -141,20 +142,30 @@ class WatchViewModel : ViewModel() {
         }
     }
 
-    fun comment(text: String) {
+    fun comment(text: String, replyTo: CvComment? = null) {
         val v = video ?: return
         val u = me ?: return
-        val t = text.trim().take(200)
-        if (t.isEmpty()) return
+        if (text.isBlank()) return
         viewModelScope.launch {
             val name = repo.loadProfileName(u.uid).ifBlank { u.name }.ifBlank { "User" }
-            val c = CvComment(u.uid, name, t, System.currentTimeMillis())
+            val c = CommentOps.build(u.uid, name, text, replyTo)
             setLocal { it.copy(comments = it.comments + c) }
-            repo.addComment(v.id, c).onFailure {
+            CommentOps.send(repo, v, c, replyTo).onFailure {
                 setLocal { x -> x.copy(comments = x.comments - c) }
                 message = "Could not send your comment. Try again."
-            }.onSuccess {
-                repo.notify(v.uid, u.uid, name, "comment", "v_" + v.id, t)
+            }
+        }
+    }
+
+    fun likeComment(c: CvComment) {
+        val v = video ?: return
+        val u = me ?: return
+        val on = u.uid !in c.lk
+        setLocal { it.copy(comments = CommentOps.withLike(it.comments, c.cid, u.uid, on)) }
+        viewModelScope.launch {
+            val name = repo.loadProfileName(u.uid).ifBlank { u.name }.ifBlank { "User" }
+            CommentOps.like(repo, v, c, u.uid, name, on).onFailure {
+                setLocal { x -> x.copy(comments = CommentOps.withLike(x.comments, c.cid, u.uid, !on)) }
             }
         }
     }
