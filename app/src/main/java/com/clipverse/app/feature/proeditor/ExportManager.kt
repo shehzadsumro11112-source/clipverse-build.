@@ -29,6 +29,7 @@ import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.common.OverlaySettings
 import androidx.media3.effect.StaticOverlaySettings
@@ -83,6 +84,46 @@ class ExportManager(context: Context) {
     ): File {
         val composition = withContext(Dispatchers.IO) { buildComposition(state, quality, watermark) }
         withContext(Dispatchers.Main) { runTransformer(composition, out.absolutePath, onProgress) }
+        return out
+    }
+
+    /**
+     * "Photo to video": each photo becomes a clip with a slow zoom / pan (9:16, 720p).
+     * mode: 0 zoom in, 1 zoom out, 2 pan, 3 mixed. Runs fully on the phone, no server.
+     */
+    suspend fun photosToVideo(files: List<File>, secPerPhoto: Float, mode: Int, out: File, onProgress: (Int) -> Unit): File {
+        val comp = withContext(Dispatchers.IO) {
+            val durUs = (secPerPhoto * 1_000_000f).toLong().coerceAtLeast(1_000_000L)
+            val items = files.mapIndexed { i, f ->
+                val m = if (mode == 3) i % 3 else mode
+                val motion = MatrixTransformation { t ->
+                    // t may be item-relative or cumulative: modulo keeps it correct either way
+                    val p = ((t % durUs).toFloat() / durUs).coerceIn(0f, 1f)
+                    android.graphics.Matrix().apply {
+                        when (m) {
+                            0 -> { val sc = 1f + 0.25f * p; postScale(sc, sc) }
+                            1 -> { val sc = 1.25f - 0.25f * p; postScale(sc, sc) }
+                            else -> { postScale(1.25f, 1.25f); postTranslate(-0.12f + 0.24f * p, 0f) }
+                        }
+                    }
+                }
+                EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(f)))
+                    .setDurationUs(durUs)
+                    .setFrameRate(30)
+                    .setEffects(
+                        Effects(
+                            emptyList(),
+                            listOf(
+                                Presentation.createForAspectRatio(9f / 16f, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP),
+                                Presentation.createForShortSide(720),
+                                motion
+                            )
+                        )
+                    ).build()
+            }
+            Composition.Builder(listOf(EditedMediaItemSequence.Builder(*items.toTypedArray()).build())).build()
+        }
+        withContext(Dispatchers.Main) { runTransformer(comp, out.absolutePath, onProgress) }
         return out
     }
 

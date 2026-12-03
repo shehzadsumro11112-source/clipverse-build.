@@ -76,10 +76,15 @@ fun TimelineView(
     ) {
         val widthPx = constraints.maxWidth.toFloat()
         val halfPx = widthPx / 2f
-        val offsetX = (halfPx - positionMs * pxPerMs).roundToInt()
+        // Short video: strip starts at the left edge and the playhead travels across it.
+        // Long video: playhead stays in the middle and the strip slides (like the design).
+        val offsetPx: Float = if (totalPx <= widthPx) 0f
+        else (halfPx - positionMs * pxPerMs).coerceIn(widthPx - totalPx, 0f)
+        val offsetX = offsetPx.roundToInt()
+        val playheadX = positionMs * pxPerMs + offsetPx
         // visible part of the content, in content pixels (+ small margin)
-        val viewStart = positionMs * pxPerMs - halfPx - 100f
-        val viewEnd = positionMs * pxPerMs + halfPx + 100f
+        val viewStart = -offsetPx - 100f
+        val viewEnd = widthPx - offsetPx + 100f
 
         Column(
             Modifier
@@ -103,7 +108,7 @@ fun TimelineView(
             )
         }
 
-        Playhead(Modifier.fillMaxSize())
+        Playhead(playheadX, Modifier.fillMaxSize())
     }
 }
 
@@ -119,16 +124,16 @@ private fun Ruler(totalMs: Long, pxPerMs: Float, viewStart: Float, viewEnd: Floa
         for (sec in firstSec..lastSec) {
             val x = sec * pxPerSec
             drawLine(Color(0xFF8A8A9A), Offset(x, size.height - 12.dp.toPx()), Offset(x, size.height), 1.5.dp.toPx())
-            // a label that would start outside the ruler has a negative width: Compose throws, so skip it
-            if (size.width - (x + 4.dp.toPx()) >= 1f) {
+            // skip a label that would fall outside the ruler (negative width crashes Compose text drawing)
+            if (size.width - (x + 4.dp.toPx()) > 1f) {
                 drawText(
                     measurer, formatTime(sec * 1000L), Offset(x + 4.dp.toPx(), 0f),
                     style = TextStyle(color = if (sec == 0) Color.White else Color(0xFF8A8A9A), fontSize = 12.sp)
                 )
             }
-            for (k in 1..4) {
-                val mx = x + k * pxPerSec / 5f
-                drawLine(Color(0xFF4A4A58), Offset(mx, size.height - 6.dp.toPx()), Offset(mx, size.height), 1.dp.toPx())
+            for (k in 1..9) {
+                val mx = x + k * pxPerSec / 10f
+                drawLine(Color(0xFF4A4A58), Offset(mx, size.height - (if (k == 5) 9.dp else 5.dp).toPx()), Offset(mx, size.height), 1.dp.toPx())
             }
         }
     }
@@ -136,9 +141,9 @@ private fun Ruler(totalMs: Long, pxPerMs: Float, viewStart: Float, viewEnd: Floa
 
 /** White line in the centre with a small triangle on top. */
 @Composable
-private fun Playhead(modifier: Modifier) {
+private fun Playhead(xPx: Float, modifier: Modifier) {
     Canvas(modifier) {
-        val x = size.width / 2f
+        val x = xPx
         drawLine(Color.White, Offset(x, 6.dp.toPx()), Offset(x, size.height), 2.dp.toPx())
         val tri = Path().apply {
             moveTo(x - 9.dp.toPx(), 0f); lineTo(x + 9.dp.toPx(), 0f); lineTo(x, 12.dp.toPx()); close()

@@ -138,6 +138,14 @@ fun ProEditorScreen(
     }
     LaunchedEffect(Unit) { vm.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
     LaunchedEffect(state.clips) { controller.setClips(state.clips) }
+    // a template picked on the Templates page
+    LaunchedEffect(state.clips.isNotEmpty()) {
+        val t = com.clipverse.app.core.pro.PendingTemplate.template
+        if (t != null && state.clips.isNotEmpty()) {
+            com.clipverse.app.core.pro.PendingTemplate.template = null
+            vm.applyTemplate(t, 0L)
+        }
+    }
     LaunchedEffect(state.audio) { controller.setAudio(state.audio) }
     LaunchedEffect(state.voice) { controller.setVoice(state.voice) }
     LaunchedEffect(state.filterIndex, state.filterIntensity, state.mirror, state.rotation, state.crop) {
@@ -395,29 +403,29 @@ fun ProEditorScreen(
 
 @Composable
 private fun TopBar(onBack: () -> Unit, onExport: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(
             Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White,
-            modifier = Modifier.size(30.dp).clickable(onClick = onBack)
+            modifier = Modifier.size(26.dp).clickable(onClick = onBack)
         )
-        Spacer(Modifier.width(12.dp))
-        // logo: white ring + dot, small purple accent
-        Box(Modifier.size(36.dp)) {
-            Box(Modifier.fillMaxSize().border(5.dp, Color.White, CircleShape))
-            Box(Modifier.size(11.dp).align(Alignment.Center).background(Color.White, CircleShape))
-            Box(Modifier.size(9.dp).align(Alignment.TopEnd).background(Accent, CircleShape))
-        }
         Spacer(Modifier.width(10.dp))
-        Text("ClipVerse", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-        Icon(Icons.Filled.AutoAwesome, null, tint = Accent, modifier = Modifier.size(18.dp).padding(bottom = 2.dp))
+        // logo: white ring + dot, small purple accent
+        Box(Modifier.size(30.dp)) {
+            Box(Modifier.fillMaxSize().border(4.dp, Color.White, CircleShape))
+            Box(Modifier.size(9.dp).align(Alignment.Center).background(Color.White, CircleShape))
+            Box(Modifier.size(8.dp).align(Alignment.TopEnd).background(Accent, CircleShape))
+        }
+        Spacer(Modifier.width(8.dp))
+        Text("ClipVerse", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+        Icon(Icons.Filled.AutoAwesome, null, tint = Accent, modifier = Modifier.size(14.dp).padding(bottom = 2.dp))
         Spacer(Modifier.weight(1f))
         Row(
-            Modifier.clip(RoundedCornerShape(50)).background(Accent).clickable(onClick = onExport).padding(horizontal = 18.dp, vertical = 12.dp),
+            Modifier.clip(RoundedCornerShape(50)).background(Accent).clickable(onClick = onExport).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Filled.IosShare, null, tint = Color.White, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Export", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Icon(Icons.Filled.IosShare, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Export", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -444,12 +452,13 @@ private fun PreviewCard(controller: PreviewController, state: EditorState, modif
         BoxWithConstraints(Modifier.aspectRatio(aspect)) {
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
+                    // TextureView layout: shows the picture reliably inside rounded/clipped cards
+                    (android.view.LayoutInflater.from(ctx).inflate(com.clipverse.app.R.layout.editor_player, null) as PlayerView).apply {
                         useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         player = controller.player
                     }
                 },
+                onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize()
             )
             val density = LocalDensity.current

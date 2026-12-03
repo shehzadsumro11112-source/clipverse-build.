@@ -233,3 +233,16 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 ### Update: Pro-only outside export + Photo tools
 - Save to gallery / Share to another app after export are Go Pro only (free users can only Post to ClipVerse).
 - Pro hub: Photo editor + Cover maker (free), Retouch (Pro). AutoCut and AI generator are "Soon" tiles.
+
+### Update: Editor home + editor screen follow the design images
+- Editor home (light): New video / My World / Edit photo cards, Tools grid, Projects, bottom bar.
+- Editor: preview uses a TextureView player (video shows), Export button fixed, timeline starts at the left and the playhead travels, 7 tabs fit on screen.
+- Includes the TimelineView ruler crash fix.
+
+### Update: Templates page
+- Templates page (search, tabs, 2-column cards); 10 new templates (25 total). Pick one -> choose video -> editor opens with it applied.
+
+### Update: AI Lab - Photo to video (free, on-device)
+- AI Lab: choose up to 8 photos, 2-5 s each, Mixed / Zoom in / Zoom out / Pan -> 9:16 720p video (max 30 s). No server, no cost.
+- Result: preview, Edit & Post (opens the editor), Save to gallery (Pro only).
+- Not a text-to-video AI model.

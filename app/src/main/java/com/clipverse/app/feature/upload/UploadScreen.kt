@@ -180,6 +180,10 @@ private fun PickView(vm: EditorViewModel) {
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
         if (u != null) { if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) }
     }
+    // a video made in AI Lab goes straight into the editor
+    LaunchedEffect(Unit) {
+        com.clipverse.app.core.pro.PendingVideo.uri?.let { com.clipverse.app.core.pro.PendingVideo.uri = null; vm.pick(it) }
+    }
     val camera = rememberLauncherForActivityResult(CaptureVideoContract()) { ok ->
         val u = camUri
         if (ok && u != null) { if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) }

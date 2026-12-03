@@ -214,7 +214,8 @@ data class EditorTemplate(
     val title: String,
     val titleStyle: Int,
     val sticker: String,
-    val crop: String = "orig"
+    val crop: String = "orig",
+    val category: String = "Daily Life"
 )
 
 /** 15 Trending Templates */
@@ -233,5 +234,16 @@ val editorTemplates = listOf(
     EditorTemplate("Funny", "😂", 3, 0.6f, "LOL", 4, "😂"),
     EditorTemplate("Travel", "✈️", 2, 0.7f, "Travel Diary", 1, "✈️"),
     EditorTemplate("Love", "❤️", 7, 0.7f, "Love", 8, "❤️"),
-    EditorTemplate("Hype", "💯", 4, 0.6f, "HYPE", 6, "💯")
+    EditorTemplate("Hype", "💯", 4, 0.6f, "HYPE", 6, "💯"),
+    // 10 more
+    EditorTemplate("Slowmo Vibe", "🐢", 2, 0.8f, "Slowmo", 7, "🎞️", category = "Daily Life"),
+    EditorTemplate("Selfie Glow", "🤳", 9, 1f, "Selfie Time", 5, "✨", "9:16", "Selfie"),
+    EditorTemplate("Good Morning", "☕", 3, 0.8f, "Good Morning", 1, "☀️", category = "Daily Life"),
+    EditorTemplate("Street Style", "🧢", 4, 0.7f, "STREET", 6, "🔥", "9:16", "Selfie"),
+    EditorTemplate("Eid Mubarak", "🌙", 7, 0.9f, "Eid Mubarak", 8, "🌙", category = "Daily Life"),
+    EditorTemplate("Gym Beast", "💪", 4, 0.9f, "NO PAIN", 6, "💪", category = "Daily Life"),
+    EditorTemplate("Foodie", "🍕", 5, 0.8f, "Yummy", 4, "😋", category = "Daily Life"),
+    EditorTemplate("Pretty Face", "🌸", 9, 0.9f, "So Pretty", 5, "🌸", "9:16", "Selfie"),
+    EditorTemplate("Birthday", "🎂", 5, 0.7f, "Happy Birthday", 4, "🎂", category = "Daily Life"),
+    EditorTemplate("Dark Mood", "🌑", 4, 1f, "MOOD", 3, "🖤", "9:16", "Selfie")
 )

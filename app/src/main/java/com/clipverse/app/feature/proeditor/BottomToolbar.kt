@@ -92,27 +92,29 @@ enum class ToolTab(val label: String, val icon: ImageVector) {
 /** Black rounded toolbar. Selected tab = white icon/label + white underline, others grey (as in the design). */
 @Composable
 fun EditorBottomToolbar(selected: ToolTab, onSelect: (ToolTab) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-            .background(Color(0xFF16161F))
-            .navigationBarsPadding()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        ToolTab.values().forEach { tab ->
-            val active = tab == selected
-            val tint = if (active) Color.White else Color(0xFF8E8E9C)
-            Column(
-                Modifier.width(78.dp).clip(RoundedCornerShape(14.dp)).clickable { onSelect(tab) }.padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(tab.icon, tab.label, tint = tint, modifier = Modifier.size(30.dp))
-                Spacer(Modifier.height(4.dp))
-                Text(tab.label, color = tint, fontSize = 14.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
-                Box(Modifier.padding(top = 3.dp).width(34.dp).height(2.dp).background(if (active) Color.White else Color.Transparent))
+    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xFF16161F))
+                .padding(horizontal = 6.dp, vertical = 12.dp)
+        ) {
+            ToolTab.values().forEach { tab ->
+                val active = tab == selected
+                val tint = if (active) Color.White else Color(0xFF8E8E9C)
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onSelect(tab) }.padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(tab.icon, tab.label, tint = tint, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        tab.label, color = tint, fontSize = 11.sp, maxLines = 1, softWrap = false,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                    )
+                    Box(Modifier.padding(top = 3.dp).width(26.dp).height(2.dp).background(if (active) Color.White else Color.Transparent))
+                }
             }
         }
     }
