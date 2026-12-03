@@ -31,6 +31,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.common.OverlaySettings
+import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.effect.TextOverlay
@@ -171,7 +172,7 @@ class ExportManager(context: Context) {
         val w = (short * 0.28f).toInt()
         val h = (w * bmp.height / bmp.width.toFloat()).toInt()
         val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
-        val settings = OverlaySettings.Builder()
+        val settings = StaticOverlaySettings.Builder()
             .setBackgroundFrameAnchor(0.92f, -0.92f).setOverlayFrameAnchor(1f, -1f).build()
         return BitmapOverlay.createStaticBitmapOverlay(scaled, settings)
     }
@@ -183,7 +184,7 @@ class ExportManager(context: Context) {
         text.setSpan(ForegroundColorSpan(0xB3FFFFFF.toInt()), 0, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         text.setSpan(AbsoluteSizeSpan(px), 0, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         text.setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        val settings = OverlaySettings.Builder()
+        val settings = StaticOverlaySettings.Builder()
             .setBackgroundFrameAnchor(0.94f, 0.94f).setOverlayFrameAnchor(1f, 1f).build()
         return object : TextOverlay() {
             override fun getText(presentationTimeUs: Long) = text
@@ -261,7 +262,7 @@ private class TimedTextOverlay(private val item: TextItem, sizePx: Float) : Text
     private val visible = buildSpan(item, sizePx)
     private val hidden = SpannableString(" ")
     // NDC: y = +1 is the top of the frame, so flip our 0(top)..1(bottom) value
-    private val settings = OverlaySettings.Builder()
+    private val settings = StaticOverlaySettings.Builder()
         .setBackgroundFrameAnchor(0f, 1f - 2f * item.y).setOverlayFrameAnchor(0f, 0f).build()
 
     override fun getText(presentationTimeUs: Long): SpannableString =

@@ -12,6 +12,7 @@ import androidx.media3.effect.Crop
 import androidx.media3.common.OverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.common.VideoCompositorSettings
+import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
@@ -68,7 +69,7 @@ object DuetExporter {
             override fun getOutputSize(inputSizes: List<Size>): Size = Size(W, H)
             override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
                 val x = if (inputId == 0) -1f else 1f
-                return OverlaySettings.Builder()
+                return StaticOverlaySettings.Builder()
                     .setScale(0.5f, 1f)
                     .setOverlayFrameAnchor(x, 0f)
                     .setBackgroundFrameAnchor(x, 0f)
