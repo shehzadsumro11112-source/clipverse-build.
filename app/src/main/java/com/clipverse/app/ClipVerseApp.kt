@@ -10,6 +10,7 @@ import com.clipverse.app.core.util.DataUrlMapper
 class ClipVerseApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
+        com.clipverse.app.core.util.CrashReport.install(this)
         ServiceLocator.init(this)
         com.clipverse.app.core.push.PushChannel.ensure(this)
     }

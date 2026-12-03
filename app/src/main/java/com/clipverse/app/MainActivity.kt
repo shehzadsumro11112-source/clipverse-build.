@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
                 AppNavigation()
             }
         }
+        com.clipverse.app.core.util.CrashReport.showIfAny(this)
     }
 
     /** A notification was tapped while the app was already open. */

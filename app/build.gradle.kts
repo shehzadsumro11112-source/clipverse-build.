@@ -18,7 +18,7 @@ android {
         minSdk = 24
         targetSdk = 36
         // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 21
+        versionCode = 22
         versionName = "4.0"
     }
 
