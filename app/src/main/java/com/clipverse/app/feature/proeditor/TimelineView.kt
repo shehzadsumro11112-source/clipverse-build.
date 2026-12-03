@@ -119,10 +119,13 @@ private fun Ruler(totalMs: Long, pxPerMs: Float, viewStart: Float, viewEnd: Floa
         for (sec in firstSec..lastSec) {
             val x = sec * pxPerSec
             drawLine(Color(0xFF8A8A9A), Offset(x, size.height - 12.dp.toPx()), Offset(x, size.height), 1.5.dp.toPx())
-            drawText(
-                measurer, formatTime(sec * 1000L), Offset(x + 4.dp.toPx(), 0f),
-                style = TextStyle(color = if (sec == 0) Color.White else Color(0xFF8A8A9A), fontSize = 12.sp)
-            )
+            // a label that would start outside the ruler has a negative width: Compose throws, so skip it
+            if (size.width - (x + 4.dp.toPx()) >= 1f) {
+                drawText(
+                    measurer, formatTime(sec * 1000L), Offset(x + 4.dp.toPx(), 0f),
+                    style = TextStyle(color = if (sec == 0) Color.White else Color(0xFF8A8A9A), fontSize = 12.sp)
+                )
+            }
             for (k in 1..4) {
                 val mx = x + k * pxPerSec / 5f
                 drawLine(Color(0xFF4A4A58), Offset(mx, size.height - 6.dp.toPx()), Offset(mx, size.height), 1.dp.toPx())
