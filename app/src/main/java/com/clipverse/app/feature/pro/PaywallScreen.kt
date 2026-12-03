@@ -50,17 +50,19 @@ private val FEATURES = listOf(
 fun PaywallScreen(onClose: () -> Unit) {
     val ctx = LocalContext.current
     val pro = rememberIsPro()
-    Box(Modifier.fillMaxSize().background(CvColors.Background).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(CvColors.Background).statusBarsPadding()) {
+        // fixed top bar (always visible)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("\uD83D\uDC51 Go Pro", color = Color(0xFFFFC83D), fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(CvColors.SurfaceHigh).clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) { Text14("✕") }
+        }
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 22.dp, vertical = 14.dp),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 22.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(CvColors.SurfaceHigh).clickable(onClick = onClose),
-                    contentAlignment = Alignment.Center
-                ) { Text14("✕") }
-            }
             Text("👑", fontSize = 64.sp)
             Spacer(Modifier.height(6.dp))
             androidx.compose.material3.Text("ClipVerse Go Pro", color = CvColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)

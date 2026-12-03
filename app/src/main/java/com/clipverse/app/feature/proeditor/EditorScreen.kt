@@ -333,15 +333,33 @@ fun ProEditorScreen(
         ) { com.clipverse.app.feature.pro.PaywallScreen(onClose = { showPaywall = false }) }
     }
     exportedFile?.let { f ->
-        PostToMyWorldDialog(
+        ExportDoneDialog(
+            isPro = proNow,
             onPost = { exportedFile = null; onPost(f) },
-            onSaveOnly = {
-                exportedFile = null
+            onSave = {
+                if (locked()) return@ExportDoneDialog
                 scope.launch {
                     val ok = try { vm.exporter.saveToGallery(f) != null } catch (e: Exception) { false }
                     vm.toast(if (ok) "Saved to your gallery (Movies/ClipVerse)" else "The video could not be saved.")
                 }
-            }
+            },
+            onShare = {
+                if (locked()) return@ExportDoneDialog
+                scope.launch {
+                    val uri = try { vm.exporter.saveToGallery(f) } catch (e: Exception) { null }
+                    if (uri == null || uri.scheme != "content") {
+                        vm.toast(if (uri == null) "The video could not be saved." else "Saved. Open your gallery to share it.")
+                    } else {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "video/mp4"
+                            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(android.content.Intent.createChooser(send, "Share video").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            },
+            onClose = { exportedFile = null }
         )
     }
 

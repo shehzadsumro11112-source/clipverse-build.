@@ -192,7 +192,7 @@ private fun PickView(vm: EditorViewModel) {
     ) {
         Text("Create", color = CvColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        Text("Record a new video or choose one from your phone, then edit it.", color = CvColors.TextSecondary, textAlign = TextAlign.Center)
+        Text("Record a new video or choose one from your phone. The Pro Editor opens next.", color = CvColors.TextSecondary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(28.dp))
 
         SoundHub.pending?.let { s ->

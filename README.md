@@ -227,3 +227,9 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 - After Export: "Post to My World?" -> Yes goes to the title/cover step and uploads. Paid-Pro videos get videos/{id}.pro = true and a "Go Pro" badge on Shorts.
 - Not working yet (shown as coming soon): Urdu Auto Captions (needs a speech-to-text service), Background Remove, Reverse, Transitions, Sound Effects, Video overlay.
 - Drafts were removed (the new editor has no draft save).
+- Go Pro page (profile side bar "Pro"): Editor & Go Pro hub = New video (opens the editor), My World, LIVE, free tools and all Pro tools with lock icons (open lock while the free trial is on). "Go Pro" pill opens the paywall.
+- Export is not only for ClipVerse: after export choose Post to My World, Save to gallery, or Share to another app. Free = 720p with watermark; Pro = no watermark, 1080p/4K.
+
+### Update: Pro-only outside export + Photo tools
+- Save to gallery / Share to another app after export are Go Pro only (free users can only Post to ClipVerse).
+- Pro hub: Photo editor + Cover maker (free), Retouch (Pro). AutoCut and AI generator are "Soon" tiles.

@@ -184,7 +184,14 @@ fun AppNavigation() {
                     )
                 }
                 composable(Routes.EARN) { com.clipverse.app.feature.library.EarningsScreen(onBack = { nav.popBackStack() }) }
-                composable(Routes.PRO) { com.clipverse.app.feature.pro.PaywallScreen(onClose = { nav.popBackStack() }) }
+                composable(Routes.PRO) {
+                    com.clipverse.app.feature.pro.ProHubScreen(
+                        onBack = { nav.popBackStack() },
+                        onNewVideo = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
+                        onMyWorld = { nav.navigate(Routes.SHORTS) { launchSingleTop = true } },
+                        onLive = { nav.navigate(Routes.LIVE) { launchSingleTop = true } }
+                    )
+                }
                 composable(Routes.LIVE) { com.clipverse.app.feature.library.LiveScreen(onBack = { nav.popBackStack() }) }
                 composable(Routes.ADMIN) {
                     AdminScreen(onBack = { nav.popBackStack() })

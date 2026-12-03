@@ -104,14 +104,30 @@ fun VoiceDialog(recording: Boolean, hasVoice: Boolean, onStart: () -> Unit, onSt
     )
 }
 
-/** After export: post to My World (Shorts feed / Home) or keep it only in the gallery. */
+/** After export: post to My World, save to the phone, or share to another app. The editor works for any project, not only ClipVerse posts. */
 @Composable
-fun PostToMyWorldDialog(onPost: () -> Unit, onSaveOnly: () -> Unit) {
+fun ExportDoneDialog(isPro: Boolean, onPost: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, onClose: () -> Unit) {
     AlertDialog(
-        onDismissRequest = {}, containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White,
-        title = { Text("Post to My World?") },
-        text = { Text("Your video is ready. Post it now, or just save it to your phone.", color = Muted) },
-        confirmButton = { TextButton(onClick = onPost) { Text("Yes, post", color = Accent, fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = onSaveOnly) { Text("Save only") } }
+        onDismissRequest = onClose, containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White,
+        title = { Text("Your video is ready") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (isPro) "Post it to My World, or take it out of ClipVerse for your own project." else "Post it to My World. Saving or sharing outside ClipVerse is for Go Pro.", color = Muted)
+                ExportChoice("\uD83C\uDF0D  Post to My World", true, onPost)
+                ExportChoice((if (isPro) "" else "\uD83D\uDD12 ") + "\uD83D\uDCBE  Save to gallery", false, onSave)
+                ExportChoice((if (isPro) "" else "\uD83D\uDD12 ") + "\uD83D\uDCE4  Share to another app", false, onShare)
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onClose) { Text("Close") } }
+    )
+}
+
+@Composable
+private fun ExportChoice(label: String, main: Boolean, onClick: () -> Unit) {
+    Text(
+        label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if (main) Accent else Color(0xFF26263A)).clickable(onClick = onClick).padding(14.dp)
     )
 }
