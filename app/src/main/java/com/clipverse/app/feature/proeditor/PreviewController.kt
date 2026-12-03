@@ -39,6 +39,8 @@ class PreviewController(context: Context) {
 
     var positionMs by mutableLongStateOf(0L); private set
     var isPlaying by mutableStateOf(false); private set
+    /** false until the player has drawn a real frame; the UI shows a poster image meanwhile */
+    var hasFrame by mutableStateOf(false); private set
 
     init {
         player.addListener(object : Player.Listener {
@@ -46,6 +48,8 @@ class PreviewController(context: Context) {
                 this@PreviewController.isPlaying = isPlaying
                 syncAudio()
             }
+
+            override fun onRenderedFirstFrame() { hasFrame = true }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = applyClipParams()
 
@@ -71,6 +75,8 @@ class PreviewController(context: Context) {
                     .setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
             ).build()
         })
+        hasFrame = false
+        player.playWhenReady = false
         player.prepare()
         seekToGlobal(resume.coerceAtMost((totalMs - 1).coerceAtLeast(0)))
     }
@@ -137,6 +143,7 @@ class PreviewController(context: Context) {
     }
 
     fun release() {
+        ThumbnailStore.release()
         player.release(); audioPlayer.release(); voicePlayer.release()
     }
 

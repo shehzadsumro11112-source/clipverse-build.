@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -55,15 +56,24 @@ fun TimelineView(
     onScrub: (Long) -> Unit,
     onSelectClip: (Long?) -> Unit,
     onClipAction: (ClipAction, Clip) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    audio: AudioItem? = null,
+    texts: List<TextItem> = emptyList(),
+    selectedTextId: Long? = null,
+    onAddAudio: () -> Unit = {},
+    onRemoveAudio: () -> Unit = {},
+    onAddText: () -> Unit = {},
+    onEditText: (TextItem) -> Unit = {}
 ) {
     val density = LocalDensity.current
+    val laneCount = textLanes(texts).second
     val pxPerMs = with(density) { DP_PER_SECOND.dp.toPx() } / 1000f
     val totalPx = max(1, (totalMs * pxPerMs).roundToInt())
     val position by rememberUpdatedState(positionMs)
 
     BoxWithConstraints(
         modifier = modifier
+            .height(TimelineLayout.cardHeight(laneCount))
             .clip(RoundedCornerShape(20.dp))
             .background(Color(0xFF15151F))
             .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onSelectClip(null) }
@@ -106,6 +116,20 @@ fun TimelineView(
                 onSelect = onSelectClip,
                 onAction = onClipAction
             )
+            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+            AudioLane(audio, totalMs, pxPerMs, onClick = onAddAudio, onRemove = onRemoveAudio)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(TimelineLayout.Gap))
+            TextLanes(texts, selectedTextId, pxPerMs, onEdit = onEditText)
+        }
+
+        // fixed "add" buttons: pills while a lane is empty, a small + at the right end of the text lane otherwise
+        if (audio == null) {
+            AddPill("Add audio", MusicIcon, onAddAudio, Modifier.offset(x = 12.dp, y = TimelineLayout.RowsTop))
+        }
+        if (texts.isEmpty()) {
+            AddPill("Add text", TextIcon, onAddText, Modifier.offset(x = 12.dp, y = TimelineLayout.textTop()))
+        } else {
+            AddPill("", AddIcon, onAddText, Modifier.align(androidx.compose.ui.Alignment.TopEnd).offset(x = (-8).dp, y = TimelineLayout.textTop()))
         }
 
         Playhead(playheadX, Modifier.fillMaxSize())

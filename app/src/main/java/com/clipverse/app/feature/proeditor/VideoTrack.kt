@@ -1,6 +1,9 @@
 package com.clipverse.app.feature.proeditor
 
 import android.net.Uri
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,11 +43,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import coil.ImageLoader
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.decode.VideoFrameDecoder
-import coil.request.videoFrameMillis
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -140,6 +138,7 @@ private fun ClipStrip(
             FrameThumb(
                 uri = clip.uri,
                 ms = srcMs,
+                placeholderMs = clip.startMs,
                 modifier = Modifier
                     .offset { IntOffset((i * thumbPx).roundToInt(), 0) }
                     .size(ThumbWidth, StripHeight)
@@ -168,26 +167,24 @@ private fun ClipStrip(
     }
 }
 
-/** One video frame, decoded by Coil's VideoFrameDecoder. */
+/**
+ * One video frame. Shows the clip's first frame instantly (cached) as a placeholder,
+ * then swaps in the exact frame as soon as it is decoded in the background.
+ */
 @Composable
-private fun FrameThumb(uri: Uri, ms: Long, modifier: Modifier) {
+private fun FrameThumb(uri: Uri, ms: Long, placeholderMs: Long, modifier: Modifier) {
     val context = LocalContext.current
-    val loader = rememberVideoLoader()
-    val quantized = (ms / 500) * 500 // fewer distinct frames = better cache hits
-    val request = remember(uri, quantized) {
-        ImageRequest.Builder(context).data(uri).videoFrameMillis(quantized).size(240).build()
+    var bmp by remember(uri, ms / 500) { mutableStateOf(ThumbnailStore.peek(uri, ms) ?: ThumbnailStore.peek(uri, placeholderMs)) }
+    LaunchedEffect(uri, ms / 500) {
+        if (ThumbnailStore.peek(uri, ms) == null) {
+            if (bmp == null) ThumbnailStore.frame(context, uri, placeholderMs)?.let { bmp = it }
+            ThumbnailStore.frame(context, uri, ms)?.let { bmp = it }
+        } else bmp = ThumbnailStore.peek(uri, ms)
     }
-    AsyncImage(
-        model = request,
-        imageLoader = loader,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = modifier
-    )
-}
-
-@Composable
-private fun rememberVideoLoader(): ImageLoader {
-    val context = LocalContext.current
-    return remember { ImageLoader.Builder(context).components { add(VideoFrameDecoder.Factory()) }.build() }
+    val b = bmp
+    if (b != null) {
+        Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = modifier)
+    } else {
+        Box(modifier.background(Color(0xFF2A2A35)))
+    }
 }

@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -284,19 +285,15 @@ fun ProEditorScreen(
                     ClipAction.SPEED -> dialog = EditorDialog.Speed(clip.id)
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(164.dp)
+            modifier = Modifier.fillMaxWidth(),
+            audio = state.audio,
+            texts = state.texts,
+            selectedTextId = state.selectedTextId,
+            onAddAudio = { musicSheet = true },
+            onRemoveAudio = vm::removeAudio,
+            onAddText = { dialog = EditorDialog.Text(null, TextKind.TEXT) },
+            onEditText = { vm.selectText(it.id); dialog = EditorDialog.Text(it.id, it.kind) }
         )
-        Spacer(Modifier.height(12.dp))
-
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            AudioTrackRow(state.audio, onOpenLibrary = { musicSheet = true }, onRemove = vm::removeAudio)
-            Spacer(Modifier.height(10.dp))
-            TextTrackRow(
-                texts = state.texts, selectedId = state.selectedTextId,
-                onAdd = { dialog = EditorDialog.Text(null, TextKind.TEXT) },
-                onEdit = { vm.selectText(it.id); dialog = EditorDialog.Text(it.id, it.kind) }
-            )
-        }
         Spacer(Modifier.height(14.dp))
 
         EditorBottomToolbar(selected = tab ?: ToolTab.EDIT, onSelect = { tab = if (tab == it) null else it })
@@ -461,6 +458,22 @@ private fun PreviewCard(controller: PreviewController, state: EditorState, modif
                 onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize()
             )
+            // poster: first frame of the current clip until the player shows its own picture (no black preview)
+            if (!controller.hasFrame) {
+                val clip = state.clips.firstOrNull()
+                var poster by remember(clip?.uri, clip?.startMs) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                val ctx = LocalContext.current
+                LaunchedEffect(clip?.uri, clip?.startMs) {
+                    if (clip != null) poster = ThumbnailStore.frame(ctx, clip.uri, clip.startMs)
+                }
+                poster?.let {
+                    androidx.compose.foundation.Image(
+                        it.asImageBitmap(), null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
             val density = LocalDensity.current
             val shortPx = with(density) { min(maxWidth.toPx(), maxHeight.toPx()) }
             val pos = controller.positionMs
