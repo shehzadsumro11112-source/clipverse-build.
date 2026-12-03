@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
  * Go Pro status.
  *  - FREE_TRIAL_FOR_ALL = true: every logged-in person has all Pro features unlocked (free trial period).
  *    Set it to false when payments are ready; then only people with users/{uid}.pro == true stay Pro.
+ *  - Admin accounts (users/{uid}.admin == true) always have Pro.
  *  - users/{uid}.pro (true) is set by the owner in the Firebase console (paid Pro). Videos posted by a paid Pro person get a "Go Pro" badge.
  */
 object ProAccess {
@@ -34,7 +35,7 @@ object ProAccess {
         if (uid.isNullOrBlank()) return
         try {
             reg = FirebaseFirestore.getInstance().collection("users").document(uid)
-                .addSnapshotListener { snap, _ -> _paid.value = snap?.getBoolean("pro") == true }
+                .addSnapshotListener { snap, _ -> _paid.value = snap?.getBoolean("pro") == true || snap?.getBoolean("admin") == true }
         } catch (e: Exception) {
             // Pro simply stays off
         }
