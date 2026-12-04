@@ -172,7 +172,7 @@ private fun ClipStrip(
  * then swaps in the exact frame as soon as it is decoded in the background.
  */
 @Composable
-private fun FrameThumb(uri: Uri, ms: Long, placeholderMs: Long, modifier: Modifier) {
+internal fun FrameThumb(uri: Uri, ms: Long, placeholderMs: Long, modifier: Modifier) {
     val context = LocalContext.current
     var bmp by remember(uri, ms / 500) { mutableStateOf(ThumbnailStore.peek(uri, ms) ?: ThumbnailStore.peek(uri, placeholderMs)) }
     LaunchedEffect(uri, ms / 500) {

@@ -31,7 +31,31 @@ data class Clip(
     val timelineMs: Long get() = ((endMs - startMs) / speed).toLong()
 }
 
-data class AudioItem(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val volume: Float = 1f)
+/** startMs = where the sound begins on the timeline (0 = at the start of the video). */
+data class AudioItem(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val volume: Float = 1f, val startMs: Long = 0L)
+
+/**
+ * A second video shown on top of the main video (picture-in-picture).
+ * startMs..endMs = the part of the source file that is used; timelineStartMs = where it begins on the timeline.
+ * x, y = centre of the overlay as a fraction (0..1) of the video frame; scale = its width as a fraction of the frame width.
+ */
+data class OverlayClip(
+    val id: Long,
+    val uri: Uri,
+    val sourceDurationMs: Long,
+    val startMs: Long,
+    val endMs: Long,
+    val width: Int,
+    val height: Int,
+    val timelineStartMs: Long = 0L,
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val scale: Float = 0.5f,
+    val volume: Float = 1f
+) {
+    val lengthMs: Long get() = endMs - startMs
+    val timelineEndMs: Long get() = timelineStartMs + lengthMs
+}
 
 enum class TextKind { TEXT, CAPTION, STICKER }
 
@@ -63,7 +87,9 @@ data class EditorState(
     val mirror: Boolean = false,
     val rotation: Int = 0,          // clockwise degrees: 0 / 90 / 180 / 270
     val crop: String = "orig",      // orig, 1:1, 9:16, 16:9, 4:5
-    val voice: AudioItem? = null    // voice-over recording
+    val voice: AudioItem? = null,   // voice-over recording
+    val overlay: OverlayClip? = null,   // picture-in-picture video
+    val selectedOverlay: Boolean = false
 ) {
     val totalMs: Long get() = clips.sumOf { it.timelineMs }
 }

@@ -38,13 +38,68 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val ids = AtomicLong(1)
 
+    // ------------------------------------------------------------ undo / redo
+
+    private val undoStack = ArrayDeque<EditorState>()
+    private val redoStack = ArrayDeque<EditorState>()
+    private val _canUndo = MutableStateFlow(false)
+    private val _canRedo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+    val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
+    private var lastKey: String? = null
+    private var lastKeyTime = 0L
+
+    private fun pushUndo() {
+        val cur = _state.value
+        if (cur.clips.isEmpty()) return                    // nothing to go back to yet
+        undoStack.addLast(cur)
+        if (undoStack.size > 60) undoStack.removeFirst()
+        redoStack.clear()
+        syncHistoryFlags()
+    }
+
+    private fun syncHistoryFlags() { _canUndo.value = undoStack.isNotEmpty(); _canRedo.value = redoStack.isNotEmpty() }
+
+    /** Every edit goes through here, so it can be undone. [key] merges rapid changes (slider drags) into one step. */
+    private fun mutate(key: String? = null, f: (EditorState) -> EditorState) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (key == null || key != lastKey || now - lastKeyTime > 1000) pushUndo()
+        lastKey = key; lastKeyTime = now
+        _state.update(f)
+    }
+
+    /** Call once when a drag starts, so the whole drag is one undo step. */
+    fun beginGesture() { lastKey = null; pushUndo() }
+
+    private fun restore(target: EditorState) {
+        _state.value = target.copy(
+            selectedClipId = target.selectedClipId?.takeIf { id -> target.clips.any { it.id == id } },
+            selectedTextId = target.selectedTextId?.takeIf { id -> target.texts.any { it.id == id } },
+            selectedOverlay = target.selectedOverlay && target.overlay != null
+        )
+        lastKey = null
+        syncHistoryFlags()
+    }
+
+    fun undo() {
+        val prev = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(_state.value)
+        restore(prev)
+    }
+
+    fun redo() {
+        val next = redoStack.removeLastOrNull() ?: return
+        undoStack.addLast(_state.value)
+        restore(next)
+    }
+
     /** Path of the video the editor was started with (so edits survive leaving and coming back). */
     var loadedFor: String? = null
     var musicFor: String? = null
 
     fun toast(msg: String) { _messages.tryEmit(msg) }
 
-    fun reset() { _state.value = EditorState() }
+    fun reset() { _state.value = EditorState(); undoStack.clear(); redoStack.clear(); syncHistoryFlags() }
 
     fun clearAll() { loadedFor = null; reset() }
 
@@ -54,7 +109,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val clips = withContext(Dispatchers.IO) { uris.mapNotNull { readClip(it) } }
             if (clips.isEmpty()) { toast("The video could not be loaded"); return@launch }
-            _state.update { it.copy(clips = it.clips + clips) }
+            mutate { it.copy(clips = it.clips + clips) }
         }
     }
 
@@ -73,7 +128,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.getOrNull()
 
-    fun selectClip(id: Long?) = _state.update { it.copy(selectedClipId = id) }
+    fun selectClip(id: Long?) = _state.update { it.copy(selectedClipId = id, selectedTextId = null, selectedOverlay = false) }
 
     /** The selected clip, or the clip under the playhead if nothing is selected. */
     fun targetClip(positionMs: Long): Clip? {
@@ -104,16 +159,16 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val cut = c.startMs + inClip
         val first = c.copy(endMs = cut)
         val second = c.copy(id = ids.getAndIncrement(), startMs = cut)
-        _state.update {
+        mutate {
             it.copy(clips = it.clips.toMutableList().apply { set(idx, first); add(idx + 1, second) }, selectedClipId = second.id)
         }
     }
 
-    fun deleteClip(id: Long) = _state.update { s ->
+    fun deleteClip(id: Long) = mutate { s ->
         s.copy(clips = s.clips.filterNot { it.id == id }, selectedClipId = null)
     }
 
-    fun duplicateClip(id: Long) = _state.update { s ->
+    fun duplicateClip(id: Long) = mutate { s ->
         val i = s.clips.indexOfFirst { it.id == id }
         if (i < 0) s else {
             val copy = s.clips[i].copy(id = ids.getAndIncrement())
@@ -121,13 +176,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun updateClip(id: Long, f: (Clip) -> Clip) = _state.update { s ->
+    private fun updateClip(id: Long, key: String? = null, f: (Clip) -> Clip) = mutate(key) { s ->
         s.copy(clips = s.clips.map { if (it.id == id) f(it) else it })
     }
 
     fun setTrim(id: Long, startMs: Long, endMs: Long) = updateClip(id) { it.copy(startMs = startMs, endMs = endMs) }
-    fun setSpeed(id: Long, speed: Float) = updateClip(id) { it.copy(speed = speed) }
-    fun setVolume(id: Long, volume: Float) = updateClip(id) { it.copy(volume = volume) }
+    fun setSpeed(id: Long, speed: Float) = updateClip(id, "speed") { it.copy(speed = speed) }
+    fun setVolume(id: Long, volume: Float) = updateClip(id, "volume") { it.copy(volume = volume) }
     fun toggleMute(id: Long) = updateClip(id) { it.copy(volume = if (it.volume == 0f) 1f else 0f) }
 
     // ------------------------------------------------------------ text / captions / stickers
@@ -142,22 +197,62 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             sizeFrac = when (kind) { TextKind.STICKER -> 0.16f; TextKind.CAPTION -> 0.05f; TextKind.TEXT -> 0.07f },
             y = if (kind == TextKind.CAPTION) 0.82f else 0.5f
         )
-        _state.update { it.copy(texts = it.texts + item, selectedTextId = item.id) }
+        mutate { it.copy(texts = it.texts + item, selectedTextId = item.id, selectedClipId = null, selectedOverlay = false) }
         return item.id
     }
 
     private fun updateSelectedText(f: (TextItem) -> TextItem): Boolean {
         val id = _state.value.selectedTextId ?: return false
-        _state.update { s -> s.copy(texts = s.texts.map { if (it.id == id) f(it) else it }) }
+        mutate { s -> s.copy(texts = s.texts.map { if (it.id == id) f(it) else it }) }
         return true
     }
 
-    fun updateText(id: Long, text: String) = _state.update { s ->
+    fun updateText(id: Long, text: String) = mutate { s ->
         s.copy(texts = s.texts.map { if (it.id == id) it.copy(text = text) else it })
     }
 
-    fun selectText(id: Long?) = _state.update { it.copy(selectedTextId = id) }
-    fun removeText(id: Long) = _state.update { s -> s.copy(texts = s.texts.filterNot { it.id == id }, selectedTextId = null) }
+    fun duplicateText(id: Long) = mutate { s ->
+        val t = s.texts.firstOrNull { it.id == id } ?: return@mutate s
+        val len = t.endMs - t.startMs
+        val start = (t.startMs + len).coerceAtMost(maxOf(0L, s.totalMs - len))
+        val copy = t.copy(id = ids.getAndIncrement(), startMs = start, endMs = start + len)
+        s.copy(texts = s.texts + copy, selectedTextId = copy.id, selectedOverlay = false)
+    }
+
+    // --- drag gestures on the timeline (call beginGesture() first; these do not add undo steps themselves)
+
+    /** Moves a text bar, keeping its length. */
+    fun moveText(id: Long, startMs: Long) = _state.update { s ->
+        s.copy(texts = s.texts.map {
+            if (it.id != id) it else {
+                val len = it.endMs - it.startMs
+                val st = startMs.coerceIn(0L, maxOf(0L, s.totalMs - len))
+                it.copy(startMs = st, endMs = st + len)
+            }
+        })
+    }
+
+    /** Changes the start and/or end of a text bar (its left or right handle). */
+    fun resizeText(id: Long, startMs: Long, endMs: Long) = _state.update { s ->
+        s.copy(texts = s.texts.map {
+            if (it.id != id) it else {
+                val st = startMs.coerceIn(0L, maxOf(0L, s.totalMs - 300))
+                val en = endMs.coerceIn(st + 300, maxOf(st + 300, s.totalMs))
+                it.copy(startMs = st, endMs = en)
+            }
+        })
+    }
+
+    fun moveAudio(startMs: Long) = _state.update { s ->
+        s.copy(audio = s.audio?.copy(startMs = startMs.coerceIn(0L, maxOf(0L, s.totalMs - 300))))
+    }
+
+    fun moveVoice(startMs: Long) = _state.update { s ->
+        s.copy(voice = s.voice?.copy(startMs = startMs.coerceIn(0L, maxOf(0L, s.totalMs - 300))))
+    }
+
+    fun selectText(id: Long?) = _state.update { it.copy(selectedTextId = id, selectedClipId = null, selectedOverlay = false) }
+    fun removeText(id: Long) = mutate { s -> s.copy(texts = s.texts.filterNot { it.id == id }, selectedTextId = null) }
 
     fun setStyle(i: Int) { if (!updateSelectedText { it.copy(styleIndex = i, colorArgb = null) }) toast("Add or select a text first") }
     fun setFont(i: Int) { if (!updateSelectedText { it.copy(fontIndex = i) }) toast("Add or select a text first") }
@@ -170,7 +265,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             toast("${lang.label} captions are being created...")
             try {
                 val lines = captionProvider.transcribe(clip.uri, lang)
-                _state.update { s ->
+                mutate { s ->
                     val items = lines.map {
                         TextItem(ids.getAndIncrement(), it.text, TextKind.CAPTION, it.startMs, it.endMs, sizeFrac = 0.05f, y = 0.82f)
                     }
@@ -186,8 +281,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ filters / overlays
 
-    fun rotate() = _state.update { it.copy(rotation = (it.rotation + 90) % 360) }
-    fun setCrop(c: String) = _state.update { it.copy(crop = c) }
+    fun rotate() = mutate { it.copy(rotation = (it.rotation + 90) % 360) }
+    fun setCrop(c: String) = mutate { it.copy(crop = c) }
 
     /** Template = filter + title + sticker (+ optional crop) in one tap. */
     fun applyTemplate(t: EditorTemplate, positionMs: Long) {
@@ -201,7 +296,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             id = ids.getAndIncrement(), text = t.sticker, kind = TextKind.STICKER, startMs = positionMs, endMs = end,
             sizeFrac = 0.16f, y = 0.75f
         )
-        _state.update {
+        mutate {
             it.copy(
                 filterIndex = t.filterIndex, filterIntensity = t.intensity,
                 crop = if (t.crop != "orig") t.crop else it.crop,
@@ -211,12 +306,76 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Auto Reframe: centre-crops the video to 9:16 (portrait). */
-    fun autoReframe() = _state.update { it.copy(crop = "9:16") }
+    fun autoReframe() = mutate { it.copy(crop = "9:16") }
 
-    fun setFilter(i: Int) = _state.update { it.copy(filterIndex = i) }
-    fun setFilterIntensity(v: Float) = _state.update { it.copy(filterIntensity = v) }
-    fun toggleMirror() = _state.update { it.copy(mirror = !it.mirror) }
-    fun setPhotoOverlay(uri: Uri) = _state.update { it.copy(photo = PhotoOverlay(uri)) }
+    fun setFilter(i: Int) = mutate { it.copy(filterIndex = i) }
+    fun setFilterIntensity(v: Float) = mutate("intensity") { it.copy(filterIntensity = v) }
+    fun toggleMirror() = mutate { it.copy(mirror = !it.mirror) }
+    fun setPhotoOverlay(uri: Uri) = mutate { it.copy(photo = PhotoOverlay(uri)) }
+
+    // ------------------------------------------------------------ video overlay (picture-in-picture)
+
+    /** Adds [uri] as the overlay video, starting at [atMs]. One overlay at a time: a new one replaces the old. */
+    fun setOverlay(uri: Uri, atMs: Long) {
+        viewModelScope.launch {
+            val c = withContext(Dispatchers.IO) { readClip(uri) }
+            if (c == null) { toast("The video could not be loaded"); return@launch }
+            mutate { s ->
+                val start = atMs.coerceIn(0L, maxOf(0L, s.totalMs - 300))
+                val len = minOf(c.sourceDurationMs, maxOf(300L, s.totalMs - start))
+                s.copy(
+                    overlay = OverlayClip(
+                        ids.getAndIncrement(), uri, c.sourceDurationMs, 0L, len, c.width, c.height, timelineStartMs = start
+                    ),
+                    selectedOverlay = true, selectedClipId = null, selectedTextId = null
+                )
+            }
+        }
+    }
+
+    fun selectOverlay() = _state.update {
+        if (it.overlay == null) it else it.copy(selectedOverlay = true, selectedClipId = null, selectedTextId = null)
+    }
+
+    fun removeOverlay() = mutate { it.copy(overlay = null, selectedOverlay = false) }
+
+    fun toggleOverlayMute() = mutate { s -> s.copy(overlay = s.overlay?.let { it.copy(volume = if (it.volume == 0f) 1f else 0f) }) }
+
+    fun resetOverlayLook() = mutate { s -> s.copy(overlay = s.overlay?.copy(x = 0.5f, y = 0.5f, scale = 0.5f)) }
+
+    // --- gestures (call beginGesture() first)
+
+    /** Moves the overlay bar on the timeline, keeping its length. */
+    fun moveOverlay(startMs: Long) = _state.update { s ->
+        val o = s.overlay ?: return@update s
+        s.copy(overlay = o.copy(timelineStartMs = startMs.coerceIn(0L, maxOf(0L, s.totalMs - o.lengthMs))))
+    }
+
+    /** Trims the overlay bar: new left edge and/or right edge, in timeline time. */
+    fun resizeOverlay(newStartMs: Long, newEndMs: Long) = _state.update { s ->
+        val o = s.overlay ?: return@update s
+        val head = newStartMs.coerceAtLeast(0L) - o.timelineStartMs
+        val srcStart = (o.startMs + head).coerceIn(0L, o.endMs - 300)
+        val tlStart = o.timelineStartMs + (srcStart - o.startMs)
+        val maxLen = minOf(o.sourceDurationMs - srcStart, maxOf(300L, s.totalMs - tlStart))
+        val len = (newEndMs - tlStart).coerceIn(300L, maxOf(300L, maxLen))
+        s.copy(overlay = o.copy(timelineStartMs = tlStart, startMs = srcStart, endMs = srcStart + len))
+    }
+
+    /** Finger drag / pinch on the preview: dx, dy are fractions of the frame, zoom is a multiplier. */
+    fun transformOverlay(dx: Float, dy: Float, zoom: Float) = _state.update { s ->
+        val o = s.overlay ?: return@update s
+        s.copy(overlay = o.copy(
+            x = (o.x + dx).coerceIn(0f, 1f), y = (o.y + dy).coerceIn(0f, 1f),
+            scale = (o.scale * zoom).coerceIn(0.1f, 1.5f)
+        ))
+    }
+
+    /** Corner handle drag: change the width by [dScale] (fraction of the frame width). */
+    fun resizeOverlayScale(dScale: Float) = _state.update { s ->
+        val o = s.overlay ?: return@update s
+        s.copy(overlay = o.copy(scale = (o.scale + dScale).coerceIn(0.1f, 1.5f)))
+    }
 
     // ------------------------------------------------------------ audio / music library
 
@@ -226,11 +385,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun useTrack(track: LibraryTrack) = _state.update {
+    fun useTrack(track: LibraryTrack) = mutate {
         it.copy(audio = AudioItem(ids.getAndIncrement(), track.file.toUri(), track.name, track.durationMs))
     }
 
-    fun removeAudio() = _state.update { it.copy(audio = null) }
+    fun removeAudio() = mutate { it.copy(audio = null) }
 
     /** Music that was chosen before the editor opened ("Use this sound"): the video's own sound is turned off. */
     fun setStartMusic(file: File, name: String, muteVideo: Boolean) {
@@ -238,7 +397,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             var tries = 0
             while (_state.value.clips.isEmpty() && tries < 50) { delay(100); tries++ }
             val dur = withContext(Dispatchers.IO) { MusicLibrary.durationOf(file) }
-            _state.update { s ->
+            mutate { s ->
                 s.copy(
                     audio = AudioItem(ids.getAndIncrement(), file.toUri(), name, dur),
                     clips = if (muteVideo) s.clips.map { it.copy(volume = 0f) } else s.clips
@@ -250,11 +409,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setVoice(file: File) {
         viewModelScope.launch {
             val dur = withContext(Dispatchers.IO) { MusicLibrary.durationOf(file) }
-            _state.update { it.copy(voice = AudioItem(ids.getAndIncrement(), file.toUri(), "Voice-over", dur)) }
+            mutate { it.copy(voice = AudioItem(ids.getAndIncrement(), file.toUri(), "Voice-over", dur)) }
         }
     }
 
-    fun removeVoice() = _state.update { it.copy(voice = null) }
+    fun removeVoice() = mutate { it.copy(voice = null) }
 
     /** Copy a music file picked from the device into the Music Library. */
     fun importAudio(uri: Uri) {

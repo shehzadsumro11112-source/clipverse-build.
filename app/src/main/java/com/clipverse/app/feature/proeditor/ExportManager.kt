@@ -27,6 +27,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.MatrixTransformation
@@ -37,6 +38,7 @@ import androidx.media3.effect.Presentation
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.effect.TextOverlay
 import androidx.media3.effect.TextureOverlay
+import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -145,6 +147,12 @@ class ExportManager(context: Context) {
     private fun buildComposition(state: EditorState, q: ExportQuality, watermark: Boolean): Composition {
         val short = q.shortSide
 
+        // The overlay video (if any) is clamped to the project length.
+        val pip = state.overlay?.let { o ->
+            val room = (state.totalMs - o.timelineStartMs).coerceAtLeast(300L)
+            o.copy(endMs = o.startMs + minOf(o.lengthMs, room))
+        }
+
         // --- video sequence: one EditedMediaItem per clip (trim + speed + volume)
         val videoItems = state.clips.map { c ->
             val audioFx = mutableListOf<AudioProcessor>()
@@ -153,6 +161,9 @@ class ExportManager(context: Context) {
                 audioFx += SonicAudioProcessor().apply { setSpeed(c.speed); setPitch(1f) }
                 videoFx += SpeedChangeEffect(c.speed)
             }
+            // With an overlay, crop / rotate / mirror / filter must act on the main video only (so the overlay is
+            // placed on the finished frame, like in the preview). Without an overlay they stay project-wide below.
+            if (pip != null) videoFx += projectVideoEffects(state)
             if (c.volume != 1f && c.volume > 0f) audioFx += volumeProcessor(c.volume)
             EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
@@ -163,16 +174,27 @@ class ExportManager(context: Context) {
         }
         val sequences = mutableListOf(EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).build())
 
+        // --- overlay video sequence (picture-in-picture). Kept right after the main video so its input index is 1.
+        pip?.let { o ->
+            val fx = if (o.volume != 1f && o.volume > 0f) listOf(volumeProcessor(o.volume)) else emptyList()
+            val item = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(o.uri).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(o.endMs).build()
+                ).build()
+            ).setRemoveAudio(o.volume == 0f).setEffects(Effects(fx, emptyList())).build()
+            sequences += delayedSequence(item, o.timelineStartMs)
+        }
+
         // --- background music sequence (starts at 0, trimmed to the video length)
         state.audio?.let { a ->
             val fx = if (a.volume != 1f) listOf(volumeProcessor(a.volume)) else emptyList()
             val item = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
-                        .setEndPositionMs(minOf(a.durationMs, state.totalMs)).build()
+                        .setEndPositionMs(minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L))).build()
                 ).build()
             ).setRemoveVideo(true).setEffects(Effects(fx, emptyList())).build()
-            sequences += EditedMediaItemSequence.Builder(item).build()
+            sequences += delayedSequence(item, a.startMs)
         }
 
         // --- voice-over sequence
@@ -180,15 +202,15 @@ class ExportManager(context: Context) {
             val item = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
-                        .setEndPositionMs(minOf(a.durationMs, state.totalMs)).build()
+                        .setEndPositionMs(minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L))).build()
                 ).build()
             ).setRemoveVideo(true).build()
-            sequences += EditedMediaItemSequence.Builder(item).build()
+            sequences += delayedSequence(item, a.startMs)
         }
 
         // --- project-wide video effects: mirror, rotate, crop, filter, then resolution, overlays
         val effects = mutableListOf<Effect>()
-        effects += projectVideoEffects(state)
+        if (pip == null) effects += projectVideoEffects(state)
         effects += Presentation.createForShortSide(short)
 
         val overlays = mutableListOf<TextureOverlay>()
@@ -197,7 +219,45 @@ class ExportManager(context: Context) {
         if (watermark) overlays += watermarkOverlay(short)
         if (overlays.isNotEmpty()) effects += OverlayEffect(ImmutableList.copyOf(overlays))
 
-        return Composition.Builder(sequences).setEffects(Effects(emptyList(), effects)).build()
+        val builder = Composition.Builder(sequences).setEffects(Effects(emptyList(), effects))
+        if (pip != null) builder.setVideoCompositorSettings(PipCompositorSettings(pip))
+        return builder.build()
+    }
+
+    /**
+     * Where and how big the overlay video is drawn. Input 0 = main video (fills the frame), input 1 = the overlay.
+     * The overlay is drawn at its own pixel size, so it is scaled to (scale * main width). Outside its time range the
+     * alpha is 0, which also hides the black "gap" frames Media3 makes before it starts.
+     */
+    private class PipCompositorSettings(private val o: OverlayClip) : VideoCompositorSettings {
+        private var bg = Size(1, 1)
+        private var fg = Size(1, 1)
+
+        override fun getOutputSize(inputSizes: List<Size>): Size {
+            bg = inputSizes[0]
+            if (inputSizes.size > 1) fg = inputSizes[1]
+            return bg
+        }
+
+        override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+            if (inputId == 0) return StaticOverlaySettings.Builder().build()
+            val visible = presentationTimeUs >= o.timelineStartMs * 1000L && presentationTimeUs < o.timelineEndMs * 1000L
+            val k = o.scale * bg.width / fg.width.coerceAtLeast(1).toFloat()
+            return StaticOverlaySettings.Builder()
+                .setScale(k, k)
+                .setBackgroundFrameAnchor(o.x * 2f - 1f, 1f - o.y * 2f)
+                .setOverlayFrameAnchor(0f, 0f)
+                .setAlphaScale(if (visible) 1f else 0f)
+                .build()
+        }
+    }
+
+    /** A sound that begins [startMs] into the video: silence (a gap) first, then the sound. */
+    private fun delayedSequence(item: EditedMediaItem, startMs: Long): EditedMediaItemSequence {
+        val b = EditedMediaItemSequence.Builder()
+        if (startMs > 0) b.addGap(startMs * 1000L)
+        b.addItem(item)
+        return b.build()
     }
 
     private fun volumeProcessor(volume: Float) = ChannelMixingAudioProcessor().apply {

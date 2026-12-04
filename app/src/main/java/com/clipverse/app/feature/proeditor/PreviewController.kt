@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.Effect
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -32,6 +33,16 @@ class PreviewController(context: Context) {
     private val audioPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private val voicePlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private var hasVoice = false
+    /** second player for the picture-in-picture video */
+    val overlayPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
+    private var hasOverlay = false
+    private var overlayKey = ""
+    private var overlayStartMs = 0L
+    private var scrubbing = false
+    private var audioId = -1L
+    private var voiceId = -1L
+    private var audioStartMs = 0L
+    private var voiceStartMs = 0L
 
     private var clips: List<Clip> = emptyList()
     private var totalMs = 0L
@@ -55,7 +66,7 @@ class PreviewController(context: Context) {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    player.pause(); audioPlayer.pause(); voicePlayer.pause(); positionMs = totalMs
+                    player.pause(); audioPlayer.pause(); voicePlayer.pause(); overlayPlayer.pause(); positionMs = totalMs
                 }
             }
         })
@@ -64,8 +75,16 @@ class PreviewController(context: Context) {
     /** Rebuilds the playlist after any edit (split, trim, delete...). Keeps the playhead where it was. */
     fun setClips(newClips: List<Clip>) {
         val resume = positionMs
+        val sameMedia = newClips.size == clips.size && newClips.indices.all {
+            val a = newClips[it]; val b = clips[it]
+            a.uri == b.uri && a.startMs == b.startMs && a.endMs == b.endMs
+        }
         clips = newClips
         totalMs = newClips.sumOf { it.timelineMs }
+        if (sameMedia && newClips.isNotEmpty()) {       // only speed / volume changed: no need to rebuild the playlist
+            applyClipParams()
+            return
+        }
         if (newClips.isEmpty()) {
             player.clearMediaItems(); positionMs = 0; return
         }
@@ -83,22 +102,59 @@ class PreviewController(context: Context) {
 
     fun setAudio(a: AudioItem?) {
         hasAudio = a != null
-        if (a == null) { audioPlayer.clearMediaItems(); return }
-        audioPlayer.setMediaItem(MediaItem.fromUri(a.uri))
+        if (a == null) { audioId = -1; audioPlayer.clearMediaItems(); return }
+        audioStartMs = a.startMs
         audioPlayer.volume = a.volume
-        audioPlayer.prepare()
-        audioPlayer.seekTo(positionMs)
-        syncAudio()
+        if (a.id != audioId) {              // new sound: load it. Same sound moved on the timeline: only re-align.
+            audioId = a.id
+            audioPlayer.setMediaItem(MediaItem.fromUri(a.uri))
+            audioPlayer.prepare()
+        }
+        syncAudio(force = true)
     }
 
     fun setVoice(a: AudioItem?) {
         hasVoice = a != null
-        if (a == null) { voicePlayer.clearMediaItems(); return }
-        voicePlayer.setMediaItem(MediaItem.fromUri(a.uri))
+        if (a == null) { voiceId = -1; voicePlayer.clearMediaItems(); return }
+        voiceStartMs = a.startMs
         voicePlayer.volume = a.volume
-        voicePlayer.prepare()
-        voicePlayer.seekTo(positionMs)
-        syncAudio()
+        if (a.id != voiceId) {
+            voiceId = a.id
+            voicePlayer.setMediaItem(MediaItem.fromUri(a.uri))
+            voicePlayer.prepare()
+        }
+        syncAudio(force = true)
+    }
+
+    fun setOverlay(o: OverlayClip?) {
+        hasOverlay = o != null
+        if (o == null) { overlayKey = ""; overlayPlayer.clearMediaItems(); return }
+        overlayStartMs = o.timelineStartMs
+        overlayPlayer.volume = o.volume.coerceIn(0f, 1f)
+        val key = "${o.id}:${o.startMs}:${o.endMs}"
+        if (key != overlayKey) {            // new video or new trim: reload. A plain move / resize only re-aligns.
+            overlayKey = key
+            overlayPlayer.setMediaItem(
+                MediaItem.Builder().setUri(o.uri).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(o.endMs).build()
+                ).build()
+            )
+            overlayPlayer.prepare()
+        }
+        syncAudio(force = true)
+    }
+
+    /** While a finger scrubs the timeline: fast (keyframe) seeks, and no audio chasing. */
+    fun beginScrub() {
+        scrubbing = true
+        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+    }
+
+    /** Finger lifted: one exact seek to the final position, then the sounds catch up. */
+    fun endScrub() {
+        scrubbing = false
+        player.setSeekParameters(SeekParameters.EXACT)
+        seekToGlobal(positionMs)
     }
 
     fun setEffects(effects: List<Effect>) = player.setVideoEffects(effects)
@@ -125,8 +181,7 @@ class PreviewController(context: Context) {
                 player.seekTo(i, within)
                 applyClipParams(i)
                 positionMs = target
-                if (hasAudio) audioPlayer.seekTo(target)
-                if (hasVoice) voicePlayer.seekTo(target)
+                if (!scrubbing) syncAudio(force = true, at = target)
                 return
             }
             acc += c.timelineMs
@@ -138,13 +193,12 @@ class PreviewController(context: Context) {
         if (player.playbackState == Player.STATE_ENDED) return
         val p = globalPosition()
         positionMs = p
-        if (isPlaying && hasAudio && abs(audioPlayer.currentPosition - p) > 400) audioPlayer.seekTo(p)
-        if (isPlaying && hasVoice && abs(voicePlayer.currentPosition - p) > 400) voicePlayer.seekTo(p)
+        if (isPlaying) syncAudio(force = false)
     }
 
     fun release() {
         ThumbnailStore.release()
-        player.release(); audioPlayer.release(); voicePlayer.release()
+        player.release(); audioPlayer.release(); voicePlayer.release(); overlayPlayer.release()
     }
 
     // ---------------------------------------------------------------- internals
@@ -162,13 +216,25 @@ class PreviewController(context: Context) {
         player.volume = c.volume.coerceIn(0f, 1f)
     }
 
-    private fun syncAudio() {
+    /** Keeps music / voice-over in step with the video, honouring where each bar starts on the timeline. */
+    private fun syncAudio(force: Boolean = true, at: Long? = null) {
         val playing = player.isPlaying
-        if (hasAudio) {
-            if (playing) { audioPlayer.seekTo(globalPosition()); audioPlayer.play() } else audioPlayer.pause()
+        val pos = at ?: if (clips.isEmpty()) positionMs else globalPosition()
+        if (hasAudio) align(audioPlayer, audioStartMs, pos, playing, force)
+        if (hasVoice) align(voicePlayer, voiceStartMs, pos, playing, force)
+        if (hasOverlay) align(overlayPlayer, overlayStartMs, pos, playing, force)
+    }
+
+    private fun align(p: ExoPlayer, startMs: Long, pos: Long, playing: Boolean, force: Boolean) {
+        val target = pos - startMs
+        if (target < 0) {                       // the bar has not started yet: stay silent at its beginning
+            p.pause()
+            if (force || p.currentPosition != 0L) p.seekTo(0)
+            return
         }
-        if (hasVoice) {
-            if (playing) { voicePlayer.seekTo(globalPosition()); voicePlayer.play() } else voicePlayer.pause()
-        }
+        val dur = p.duration
+        if (dur != C.TIME_UNSET && target >= dur) { p.pause(); return }   // the sound already ended
+        if (force || abs(p.currentPosition - target) > 400) p.seekTo(target)
+        if (playing) p.play() else p.pause()
     }
 }

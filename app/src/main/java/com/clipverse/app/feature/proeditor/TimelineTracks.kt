@@ -3,8 +3,11 @@ package com.clipverse.app.feature.proeditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -14,17 +17,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,19 +47,35 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private val AudioColor = Color(0xFF6D4AFF)
-private val TextColor = Color(0xFF2F8F83)
+private val VoiceColor = Color(0xFFE0692E)
+private val OverlayColor = Color(0xFF2E6BD6)
 private val SelectedBorder = Color.White
+
+private fun textColor(kind: TextKind) = when (kind) {
+    TextKind.TEXT -> Color(0xFF2F8F83)
+    TextKind.CAPTION -> Color(0xFF3B6FD4)
+    TextKind.STICKER -> Color(0xFFC98A1B)
+}
+
+private fun textIcon(kind: TextKind) = when (kind) {
+    TextKind.TEXT -> Icons.Filled.TextFields
+    TextKind.CAPTION -> Icons.Filled.ClosedCaption
+    TextKind.STICKER -> Icons.Filled.EmojiEmotions
+}
 
 /** Vertical layout of the timeline card (dp). Shared by TimelineView and the fixed "add" pills. */
 object TimelineLayout {
-    val RowsTop = 122.dp          // top of the audio lane: 6 padding + 34 ruler + 14 gap + 60 strip + 8 gap
+    val RowsTop = 122.dp          // top of the first lane: 6 padding + 34 ruler + 14 gap + 60 strip + 8 gap
     val AudioH = 32.dp
     val Gap = 6.dp
     val LaneH = 30.dp
-    const val MaxLanes = 3
+    const val MaxLanes = 2
 
-    fun textTop(): Dp = RowsTop + AudioH + Gap
-    fun cardHeight(lanes: Int): Dp = RowsTop + AudioH + Gap + LaneH * max(1, lanes) + 10.dp
+    private val Lane: Dp get() = AudioH + Gap
+    fun audioTop(hasOverlay: Boolean): Dp = RowsTop + if (hasOverlay) Lane else 0.dp
+    fun textTop(hasOverlay: Boolean, hasVoice: Boolean): Dp = audioTop(hasOverlay) + Lane * (if (hasVoice) 2 else 1)
+    fun cardHeight(lanes: Int, hasOverlay: Boolean, hasVoice: Boolean): Dp =
+        textTop(hasOverlay, hasVoice) + LaneH * max(1, lanes) + 10.dp
 }
 
 /** Puts overlapping texts on different lanes. Returns item id -> lane, and the number of lanes used (max 3). */
@@ -67,25 +93,52 @@ fun textLanes(texts: List<TextItem>): Pair<Map<Long, Int>, Int> {
     return result to laneEnds.size
 }
 
-/** Audio lane (inside the sliding content): a purple bar as long as the music, starting at 00:00. */
+/**
+ * Horizontal drag that reports a new time in ms: (value at drag start) + (finger distance / pxPerMs).
+ * Uses rememberUpdatedState so the gesture is never restarted while the item moves under the finger.
+ */
 @Composable
-fun AudioLane(audio: AudioItem?, totalMs: Long, pxPerMs: Float, onClick: () -> Unit, onRemove: () -> Unit) {
+private fun dragMs(pxPerMs: Float, currentMs: Long, onStart: () -> Unit, onChange: (Long) -> Unit): Modifier {
+    val ppm by rememberUpdatedState(pxPerMs)
+    val cur by rememberUpdatedState(currentMs)
+    val start by rememberUpdatedState(onStart)
+    val change by rememberUpdatedState(onChange)
+    return Modifier.pointerInput(Unit) {
+        var base = 0L
+        var acc = 0f
+        detectDragGestures(onDragStart = { base = cur; acc = 0f; start() }) { c, drag ->
+            c.consume()
+            acc += drag.x
+            change(base + (acc / ppm).toLong())
+        }
+    }
+}
+
+/** Music / voice-over bar (inside the sliding content). Drag it left or right to change where it starts. */
+@Composable
+fun SoundLane(
+    item: AudioItem?, totalMs: Long, pxPerMs: Float, color: Color, icon: ImageVector,
+    onClick: () -> Unit, onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit
+) {
     val density = LocalDensity.current
     Box(Modifier.fillMaxWidth().height(TimelineLayout.AudioH)) {
-        if (audio != null) {
-            val widthPx = min(audio.durationMs, max(totalMs, 1L)) * pxPerMs
-            val width = with(density) { widthPx.toDp() }.coerceAtLeast(90.dp)
+        if (item != null) {
+            val lenMs = min(item.durationMs, max(totalMs - item.startMs, 300L))
+            val width = with(density) { (lenMs * pxPerMs).toDp() }.coerceAtLeast(90.dp)
+            val drag = dragMs(pxPerMs, item.startMs, onGestureStart, onMove)
             Row(
                 Modifier
+                    .offset { IntOffset((item.startMs * pxPerMs).roundToInt(), 0) }
                     .width(width).height(TimelineLayout.AudioH)
-                    .clip(RoundedCornerShape(8.dp)).background(AudioColor)
+                    .clip(RoundedCornerShape(8.dp)).background(color)
                     .clickable(onClick = onClick)
+                    .then(drag)
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.MusicNote, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(16.dp))
                 Text(
-                    audio.name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    item.name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
                 )
                 Icon(Icons.Filled.Close, "Remove", tint = Color.White, modifier = Modifier.size(18.dp).clickable(onClick = onRemove))
@@ -94,35 +147,122 @@ fun AudioLane(audio: AudioItem?, totalMs: Long, pxPerMs: Float, onClick: () -> U
     }
 }
 
-/** Text lanes (inside the sliding content): each text / caption / sticker is a bar from its start to its end time. */
+/**
+ * Overlay-video bar (inside the sliding content). Tap = select, drag = move, and when selected
+ * the handles on both ends trim it. Shows the first frame of the video at its left end.
+ */
 @Composable
-fun TextLanes(texts: List<TextItem>, selectedId: Long?, pxPerMs: Float, onEdit: (TextItem) -> Unit) {
+fun OverlayLane(
+    overlay: OverlayClip?, selected: Boolean, pxPerMs: Float,
+    onSelect: () -> Unit, onGestureStart: () -> Unit,
+    onMove: (Long) -> Unit, onResize: (Long, Long) -> Unit
+) {
+    val density = LocalDensity.current
+    Box(Modifier.fillMaxWidth().height(TimelineLayout.AudioH)) {
+        if (overlay != null) {
+            val width = with(density) { (overlay.lengthMs * pxPerMs).toDp() }.coerceAtLeast(64.dp)
+            val shape = RoundedCornerShape(8.dp)
+            val body = dragMs(pxPerMs, overlay.timelineStartMs, { onSelect(); onGestureStart() }, onMove)
+            val left = dragMs(pxPerMs, overlay.timelineStartMs, onGestureStart) { onResize(it, overlay.timelineEndMs) }
+            val right = dragMs(pxPerMs, overlay.timelineEndMs, onGestureStart) { onResize(overlay.timelineStartMs, it) }
+            Box(
+                Modifier
+                    .offset { IntOffset((overlay.timelineStartMs * pxPerMs).roundToInt(), 0) }
+                    .width(width).height(TimelineLayout.AudioH)
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxSize().clip(shape).background(OverlayColor)
+                        .then(if (selected) Modifier.border(2.dp, SelectedBorder, shape) else Modifier)
+                        .clickable(onClick = onSelect)
+                        .then(body)
+                        .padding(horizontal = if (selected) 16.dp else 4.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FrameThumb(overlay.uri, overlay.startMs, overlay.startMs, Modifier.size(26.dp).clip(RoundedCornerShape(5.dp)))
+                    Icon(Icons.Filled.Layers, null, tint = Color.White, modifier = Modifier.padding(start = 6.dp).size(14.dp))
+                    Text(
+                        "Overlay", color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                }
+                if (selected) {
+                    Handle(Modifier.align(Alignment.CenterStart).then(left))
+                    Handle(Modifier.align(Alignment.CenterEnd).then(right))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AudioLane(
+    audio: AudioItem?, totalMs: Long, pxPerMs: Float,
+    onClick: () -> Unit, onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit
+) = SoundLane(audio, totalMs, pxPerMs, AudioColor, Icons.Filled.MusicNote, onClick, onRemove, onGestureStart, onMove)
+
+@Composable
+fun VoiceLane(
+    voice: AudioItem?, totalMs: Long, pxPerMs: Float,
+    onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit
+) = SoundLane(voice, totalMs, pxPerMs, VoiceColor, Icons.Filled.Mic, {}, onRemove, onGestureStart, onMove)
+
+/**
+ * Text lanes (inside the sliding content): every text / caption / sticker is a bar from its start to its end time.
+ * Tap = select. Drag the bar = move it. A selected bar has handles on both ends to change its length.
+ */
+@Composable
+fun TextLanes(
+    texts: List<TextItem>, selectedId: Long?, pxPerMs: Float,
+    onSelect: (TextItem) -> Unit, onGestureStart: () -> Unit,
+    onMove: (Long, Long) -> Unit, onResize: (Long, Long, Long) -> Unit
+) {
     val density = LocalDensity.current
     val (lanes, count) = textLanes(texts)
     Box(Modifier.fillMaxWidth().height(TimelineLayout.LaneH * max(1, count))) {
-        texts.forEach { t ->
+        texts.forEach { t -> androidx.compose.runtime.key(t.id) {
             val lane = lanes[t.id] ?: 0
             val selected = t.id == selectedId
             val widthDp = with(density) { ((t.endMs - t.startMs) * pxPerMs).toDp() }.coerceAtLeast(56.dp)
             val shape = RoundedCornerShape(8.dp)
-            Row(
+            val body = dragMs(pxPerMs, t.startMs, { onSelect(t); onGestureStart() }) { onMove(t.id, it) }
+            val left = dragMs(pxPerMs, t.startMs, onGestureStart) { onResize(t.id, it, t.endMs) }
+            val right = dragMs(pxPerMs, t.endMs, onGestureStart) { onResize(t.id, t.startMs, it) }
+            Box(
                 Modifier
                     .offset { IntOffset((t.startMs * pxPerMs).roundToInt(), with(density) { (TimelineLayout.LaneH * lane).roundToPx() }) }
                     .width(widthDp).height(TimelineLayout.LaneH - 4.dp)
-                    .clip(shape).background(TextColor)
-                    .then(if (selected) Modifier.border(2.dp, SelectedBorder, shape) else Modifier)
-                    .clickable { onEdit(t) }
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.TextFields, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                Text(
-                    t.text, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.padding(start = 6.dp)
-                )
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(shape).background(textColor(t.kind))
+                        .then(if (selected) Modifier.border(2.dp, SelectedBorder, shape) else Modifier)
+                        .clickable { onSelect(t) }
+                        .then(body)
+                        .padding(horizontal = if (selected) 16.dp else 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(textIcon(t.kind), null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Text(
+                        t.text, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+                if (selected) {
+                    Handle(Modifier.align(Alignment.CenterStart).then(left))
+                    Handle(Modifier.align(Alignment.CenterEnd).then(right))
+                }
             }
-        }
+        } }
+    }
+}
+
+@Composable
+private fun Handle(modifier: Modifier) {
+    Box(modifier.width(16.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(4.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
     }
 }
 
@@ -137,7 +277,7 @@ fun AddPill(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Mod
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(16.dp))
-        Text(label, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+        if (label.isNotEmpty()) Text(label, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
