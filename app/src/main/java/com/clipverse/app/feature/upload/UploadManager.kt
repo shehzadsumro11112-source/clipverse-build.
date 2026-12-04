@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.util.MuxApi
-import com.clipverse.app.core.util.VideoUrls
 import com.clipverse.app.core.util.UploadException
 import com.clipverse.app.feature.editor.EditProject
 import com.clipverse.app.feature.editor.EditorExporter
@@ -32,8 +31,8 @@ sealed interface UploadState {
 
 /**
  * Runs the whole upload in its own scope, so it keeps going while the person moves between the app's tabs.
- * Steps: make the video ready (trim / lighter) -> upload to Bunny -> save in Firestore (same `videos` collection
- * as the website) -> wait until Bunny has converted it -> tell the Shorts feed to refresh.
+ * Steps: make the video ready (trim / lighter) -> upload to Mux -> wait until Mux has converted it -> save in Firestore (same `videos` collection
+ * as the website) -> tell the Shorts feed to refresh.
  */
 object UploadManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -102,27 +101,33 @@ object UploadManager {
                 MuxApi.upload(
                     file = checkNotNull(file),
                     t = ticket,
-                    onProgress = { p ->
-                        pct = p
-                        _state.value = UploadState.Working("Uploading", p)
+                    onProgress = { v ->
+                        pct = v
+                        _state.value = UploadState.Working("Uploading", v)
                     },
                     onMessage = { m -> _state.value = UploadState.Working("Uploading", pct, m) }
                 )
 
-                // Mux gives the video its play id a moment after the upload ends
-                _state.value = UploadState.Working("Saving", 100)
-                var st: MuxApi.Status? = null
-                var tries = 0
-                while (st == null && tries < 60) {
-                    st = MuxApi.status(ticket.uploadId)
-                    if (st == null) { delay(2000); tries++ }
+                // 3) wait until Mux has converted it (about a minute for a Short); we need its playback id for the link
+                var playbackId = ""
+                var waited = 0
+                while (playbackId.isBlank() && waited < 75) {
+                    _state.value = UploadState.Working("Processing on the server", 100)
+                    val st = MuxApi.status(ticket.uploadId)
+                    if (st.done && st.playbackId.isNotBlank()) {
+                        playbackId = st.playbackId
+                    } else {
+                        delay(4000)
+                        waited++
+                    }
                 }
-                val playId = st?.playbackId ?: throw UploadException("The video was uploaded but Mux is slow to answer. Please check My World in a minute.")
+                if (playbackId.isBlank()) throw UploadException("The video is taking too long to process. Please try again in a few minutes.")
 
-                // 3) save the post (the app and website show it only when it is ready)
+                // 4) save the post (same `videos` collection as the website)
+                _state.value = UploadState.Working("Saving", 100)
                 val seconds = (p.outDurationMs / 1000).toInt()
                 val name = ServiceLocator.videos.loadProfileName(me.uid).ifBlank { me.name }.ifBlank { "User" }
-                val url = VideoUrls.muxUrl(playId)
+                val url = "https://stream.mux.com/$playbackId/highest.mp4"
                 val thumbSec = (p.outPosition(p.coverMs) / 1000).toInt().coerceAtLeast(0)
                 val id = ServiceLocator.videos.createVideo(
                     url = url,
@@ -138,18 +143,7 @@ object UploadManager {
                     soundId = p.soundId,
                     pro = com.clipverse.app.core.pro.ProAccess.isPaidPro
                 ).getOrElse { throw UploadException("The video was uploaded but could not be saved. Please try again.") }
-
-                // 4) wait until Mux has prepared it (about a minute for a Short)
-                var ready = false
-                var waited = 0
-                while (!ready && waited < 90) {
-                    _state.value = UploadState.Working("Processing on the server", 100)
-                    ready = MuxApi.status(ticket.uploadId)?.ready == true
-                    if (!ready) {
-                        delay(4000)
-                        waited++
-                    }
-                }
+                val ready = true
                 EditorFiles.clear(app) // the draft is not needed any more
                 _published.value = _published.value + 1
                 _state.value = UploadState.Done(id, ready)

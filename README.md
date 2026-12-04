@@ -278,3 +278,11 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 
 ## Update (versionCode 35)
 - Tap the music bar: toolbar with Volume, Cut start / Cut end (cuts at the playhead), Replace, Delete. Cut and volume work in preview and export. (Tapping the "Add audio" pill still opens the music library.)
+
+## Version 36 notes
+- **Mux**: My World uploads now go to Mux; the feed plays Mux mp4 (old Bunny/Oracle videos still play). The Mux keys are NOT in the app.
+  Copy `server-add/api/mux-upload.js` and `server-add/api/transcribe.js` into the website repo `api/` folder, then in Vercel -> Settings -> Environment Variables add
+  `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `FIREBASE_API_KEY`, `GEMINI_API_KEY`, and Redeploy.
+  The Mux secret was shared in a chat: create a new token in Mux (Settings -> API Access Tokens) and put the new one in Vercel.
+- **Auto captions**: transcribe.js now tries gemini-2.5-flash, 2.5-flash-lite and the "latest" names (old gemini-2.0-flash is retired).
+- **Export**: 4 fallback modes (video layers with picture gap, with Media3 gap, without layers, main video only). If one has to be skipped the app shows a note; a full failure shows an error code.

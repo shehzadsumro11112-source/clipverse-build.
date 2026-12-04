@@ -18,7 +18,7 @@ android {
         minSdk = 24
         targetSdk = 36
         // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 36
+        versionCode = 37
         versionName = "4.0"
     }
 
@@ -108,7 +108,6 @@ dependencies {
 
     // Slice 1C: native video player (Media3 ExoPlayer)
     implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.common)
 

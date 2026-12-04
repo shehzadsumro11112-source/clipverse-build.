@@ -78,6 +78,9 @@ class ExportManager(context: Context) {
 
     private val context = context.applicationContext
 
+    /** A short message for the person after an export that had to leave something out (null = all fine). */
+    var note: String? = null
+
     /** Renders the project (watermark for free users) into [out]. */
     suspend fun exportToFile(
         state: EditorState,
@@ -86,9 +89,28 @@ class ExportManager(context: Context) {
         out: File,
         onProgress: (Int) -> Unit
     ): File {
-        val composition = withContext(Dispatchers.IO) { buildComposition(state, quality, watermark) }
-        withContext(Dispatchers.Main) { runTransformer(composition, out.absolutePath, onProgress) }
-        return out
+        note = null
+        // Video layers are the riskiest part for the phone's encoder, so try them in up to 3 ways:
+        // 0 = a transparent picture fills the wait before a layer starts, 1 = a Media3 "gap" does, 2 = export without video layers.
+        // 3 = last resort: only the main video (plus the watermark); music, voice, texts and pictures are left out.
+        val modes = if (state.overlays.isEmpty()) listOf(2, 3) else listOf(0, 1, 2, 3)
+        var lastError: Exception? = null
+        for (mode in modes) {
+            try {
+                val composition = withContext(Dispatchers.IO) { buildComposition(state, quality, watermark, mode) }
+                withContext(Dispatchers.Main) { runTransformer(composition, out.absolutePath, onProgress) }
+                if (mode == 3) note = "Some parts (video layers, music, texts or pictures) could not be exported on this phone. Only the main video was exported."
+                else if (mode == 2 && state.overlays.isNotEmpty()) note = "The video layers could not be exported on this phone. Everything else was exported."
+                return out
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                android.util.Log.e("ClipVerseExport", "export mode $mode failed", e)
+                runCatching { out.delete() }
+            }
+        }
+        throw lastError ?: IllegalStateException("Export failed")
     }
 
     /**
@@ -146,11 +168,11 @@ class ExportManager(context: Context) {
 
     // ------------------------------------------------------------ composition
 
-    private fun buildComposition(state: EditorState, q: ExportQuality, watermark: Boolean): Composition {
+    private fun buildComposition(state: EditorState, q: ExportQuality, watermark: Boolean, mode: Int = 0): Composition {
         val short = q.shortSide
 
         // The overlay video (if any) is clamped to the project length.
-        val pips = state.overlays.take(TimelineLayout.MaxOverlays).map { o ->
+        val pips = (if (mode >= 2) emptyList() else state.overlays.take(TimelineLayout.MaxOverlays)).map { o ->
             val room = (state.totalMs - o.timelineStartMs).coerceAtLeast(300L)
             o.copy(endMs = o.startMs + (minOf(o.lengthMs, room) * o.speed).toLong())
         }
@@ -199,13 +221,13 @@ class ExportManager(context: Context) {
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(o.endMs).build()
                 ).build()
             ).setRemoveAudio(o.volume == 0f).setEffects(Effects(audioFx, videoFx)).build()
-            sequences += delayedSequence(item, o.timelineStartMs, forceVideo = true)
+            sequences += if (mode == 0) padSequence(item, o.timelineStartMs, o.volume > 0f) else delayedSequence(item, o.timelineStartMs, forceVideo = true)
         }
 
         sequences += mainSequence
 
         // --- background music sequence (starts at 0, trimmed to the video length)
-        state.audio?.let { a ->
+        if (mode < 3) state.audio?.let { a ->
             val fx = if (a.volume != 1f) listOf(volumeProcessor(a.volume)) else emptyList()
             val item = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
@@ -218,7 +240,7 @@ class ExportManager(context: Context) {
         }
 
         // --- voice-over sequence
-        state.voice?.let { a ->
+        if (mode < 3) state.voice?.let { a ->
             val item = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
@@ -234,8 +256,8 @@ class ExportManager(context: Context) {
         effects += Presentation.createForShortSide(short)
 
         val overlays = mutableListOf<TextureOverlay>()
-        state.images.forEach { l -> imageLayerOverlay(l.copy(endMs = minOf(l.endMs, maxOf(l.startMs + 100L, state.totalMs))), state, short)?.let { overlays += it } }
-        state.texts.forEach { overlays += TimedTextOverlay(it, it.sizeFrac * short) }
+        if (mode < 3) state.images.forEach { l -> imageLayerOverlay(l.copy(endMs = minOf(l.endMs, maxOf(l.startMs + 100L, state.totalMs))), state, short)?.let { overlays += it } }
+        if (mode < 3) state.texts.forEach { overlays += TimedTextOverlay(it, it.sizeFrac * short) }
         if (watermark) overlays += watermarkOverlay(short)
         if (overlays.isNotEmpty()) effects += OverlayEffect(ImmutableList.copyOf(overlays))
 
@@ -287,6 +309,31 @@ class ExportManager(context: Context) {
         // a sequence that begins with a gap would otherwise be treated as audio-only and its video dropped
         if (forceVideo) b.experimentalSetForceVideoTrack(true)
         if (startMs > 0) b.addGap(startMs * 1000L)
+        b.addItem(item)
+        return b.build()
+    }
+
+    /** A fully transparent 16x16 picture used to fill the time before a video layer starts. */
+    private fun transparentPng(): Uri {
+        val f = File(context.cacheDir, "transparent16.png")
+        if (!f.exists() || f.length() == 0L) {
+            val b = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888)
+            f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            b.recycle()
+        }
+        return Uri.fromFile(f)
+    }
+
+    /** Like [delayedSequence], but the wait before the layer is a transparent picture (a video track all the way). */
+    private fun padSequence(item: EditedMediaItem, startMs: Long, hasAudio: Boolean): EditedMediaItemSequence {
+        val b = EditedMediaItemSequence.Builder()
+        if (startMs > 0) {
+            val pad = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(transparentPng()).setImageDurationMs(startMs).build()
+            ).setDurationUs(startMs * 1000L).setFrameRate(30).build()
+            b.addItem(pad)
+            if (hasAudio) b.experimentalSetForceAudioTrack(true)   // the picture has no sound: give it silence
+        }
         b.addItem(item)
         return b.build()
     }
@@ -464,29 +511,4 @@ private class TimedTextOverlay(private val item: TextItem, sizePx: Float) : Text
         style.bg?.let { s.setSpan(BackgroundColorSpan(it.toArgb()), 0, s.length, flag) }
         return s
     }
-}
-
-/** Plain-text report of a failed export (error code, message, causes, project summary). Shown in a copyable dialog. */
-fun exportErrorReport(e: Throwable, state: EditorState, q: ExportQuality, context: Context): String {
-    val sb = StringBuilder()
-    if (e is ExportException) sb.append("Code: ").append(e.errorCodeName).append(" (").append(e.errorCode).append(")\n")
-    sb.append(e.javaClass.simpleName).append(": ").append(e.message ?: "").append('\n')
-    var c: Throwable? = e.cause
-    var n = 0
-    while (c != null && n < 4) {
-        sb.append("Cause: ").append(c.javaClass.name).append(": ").append(c.message ?: "").append('\n')
-        c = c.cause; n++
-    }
-    sb.append("Quality: ").append(q.label).append('\n')
-    sb.append("Clips ").append(state.clips.size).append(", overlays ").append(state.overlays.size)
-        .append(", music ").append(state.audio != null).append(", voice ").append(state.voice != null)
-        .append(", texts ").append(state.texts.size).append(", images ").append(state.images.size).append('\n')
-    sb.append("Length ms: ").append(state.totalMs).append('\n')
-    sb.append("Device: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL)
-        .append(", Android ").append(android.os.Build.VERSION.SDK_INT).append('\n')
-    val trace = android.util.Log.getStackTraceString(e).lines().take(14).joinToString("\n")
-    sb.append(trace)
-    val text = sb.toString()
-    runCatching { File(context.filesDir, "last_export_error.txt").writeText(text) }
-    return text
 }

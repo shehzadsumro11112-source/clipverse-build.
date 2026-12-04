@@ -5,7 +5,7 @@
 // Vercel -> Project -> Settings -> Environment Variables:
 //   GEMINI_API_KEY    free key from https://aistudio.google.com/apikey   (required)
 //   FIREBASE_API_KEY  the web apiKey of the Firebase project clipverse-df27c (same one as in index.html) - used to check the login
-//   GEMINI_MODEL      optional, tried first; if Google retired it, newer names are tried automatically
+//   GEMINI_MODEL      optional; if set it is tried first. Otherwise (or if a model is retired) the list below is tried one by one
 
 const LANG = {
   ur: 'Urdu, written in Urdu script (Arabic letters)',
@@ -35,9 +35,7 @@ module.exports = async (req, res) => {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     if (!body.audio) return res.status(400).json({ error: 'No audio' });
     const lang = LANG[body.lang] || LANG.en;
-    // Google retires model names from time to time: try the chosen one first, then newer names until one works
-    const models = [process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview']
-      .filter((m, i, a) => m && a.indexOf(m) === i);
+    const models = [process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'].filter(Boolean);
 
     const prompt =
       'Transcribe the speech in this audio as subtitles. Language/script: ' + lang + '. ' +
@@ -58,8 +56,8 @@ module.exports = async (req, res) => {
       const r = await g.json().catch(() => ({}));
       if (g.ok) { j = r; break; }
       lastErr = (r.error && r.error.message) || lastErr;
-      const gone = g.status === 404 || /no longer available|not found|not supported|deprecated/i.test(lastErr);
-      if (!gone) return res.status(502).json({ error: lastErr });   // quota, bad key, ... : another model will not help
+      // retired / unknown model or busy -> try the next one; other errors (bad key, bad audio) stop here
+      if (![404, 429, 500, 503].includes(g.status) && !/no longer available|not found|not supported/i.test(lastErr)) break;
     }
     if (!j) return res.status(502).json({ error: lastErr });
 

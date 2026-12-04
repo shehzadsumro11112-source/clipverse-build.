@@ -4,6 +4,7 @@ package com.clipverse.app.core.util
  * Turns the url saved in Firestore into the list of links the player tries, in order.
  * Same rules as the website:
  *  - Bunny files: start at 360p (fast on slow 4G), then 240p, 480p, 720p; always through video.clipverse.click.
+ *  - Mux files (new uploads): stream.mux.com mp4, with the other file names as backups.
  *  - Old Oracle files: through the Cloudinary fetch link first (cached, fast), then straight from Oracle.
  *  - anything else: as it is.
  */
@@ -16,28 +17,26 @@ object VideoUrls {
         "^https://(?:vz-[a-z0-9-]+\\.b-cdn\\.net|video\\.clipverse\\.click)/([0-9a-f-]{30,40})/play_(\\d+)p\\.mp4",
         RegexOption.IGNORE_CASE
     )
+    private val mux = Regex("^https://stream\\.mux\\.com/([A-Za-z0-9]+)/[A-Za-z0-9-]+\\.mp4", RegexOption.IGNORE_CASE)
+    private val muxFiles = listOf("highest.mp4", "capped-1080p.mp4", "high.mp4", "720p.mp4", "medium.mp4", "480p.mp4", "low.mp4")
     private val oracle = Regex("^https?://[^/]+/uploads/videos/([A-Za-z0-9._-]+)")
     private val bunnySteps = listOf(360, 240, 480, 720)
 
-    /** Mux videos: https://stream.mux.com/<playbackId>.m3u8 (HLS, adapts to the connection). */
-    private val mux = Regex("^https://stream\\.mux\\.com/([A-Za-z0-9]+)", RegexOption.IGNORE_CASE)
-
     /** Picture of a Bunny video for grids (null for other hosts). */
     fun thumbnail(url: String): String? {
-        mux.find(url)?.let { return "https://image.mux.com/${it.groupValues[1]}/thumbnail.jpg?width=480" }
+        mux.find(url)?.let { return "https://image.mux.com/${it.groupValues[1]}/thumbnail.jpg" }
         val b = bunny.find(url) ?: return null
         return "$BUNNY_HOST/${b.groupValues[1]}/thumbnail.jpg"
     }
 
     fun isBunny(url: String): Boolean = bunny.containsMatchIn(url)
 
-    fun isMux(url: String): Boolean = mux.containsMatchIn(url)
-
-    /** The play link a new Mux video is saved with. */
-    fun muxUrl(playbackId: String): String = "https://stream.mux.com/$playbackId.m3u8"
-
     fun candidates(url: String): List<String> {
-        mux.find(url)?.let { return listOf("https://stream.mux.com/${it.groupValues[1]}.m3u8?max_resolution=720p") }
+        val m = mux.find(url)
+        if (m != null) {
+            val id = m.groupValues[1]
+            return (listOf(url) + muxFiles.map { "https://stream.mux.com/$id/$it" }).distinct()
+        }
         val b = bunny.find(url)
         if (b != null) {
             val id = b.groupValues[1]

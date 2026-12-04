@@ -1,53 +1,91 @@
-/* ClipVerse -> Mux.
-   POST {idToken, title}  : checks the Firebase login, creates a Mux direct upload and returns {uploadId, url}
-                            (the Mux secret never leaves this server).
-   GET  ?status=<uploadId>: returns {playbackId, done, error} once Mux has made the video from the upload.
-   Needs the Vercel environment variables MUX_TOKEN_ID and MUX_TOKEN_SECRET (Mux dashboard > Settings > API Access Tokens). */
-const FB_KEY = "AIzaSyDTojXopKRBdTGrTPzCXzpjvKIgeSdEBMo";
-const API = "https://api.mux.com/video/v1";
-const send = (res, code, obj) => { res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.setHeader("Cache-Control", "no-store"); res.end(JSON.stringify(obj)); };
+// ClipVerse video upload to Mux: /api/mux-upload   (Vercel serverless function: put this file in the website repo as api/mux-upload.js)
+//   POST { idToken, title }          -> { uploadId, url }     (the app then PUTs the video file to `url`)
+//   GET  ?status=<uploadId>          -> { done, error, playbackId, assetId }
+//
+// Vercel -> Project -> Settings -> Environment Variables (then Redeploy):
+//   MUX_TOKEN_ID       your Mux access token id
+//   MUX_TOKEN_SECRET   your Mux access token secret   (NEVER put it in the app or in a ZIP)
+//   FIREBASE_API_KEY   web apiKey of Firebase project clipverse-df27c (checks that the person is logged in)
+
+const API = 'https://api.mux.com/video/v1';
+
+function auth() {
+  const id = process.env.MUX_TOKEN_ID, secret = process.env.MUX_TOKEN_SECRET;
+  if (!id || !secret) return null;
+  return 'Basic ' + Buffer.from(id + ':' + secret).toString('base64');
+}
+
+async function mux(path, method, body) {
+  const r = await fetch(API + path, {
+    method, headers: { Authorization: auth(), 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, j };
+}
 
 module.exports = async (req, res) => {
-  const ID = process.env.MUX_TOKEN_ID, SECRET = process.env.MUX_TOKEN_SECRET;
-  if (!ID || !SECRET) return send(res, 500, { message: "Video storage is not set up yet (MUX_TOKEN_ID / MUX_TOKEN_SECRET missing)." });
-  const auth = "Basic " + Buffer.from(ID + ":" + SECRET).toString("base64");
-  const mux = (path, opt) => fetch(API + path, Object.assign({ headers: { Authorization: auth, "Content-Type": "application/json" } }, opt || {}));
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  if (!auth()) return res.status(500).json({ error: true, message: 'Server is missing MUX_TOKEN_ID / MUX_TOKEN_SECRET' });
   try {
-    if (req.method === "GET") {
-      const id = String((req.query && req.query.status) || "");
-      if (!/^[A-Za-z0-9]{10,80}$/.test(id)) return send(res, 400, { message: "bad id" });
-      const u = await mux("/uploads/" + id);
-      if (!u.ok) return send(res, u.status === 404 ? 404 : 502, { message: "status unavailable" });
-      const uj = (await u.json()).data || {};
-      if (uj.status === "errored" || uj.status === "cancelled" || uj.status === "timed_out") return send(res, 200, { error: true });
-      if (!uj.asset_id) return send(res, 200, { done: false });
-      const a = await mux("/assets/" + uj.asset_id);
-      if (!a.ok) return send(res, 200, { done: false });
-      const aj = (await a.json()).data || {};
-      const pid = aj.playback_ids && aj.playback_ids[0] && aj.playback_ids[0].id;
-      return send(res, 200, { playbackId: pid || "", done: aj.status === "ready", error: aj.status === "errored" });
+    // ---- status: is the video converted and is the mp4 file ready? ----
+    if (req.method === 'GET') {
+      const uid = String((req.query && req.query.status) || '').replace(/[^A-Za-z0-9]/g, '');
+      if (!uid) return res.status(400).json({ error: true, message: 'No id' });
+      const u = await mux('/uploads/' + uid, 'GET');
+      if (!u.ok) return res.status(200).json({ done: false, error: false });
+      const up = u.j.data || {};
+      if (up.status === 'errored' || up.status === 'cancelled' || up.status === 'timed_out') {
+        return res.status(200).json({ done: false, error: true, message: 'Upload failed' });
+      }
+      if (!up.asset_id) return res.status(200).json({ done: false, error: false });
+      const a = await mux('/assets/' + up.asset_id, 'GET');
+      if (!a.ok) return res.status(200).json({ done: false, error: false });
+      const as = a.j.data || {};
+      if (as.status === 'errored') return res.status(200).json({ done: false, error: true, message: 'The video could not be processed' });
+      const pid = (as.playback_ids || [])[0];
+      const playbackId = pid ? pid.id : '';
+      // mp4 file ready? (new API: static_renditions.status, old API: mp4_support + master/static renditions)
+      let mp4 = true;
+      if (as.static_renditions && as.static_renditions.status) mp4 = as.static_renditions.status === 'ready';
+      const done = as.status === 'ready' && !!playbackId && mp4;
+      return res.status(200).json({ done, error: false, playbackId, assetId: up.asset_id });
     }
-    if (req.method !== "POST") return send(res, 405, { message: "POST only" });
-    let b = req.body; if (typeof b === "string") { try { b = JSON.parse(b); } catch (e) { b = {}; } } b = b || {};
-    const idToken = String(b.idToken || ""); if (!idToken) return send(res, 401, { message: "Please log in again." });
-    const lk = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + FB_KEY, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken }) });
-    const lj = await lk.json().catch(() => ({}));
-    if (!lk.ok || !lj.users || !lj.users[0]) return send(res, 401, { message: "Please log in again." });
-    const uid = String(lj.users[0].localId || "").slice(0, 60);
-    const r = await mux("/uploads", {
-      method: "POST",
-      body: JSON.stringify({
-        cors_origin: "*",
-        timeout: 21600,
-        new_asset_settings: { playback_policy: ["public"], video_quality: "basic", passthrough: uid }
-      })
-    });
-    const rj = await r.json().catch(() => ({}));
-    const d = rj.data || {};
-    if (!r.ok || !d.id || !d.url) {
-      const m = (rj.error && (rj.error.messages || [rj.error.message]).join(" ")) || "";
-      return send(res, 502, { message: "Could not start the upload (" + r.status + ") " + m });
+
+    if (req.method !== 'POST') return res.status(405).json({ error: true, message: 'POST or GET only' });
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+    const token = body.idToken || (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (!token) return res.status(401).json({ error: true, message: 'Please log in' });
+    let uidFirebase = '';
+    if (process.env.FIREBASE_API_KEY) {
+      const v = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + process.env.FIREBASE_API_KEY, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: token })
+      });
+      if (!v.ok) return res.status(401).json({ error: true, message: 'Please log in again' });
+      const vj = await v.json().catch(() => ({}));
+      uidFirebase = (((vj.users || [])[0]) || {}).localId || '';
     }
-    return send(res, 200, { uploadId: d.id, url: d.url });
-  } catch (e) { return send(res, 500, { message: "Server error" }); }
+    const title = String(body.title || '').slice(0, 90);
+    const settings = {
+      playback_policy: ['public'],
+      video_quality: 'basic',
+      passthrough: JSON.stringify({ uid: uidFirebase, title }).slice(0, 255),
+      static_renditions: [{ resolution: 'highest' }]
+    };
+    let r = await mux('/uploads', 'POST', { cors_origin: '*', new_asset_settings: settings });
+    if (!r.ok) { // older Mux API shape
+      delete settings.static_renditions; settings.mp4_support = 'standard';
+      r = await mux('/uploads', 'POST', { cors_origin: '*', new_asset_settings: settings });
+    }
+    if (!r.ok) {
+      const m = (r.j && r.j.error && (r.j.error.messages || []).join(' ')) || ('Mux error ' + r.status);
+      return res.status(502).json({ error: true, message: m });
+    }
+    const d = r.j.data || {};
+    return res.status(200).json({ uploadId: d.id, url: d.url });
+  } catch (e) {
+    return res.status(500).json({ error: true, message: 'Upload server failed' });
+  }
 };

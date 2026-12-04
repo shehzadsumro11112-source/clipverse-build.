@@ -9,34 +9,32 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.source
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 
 /**
- * Uploads to Mux:
- * 1) ask our server (/api/mux-upload) for a one-time upload link (the Mux secret stays on the server),
- * 2) PUT the file straight to Mux in 2 MB pieces (each piece is retried and the upload can resume),
- * 3) ask the server for the playback id and for when Mux has finished preparing the video.
+ * Uploads to Mux. The Mux keys stay on our server (Vercel, /api/mux-upload); the app only gets a one-time upload link:
+ * 1) createTicket -> server makes a Mux direct upload and returns its link,
+ * 2) upload -> the app sends the file straight to Mux (retried a few times),
+ * 3) status -> server tells when Mux has converted the video and gives the playback id.
  */
 object MuxApi {
     private const val SERVER = "https://clipverse.click/api/mux-upload"
-    private const val CHUNK = 8 * 262144 // Mux needs a multiple of 256 KB
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(false)       // Mux answers 308 "send the next piece": that is not a redirect
-        .followSslRedirects(false)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
         .build()
 
     class Ticket(val uploadId: String, val url: String)
-
-    class Status(val playbackId: String, val ready: Boolean)
+    class Status(val done: Boolean, val playbackId: String)
 
     suspend fun createTicket(idToken: String, title: String): Ticket = withContext(Dispatchers.IO) {
         val body = JSONObject().put("idToken", idToken).put("title", title).toString()
@@ -57,78 +55,64 @@ object MuxApi {
         Ticket(id, url)
     }
 
-    /** Playback id as soon as Mux has made the video from the upload, and whether it is ready to play. Null = not yet. */
-    suspend fun status(uploadId: String): Status? = withContext(Dispatchers.IO) {
-        try {
-            val req = Request.Builder().url("$SERVER?status=$uploadId").get().build()
-            client.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) return@use null
-                val j = JSONObject(r.body?.string().orEmpty())
-                if (j.optBoolean("error")) throw UploadException("The video could not be processed. Please try another video.")
-                val pid = j.optString("playbackId")
-                if (pid.isBlank()) null else Status(pid, j.optBoolean("done"))
-            }
-        } catch (e: UploadException) {
-            throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    suspend fun upload(file: File, t: Ticket, onProgress: (Int) -> Unit, onMessage: (String) -> Unit) = withContext(Dispatchers.IO) {
-        val size = file.length()
-        if (size <= 0) throw UploadException("The video file is empty.")
-        var offset = 0L
-        var failures = 0
-        RandomAccessFile(file, "r").use { raf ->
-            while (offset < size) {
-                currentCoroutineContext().ensureActive()
-                try {
-                    val len = minOf(CHUNK.toLong(), size - offset).toInt()
-                    val buf = ByteArray(len)
-                    raf.seek(offset)
-                    raf.readFully(buf)
-                    val end = offset + len - 1
-                    val req = Request.Builder().url(t.url)
-                        .put(buf.toRequestBody("application/octet-stream".toMediaType()))
-                        .header("Content-Range", "bytes $offset-$end/$size")
-                        .build()
-                    client.newCall(req).execute().use { r ->
-                        when {
-                            r.code == 308 -> offset = end + 1
-                            r.code in 200..299 -> offset = end + 1
-                            else -> throw IOException("HTTP ${r.code}")
-                        }
-                    }
-                    failures = 0
-                    onProgress(minOf(99, (offset * 100 / size).toInt()))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    failures++
-                    if (failures > 30) throw UploadException("Upload failed. Please check your internet and try again.")
-                    onMessage("Weak connection. Continuing...")
-                    delay(minOf(3000L * failures, 15000L))
-                    // ask Mux how much it really has, then continue from there
-                    try {
-                        val q = Request.Builder().url(t.url)
-                            .put(ByteArray(0).toRequestBody(null))
-                            .header("Content-Range", "bytes */$size")
-                            .build()
-                        client.newCall(q).execute().use { r ->
-                            if (r.code == 308) {
-                                val got = r.header("Range")?.substringAfter("-")?.trim()?.toLongOrNull()
-                                offset = if (got == null) 0L else got + 1
-                            }
-                        }
-                    } catch (e2: Exception) {
-                        // try the same piece again
-                    }
+    private class ProgressBody(val file: File, val onProgress: (Int) -> Unit) : RequestBody() {
+        override fun contentType() = "video/mp4".toMediaType()
+        override fun contentLength() = file.length()
+        override fun writeTo(sink: BufferedSink) {
+            val total = file.length().coerceAtLeast(1)
+            var sent = 0L
+            file.source().use { src ->
+                val buf = okio.Buffer()
+                while (true) {
+                    val n = src.read(buf, 256 * 1024L)
+                    if (n <= 0) break
+                    sink.write(buf, n)
+                    sent += n
+                    onProgress(minOf(99, (sent * 100 / total).toInt()))
                 }
             }
         }
-        onProgress(100)
+    }
+
+    suspend fun upload(file: File, t: Ticket, onProgress: (Int) -> Unit, onMessage: (String) -> Unit) =
+        withContext(Dispatchers.IO) {
+            if (file.length() <= 0) throw UploadException("The video file is empty.")
+            var tries = 0
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    val req = Request.Builder().url(t.url).put(ProgressBody(file, onProgress)).build()
+                    client.newCall(req).execute().use { r ->
+                        if (r.code !in 200..299) throw IOException("HTTP ${r.code}")
+                    }
+                    onProgress(100)
+                    return@withContext
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    tries++
+                    if (tries > 4) throw UploadException("Upload failed. Please check your internet and try again.")
+                    onMessage("Weak connection. Retrying...")
+                    onProgress(0)
+                    delay(3000L * tries)
+                }
+            }
+        }
+
+    /** done = converted and the mp4 file is ready; throws when Mux says it failed. */
+    suspend fun status(uploadId: String): Status = withContext(Dispatchers.IO) {
+        try {
+            val req = Request.Builder().url("$SERVER?status=$uploadId").get().build()
+            client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) return@use Status(false, "")
+                val j = JSONObject(r.body?.string().orEmpty())
+                if (j.optBoolean("error")) throw UploadException("The video could not be processed. Please try another video.")
+                Status(j.optBoolean("done"), j.optString("playbackId"))
+            }
+        } catch (e: UploadException) {
+            throw e
+        } catch (e: Exception) {
+            Status(false, "")
+        }
     }
 }
