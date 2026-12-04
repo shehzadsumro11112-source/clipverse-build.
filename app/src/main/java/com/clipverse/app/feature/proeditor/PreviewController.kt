@@ -43,6 +43,7 @@ class PreviewController(context: Context) {
     fun overlayPlayerFor(id: Long): ExoPlayer? = overlaySlots[id]?.player
     private var scrubbing = false
     private var audioId = -1L
+    private var audioKeyNow = ""
     private var voiceId = -1L
     private var audioStartMs = 0L
     private var voiceStartMs = 0L
@@ -105,12 +106,18 @@ class PreviewController(context: Context) {
 
     fun setAudio(a: AudioItem?) {
         hasAudio = a != null
-        if (a == null) { audioId = -1; audioPlayer.clearMediaItems(); return }
+        if (a == null) { audioId = -1; audioKeyNow = ""; audioPlayer.clearMediaItems(); return }
         audioStartMs = a.startMs
         audioPlayer.volume = a.volume
-        if (a.id != audioId) {              // new sound: load it. Same sound moved on the timeline: only re-align.
+        val key = "${a.id}:${a.inMs}:${a.durationMs}"
+        if (key != audioKeyNow) {           // new sound or new cut: load it. Same sound moved on the timeline: only re-align.
+            audioKeyNow = key
             audioId = a.id
-            audioPlayer.setMediaItem(MediaItem.fromUri(a.uri))
+            audioPlayer.setMediaItem(
+                MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(a.inMs).setEndPositionMs(a.inMs + a.durationMs).build()
+                ).build()
+            )
             audioPlayer.prepare()
         }
         syncAudio(force = true)
@@ -221,6 +228,7 @@ class PreviewController(context: Context) {
             p.stop()
             p.clearMediaItems()
         }
+        audioKeyNow = ""
         overlaySlots.values.forEach { it.key = "" }     // so setOverlays() reloads them when the preview comes back
     }
 

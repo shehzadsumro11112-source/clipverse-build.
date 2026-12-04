@@ -131,7 +131,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.getOrNull()
 
-    fun selectClip(id: Long?) = _state.update { it.copy(selectedClipId = id, selectedTextId = null, selectedOverlayId = null, selectedImageId = null) }
+    fun selectClip(id: Long?) = _state.update { it.copy(selectedAudio = false, selectedClipId = id, selectedTextId = null, selectedOverlayId = null, selectedImageId = null) }
 
     /** The selected clip, or the clip under the playhead if nothing is selected. */
     fun targetClip(positionMs: Long): Clip? {
@@ -268,7 +268,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(voice = s.voice?.copy(startMs = startMs.coerceIn(0L, maxOf(0L, s.totalMs - 300))))
     }
 
-    fun selectText(id: Long?) = _state.update { it.copy(selectedTextId = id, selectedClipId = null, selectedOverlayId = null, selectedImageId = null) }
+    fun selectText(id: Long?) = _state.update { it.copy(selectedAudio = false, selectedTextId = id, selectedClipId = null, selectedOverlayId = null, selectedImageId = null) }
     fun removeText(id: Long) = mutate { s -> s.copy(texts = s.texts.filterNot { it.id == id }, selectedTextId = null) }
 
     fun setStyle(i: Int) { if (!updateSelectedText { it.copy(styleIndex = i, colorArgb = null) }) toast("Add or select a text first") }
@@ -415,7 +415,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectImage(id: Long?) = _state.update {
-        it.copy(selectedImageId = id, selectedClipId = null, selectedTextId = null, selectedOverlayId = null)
+        it.copy(selectedAudio = false, selectedImageId = id, selectedClipId = null, selectedTextId = null, selectedOverlayId = null)
     }
 
     private fun updateImage(id: Long, f: (ImageLayer) -> ImageLayer) = mutate { s ->
@@ -527,7 +527,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectOverlay(id: Long) = _state.update {
         if (it.overlays.none { o -> o.id == id }) it
-        else it.copy(selectedOverlayId = id, selectedImageId = null, selectedClipId = null, selectedTextId = null)
+        else it.copy(selectedAudio = false, selectedOverlayId = id, selectedImageId = null, selectedClipId = null, selectedTextId = null)
     }
 
     fun removeOverlay(id: Long) = mutate { it.copy(overlays = it.overlays.filterNot { o -> o.id == id }, selectedOverlayId = null) }
@@ -703,7 +703,24 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(audio = AudioItem(ids.getAndIncrement(), track.file.toUri(), track.name, track.durationMs))
     }
 
-    fun removeAudio() = mutate { it.copy(audio = null) }
+    fun removeAudio() = mutate { it.copy(audio = null, selectedAudio = false) }
+
+    fun selectAudio(on: Boolean) = _state.update {
+        if (on && it.audio != null) it.copy(selectedAudio = true, selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null)
+        else it.copy(selectedAudio = false)
+    }
+
+    fun setAudioVolume(v: Float) = mutate { it.copy(audio = it.audio?.copy(volume = v.coerceIn(0f, 1f))) }
+
+    /** Cuts the music at the playhead: [keepAfter] = true removes the part before it, false removes the part after it. */
+    fun cutAudio(positionMs: Long, keepAfter: Boolean) {
+        val a = _state.value.audio ?: return
+        val rel = positionMs - a.startMs
+        if (rel < 300L || rel > a.durationMs - 300L) { toast("Move the playhead inside the music bar"); return }
+        mutate { s ->
+            s.copy(audio = if (keepAfter) a.copy(startMs = positionMs, inMs = a.inMs + rel, durationMs = a.durationMs - rel) else a.copy(durationMs = rel))
+        }
+    }
 
     /** Music that was chosen before the editor opened ("Use this sound"): the video's own sound is turned off. */
     fun setStartMusic(file: File, name: String, muteVideo: Boolean) {

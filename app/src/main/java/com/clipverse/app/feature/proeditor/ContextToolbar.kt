@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Crop
@@ -80,7 +81,9 @@ fun ContextToolbar(items: List<CtxItem>, onDone: () -> Unit, modifier: Modifier 
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Filled.Check, "Done", tint = Color.White, modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.width(6.dp))
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            val scroll = rememberScrollState()
+            Box(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 items.forEach { item ->
                     val tint = if (item.danger) Danger else Color.White
                     Column(
@@ -92,6 +95,14 @@ fun ContextToolbar(items: List<CtxItem>, onDone: () -> Unit, modifier: Modifier 
                         Text(item.label, color = tint, fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                 }
+            }
+            // more buttons are hidden to the right: show an arrow so they are easy to find (swipe the bar)
+            if (scroll.canScrollForward) {
+                Box(
+                    Modifier.align(Alignment.CenterEnd).size(28.dp).clip(CircleShape).background(Violet.copy(alpha = 0.9f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Filled.ChevronRight, "More", tint = Color.White, modifier = Modifier.size(20.dp)) }
+            }
             }
         }
     }
@@ -170,6 +181,17 @@ fun overlayToolbarItems(
     CtxItem("Replace", Icons.Filled.SwapHoriz) { onReplace() },
     CtxItem("Duplicate", Icons.Filled.ContentCopy) { onDuplicate() },
     CtxItem("Reset", Icons.Filled.CenterFocusStrong) { onReset() },
+    CtxItem("Delete", Icons.Filled.Delete, danger = true) { onDelete() }
+)
+
+/** Buttons shown while the background music bar is selected. */
+fun audioToolbarItems(
+    onVolume: () -> Unit, onCutStart: () -> Unit, onCutEnd: () -> Unit, onReplace: () -> Unit, onDelete: () -> Unit
+): List<CtxItem> = listOf(
+    CtxItem("Volume", Icons.Filled.VolumeUp) { onVolume() },
+    CtxItem("Cut start", Icons.Filled.ContentCut) { onCutStart() },
+    CtxItem("Cut end", Icons.Filled.ContentCut) { onCutEnd() },
+    CtxItem("Replace", Icons.Filled.SwapHoriz) { onReplace() },
     CtxItem("Delete", Icons.Filled.Delete, danger = true) { onDelete() }
 )
 

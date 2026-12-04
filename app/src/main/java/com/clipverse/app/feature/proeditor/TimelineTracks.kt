@@ -139,7 +139,7 @@ private fun dragMs(pxPerMs: Float, currentMs: Long, onStart: () -> Unit, onChang
 /** Music / voice-over bar (inside the sliding content). Drag it left or right to change where it starts. */
 @Composable
 fun SoundLane(
-    item: AudioItem?, totalMs: Long, pxPerMs: Float, color: Color, icon: ImageVector,
+    item: AudioItem?, totalMs: Long, pxPerMs: Float, color: Color, icon: ImageVector, selected: Boolean,
     onClick: () -> Unit, onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit
 ) {
     val density = LocalDensity.current
@@ -153,6 +153,7 @@ fun SoundLane(
                     .offset { IntOffset((item.startMs * pxPerMs).roundToInt(), 0) }
                     .width(width).height(TimelineLayout.AudioH)
                     .clip(RoundedCornerShape(8.dp)).background(color)
+                    .then(if (selected) Modifier.border(2.dp, SelectedBorder, RoundedCornerShape(8.dp)) else Modifier)
                     .clickable(onClick = onClick)
                     .then(drag)
                     .padding(horizontal = 8.dp),
@@ -235,15 +236,15 @@ fun OverlayLane(
 
 @Composable
 fun AudioLane(
-    audio: AudioItem?, totalMs: Long, pxPerMs: Float,
+    audio: AudioItem?, totalMs: Long, pxPerMs: Float, selected: Boolean = false,
     onClick: () -> Unit, onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit
-) = SoundLane(audio, totalMs, pxPerMs, AudioColor, Icons.Filled.MusicNote, onClick, onRemove, onGestureStart, onMove)
+) = SoundLane(audio, totalMs, pxPerMs, AudioColor, Icons.Filled.MusicNote, selected, onClick, onRemove, onGestureStart, onMove)
 
 @Composable
 fun VoiceLane(
     voice: AudioItem?, totalMs: Long, pxPerMs: Float,
     onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit
-) = SoundLane(voice, totalMs, pxPerMs, VoiceColor, Icons.Filled.Mic, {}, onRemove, onGestureStart, onMove)
+) = SoundLane(voice, totalMs, pxPerMs, VoiceColor, Icons.Filled.Mic, false, {}, onRemove, onGestureStart, onMove)
 
 /**
  * Text lanes (inside the sliding content): every text / caption / sticker is a bar from its start to its end time.

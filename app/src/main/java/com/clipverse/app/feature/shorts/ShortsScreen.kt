@@ -239,6 +239,7 @@ private fun FeedPager(
             portrait = pool.portrait[slot],
             buffering = pool.buffering[slot] && pool.boundPage[slot] == page,
             failed = pool.failed[page] == true,
+            failedInfo = pool.failedInfo[page].orEmpty(),
             paused = userPaused && page == current,
             liked = vm.isLiked(video),
             likeCount = video.likedBy.size,

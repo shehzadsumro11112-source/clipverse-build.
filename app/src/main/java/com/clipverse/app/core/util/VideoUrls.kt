@@ -31,7 +31,9 @@ object VideoUrls {
         val b = bunny.find(url)
         if (b != null) {
             val id = b.groupValues[1]
-            return bunnySteps.map { "$BUNNY_HOST/$id/play_${it}p.mp4" }
+            val own = bunnySteps.map { "$BUNNY_HOST/$id/play_${it}p.mp4" }
+            // last resorts: the link as saved (older host), then Cloudinary fetching the file for us
+            return own + listOf(url, CLOUDINARY_FETCH + "$BUNNY_HOST/$id/play_480p.mp4").distinct()
         }
         val o = oracle.find(url)
         if (o != null) {

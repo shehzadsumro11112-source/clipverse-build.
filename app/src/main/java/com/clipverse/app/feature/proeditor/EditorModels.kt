@@ -32,7 +32,8 @@ data class Clip(
 }
 
 /** startMs = where the sound begins on the timeline (0 = at the start of the video). */
-data class AudioItem(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val volume: Float = 1f, val startMs: Long = 0L)
+/** [durationMs] = how long it plays (after cutting); [inMs] = where in the file it starts (after cutting the beginning). */
+data class AudioItem(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val volume: Float = 1f, val startMs: Long = 0L, val inMs: Long = 0L)
 
 /**
  * A second video shown on top of the main video (picture-in-picture).
@@ -190,7 +191,8 @@ data class EditorState(
     val crop: String = "orig",      // orig, 1:1, 9:16, 16:9, 4:5
     val voice: AudioItem? = null,   // voice-over recording
     val overlays: List<OverlayClip> = emptyList(),   // picture-in-picture videos (several layers)
-    val selectedOverlayId: Long? = null
+    val selectedOverlayId: Long? = null,
+    val selectedAudio: Boolean = false
 ) {
     val totalMs: Long get() = clips.sumOf { it.timelineMs }
 }

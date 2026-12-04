@@ -270,3 +270,11 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
   SERVER STEP (once): copy server-add/api/transcribe.js into the website repo as api/transcribe.js and add the Vercel
   environment variables GEMINI_API_KEY (+ FIREBASE_API_KEY) as written at the top of that file, then redeploy.
   Limit: about 3 minutes of audio per clip. Captions need a login and internet.
+
+## Update (versionCode 34)
+- EXPORT: overlay videos were hidden behind the main video (Media3 draws input 0 on top, the last video input at the bottom). Overlay layers are now inputs 0..n-1 and the main video is the last video input. Scale is now frame-relative with aspect ratio kept.
+- Overlay toolbar: a purple arrow shows when more buttons are hidden to the right (swipe the bar).
+- My World: browser-like User-Agent + Referer/Origin, extra fallback links, 10 s stall skip, and the failed page shows a small code line (e.g. "ERROR_CODE_IO_BAD_HTTP_STATUS HTTP 403 host") - send it to me if videos still do not play.
+
+## Update (versionCode 35)
+- Tap the music bar: toolbar with Volume, Cut start / Cut end (cuts at the playhead), Replace, Delete. Cut and volume work in preview and export. (Tapping the "Add audio" pill still opens the music library.)

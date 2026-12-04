@@ -177,6 +177,7 @@ fun ProEditorScreen(
         if (uri != null && id != null) vm.replaceImage(id, uri)
         replaceImageId = null
     }
+    var audioVolumeDialog by remember { mutableStateOf(false) }
     var replaceOverlayId by remember { mutableStateOf<Long?>(null) }
     var overlayAdjustId by remember { mutableStateOf<Long?>(null) }
     // which overlay-video tool dialog is open: (overlay id, 1 speed / 2 mask / 3 green screen / 4 animation)
@@ -358,6 +359,8 @@ fun ProEditorScreen(
             texts = state.texts,
             selectedTextId = state.selectedTextId,
             onAddAudio = { musicSheet = true },
+            audioSelected = state.selectedAudio,
+            onSelectAudio = { vm.selectAudio(!state.selectedAudio) },
             onRemoveAudio = vm::removeAudio,
             onRemoveVoice = vm::removeVoice,
             onAddText = { dialog = EditorDialog.Text(null, TextKind.TEXT) },
@@ -374,7 +377,18 @@ fun ProEditorScreen(
         val selText = state.texts.firstOrNull { it.id == state.selectedTextId }
         val selOverlay = state.overlays.firstOrNull { it.id == state.selectedOverlayId }
         val selImage = state.images.firstOrNull { it.id == state.selectedImageId }
+        val selAudio = state.selectedAudio && state.audio != null
         when {
+            selAudio -> ContextToolbar(
+                audioToolbarItems(
+                    onVolume = { audioVolumeDialog = true },
+                    onCutStart = { vm.cutAudio(controller.positionMs, keepAfter = true) },
+                    onCutEnd = { vm.cutAudio(controller.positionMs, keepAfter = false) },
+                    onReplace = { musicSheet = true },
+                    onDelete = { vm.removeAudio() }
+                ),
+                onDone = { vm.selectAudio(false) }
+            )
             selImage != null -> ContextToolbar(
                 imageToolbarItems(
                     onSplit = { vm.splitImage(selImage.id, controller.positionMs) },
@@ -439,6 +453,9 @@ fun ProEditorScreen(
             onExtractFromVideo = { if (!locked()) pickVideoForExtract() },
             onUse = { vm.useTrack(it); musicSheet = false }
         )
+    }
+    if (audioVolumeDialog) {
+        state.audio?.let { a -> AudioVolumeDialog(a.volume, onApply = { vm.setAudioVolume(it); audioVolumeDialog = false }, onDismiss = { audioVolumeDialog = false }) }
     }
     overlayAdjustId?.let { id ->
         state.overlays.firstOrNull { it.id == id }?.let { o ->

@@ -91,6 +91,12 @@ fun VolumeDialog(clip: Clip, onApply: (Float) -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
+fun AudioVolumeDialog(volume: Float, onApply: (Float) -> Unit, onDismiss: () -> Unit) {
+    var v by remember { mutableFloatStateOf(volume) }
+    SliderDialog("Music volume", "${(v * 100).toInt()}%", v, 0f..1f, { v = it }, { onApply(v) }, onDismiss)
+}
+
+@Composable
 private fun SliderDialog(
     title: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit, onApply: () -> Unit, onDismiss: () -> Unit

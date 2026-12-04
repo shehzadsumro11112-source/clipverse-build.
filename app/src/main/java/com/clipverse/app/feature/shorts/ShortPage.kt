@@ -74,6 +74,7 @@ fun ShortPage(
     portrait: Boolean,
     buffering: Boolean,
     failed: Boolean,
+    failedInfo: String = "",
     paused: Boolean,
     liked: Boolean,
     likeCount: Int,
@@ -160,11 +161,10 @@ fun ShortPage(
             )
         }
         if (failed) {
-            Text(
-                text = "This video can't be played right now.",
-                color = Color.White,
-                modifier = Modifier.align(Alignment.Center).padding(32.dp)
-            )
+            Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = "This video can't be played right now.", color = Color.White)
+                if (failedInfo.isNotBlank()) Text(text = failedInfo, color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
+            }
         }
         if (heart.value > 0f) {
             val v = heart.value

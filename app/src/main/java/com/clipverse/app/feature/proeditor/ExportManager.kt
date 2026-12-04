@@ -175,10 +175,14 @@ class ExportManager(context: Context) {
                 ).build()
             ).setRemoveAudio(c.volume == 0f).setEffects(Effects(audioFx, videoFx)).build()
         }
-        val sequences = mutableListOf(EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).build())
+        val mainSequence = EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).build()
+        val sequences = mutableListOf<EditedMediaItemSequence>()
 
         // --- overlay video sequences (picture-in-picture layers). Kept right after the main video: layer i = input i + 1.
-        pips.forEach { o ->
+        // Media3 draws input 0 on TOP and the last video input at the BOTTOM. So the overlays come first (the layer added
+        // last is on top) and the main video is the last video sequence, otherwise the main video would cover them.
+        val layersTopFirst = pips.reversed()
+        layersTopFirst.forEach { o ->
             val audioFx = mutableListOf<AudioProcessor>()
             val videoFx = mutableListOf<Effect>()
             if (o.speed != 1f) {
@@ -198,13 +202,16 @@ class ExportManager(context: Context) {
             sequences += delayedSequence(item, o.timelineStartMs, forceVideo = true)
         }
 
+        sequences += mainSequence
+
         // --- background music sequence (starts at 0, trimmed to the video length)
         state.audio?.let { a ->
             val fx = if (a.volume != 1f) listOf(volumeProcessor(a.volume)) else emptyList()
             val item = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
-                        .setEndPositionMs(minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L))).build()
+                        .setStartPositionMs(a.inMs)
+                        .setEndPositionMs(a.inMs + minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L))).build()
                 ).build()
             ).setRemoveVideo(true).setEffects(Effects(fx, emptyList())).build()
             sequences += delayedSequence(item, a.startMs)
@@ -233,36 +240,39 @@ class ExportManager(context: Context) {
         if (overlays.isNotEmpty()) effects += OverlayEffect(ImmutableList.copyOf(overlays))
 
         val builder = Composition.Builder(sequences).setEffects(Effects(emptyList(), effects))
-        if (pips.isNotEmpty()) builder.setVideoCompositorSettings(PipCompositorSettings(pips))
+        if (pips.isNotEmpty()) builder.setVideoCompositorSettings(PipCompositorSettings(layersTopFirst))
         return builder.build()
     }
 
     /**
-     * Where and how big the overlay video is drawn. Input 0 = main video (fills the frame), input 1 = the overlay.
-     * The overlay is drawn at its own pixel size, so it is scaled to (scale * main width). Outside its time range the
-     * alpha is 0, which also hides the black "gap" frames Media3 makes before it starts.
+     * Where and how big each overlay video is drawn. Media3 draws input 0 on top and the last video input at the bottom:
+     * inputs 0..n-1 are the overlay layers (top-most first), the last input is the main video. Outside a layer's time
+     * range its alpha is 0, which also hides the black "gap" frames Media3 makes before it starts.
      */
     private class PipCompositorSettings(private val layers: List<OverlayClip>) : VideoCompositorSettings {
         private var bg = Size(1, 1)
         private var sizes: List<Size> = emptyList()
 
+        // the main video is the last video input (layers are inputs 0..n-1, drawn above it)
         override fun getOutputSize(inputSizes: List<Size>): Size {
-            bg = inputSizes[0]
             sizes = inputSizes
+            bg = inputSizes[(inputSizes.size - 1).coerceAtLeast(0)]
             return bg
         }
 
         override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-            if (inputId == 0) return StaticOverlaySettings.Builder().build()
-            val o = layers.getOrNull(inputId - 1) ?: return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
+            val o = layers.getOrNull(inputId) ?: return StaticOverlaySettings.Builder().build()   // the main video: fills the frame
             val visible = presentationTimeUs >= o.timelineStartMs * 1000L && presentationTimeUs < o.timelineEndMs * 1000L
-            // gap frames can report a tiny size, so fall back to the clip's own width
-            val fgW = (sizes.getOrNull(inputId)?.width ?: 0).takeIf { it > 16 } ?: o.width.coerceAtLeast(1)
+            val sz = sizes.getOrNull(inputId)
+            val fgW = (sz?.width ?: 0).takeIf { it > 16 } ?: o.width.coerceAtLeast(1)
+            val fgH = (sz?.height ?: 0).takeIf { it > 16 } ?: o.height.coerceAtLeast(1)
             // position, size, turn, opacity at this moment: keyframes, fades and animations are all in lookAt()
             val l = o.lookAt(presentationTimeUs / 1000L)
-            val k = l.scale * bg.width / fgW.toFloat()
+            // Scale 1 = the layer fills the whole frame (stretched), so work out the factors that keep its own aspect ratio
+            val sx = l.scale
+            val sy = l.scale * bg.width.toFloat() * fgH / (fgW.toFloat() * bg.height.coerceAtLeast(1))
             return StaticOverlaySettings.Builder()
-                .setScale(k, k)
+                .setScale(sx, sy)
                 .setRotationDegrees(-l.rotation)
                 .setBackgroundFrameAnchor(l.x * 2f - 1f, 1f - l.y * 2f)
                 .setOverlayFrameAnchor(0f, 0f)

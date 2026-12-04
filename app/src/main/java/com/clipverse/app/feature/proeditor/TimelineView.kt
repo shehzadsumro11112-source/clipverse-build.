@@ -81,6 +81,8 @@ fun TimelineView(
     texts: List<TextItem> = emptyList(),
     selectedTextId: Long? = null,
     onAddAudio: () -> Unit = {},
+    audioSelected: Boolean = false,
+    onSelectAudio: () -> Unit = {},
     onRemoveAudio: () -> Unit = {},
     onRemoveVoice: () -> Unit = {},
     onAddText: () -> Unit = {},
@@ -188,7 +190,7 @@ fun TimelineView(
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(TimelineLayout.Gap))
             }
-            AudioLane(audio, totalMs, pxPerMs, onClick = onAddAudio, onRemove = onRemoveAudio, onGestureStart = onGestureStart, onMove = onMoveAudio)
+            AudioLane(audio, totalMs, pxPerMs, selected = audioSelected, onClick = onSelectAudio, onRemove = onRemoveAudio, onGestureStart = onGestureStart, onMove = onMoveAudio)
             androidx.compose.foundation.layout.Spacer(Modifier.height(TimelineLayout.Gap))
             if (voice != null) {
                 VoiceLane(voice, totalMs, pxPerMs, onRemove = onRemoveVoice, onGestureStart = onGestureStart, onMove = onMoveVoice)

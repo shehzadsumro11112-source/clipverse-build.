@@ -26,17 +26,30 @@ class ShortsPlayerPool(context: Context) {
     val buffering = mutableStateListOf(false, false, false)
     val portrait = mutableStateListOf(true, true, true)
     val failed = mutableStateMapOf<Int, Boolean>()
+    /** why the last link failed (error name, HTTP status, host) - shown on the failed page so a problem can be reported */
+    val failedInfo = mutableStateMapOf<Int, String>()
 
     private val candidates = arrayOfNulls<List<String>>(size)
     private val attempt = IntArray(size)
     private val boundId = arrayOfNulls<String>(size)
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** A link that neither plays nor fails within 10 s (slow / blocked network) is given up for the next link. */
+    private fun watchStall(slot: Int) {
+        val id = boundId[slot]; val tried = attempt[slot]
+        handler.postDelayed({
+            if (boundId[slot] == id && attempt[slot] == tried && players[slot].playbackState != Player.STATE_READY) {
+                advance(slot, null)
+            }
+        }, 10_000L)
+    }
 
     val players: List<ExoPlayer> = List(size) { slot ->
         com.clipverse.app.core.util.PlayerFactory.build(context).apply {
             repeatMode = Player.REPEAT_MODE_ONE
             playWhenReady = false
             addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) = onError(slot)
+                override fun onPlayerError(error: PlaybackException) = onError(slot, error)
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     buffering[slot] = playbackState == Player.STATE_BUFFERING
                 }
@@ -66,6 +79,7 @@ class ShortsPlayerPool(context: Context) {
                 p.clearMediaItems()
                 p.setMediaItem(MediaItem.fromUri(c[0]))
                 p.prepare()
+                watchStall(slot)
                 boundPage[slot] = page
                 boundId[slot] = items[page].id
             }
@@ -73,7 +87,25 @@ class ShortsPlayerPool(context: Context) {
         }
     }
 
-    private fun onError(slot: Int) {
+    private fun describe(slot: Int, e: PlaybackException): String {
+        var t: Throwable? = e
+        var http = ""
+        while (t != null) {
+            if (t is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) { http = " HTTP ${t.responseCode}"; break }
+            t = t.cause
+        }
+        val url = candidates[slot]?.getOrNull(attempt[slot]).orEmpty()
+        val host = url.substringAfter("://").substringBefore("/")
+        return "${e.errorCodeName}$http $host"
+    }
+
+    private fun onError(slot: Int, error: PlaybackException) {
+        val page0 = boundPage[slot]
+        if (page0 >= 0) failedInfo[page0] = describe(slot, error)
+        advance(slot, error)
+    }
+
+    private fun advance(slot: Int, error: PlaybackException?) {
         val c = candidates[slot] ?: return
         val next = attempt[slot] + 1
         if (next < c.size) {
@@ -81,13 +113,18 @@ class ShortsPlayerPool(context: Context) {
             val p = players[slot]
             p.setMediaItem(MediaItem.fromUri(c[next]))
             p.prepare()
+            watchStall(slot)
         } else {
             val page = boundPage[slot]
-            if (page >= 0) failed[page] = true
+            if (page >= 0) {
+                if (error == null) failedInfo[page] = "TIMEOUT ${c.last().substringAfter("://").substringBefore("/")}"
+                failed[page] = true
+            }
         }
     }
 
     fun release() {
+        handler.removeCallbacksAndMessages(null)
         players.forEach { it.release() }
     }
 }
