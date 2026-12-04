@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
@@ -76,7 +77,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = target.copy(
             selectedClipId = target.selectedClipId?.takeIf { id -> target.clips.any { it.id == id } },
             selectedTextId = target.selectedTextId?.takeIf { id -> target.texts.any { it.id == id } },
-            selectedOverlay = target.selectedOverlay && target.overlay != null,
+            selectedOverlayId = target.selectedOverlayId?.takeIf { id -> target.overlays.any { it.id == id } },
             selectedImageId = target.selectedImageId?.takeIf { id -> target.images.any { it.id == id } }
         )
         lastKey = null
@@ -130,7 +131,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.getOrNull()
 
-    fun selectClip(id: Long?) = _state.update { it.copy(selectedClipId = id, selectedTextId = null, selectedOverlay = false, selectedImageId = null) }
+    fun selectClip(id: Long?) = _state.update { it.copy(selectedClipId = id, selectedTextId = null, selectedOverlayId = null, selectedImageId = null) }
 
     /** The selected clip, or the clip under the playhead if nothing is selected. */
     fun targetClip(positionMs: Long): Clip? {
@@ -199,7 +200,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             sizeFrac = when (kind) { TextKind.STICKER -> 0.16f; TextKind.CAPTION -> 0.05f; TextKind.TEXT -> 0.07f },
             y = if (kind == TextKind.CAPTION) 0.82f else 0.5f
         )
-        mutate { it.copy(texts = it.texts + item, selectedTextId = item.id, selectedClipId = null, selectedOverlay = false, selectedImageId = null) }
+        mutate { it.copy(texts = it.texts + item, selectedTextId = item.id, selectedClipId = null, selectedOverlayId = null, selectedImageId = null) }
         return item.id
     }
 
@@ -213,12 +214,26 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(texts = s.texts.map { if (it.id == id) it.copy(text = text) else it })
     }
 
+    /** Finger drag / pinch / twist on the preview (call beginGesture() first). */
+    fun transformText(id: Long, dx: Float, dy: Float, zoom: Float, turn: Float) = _state.update { s ->
+        s.copy(texts = s.texts.map {
+            if (it.id != id) it else {
+                var r = (it.rotation + turn) % 360f
+                if (r < 0f) r += 360f
+                it.copy(
+                    x = (it.x + dx).coerceIn(0f, 1f), y = (it.y + dy).coerceIn(0f, 1f),
+                    sizeFrac = (it.sizeFrac * zoom).coerceIn(0.02f, 0.4f), rotation = r
+                )
+            }
+        })
+    }
+
     fun duplicateText(id: Long) = mutate { s ->
         val t = s.texts.firstOrNull { it.id == id } ?: return@mutate s
         val len = t.endMs - t.startMs
         val start = (t.startMs + len).coerceAtMost(maxOf(0L, s.totalMs - len))
         val copy = t.copy(id = ids.getAndIncrement(), startMs = start, endMs = start + len)
-        s.copy(texts = s.texts + copy, selectedTextId = copy.id, selectedOverlay = false, selectedImageId = null)
+        s.copy(texts = s.texts + copy, selectedTextId = copy.id, selectedOverlayId = null, selectedImageId = null)
     }
 
     // --- drag gestures on the timeline (call beginGesture() first; these do not add undo steps themselves)
@@ -253,7 +268,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(voice = s.voice?.copy(startMs = startMs.coerceIn(0L, maxOf(0L, s.totalMs - 300))))
     }
 
-    fun selectText(id: Long?) = _state.update { it.copy(selectedTextId = id, selectedClipId = null, selectedOverlay = false, selectedImageId = null) }
+    fun selectText(id: Long?) = _state.update { it.copy(selectedTextId = id, selectedClipId = null, selectedOverlayId = null, selectedImageId = null) }
     fun removeText(id: Long) = mutate { s -> s.copy(texts = s.texts.filterNot { it.id == id }, selectedTextId = null) }
 
     fun setStyle(i: Int) { if (!updateSelectedText { it.copy(styleIndex = i, colorArgb = null) }) toast("Add or select a text first") }
@@ -310,6 +325,25 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Auto Reframe: centre-crops the video to 9:16 (portrait). */
     fun autoReframe() = mutate { it.copy(crop = "9:16") }
 
+    /** kind: 0 brightness, 1 contrast, 2 saturation; v in -1..1 */
+    fun setAdjust(kind: Int, v: Float) = mutate("adj$kind") {
+        when (kind) {
+            0 -> it.copy(adjBrightness = v.coerceIn(-1f, 1f))
+            1 -> it.copy(adjContrast = v.coerceIn(-1f, 1f))
+            else -> it.copy(adjSaturation = v.coerceIn(-1f, 1f))
+        }
+    }
+    fun resetAdjust() = mutate { it.copy(adjBrightness = 0f, adjContrast = 0f, adjSaturation = 0f) }
+
+    /** "+": appends another video clip at the end of the main timeline. */
+    fun addClip(uri: Uri) {
+        viewModelScope.launch {
+            val c = withContext(Dispatchers.IO) { readClip(uri) }
+            if (c == null) { toast("The video could not be loaded"); return@launch }
+            mutate { s -> s.copy(clips = s.clips + c, selectedClipId = c.id, selectedTextId = null, selectedImageId = null, selectedOverlayId = null) }
+        }
+    }
+
     fun setFilter(i: Int) = mutate { it.copy(filterIndex = i) }
     fun setFilterIntensity(v: Float) = mutate("intensity") { it.copy(filterIntensity = v) }
     fun toggleMirror() = mutate { it.copy(mirror = !it.mirror) }
@@ -359,7 +393,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 val layer = ImageLayer(ids.getAndIncrement(), Uri.fromFile(made.first), made.second, made.third, start, end)
                 s.copy(
                     images = s.images + layer, selectedImageId = layer.id,
-                    selectedClipId = null, selectedTextId = null, selectedOverlay = false
+                    selectedClipId = null, selectedTextId = null, selectedOverlayId = null
                 )
             }
         }
@@ -374,7 +408,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectImage(id: Long?) = _state.update {
-        it.copy(selectedImageId = id, selectedClipId = null, selectedTextId = null, selectedOverlay = false)
+        it.copy(selectedImageId = id, selectedClipId = null, selectedTextId = null, selectedOverlayId = null)
     }
 
     private fun updateImage(id: Long, f: (ImageLayer) -> ImageLayer) = mutate { s ->
@@ -444,66 +478,210 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ video overlay (picture-in-picture)
 
-    /** Adds [uri] as the overlay video, starting at [atMs]. One overlay at a time: a new one replaces the old. */
-    fun setOverlay(uri: Uri, atMs: Long) {
+    private fun updateOverlay(id: Long, f: (OverlayClip) -> OverlayClip) = mutate { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) f(it) else it })
+    }
+
+    /** Adds [uri] as a new overlay video layer starting at [atMs] (up to [TimelineLayout.MaxOverlays] layers). */
+    fun addOverlay(uri: Uri, atMs: Long) {
+        if (_state.value.overlays.size >= TimelineLayout.MaxOverlays) { toast("Up to ${TimelineLayout.MaxOverlays} video layers"); return }
         viewModelScope.launch {
             val c = withContext(Dispatchers.IO) { readClip(uri) }
             if (c == null) { toast("The video could not be loaded"); return@launch }
             mutate { s ->
                 val start = atMs.coerceIn(0L, maxOf(0L, s.totalMs - 300))
                 val len = minOf(c.sourceDurationMs, maxOf(300L, s.totalMs - start))
+                val o = OverlayClip(
+                    ids.getAndIncrement(), uri, c.sourceDurationMs, 0L, len, c.width, c.height, timelineStartMs = start,
+                    scale = 0.5f - 0.08f * s.overlays.size
+                )
                 s.copy(
-                    overlay = OverlayClip(
-                        ids.getAndIncrement(), uri, c.sourceDurationMs, 0L, len, c.width, c.height, timelineStartMs = start
-                    ),
-                    selectedOverlay = true, selectedImageId = null, selectedClipId = null, selectedTextId = null
+                    overlays = s.overlays + o,
+                    selectedOverlayId = o.id, selectedImageId = null, selectedClipId = null, selectedTextId = null
                 )
             }
         }
     }
 
-    fun selectOverlay() = _state.update {
-        if (it.overlay == null) it else it.copy(selectedOverlay = true, selectedImageId = null, selectedClipId = null, selectedTextId = null)
+    fun replaceOverlay(id: Long, uri: Uri) {
+        viewModelScope.launch {
+            val c = withContext(Dispatchers.IO) { readClip(uri) }
+            if (c == null) { toast("The video could not be loaded"); return@launch }
+            mutate { s ->
+                s.copy(overlays = s.overlays.map {
+                    if (it.id != id) it else {
+                        val len = minOf(c.sourceDurationMs, (it.lengthMs * it.speed).toLong().coerceAtLeast(300L))
+                        it.copy(uri = uri, sourceDurationMs = c.sourceDurationMs, startMs = 0L, endMs = len, width = c.width, height = c.height)
+                    }
+                })
+            }
+        }
     }
 
-    fun removeOverlay() = mutate { it.copy(overlay = null, selectedOverlay = false, selectedImageId = null) }
+    fun selectOverlay(id: Long) = _state.update {
+        if (it.overlays.none { o -> o.id == id }) it
+        else it.copy(selectedOverlayId = id, selectedImageId = null, selectedClipId = null, selectedTextId = null)
+    }
 
-    fun toggleOverlayMute() = mutate { s -> s.copy(overlay = s.overlay?.let { it.copy(volume = if (it.volume == 0f) 1f else 0f) }) }
+    fun removeOverlay(id: Long) = mutate { it.copy(overlays = it.overlays.filterNot { o -> o.id == id }, selectedOverlayId = null) }
 
-    fun resetOverlayLook() = mutate { s -> s.copy(overlay = s.overlay?.copy(x = 0.5f, y = 0.5f, scale = 0.5f)) }
+    fun toggleOverlayMute(id: Long) = updateOverlay(id) { it.copy(volume = if (it.volume == 0f) 1f else 0f) }
+
+    fun resetOverlayLook(id: Long) = updateOverlay(id) { it.copy(x = 0.5f, y = 0.5f, scale = 0.5f, rotation = 0f, opacity = 1f, flipH = false, fadeInMs = 0L, fadeOutMs = 0L, keyframes = emptyList()) }
+
+    /** With keyframes, the opacity is written into the keyframe at [atMs]; otherwise it is the fixed opacity. */
+    fun setOverlayOpacity(id: Long, v: Float, atMs: Long = 0L) = mutate("ovop$id") { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.withEdit(atMs) { l -> l.copy(opacity = v.coerceIn(0.05f, 1f)) } else it })
+    }
+
+    // --- speed / mask / green screen / animation / keyframes
+
+    fun setOverlaySpeed(id: Long, v: Float) = mutate { s ->
+        s.copy(overlays = s.overlays.map { o ->
+            if (o.id != id) o else {
+                val sp = v.coerceIn(0.25f, 4f)
+                val room = (s.totalMs - o.timelineStartMs).coerceAtLeast(300L)        // the bar must stay inside the video
+                val maxSpan = (room * sp).toLong().coerceAtLeast(300L)
+                o.copy(speed = sp, endMs = o.startMs + minOf(o.endMs - o.startMs, maxSpan))
+            }
+        })
+    }
+
+    fun setOverlayMask(id: Long, mask: Int) = updateOverlay(id) { it.copy(mask = mask.coerceIn(0, 2)) }
+
+    fun setOverlayChroma(id: Long, on: Boolean) = updateOverlay(id) { it.copy(chroma = on) }
+    fun setOverlayChromaKey(id: Long, key: Int) = updateOverlay(id) { it.copy(chromaKey = key.coerceIn(0, 2)) }
+    fun setOverlayChromaSim(id: Long, v: Float) = mutate("cksim$id") { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaSim = v.coerceIn(0.02f, 0.7f)) else it })
+    }
+    fun setOverlayChromaSmooth(id: Long, v: Float) = mutate("cksm$id") { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaSmooth = v.coerceIn(0.01f, 0.4f)) else it })
+    }
+
+    fun setOverlayAnim(id: Long, animIn: Int?, animOut: Int?) = updateOverlay(id) {
+        it.copy(animIn = animIn ?: it.animIn, animOut = animOut ?: it.animOut)
+    }
+    fun setOverlayAnimMs(id: Long, ms: Long) = mutate("anms$id") { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(animMs = ms.coerceIn(200L, maxOf(200L, minOf(2000L, it.lengthMs / 2)))) else it })
+    }
+
+    /** Adds a keyframe at the playhead (with the look it has right now), or removes the one that is there. */
+    fun toggleOverlayKeyframe(id: Long, atMs: Long) {
+        val o = _state.value.overlays.firstOrNull { it.id == id } ?: return
+        if (atMs < o.timelineStartMs || atMs > o.timelineEndMs) { toast("Move the playhead inside the video layer's bar"); return }
+        val rel = (atMs - o.timelineStartMs).coerceIn(0L, o.lengthMs)
+        val near = o.keyframes.firstOrNull { abs(it.tMs - rel) <= 120L }
+        mutate { s ->
+            s.copy(overlays = s.overlays.map { c ->
+                if (c.id != id) c
+                else if (near != null) {
+                    val rest = c.keyframes - near
+                    if (rest.isEmpty()) c.copy(                      // last one removed: keep its look as the fixed look
+                        keyframes = emptyList(), x = near.x, y = near.y, scale = near.scale, rotation = near.rotation, opacity = near.opacity
+                    ) else c.copy(keyframes = rest)
+                } else {
+                    val l = c.keyLook(atMs)
+                    c.copy(keyframes = (c.keyframes + OverlayKeyframe(rel, l.x, l.y, l.scale, l.rotation, l.opacity)).sortedBy { it.tMs })
+                }
+            })
+        }
+        toast(if (near != null) "Keyframe removed" else "Keyframe added: move the playhead, then move or resize the video")
+    }
+
+    fun flipOverlay(id: Long) = updateOverlay(id) { it.copy(flipH = !it.flipH) }
+
+    fun setOverlayVolume(id: Long, v: Float) = mutate("ovvol$id") { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(volume = v.coerceIn(0f, 1f)) else it })
+    }
+
+    /** Fade in / out are limited to 3 s and to half of the bar each, so they never cross. */
+    fun setOverlayFadeIn(id: Long, ms: Long) = mutate("ovfin$id") { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(fadeInMs = ms.coerceIn(0L, minOf(3000L, it.lengthMs / 2))) else it })
+    }
+
+    fun setOverlayFadeOut(id: Long, ms: Long) = mutate("ovfout$id") { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(fadeOutMs = ms.coerceIn(0L, minOf(3000L, it.lengthMs / 2))) else it })
+    }
+
+    fun rotateOverlay90(id: Long) = updateOverlay(id) { o ->
+        o.copy(rotation = (o.rotation + 90f) % 360f, keyframes = o.keyframes.map { it.copy(rotation = it.rotation + 90f) })
+    }
+
+    fun duplicateOverlay(id: Long) {
+        val s0 = _state.value
+        if (s0.overlays.size >= TimelineLayout.MaxOverlays) { toast("Up to ${TimelineLayout.MaxOverlays} video layers"); return }
+        mutate { s ->
+            val o = s.overlays.firstOrNull { it.id == id } ?: return@mutate s
+            val copy = o.copy(id = ids.getAndIncrement(), x = (o.x + 0.06f).coerceAtMost(1f), y = (o.y + 0.06f).coerceAtMost(1f))
+            s.copy(overlays = s.overlays + copy, selectedOverlayId = copy.id)
+        }
+    }
+
+    /** Cuts the overlay video in two at the playhead (both parts stay on the timeline; max layers apply). */
+    fun splitOverlay(id: Long, positionMs: Long) {
+        val s0 = _state.value
+        val o = s0.overlays.firstOrNull { it.id == id } ?: return
+        if (positionMs < o.timelineStartMs + 300L || positionMs > o.timelineEndMs - 300L) { toast("Move the playhead inside the video layer's bar"); return }
+        if (s0.overlays.size >= TimelineLayout.MaxOverlays) { toast("Up to ${TimelineLayout.MaxOverlays} video layers"); return }
+        mutate { s ->
+            val rel = positionMs - o.timelineStartMs
+            val cut = o.startMs + (rel * o.speed).toLong()
+            val l = o.keyLook(positionMs)
+            val firstKf = when {
+                o.keyframes.isEmpty() -> emptyList()
+                else -> o.keyframes.filter { it.tMs <= rel }.ifEmpty { listOf(o.keyframes.first().copy(tMs = 0L)) }
+            }
+            val secondKf = if (o.keyframes.isEmpty()) emptyList() else
+                listOf(OverlayKeyframe(0L, l.x, l.y, l.scale, l.rotation, l.opacity)) +
+                    o.keyframes.filter { it.tMs > rel }.map { it.copy(tMs = it.tMs - rel) }
+            val first = o.copy(endMs = cut, keyframes = firstKf, animOut = 0, fadeOutMs = 0L)
+            val second = o.copy(
+                id = ids.getAndIncrement(), startMs = cut, timelineStartMs = positionMs,
+                keyframes = secondKf, animIn = 0, fadeInMs = 0L
+            )
+            s.copy(
+                overlays = s.overlays.flatMap { if (it.id == id) listOf(first, second) else listOf(it) },
+                selectedOverlayId = second.id
+            )
+        }
+    }
 
     // --- gestures (call beginGesture() first)
 
     /** Moves the overlay bar on the timeline, keeping its length. */
-    fun moveOverlay(startMs: Long) = _state.update { s ->
-        val o = s.overlay ?: return@update s
-        s.copy(overlay = o.copy(timelineStartMs = startMs.coerceIn(0L, maxOf(0L, s.totalMs - o.lengthMs))))
+    fun moveOverlay(id: Long, startMs: Long) = _state.update { s ->
+        val o = s.overlays.firstOrNull { it.id == id } ?: return@update s
+        val st = startMs.coerceIn(0L, maxOf(0L, s.totalMs - o.lengthMs))
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(timelineStartMs = st) else it })
     }
 
     /** Trims the overlay bar: new left edge and/or right edge, in timeline time. */
-    fun resizeOverlay(newStartMs: Long, newEndMs: Long) = _state.update { s ->
-        val o = s.overlay ?: return@update s
+    fun resizeOverlay(id: Long, newStartMs: Long, newEndMs: Long) = _state.update { s ->
+        val o = s.overlays.firstOrNull { it.id == id } ?: return@update s
         val head = newStartMs.coerceAtLeast(0L) - o.timelineStartMs
-        val srcStart = (o.startMs + head).coerceIn(0L, o.endMs - 300)
-        val tlStart = o.timelineStartMs + (srcStart - o.startMs)
-        val maxLen = minOf(o.sourceDurationMs - srcStart, maxOf(300L, s.totalMs - tlStart))
+        val srcStart = (o.startMs + (head * o.speed).toLong()).coerceIn(0L, o.endMs - 300)
+        val tlStart = o.timelineStartMs + ((srcStart - o.startMs) / o.speed).toLong()
+        val maxLen = minOf(((o.sourceDurationMs - srcStart) / o.speed).toLong(), maxOf(300L, s.totalMs - tlStart))   // timeline ms
         val len = (newEndMs - tlStart).coerceIn(300L, maxOf(300L, maxLen))
-        s.copy(overlay = o.copy(timelineStartMs = tlStart, startMs = srcStart, endMs = srcStart + len))
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(timelineStartMs = tlStart, startMs = srcStart, endMs = srcStart + (len * o.speed).toLong()) else it })
     }
 
     /** Finger drag / pinch on the preview: dx, dy are fractions of the frame, zoom is a multiplier. */
-    fun transformOverlay(dx: Float, dy: Float, zoom: Float) = _state.update { s ->
-        val o = s.overlay ?: return@update s
-        s.copy(overlay = o.copy(
-            x = (o.x + dx).coerceIn(0f, 1f), y = (o.y + dy).coerceIn(0f, 1f),
-            scale = (o.scale * zoom).coerceIn(0.1f, 1.5f)
-        ))
+    fun transformOverlay(id: Long, dx: Float, dy: Float, zoom: Float, turn: Float = 0f, atMs: Long = 0L) = _state.update { s ->
+        s.copy(overlays = s.overlays.map {
+            if (it.id != id) it else it.withEdit(atMs) { l ->
+                l.copy(
+                    x = (l.x + dx).coerceIn(0f, 1f), y = (l.y + dy).coerceIn(0f, 1f),
+                    scale = (l.scale * zoom).coerceIn(0.1f, 1.5f),
+                    rotation = ((l.rotation + turn) % 360f + 360f) % 360f      // two-finger twist
+                )
+            }
+        })
     }
 
     /** Corner handle drag: change the width by [dScale] (fraction of the frame width). */
-    fun resizeOverlayScale(dScale: Float) = _state.update { s ->
-        val o = s.overlay ?: return@update s
-        s.copy(overlay = o.copy(scale = (o.scale + dScale).coerceIn(0.1f, 1.5f)))
+    fun resizeOverlayScale(id: Long, dScale: Float, atMs: Long = 0L) = _state.update { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.withEdit(atMs) { l -> l.copy(scale = (l.scale + dScale).coerceIn(0.1f, 1.5f)) } else it })
     }
 
     // ------------------------------------------------------------ audio / music library
@@ -576,4 +754,19 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             refreshLibrary()
         }
     }
+}
+
+/**
+ * Changes the look of an overlay. Without keyframes it edits the fixed x / y / scale / rotation / opacity.
+ * With keyframes it writes a keyframe at the playhead (replacing one that is within 60 ms), like CapCut.
+ */
+private fun OverlayClip.withEdit(atMs: Long, f: (OverlayLook) -> OverlayLook): OverlayClip {
+    if (keyframes.isEmpty()) {
+        val l = f(OverlayLook(x, y, scale, rotation, opacity))
+        return copy(x = l.x, y = l.y, scale = l.scale, rotation = l.rotation, opacity = l.opacity)
+    }
+    val rel = (atMs - timelineStartMs).coerceIn(0L, lengthMs)
+    val n = f(keyLook(atMs))
+    val kf = OverlayKeyframe(rel, n.x, n.y, n.scale, n.rotation, n.opacity)
+    return copy(keyframes = (keyframes.filterNot { abs(it.tMs - rel) <= 60L } + kf).sortedBy { it.tMs })
 }

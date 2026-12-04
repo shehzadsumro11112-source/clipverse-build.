@@ -39,6 +39,16 @@ data class AudioItem(val id: Long, val uri: Uri, val name: String, val durationM
  * startMs..endMs = the part of the source file that is used; timelineStartMs = where it begins on the timeline.
  * x, y = centre of the overlay as a fraction (0..1) of the video frame; scale = its width as a fraction of the frame width.
  */
+/** One keyframe of an overlay: its look at [tMs] after the start of its bar (timeline milliseconds). */
+data class OverlayKeyframe(
+    val tMs: Long, val x: Float, val y: Float, val scale: Float, val rotation: Float, val opacity: Float
+)
+
+/** What an overlay looks like at one moment: position / size are fractions of the frame, rotation in degrees. */
+data class OverlayLook(val x: Float, val y: Float, val scale: Float, val rotation: Float, val opacity: Float)
+
+private fun mix(a: Float, b: Float, f: Float) = a + (b - a) * f
+
 data class OverlayClip(
     val id: Long,
     val uri: Uri,
@@ -51,10 +61,75 @@ data class OverlayClip(
     val x: Float = 0.5f,
     val y: Float = 0.5f,
     val scale: Float = 0.5f,
-    val volume: Float = 1f
+    val volume: Float = 1f,
+    val opacity: Float = 1f,
+    val rotation: Float = 0f,
+    val flipH: Boolean = false,       // mirror left <-> right
+    val fadeInMs: Long = 0L,          // opacity ramps 0 -> full over this time at the start of the bar
+    val fadeOutMs: Long = 0L,         // and full -> 0 over this time at its end
+    val speed: Float = 1f,            // 0.25 .. 4 (video and sound)
+    val mask: Int = 0,                // 0 none, 1 circle / oval, 2 rounded corners
+    val chroma: Boolean = false,      // remove a plain background colour (green screen)
+    val chromaKey: Int = 0,           // 0 green, 1 blue, 2 red
+    val chromaSim: Float = 0.30f,     // how close to the key colour is removed
+    val chromaSmooth: Float = 0.10f,  // soft edge
+    val animIn: Int = 0,              // 0 none, 1 zoom, 2 left, 3 right, 4 up, 5 down, 6 spin
+    val animOut: Int = 0,
+    val animMs: Long = 500L,
+    val keyframes: List<OverlayKeyframe> = emptyList()   // sorted by tMs; empty = the fixed x / y / scale / rotation / opacity
 ) {
-    val lengthMs: Long get() = endMs - startMs
+    /** Length of the bar on the timeline: the used part of the source divided by the speed. */
+    val lengthMs: Long get() = ((endMs - startMs) / speed).toLong().coerceAtLeast(1L)
     val timelineEndMs: Long get() = timelineStartMs + lengthMs
+
+    /** Position / size / turn / opacity from the keyframes (or the fixed values), without fades and animations. */
+    fun keyLook(timelineMs: Long): OverlayLook {
+        val ks = keyframes
+        if (ks.isEmpty()) return OverlayLook(x, y, scale, rotation, opacity)
+        val t = timelineMs - timelineStartMs
+        fun of(k: OverlayKeyframe) = OverlayLook(k.x, k.y, k.scale, k.rotation, k.opacity)
+        if (t <= ks.first().tMs) return of(ks.first())
+        if (t >= ks.last().tMs) return of(ks.last())
+        val i = ks.indexOfLast { it.tMs <= t }
+        val a = ks[i]; val b = ks[i + 1]
+        val f = ((t - a.tMs) / (b.tMs - a.tMs).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+        return OverlayLook(mix(a.x, b.x, f), mix(a.y, b.y, f), mix(a.scale, b.scale, f), mix(a.rotation, b.rotation, f), mix(a.opacity, b.opacity, f))
+    }
+
+    /**
+     * The final look at a timeline time: keyframes, then fade in / out, then the in / out animation.
+     * The preview and the export both use this one function, so they always agree.
+     */
+    fun lookAt(timelineMs: Long): OverlayLook {
+        val l = keyLook(timelineMs)
+        var x = l.x; var y = l.y; var sc = l.scale; var rot = l.rotation
+        val op = l.opacity * fadeAt(timelineMs)
+        val t = timelineMs - timelineStartMs
+        val remain = timelineEndMs - timelineMs
+        fun ease(v: Float): Float { val c = v.coerceIn(0f, 1f); return c * c * (3f - 2f * c) }
+        // p = 0: fully "away" (small / off to the side), p = 1: normal
+        fun apply(kind: Int, p: Float) {
+            val q = 1f - p
+            when (kind) {
+                1 -> sc *= (0.2f + 0.8f * p)
+                2 -> x -= q * 0.7f
+                3 -> x += q * 0.7f
+                4 -> y -= q * 0.7f
+                5 -> y += q * 0.7f
+                6 -> { rot += q * 360f; sc *= (0.3f + 0.7f * p) }
+            }
+        }
+        if (animIn != 0 && animMs > 0 && t < animMs) apply(animIn, ease(t / animMs.toFloat()))
+        if (animOut != 0 && animMs > 0 && remain < animMs) apply(animOut, ease(remain / animMs.toFloat()))
+        return OverlayLook(x, y, sc, rot, op)
+    }
+
+    /** Fade factor 0..1 at a timeline time (1 in the middle of the bar). Used by both the preview and the export. */
+    fun fadeAt(timelineMs: Long): Float {
+        val fin = if (fadeInMs > 0) ((timelineMs - timelineStartMs) / fadeInMs.toFloat()).coerceIn(0f, 1f) else 1f
+        val fout = if (fadeOutMs > 0) ((timelineEndMs - timelineMs) / fadeOutMs.toFloat()).coerceIn(0f, 1f) else 1f
+        return minOf(fin, fout)
+    }
 }
 
 enum class TextKind { TEXT, CAPTION, STICKER }
@@ -70,7 +145,9 @@ data class TextItem(
     val fontIndex: Int = 0,
     val colorArgb: Int? = null,   // null = use the style's colour
     val sizeFrac: Float,          // font size as a fraction of the video's short side
-    val y: Float                  // vertical centre, 0 = top, 1 = bottom
+    val y: Float,                 // vertical centre, 0 = top, 1 = bottom
+    val x: Float = 0.5f,          // horizontal centre, 0 = left, 1 = right
+    val rotation: Float = 0f      // clockwise degrees
 )
 
 /**
@@ -104,12 +181,16 @@ data class EditorState(
     val selectedTextId: Long? = null,
     val filterIndex: Int = 0,
     val filterIntensity: Float = 1f,
+    val adjBrightness: Float = 0f,   // -1..1
+    val adjContrast: Float = 0f,     // -1..1
+    val adjSaturation: Float = 0f,   // -1..1
+
     val mirror: Boolean = false,
     val rotation: Int = 0,          // clockwise degrees: 0 / 90 / 180 / 270
     val crop: String = "orig",      // orig, 1:1, 9:16, 16:9, 4:5
     val voice: AudioItem? = null,   // voice-over recording
-    val overlay: OverlayClip? = null,   // picture-in-picture video
-    val selectedOverlay: Boolean = false
+    val overlays: List<OverlayClip> = emptyList(),   // picture-in-picture videos (several layers)
+    val selectedOverlayId: Long? = null
 ) {
     val totalMs: Long get() = clips.sumOf { it.timelineMs }
 }
@@ -207,6 +288,9 @@ fun projectVideoEffects(state: EditorState): List<Effect> = buildList {
     if (state.rotation % 360 != 0) add(ScaleAndRotateTransformation.Builder().setRotationDegrees(-state.rotation.toFloat()).build())
     cropAspect(state.crop)?.let { add(Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)) }
     addAll(filterDefs[state.filterIndex.coerceIn(0, filterDefs.lastIndex)].build(state.filterIntensity))
+    if (state.adjBrightness != 0f) add(Brightness(state.adjBrightness))
+    if (state.adjContrast != 0f) add(Contrast(state.adjContrast))
+    if (state.adjSaturation != 0f) add(sat(state.adjSaturation * 100f))
 }
 
 fun formatTime(ms: Long): String {

@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,13 +75,14 @@ object TimelineLayout {
     const val ImageMaxLanes = 3
 
     private val Lane: Dp get() = AudioH + Gap
-    fun imageTop(hasOverlay: Boolean): Dp = RowsTop + if (hasOverlay) Lane else 0.dp
-    fun audioTop(hasOverlay: Boolean, imageLanes: Int = 0): Dp =
-        imageTop(hasOverlay) + if (imageLanes > 0) LaneH * imageLanes + Gap else 0.dp
-    fun textTop(hasOverlay: Boolean, hasVoice: Boolean, imageLanes: Int = 0): Dp =
-        audioTop(hasOverlay, imageLanes) + Lane * (if (hasVoice) 2 else 1)
-    fun cardHeight(lanes: Int, hasOverlay: Boolean, hasVoice: Boolean, imageLanes: Int = 0): Dp =
-        textTop(hasOverlay, hasVoice, imageLanes) + LaneH * max(1, lanes) + 10.dp
+    const val MaxOverlays = 3
+    fun imageTop(overlayRows: Int): Dp = RowsTop + Lane * overlayRows
+    fun audioTop(overlayRows: Int, imageLanes: Int = 0): Dp =
+        imageTop(overlayRows) + if (imageLanes > 0) LaneH * imageLanes + Gap else 0.dp
+    fun textTop(overlayRows: Int, hasVoice: Boolean, imageLanes: Int = 0): Dp =
+        audioTop(overlayRows, imageLanes) + Lane * (if (hasVoice) 2 else 1)
+    fun cardHeight(lanes: Int, overlayRows: Int, hasVoice: Boolean, imageLanes: Int = 0): Dp =
+        textTop(overlayRows, hasVoice, imageLanes) + LaneH * max(1, lanes) + 10.dp
 }
 
 /** Puts overlapping pictures on different lanes. Returns layer id -> lane, and the number of lanes used. */
@@ -173,13 +175,13 @@ fun SoundLane(
  */
 @Composable
 fun OverlayLane(
-    overlay: OverlayClip?, selected: Boolean, pxPerMs: Float,
+    overlay: OverlayClip, selected: Boolean, pxPerMs: Float,
     onSelect: () -> Unit, onGestureStart: () -> Unit,
     onMove: (Long) -> Unit, onResize: (Long, Long) -> Unit
 ) {
     val density = LocalDensity.current
     Box(Modifier.fillMaxWidth().height(TimelineLayout.AudioH)) {
-        if (overlay != null) {
+        run {
             val width = with(density) { (overlay.lengthMs * pxPerMs).toDp() }.coerceAtLeast(64.dp)
             val shape = RoundedCornerShape(8.dp)
             val body = dragMs(pxPerMs, overlay.timelineStartMs, { onSelect(); onGestureStart() }, onMove)
@@ -204,6 +206,22 @@ fun OverlayLane(
                     Text(
                         "Overlay", color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 4.dp)
+                    )
+                }
+                // keyframes: small white diamonds on the bar (drawing only, they do not take touches)
+                if (overlay.keyframes.isNotEmpty()) {
+                    Box(
+                        Modifier.matchParentSize().drawBehind {
+                            val r = 5.dp.toPx()
+                            overlay.keyframes.forEach { k ->
+                                val cx = k.tMs * pxPerMs
+                                val cy = size.height / 2f
+                                val d = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(cx, cy - r); lineTo(cx + r, cy); lineTo(cx, cy + r); lineTo(cx - r, cy); close()
+                                }
+                                drawPath(d, Color.White)
+                            }
+                        }
                     )
                 }
                 if (selected) {

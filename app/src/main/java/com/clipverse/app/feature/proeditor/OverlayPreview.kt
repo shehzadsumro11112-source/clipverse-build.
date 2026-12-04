@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,7 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,7 +57,7 @@ fun OverlayPreview(
     areaH: Dp,
     onSelect: () -> Unit,
     onGestureStart: () -> Unit,
-    onTransform: (dx: Float, dy: Float, zoom: Float) -> Unit,
+    onTransform: (dx: Float, dy: Float, zoom: Float, turn: Float) -> Unit,
     onResizeScale: (Float) -> Unit
 ) {
     val density = LocalDensity.current
@@ -69,11 +73,7 @@ fun OverlayPreview(
     val start = overlay.timelineStartMs
     val end = overlay.timelineEndMs
     val visible by remember(start, end) { derivedStateOf { controller.positionMs in start until end } }
-
-    val wPx = overlay.scale * areaWPx
-    val hPx = wPx * overlay.height / overlay.width.coerceAtLeast(1).toFloat()
-    val xPx = overlay.x * areaWPx - wPx / 2f
-    val yPx = overlay.y * areaHPx - hPx / 2f
+    val overlayNow by rememberUpdatedState(overlay)
 
     val interaction = remember { MutableInteractionSource() }
     val touch = if (visible) {
@@ -87,9 +87,10 @@ fun OverlayPreview(
                         val ev = awaitPointerEvent()
                         val zoom = ev.calculateZoom()
                         val pan = ev.calculatePan()
-                        if (zoom != 1f || pan != Offset.Zero) {
-                            if (!started) { started = true; startNow() }      // only a real move / pinch makes an undo step
-                            transformNow(pan.x / areaWNow, pan.y / areaHNow, zoom)
+                        val turn = ev.calculateRotation()          // degrees, two-finger twist
+                        if (zoom != 1f || pan != Offset.Zero || turn != 0f) {
+                            if (!started) { started = true; startNow() }      // only a real move / pinch / twist makes an undo step
+                            transformNow(pan.x / areaWNow, pan.y / areaHNow, zoom, turn)
                             ev.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
                     } while (ev.changes.any { it.pressed })
@@ -97,24 +98,45 @@ fun OverlayPreview(
             }
     } else Modifier
 
+    // Position, size, turn and opacity come from overlay.lookAt(time): keyframes + fades + animations. They are read in the
+    // layout / draw phase, so while playing only this one box is re-laid out; nothing recomposes.
     Box(
         Modifier
-            .offset { IntOffset(xPx.roundToInt(), yPx.roundToInt()) }
-            .size(with(density) { wPx.toDp() }, with(density) { hPx.toDp() })
-            .alpha(if (visible) 1f else 0f)
+            .offset {
+                val o = overlayNow
+                val l = o.lookAt(controller.positionMs)
+                val w = l.scale * areaWNow
+                val h = w * o.height / o.width.coerceAtLeast(1).toFloat()
+                IntOffset((l.x * areaWNow - w / 2f).roundToInt(), (l.y * areaHNow - h / 2f).roundToInt())
+            }
+            .layout { measurable, _ ->
+                val o = overlayNow
+                val l = o.lookAt(controller.positionMs)
+                val w = (l.scale * areaWNow).roundToInt().coerceAtLeast(2)
+                val h = (w * o.height / o.width.coerceAtLeast(1).toFloat()).roundToInt().coerceAtLeast(2)
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(w, h) { placeable.place(0, 0) }
+            }
+            .graphicsLayer {
+                val l = overlayNow.lookAt(controller.positionMs)
+                alpha = if (visible) l.opacity else 0f
+                rotationZ = l.rotation
+            }
             .then(touch)
             .then(if (selected && visible) Modifier.border(2.dp, Color.White) else Modifier)
     ) {
-        AndroidView(
-            factory = { ctx ->
-                (android.view.LayoutInflater.from(ctx).inflate(com.clipverse.app.R.layout.editor_player, null) as PlayerView).apply {
-                    useController = false
-                    player = controller.overlayPlayer
-                }
-            },
-            onRelease = { it.player = null },
-            modifier = Modifier.fillMaxSize()
-        )
+        Box(Modifier.fillMaxSize().clip(maskShape(overlay.mask))) {
+            AndroidView(
+                factory = { ctx ->
+                    (android.view.LayoutInflater.from(ctx).inflate(com.clipverse.app.R.layout.editor_player, null) as PlayerView).apply {
+                        useController = false
+                    }
+                },
+                update = { it.player = if (controller.overlayVersion >= 0) controller.overlayPlayerFor(overlay.id) else null },
+                onRelease = { it.player = null },
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = if (overlay.flipH) -1f else 1f }
+            )
+        }
         if (selected && visible) {
             Box(
                 Modifier

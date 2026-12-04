@@ -27,6 +27,10 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -80,7 +84,7 @@ fun ContextToolbar(items: List<CtxItem>, onDone: () -> Unit, modifier: Modifier 
                 items.forEach { item ->
                     val tint = if (item.danger) Danger else Color.White
                     Column(
-                        Modifier.width(66.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = item.onClick).padding(vertical = 4.dp),
+                        Modifier.width(72.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = item.onClick).padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(26.dp))
@@ -147,11 +151,25 @@ fun PlaybackRow(
     }
 }
 
-/** Buttons shown while the overlay video is selected. */
-fun overlayToolbarItems(overlay: OverlayClip, onMute: () -> Unit, onReset: () -> Unit, onReplace: () -> Unit, onDelete: () -> Unit): List<CtxItem> = listOf(
+/** Buttons shown while an overlay video is selected (the bar scrolls sideways). */
+fun overlayToolbarItems(
+    overlay: OverlayClip, onSplit: () -> Unit, onAdjust: () -> Unit, onSpeed: () -> Unit, onMask: () -> Unit,
+    onChroma: () -> Unit, onAnim: () -> Unit, onKeyframe: () -> Unit, onRotate: () -> Unit, onFlip: () -> Unit,
+    onMute: () -> Unit, onReplace: () -> Unit, onDuplicate: () -> Unit, onReset: () -> Unit, onDelete: () -> Unit
+): List<CtxItem> = listOf(
+    CtxItem("Split", Icons.Filled.CallSplit) { onSplit() },
+    CtxItem("Adjust", Icons.Filled.Tune) { onAdjust() },
+    CtxItem("Speed", Icons.Filled.Speed) { onSpeed() },
+    CtxItem("Mask", Icons.Filled.Crop) { onMask() },
+    CtxItem("Green screen", Icons.Filled.Colorize) { onChroma() },
+    CtxItem("Animation", Icons.Filled.Animation) { onAnim() },
+    CtxItem("Keyframe", if (overlay.keyframes.isEmpty()) Icons.Filled.StarBorder else Icons.Filled.Star) { onKeyframe() },
+    CtxItem("Rotate", Icons.Filled.RotateRight) { onRotate() },
+    CtxItem("Flip", Icons.Filled.Flip) { onFlip() },
     CtxItem(if (overlay.volume == 0f) "Unmute" else "Mute", if (overlay.volume == 0f) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff) { onMute() },
+    CtxItem("Replace", Icons.Filled.SwapHoriz) { onReplace() },
+    CtxItem("Duplicate", Icons.Filled.ContentCopy) { onDuplicate() },
     CtxItem("Reset", Icons.Filled.CenterFocusStrong) { onReset() },
-    CtxItem("Replace", Icons.Filled.Edit) { onReplace() },
     CtxItem("Delete", Icons.Filled.Delete, danger = true) { onDelete() }
 )
 

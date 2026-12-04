@@ -32,6 +32,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -40,6 +42,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
@@ -52,7 +56,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlin.math.roundToInt
 
-private fun maskShape(mask: Int) = when (mask) {
+internal fun maskShape(mask: Int) = when (mask) {
     1 -> CircleShape                          // on a non-square picture this is an oval
     2 -> RoundedCornerShape(percent = 20)
     else -> RoundedCornerShape(0.dp)
@@ -188,4 +192,99 @@ fun ImageAdjustDialog(
             }
         }
     )
+}
+
+/** Settings of an overlay video: opacity, volume, fade in, fade out. */
+@Composable
+fun OverlayAdjustDialog(
+    overlay: OverlayClip,
+    onOpacity: (Float) -> Unit,
+    onVolume: (Float) -> Unit,
+    onFadeIn: (Long) -> Unit,
+    onFadeOut: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val fadeMax = minOf(3000L, overlay.lengthMs / 2).coerceAtLeast(100L).toFloat()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        title = { Text("Video layer") },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Opacity ${(overlay.opacity * 100).roundToInt()}%", fontSize = 14.sp)
+                Slider(value = overlay.opacity, onValueChange = onOpacity, valueRange = 0.05f..1f)
+                Text("Volume ${(overlay.volume * 100).roundToInt()}%", fontSize = 14.sp)
+                Slider(value = overlay.volume, onValueChange = onVolume, valueRange = 0f..1f)
+                Text("Fade in ${"%.1f".format(overlay.fadeInMs / 1000f)} s", fontSize = 14.sp)
+                Slider(value = overlay.fadeInMs.toFloat(), onValueChange = { onFadeIn(it.toLong()) }, valueRange = 0f..fadeMax)
+                Text("Fade out ${"%.1f".format(overlay.fadeOutMs / 1000f)} s", fontSize = 14.sp)
+                Slider(value = overlay.fadeOutMs.toFloat(), onValueChange = { onFadeOut(it.toLong()) }, valueRange = 0f..fadeMax)
+            }
+        }
+    )
+}
+
+/**
+ * A text / sticker on the preview: one finger drags it, two fingers pinch (size) and twist (turn) it,
+ * tap selects it. Position is a fraction of the frame, so it matches the exported video.
+ */
+@Composable
+fun TextLayerView(
+    item: TextItem,
+    selected: Boolean,
+    shortPx: Float,
+    areaW: Dp,
+    areaH: Dp,
+    onSelect: () -> Unit,
+    onGestureStart: () -> Unit,
+    onTransform: (dx: Float, dy: Float, zoom: Float, turn: Float) -> Unit
+) {
+    val density = LocalDensity.current
+    val areaWPx = with(density) { areaW.toPx() }
+    val areaHPx = with(density) { areaH.toPx() }
+    val areaWNow by rememberUpdatedState(areaWPx)
+    val areaHNow by rememberUpdatedState(areaHPx)
+    val selectNow by rememberUpdatedState(onSelect)
+    val startNow by rememberUpdatedState(onGestureStart)
+    val transformNow by rememberUpdatedState(onTransform)
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val style = styleFor(item)
+    val color = item.colorArgb?.let { Color(it) } ?: style.color
+
+    Box(
+        Modifier
+            .offset { IntOffset((item.x * areaWPx - size.width / 2f).roundToInt(), (item.y * areaHPx - size.height / 2f).roundToInt()) }
+            .onSizeChanged { size = it }
+            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { selectNow() }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var started = false
+                    do {
+                        val ev = awaitPointerEvent()
+                        val zoom = ev.calculateZoom()
+                        val pan = ev.calculatePan()
+                        val turn = ev.calculateRotation()
+                        if (zoom != 1f || pan != Offset.Zero || turn != 0f) {
+                            if (!started) { started = true; selectNow(); startNow() }
+                            transformNow(pan.x / areaWNow, pan.y / areaHNow, zoom, turn)
+                            ev.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (ev.changes.any { it.pressed })
+                }
+            }
+    ) {
+        Text(
+            item.text, color = color,
+            fontSize = with(density) { (item.sizeFrac * shortPx).toSp() },
+            fontFamily = fontSpecs[item.fontIndex.coerceIn(0, fontSpecs.lastIndex)].compose,
+            fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
+            fontStyle = if (style.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+            modifier = Modifier
+                .graphicsLayer { rotationZ = item.rotation }
+                .then(if (selected) Modifier.border(1.5.dp, Color.White) else Modifier)
+                .background(style.bg ?: Color.Transparent)
+                .padding(2.dp)
+        )
+    }
 }

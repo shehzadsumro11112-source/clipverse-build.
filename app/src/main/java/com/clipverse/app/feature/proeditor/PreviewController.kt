@@ -4,6 +4,7 @@ package com.clipverse.app.feature.proeditor
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,11 +34,13 @@ class PreviewController(context: Context) {
     private val audioPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private val voicePlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private var hasVoice = false
-    /** second player for the picture-in-picture video */
-    val overlayPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
-    private var hasOverlay = false
-    private var overlayKey = ""
-    private var overlayStartMs = 0L
+    private val appContext = context.applicationContext
+    /** one small player per picture-in-picture video layer (at most TimelineLayout.MaxOverlays) */
+    private class OverlaySlot(val player: ExoPlayer, var key: String = "", var startMs: Long = 0L, var speed: Float = 1f, var fxKey: String = "")
+    private val overlaySlots = LinkedHashMap<Long, OverlaySlot>()
+    var overlayVersion by mutableIntStateOf(0); private set
+
+    fun overlayPlayerFor(id: Long): ExoPlayer? = overlaySlots[id]?.player
     private var scrubbing = false
     private var audioId = -1L
     private var voiceId = -1L
@@ -66,7 +69,7 @@ class PreviewController(context: Context) {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    player.pause(); audioPlayer.pause(); voicePlayer.pause(); overlayPlayer.pause(); positionMs = totalMs
+                    player.pause(); audioPlayer.pause(); voicePlayer.pause(); overlaySlots.values.forEach { it.player.pause() }; positionMs = totalMs
                 }
             }
         })
@@ -126,21 +129,35 @@ class PreviewController(context: Context) {
         syncAudio(force = true)
     }
 
-    fun setOverlay(o: OverlayClip?) {
-        hasOverlay = o != null
-        if (o == null) { overlayKey = ""; overlayPlayer.clearMediaItems(); return }
-        overlayStartMs = o.timelineStartMs
-        overlayPlayer.volume = o.volume.coerceIn(0f, 1f)
-        val key = "${o.id}:${o.startMs}:${o.endMs}"
-        if (key != overlayKey) {            // new video or new trim: reload. A plain move / resize only re-aligns.
-            overlayKey = key
-            overlayPlayer.setMediaItem(
-                MediaItem.Builder().setUri(o.uri).setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(o.endMs).build()
-                ).build()
-            )
-            overlayPlayer.prepare()
+    fun setOverlays(list: List<OverlayClip>) {
+        val ids = list.map { it.id }.toSet()
+        overlaySlots.keys.filter { it !in ids }.forEach { overlaySlots.remove(it)?.player?.release() }
+        var added = false
+        for (o in list) {
+            val slot = overlaySlots.getOrPut(o.id) { added = true; OverlaySlot(ExoPlayer.Builder(appContext).build()) }
+            slot.startMs = o.timelineStartMs
+            slot.speed = o.speed
+            slot.player.volume = o.volume.coerceIn(0f, 1f)
+            slot.player.setPlaybackSpeed(o.speed)
+            // green screen in the preview: the same GPU effect as the export (the mask is a plain Compose clip here)
+            val fx = overlayFxFor(o, withMask = false)
+            val fxKey = if (fx == null) "" else "${o.chromaKey}:${o.chromaSim}:${o.chromaSmooth}"
+            if (fxKey != slot.fxKey) {
+                slot.fxKey = fxKey
+                try { slot.player.setVideoEffects(if (fx == null) emptyList() else listOf<Effect>(fx)) } catch (_: Throwable) {}
+            }
+            val key = "${o.uri}:${o.startMs}:${o.endMs}"
+            if (key != slot.key) {            // new video or new trim: reload. A plain move / resize only re-aligns.
+                slot.key = key
+                slot.player.setMediaItem(
+                    MediaItem.Builder().setUri(o.uri).setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(o.endMs).build()
+                    ).build()
+                )
+                slot.player.prepare()
+            }
         }
+        if (added) overlayVersion++
         syncAudio(force = true)
     }
 
@@ -199,7 +216,7 @@ class PreviewController(context: Context) {
     /** Frees the preview players' memory while exporting: 4 players + their buffers can fill the app heap and crash the export. */
     fun suspendForExport() {
         ThumbnailStore.release()
-        for (p in listOf(player, audioPlayer, voicePlayer, overlayPlayer)) {
+        for (p in listOf(player, audioPlayer, voicePlayer) + overlaySlots.values.map { it.player }) {
             p.playWhenReady = false
             p.stop()
             p.clearMediaItems()
@@ -208,7 +225,8 @@ class PreviewController(context: Context) {
 
     fun release() {
         ThumbnailStore.release()
-        player.release(); audioPlayer.release(); voicePlayer.release(); overlayPlayer.release()
+        player.release(); audioPlayer.release(); voicePlayer.release()
+        overlaySlots.values.forEach { it.player.release() }; overlaySlots.clear()
     }
 
     // ---------------------------------------------------------------- internals
@@ -232,12 +250,13 @@ class PreviewController(context: Context) {
         val pos = at ?: if (clips.isEmpty()) positionMs else globalPosition()
         if (hasAudio) align(audioPlayer, audioStartMs, pos, playing, force)
         if (hasVoice) align(voicePlayer, voiceStartMs, pos, playing, force)
-        if (hasOverlay) align(overlayPlayer, overlayStartMs, pos, playing, force)
+        overlaySlots.values.forEach { align(it.player, it.startMs, pos, playing, force, it.speed) }
     }
 
-    private fun align(p: ExoPlayer, startMs: Long, pos: Long, playing: Boolean, force: Boolean) {
-        val target = pos - startMs
-        if (target < 0) {                       // the bar has not started yet: stay silent at its beginning
+    private fun align(p: ExoPlayer, startMs: Long, pos: Long, playing: Boolean, force: Boolean, speed: Float = 1f) {
+        val rel = pos - startMs
+        val target = (rel * speed).toLong()          // position inside the (sped up / slowed down) source file
+        if (rel < 0) {                       // the bar has not started yet: stay silent at its beginning
             p.pause()
             if (force || p.currentPosition != 0L) p.seekTo(0)
             return

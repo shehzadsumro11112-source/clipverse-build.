@@ -3,6 +3,7 @@ package com.clipverse.app.feature.proeditor
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.key
 import com.clipverse.app.feature.editor.EditorFiles
 import com.clipverse.app.feature.editor.VoiceRecorder
 import java.io.File
@@ -155,10 +156,10 @@ fun ProEditorScreen(
     }
     LaunchedEffect(state.audio) { controller.setAudio(state.audio) }
     LaunchedEffect(state.voice) { controller.setVoice(state.voice) }
-    LaunchedEffect(state.filterIndex, state.filterIntensity, state.mirror, state.rotation, state.crop) {
+    LaunchedEffect(state.filterIndex, state.filterIntensity, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation) {
         controller.setEffects(projectVideoEffects(state))
     }
-    LaunchedEffect(state.overlay) { controller.setOverlay(state.overlay) }
+    LaunchedEffect(state.overlays) { controller.setOverlays(state.overlays) }
     LaunchedEffect(Unit) {
         while (true) {
             if (controller.isPlaying) { controller.refreshPosition(); withFrameNanos { } } else delay(100)   // follow the screen's frame rate
@@ -176,9 +177,16 @@ fun ProEditorScreen(
         if (uri != null && id != null) vm.replaceImage(id, uri)
         replaceImageId = null
     }
-    val overlayPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
-        it?.let { uri -> vm.setOverlay(uri, controller.positionMs) }
+    var replaceOverlayId by remember { mutableStateOf<Long?>(null) }
+    var overlayAdjustId by remember { mutableStateOf<Long?>(null) }
+    // which overlay-video tool dialog is open: (overlay id, 1 speed / 2 mask / 3 green screen / 4 animation)
+    var overlayTool by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    val overlayPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val rid = replaceOverlayId
+        if (uri != null) { if (rid != null) vm.replaceOverlay(rid, uri) else vm.addOverlay(uri, controller.positionMs) }
+        replaceOverlayId = null
     }
+    val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::addClip) }
     fun pickVideoForExtract() = extractPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
 
     /** true = this tool is Pro and the person is not Pro: show the lock message and the Go Pro page. */
@@ -232,7 +240,7 @@ fun ProEditorScreen(
                 dialog = null
                 // bring the preview back
                 val st = vm.state.value
-                controller.setClips(st.clips); controller.setAudio(st.audio); controller.setVoice(st.voice); controller.setOverlay(st.overlay)
+                controller.setClips(st.clips); controller.setAudio(st.audio); controller.setVoice(st.voice); controller.setOverlays(st.overlays)
             }
         }
     }
@@ -271,8 +279,15 @@ fun ProEditorScreen(
             override fun photoOverlay() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             override fun videoOverlay() {
                 tab = null
+                replaceOverlayId = null
                 overlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
             }
+
+            override fun addClip() { tab = null; clipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+            override fun generateMedia() = vm.toast("Open AI Lab on the home screen to make a video from a photo, then add it here with Add clip or Overlay > Video")
+            override fun aiAvatar() = vm.toast("AI avatar is coming soon")
+            override fun setAdjust(kind: Int, v: Float) = vm.setAdjust(kind, v)
+            override fun resetAdjust() = vm.resetAdjust()
 
             override fun setFilter(i: Int) = vm.setFilter(i)
             override fun setFilterIntensity(v: Float) = vm.setFilterIntensity(v)
@@ -295,11 +310,13 @@ fun ProEditorScreen(
             controller = controller, state = state,
             onSelectOverlay = vm::selectOverlay,
             onOverlayGestureStart = vm::beginGesture,
-            onOverlayTransform = vm::transformOverlay,
-            onOverlayResize = vm::resizeOverlayScale,
+            onOverlayTransform = { id, dx, dy, z, t, at -> vm.transformOverlay(id, dx, dy, z, t, at) },
+            onOverlayResize = { id, d, at -> vm.resizeOverlayScale(id, d, at) },
             onSelectImage = vm::selectImage,
             onImageTransform = vm::transformImage,
             onImageResize = vm::scaleImage,
+            onSelectText = vm::selectText,
+            onTextTransform = vm::transformText,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 150.dp)
         )
         PlaybackRow(
@@ -326,8 +343,8 @@ fun ProEditorScreen(
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            overlay = state.overlay,
-            selectedOverlay = state.selectedOverlay,
+            overlays = state.overlays,
+            selectedOverlayId = state.selectedOverlayId,
             onSelectOverlay = vm::selectOverlay,
             onMoveOverlay = vm::moveOverlay,
             onResizeOverlay = vm::resizeOverlay,
@@ -355,7 +372,7 @@ fun ProEditorScreen(
 
         val selClip = state.clips.firstOrNull { it.id == state.selectedClipId }
         val selText = state.texts.firstOrNull { it.id == state.selectedTextId }
-        val selOverlay = state.overlay?.takeIf { state.selectedOverlay }
+        val selOverlay = state.overlays.firstOrNull { it.id == state.selectedOverlayId }
         val selImage = state.images.firstOrNull { it.id == state.selectedImageId }
         when {
             selImage != null -> ContextToolbar(
@@ -377,10 +394,23 @@ fun ProEditorScreen(
             selOverlay != null -> ContextToolbar(
                 overlayToolbarItems(
                     selOverlay,
-                    onMute = vm::toggleOverlayMute,
-                    onReset = vm::resetOverlayLook,
-                    onReplace = { overlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
-                    onDelete = vm::removeOverlay
+                    onSplit = { vm.splitOverlay(selOverlay.id, controller.positionMs) },
+                    onAdjust = { overlayAdjustId = selOverlay.id },
+                    onSpeed = { overlayTool = selOverlay.id to 1 },
+                    onMask = { overlayTool = selOverlay.id to 2 },
+                    onChroma = { overlayTool = selOverlay.id to 3 },
+                    onAnim = { overlayTool = selOverlay.id to 4 },
+                    onKeyframe = { vm.toggleOverlayKeyframe(selOverlay.id, controller.positionMs) },
+                    onRotate = { vm.rotateOverlay90(selOverlay.id) },
+                    onFlip = { vm.flipOverlay(selOverlay.id) },
+                    onMute = { vm.toggleOverlayMute(selOverlay.id) },
+                    onReplace = {
+                        replaceOverlayId = selOverlay.id
+                        overlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    },
+                    onDuplicate = { vm.duplicateOverlay(selOverlay.id) },
+                    onReset = { vm.resetOverlayLook(selOverlay.id) },
+                    onDelete = { vm.removeOverlay(selOverlay.id) }
                 ),
                 onDone = { vm.selectClip(null) }
             )
@@ -394,7 +424,7 @@ fun ProEditorScreen(
                 ),
                 onDone = { vm.selectText(null) }
             )
-            else -> EditorBottomToolbar(selected = tab ?: ToolTab.EDIT, onSelect = { tab = if (tab == it) null else it })
+            else -> EditorBottomToolbar(selected = tab ?: ToolTab.EDIT, onSelect = { if (it == ToolTab.RATIO) { tab = null; cropSheet = true } else tab = if (tab == it) null else it })
         }
     }
 
@@ -409,6 +439,43 @@ fun ProEditorScreen(
             onExtractFromVideo = { if (!locked()) pickVideoForExtract() },
             onUse = { vm.useTrack(it); musicSheet = false }
         )
+    }
+    overlayAdjustId?.let { id ->
+        state.overlays.firstOrNull { it.id == id }?.let { o ->
+            OverlayAdjustDialog(
+                o,
+                onOpacity = { vm.setOverlayOpacity(id, it, controller.positionMs) },
+                onVolume = { vm.setOverlayVolume(id, it) },
+                onFadeIn = { vm.setOverlayFadeIn(id, it) },
+                onFadeOut = { vm.setOverlayFadeOut(id, it) },
+                onDismiss = { overlayAdjustId = null }
+            )
+        }
+    }
+    overlayTool?.let { (id, tool) ->
+        state.overlays.firstOrNull { it.id == id }?.let { o ->
+            val close = { overlayTool = null }
+            when (tool) {
+                1 -> OverlaySpeedDialog(o, onSpeed = { vm.setOverlaySpeed(id, it) }, onDismiss = close)
+                2 -> OverlayMaskDialog(o, onMask = { vm.setOverlayMask(id, it) }, onDismiss = close)
+                3 -> OverlayChromaDialog(
+                    o,
+                    onOn = { vm.setOverlayChroma(id, it) },
+                    onKey = { vm.setOverlayChromaKey(id, it) },
+                    onSim = { vm.setOverlayChromaSim(id, it) },
+                    onSmooth = { vm.setOverlayChromaSmooth(id, it) },
+                    onDismiss = close
+                )
+                4 -> OverlayAnimDialog(
+                    o,
+                    onIn = { vm.setOverlayAnim(id, it, null) },
+                    onOut = { vm.setOverlayAnim(id, null, it) },
+                    onMs = { vm.setOverlayAnimMs(id, it) },
+                    onDismiss = close
+                )
+                else -> Unit
+            }
+        }
     }
     imageAdjustId?.let { id ->
         state.images.firstOrNull { it.id == id }?.let { l ->
@@ -546,11 +613,13 @@ private fun TopBar(onBack: () -> Unit, onExport: () -> Unit) {
 @Composable
 private fun PreviewCard(
     controller: PreviewController, state: EditorState, modifier: Modifier,
-    onSelectOverlay: () -> Unit, onOverlayGestureStart: () -> Unit,
-    onOverlayTransform: (Float, Float, Float) -> Unit, onOverlayResize: (Float) -> Unit,
+    onSelectOverlay: (Long) -> Unit, onOverlayGestureStart: () -> Unit,
+    onOverlayTransform: (Long, Float, Float, Float, Float, Long) -> Unit, onOverlayResize: (Long, Float, Long) -> Unit,
     onSelectImage: (Long) -> Unit,
     onImageTransform: (Long, Float, Float, Float, Float) -> Unit,
-    onImageResize: (Long, Float) -> Unit
+    onImageResize: (Long, Float) -> Unit,
+    onSelectText: (Long) -> Unit,
+    onTextTransform: (Long, Float, Float, Float, Float) -> Unit
 ) {
     val aspect = outputAspect(state)
 
@@ -610,33 +679,25 @@ private fun PreviewCard(
                 }
             }
             activeTexts.forEach { t ->
-                val style = styleFor(t)
-                val color = t.colorArgb?.let { Color(it) } ?: style.color
-                Box(
-                    Modifier.layout { m, c ->
-                        val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
-                        layout(c.maxWidth, c.maxHeight) {
-                            p.place((c.maxWidth - p.width) / 2, (c.maxHeight * t.y - p.height / 2f).roundToInt())
-                        }
-                    }
-                ) {
-                    Text(
-                        t.text, color = color,
-                        fontSize = with(density) { (t.sizeFrac * shortPx).toSp() },
-                        fontFamily = fontSpecs[t.fontIndex.coerceIn(0, fontSpecs.lastIndex)].compose,
-                        fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
-                        fontStyle = if (style.italic) FontStyle.Italic else FontStyle.Normal,
-                        modifier = Modifier.background(style.bg ?: Color.Transparent)
+                androidx.compose.runtime.key(t.id) {
+                    TextLayerView(
+                        item = t, selected = state.selectedTextId == t.id, shortPx = shortPx,
+                        areaW = maxWidth, areaH = maxHeight,
+                        onSelect = { onSelectText(t.id) }, onGestureStart = onOverlayGestureStart,
+                        onTransform = { dx, dy, z, r -> onTextTransform(t.id, dx, dy, z, r) }
                     )
                 }
             }
-            state.overlay?.let { o ->
-                OverlayPreview(
-                    controller = controller, overlay = o, selected = state.selectedOverlay,
-                    areaW = maxWidth, areaH = maxHeight,
-                    onSelect = onSelectOverlay, onGestureStart = onOverlayGestureStart,
-                    onTransform = onOverlayTransform, onResizeScale = onOverlayResize
-                )
+            state.overlays.forEach { o ->
+                key(o.id) {
+                    OverlayPreview(
+                        controller = controller, overlay = o, selected = o.id == state.selectedOverlayId,
+                        areaW = maxWidth, areaH = maxHeight,
+                        onSelect = { onSelectOverlay(o.id) }, onGestureStart = onOverlayGestureStart,
+                        onTransform = { dx, dy, z, t -> onOverlayTransform(o.id, dx, dy, z, t, controller.positionMs) },
+                        onResizeScale = { onOverlayResize(o.id, it, controller.positionMs) }
+                    )
+                }
             }
         }
 
@@ -650,16 +711,5 @@ private fun PreviewCard(
             modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)
                 .clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 6.dp)
         )
-        // play / pause
-        Box(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp).size(60.dp).clip(CircleShape).background(Color(0x66000000)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                if (controller.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (controller.isPlaying) "Pause" else "Play",
-                tint = Color.White, modifier = Modifier.size(34.dp)
-            )
-        }
     }
 }

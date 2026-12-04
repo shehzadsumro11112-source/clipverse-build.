@@ -37,6 +37,7 @@ import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.effect.TextOverlay
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.TextureOverlay
 import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.transformer.Composition
@@ -149,10 +150,11 @@ class ExportManager(context: Context) {
         val short = q.shortSide
 
         // The overlay video (if any) is clamped to the project length.
-        val pip = state.overlay?.let { o ->
+        val pips = state.overlays.take(TimelineLayout.MaxOverlays).map { o ->
             val room = (state.totalMs - o.timelineStartMs).coerceAtLeast(300L)
-            o.copy(endMs = o.startMs + minOf(o.lengthMs, room))
+            o.copy(endMs = o.startMs + (minOf(o.lengthMs, room) * o.speed).toLong())
         }
+        val pip = pips.firstOrNull()
 
         // --- video sequence: one EditedMediaItem per clip (trim + speed + volume)
         val videoItems = state.clips.map { c ->
@@ -175,15 +177,25 @@ class ExportManager(context: Context) {
         }
         val sequences = mutableListOf(EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).build())
 
-        // --- overlay video sequence (picture-in-picture). Kept right after the main video so its input index is 1.
-        pip?.let { o ->
-            val fx = if (o.volume != 1f && o.volume > 0f) listOf(volumeProcessor(o.volume)) else emptyList()
+        // --- overlay video sequences (picture-in-picture layers). Kept right after the main video: layer i = input i + 1.
+        pips.forEach { o ->
+            val audioFx = mutableListOf<AudioProcessor>()
+            val videoFx = mutableListOf<Effect>()
+            if (o.speed != 1f) {
+                audioFx += SonicAudioProcessor().apply { setSpeed(o.speed); setPitch(1f) }
+                videoFx += SpeedChangeEffect(o.speed)
+            }
+            if (o.volume != 1f && o.volume > 0f) audioFx += volumeProcessor(o.volume)
+            // flip left <-> right on the overlay's own picture
+            if (o.flipH) videoFx += ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build()
+            // mask shape and / or green screen: makes pixels transparent, so the main video shows through
+            overlayFxFor(o, withMask = true)?.let { videoFx += it }
             val item = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(o.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(o.endMs).build()
                 ).build()
-            ).setRemoveAudio(o.volume == 0f).setEffects(Effects(fx, emptyList())).build()
-            sequences += delayedSequence(item, o.timelineStartMs)
+            ).setRemoveAudio(o.volume == 0f).setEffects(Effects(audioFx, videoFx)).build()
+            sequences += delayedSequence(item, o.timelineStartMs, forceVideo = true)
         }
 
         // --- background music sequence (starts at 0, trimmed to the video length)
@@ -221,7 +233,7 @@ class ExportManager(context: Context) {
         if (overlays.isNotEmpty()) effects += OverlayEffect(ImmutableList.copyOf(overlays))
 
         val builder = Composition.Builder(sequences).setEffects(Effects(emptyList(), effects))
-        if (pip != null) builder.setVideoCompositorSettings(PipCompositorSettings(pip))
+        if (pips.isNotEmpty()) builder.setVideoCompositorSettings(PipCompositorSettings(pips))
         return builder.build()
     }
 
@@ -230,32 +242,40 @@ class ExportManager(context: Context) {
      * The overlay is drawn at its own pixel size, so it is scaled to (scale * main width). Outside its time range the
      * alpha is 0, which also hides the black "gap" frames Media3 makes before it starts.
      */
-    private class PipCompositorSettings(private val o: OverlayClip) : VideoCompositorSettings {
+    private class PipCompositorSettings(private val layers: List<OverlayClip>) : VideoCompositorSettings {
         private var bg = Size(1, 1)
-        private var fg = Size(1, 1)
+        private var sizes: List<Size> = emptyList()
 
         override fun getOutputSize(inputSizes: List<Size>): Size {
             bg = inputSizes[0]
-            if (inputSizes.size > 1) fg = inputSizes[1]
+            sizes = inputSizes
             return bg
         }
 
         override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
             if (inputId == 0) return StaticOverlaySettings.Builder().build()
+            val o = layers.getOrNull(inputId - 1) ?: return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
             val visible = presentationTimeUs >= o.timelineStartMs * 1000L && presentationTimeUs < o.timelineEndMs * 1000L
-            val k = o.scale * bg.width / fg.width.coerceAtLeast(1).toFloat()
+            // gap frames can report a tiny size, so fall back to the clip's own width
+            val fgW = (sizes.getOrNull(inputId)?.width ?: 0).takeIf { it > 16 } ?: o.width.coerceAtLeast(1)
+            // position, size, turn, opacity at this moment: keyframes, fades and animations are all in lookAt()
+            val l = o.lookAt(presentationTimeUs / 1000L)
+            val k = l.scale * bg.width / fgW.toFloat()
             return StaticOverlaySettings.Builder()
                 .setScale(k, k)
-                .setBackgroundFrameAnchor(o.x * 2f - 1f, 1f - o.y * 2f)
+                .setRotationDegrees(-l.rotation)
+                .setBackgroundFrameAnchor(l.x * 2f - 1f, 1f - l.y * 2f)
                 .setOverlayFrameAnchor(0f, 0f)
-                .setAlphaScale(if (visible) 1f else 0f)
+                .setAlphaScale(if (visible) l.opacity else 0f)
                 .build()
         }
     }
 
     /** A sound that begins [startMs] into the video: silence (a gap) first, then the sound. */
-    private fun delayedSequence(item: EditedMediaItem, startMs: Long): EditedMediaItemSequence {
+    private fun delayedSequence(item: EditedMediaItem, startMs: Long, forceVideo: Boolean = false): EditedMediaItemSequence {
         val b = EditedMediaItemSequence.Builder()
+        // a sequence that begins with a gap would otherwise be treated as audio-only and its video dropped
+        if (forceVideo) b.experimentalSetForceVideoTrack(true)
         if (startMs > 0) b.addGap(startMs * 1000L)
         b.addItem(item)
         return b.build()
@@ -409,7 +429,8 @@ private class TimedTextOverlay(private val item: TextItem, sizePx: Float) : Text
     private val hidden = SpannableString(" ")
     // NDC: y = +1 is the top of the frame, so flip our 0(top)..1(bottom) value
     private val settings = StaticOverlaySettings.Builder()
-        .setBackgroundFrameAnchor(0f, 1f - 2f * item.y).setOverlayFrameAnchor(0f, 0f).build()
+        .setBackgroundFrameAnchor(item.x * 2f - 1f, 1f - 2f * item.y).setOverlayFrameAnchor(0f, 0f)
+        .setRotationDegrees(-item.rotation).build()
 
     override fun getText(presentationTimeUs: Long): SpannableString =
         if (presentationTimeUs / 1000 in item.startMs until item.endMs) visible else hidden
