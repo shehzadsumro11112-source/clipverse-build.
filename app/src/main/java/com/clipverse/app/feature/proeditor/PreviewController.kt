@@ -28,9 +28,17 @@ import kotlin.math.abs
  */
 class PreviewController(context: Context) {
 
-    val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
-        setSeekParameters(SeekParameters.EXACT)
-    }
+    // small start / re-buffer thresholds: local files should start the moment the button is pressed
+    val player: ExoPlayer = ExoPlayer.Builder(context)
+        .setLoadControl(
+            androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(1500, 6000, 100, 250)
+                .build()
+        ).build().apply {
+            setSeekParameters(SeekParameters.EXACT)
+        }
+    private var effectsOn = false
+    private var errorRetries = 0
     private val audioPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private val voicePlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private var hasVoice = false
@@ -64,7 +72,21 @@ class PreviewController(context: Context) {
                 syncAudio()
             }
 
-            override fun onRenderedFirstFrame() { hasFrame = true }
+            override fun onRenderedFirstFrame() { hasFrame = true; errorRetries = 0 }
+
+            // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (clips.isEmpty() || errorRetries >= 3) return
+                errorRetries++
+                val at = positionMs
+                player.setMediaItems(clips.map { c ->
+                    MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
+                    ).build()
+                })
+                player.prepare()
+                seekToGlobal(at)
+            }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = applyClipParams()
 
@@ -181,11 +203,20 @@ class PreviewController(context: Context) {
         seekToGlobal(positionMs)
     }
 
-    fun setEffects(effects: List<Effect>) = player.setVideoEffects(effects)
+    fun setEffects(effects: List<Effect>) {
+        // the effect pipeline (OpenGL) makes preview heavier and can delay the first frame: use it only when an effect is on
+        if (effects.isEmpty() && !effectsOn) return
+        effectsOn = effects.isNotEmpty()
+        player.setVideoEffects(effects)
+    }
 
     fun togglePlay() {
         if (player.isPlaying) player.pause()
         else {
+            if (player.playbackState == Player.STATE_IDLE || player.playerError != null) {
+                errorRetries = 0
+                player.prepare()
+            }
             if (positionMs >= totalMs - 50) seekToGlobal(0)
             player.play()
         }
@@ -272,7 +303,8 @@ class PreviewController(context: Context) {
         }
         val dur = p.duration
         if (dur != C.TIME_UNSET && target >= dur) { p.pause(); return }   // the sound already ended
-        if (force || abs(p.currentPosition - target) > 400) p.seekTo(target)
+        // while a helper player is still loading its position is 0: do not keep seeking it every frame
+        if (force || (p.playbackState == Player.STATE_READY && abs(p.currentPosition - target) > 400)) p.seekTo(target)
         if (playing) p.play() else p.pause()
     }
 }

@@ -286,3 +286,7 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
   The Mux secret was shared in a chat: create a new token in Mux (Settings -> API Access Tokens) and put the new one in Vercel.
 - **Auto captions**: transcribe.js now tries gemini-2.5-flash, 2.5-flash-lite and the "latest" names (old gemini-2.0-flash is retired).
 - **Export**: 4 fallback modes (video layers with picture gap, with Media3 gap, without layers, main video only). If one has to be skipped the app shows a note; a full failure shows an error code.
+
+## Version 38 notes
+- Editor preview: play button starts at once (faster start buffers, effect pipeline only when an effect is on, auto-retry after a decoder error, helper players no longer re-seeked every frame).
+- The old Bunny upload code (BunnyApi) was removed; uploads go to Mux only. Old Bunny / Oracle video links in Firestore still open through VideoUrls.
