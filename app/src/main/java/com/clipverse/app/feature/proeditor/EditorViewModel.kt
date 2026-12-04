@@ -36,7 +36,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     val exporter = ExportManager(app)
-    var captionProvider: AutoCaptionProvider = NotConfiguredCaptionProvider
+    private val captions = ServerCaptionProvider(app, exporter)
 
     private val ids = AtomicLong(1)
 
@@ -275,23 +275,30 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setFont(i: Int) { if (!updateSelectedText { it.copy(fontIndex = i) }) toast("Add or select a text first") }
     fun setColor(argb: Int?) { if (!updateSelectedText { it.copy(colorArgb = argb) }) toast("Add or select a text first") }
 
-    /** Tries the connected speech-to-text engine; with none connected it tells the user what is missing. */
+    /** Makes caption texts from the speech in the video (server + Gemini). Old captions are replaced. */
     fun autoCaptions(lang: CaptionLang) {
-        val clip = _state.value.clips.firstOrNull() ?: return
+        val clips = _state.value.clips
+        if (clips.isEmpty()) return
         viewModelScope.launch {
-            toast("${lang.label} captions are being created...")
+            toast("${lang.label} captions are being created... this can take a minute")
             try {
-                val lines = captionProvider.transcribe(clip.uri, lang)
+                val lines = captions.transcribe(clips, lang)
+                if (lines.isEmpty()) { toast("No speech was found in the video"); return@launch }
                 mutate { s ->
                     val items = lines.map {
-                        TextItem(ids.getAndIncrement(), it.text, TextKind.CAPTION, it.startMs, it.endMs, sizeFrac = 0.05f, y = 0.82f)
+                        TextItem(
+                            ids.getAndIncrement(), it.text, TextKind.CAPTION,
+                            it.startMs.coerceIn(0L, s.totalMs), it.endMs.coerceIn(0L, s.totalMs).coerceAtLeast(it.startMs + 300L),
+                            sizeFrac = 0.05f, y = 0.82f
+                        )
                     }
-                    s.copy(texts = s.texts + items)
+                    s.copy(texts = s.texts.filterNot { it.kind == TextKind.CAPTION } + items)
                 }
-            } catch (e: UnsupportedOperationException) {
-                toast("Auto captions are coming soon. You can add captions by hand for now.")
+                toast("${lines.size} captions added. Tap a caption to edit it.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                toast("Captions fail: ${e.message}")
+                toast("Captions failed: ${e.message ?: "unknown error"}")
             }
         }
     }

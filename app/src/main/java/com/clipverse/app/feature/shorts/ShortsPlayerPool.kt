@@ -32,7 +32,7 @@ class ShortsPlayerPool(context: Context) {
     private val boundId = arrayOfNulls<String>(size)
 
     val players: List<ExoPlayer> = List(size) { slot ->
-        ExoPlayer.Builder(context.applicationContext).build().apply {
+        com.clipverse.app.core.util.PlayerFactory.build(context).apply {
             repeatMode = Player.REPEAT_MODE_ONE
             playWhenReady = false
             addListener(object : Player.Listener {

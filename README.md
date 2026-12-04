@@ -259,3 +259,14 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 - Removed the extra play button on the preview (play is under the preview).
 - Text and stickers: drag, pinch to resize, twist to rotate on the preview; position/rotation also in export.
 - New bottom tabs (scrollable): Adjust (brightness/contrast/saturation), Ratio (aspect), AI (Generate media hint, AI avatar soon, Background soon). Edit > Add clip appends a video.
+
+## Update (versionCode 32)
+- Merged ClipVerse-Overlay-Step12 (overlay keyframes, fades, speed, flip, mask, green screen, animations; new OverlayDialogs.kt / OverlayShaders.kt).
+- My World / feed videos: new core/util/PlayerFactory.kt (Referer https://clipverse.click/ + cross-protocol redirects) used by the Shorts pool and the mini player; Shorts page now uses a TextureView surface (SurfaceView in a pager can stay black).
+
+## Update (versionCode 33) - Auto captions + overlay after export
+- Overlay video no longer disappears in the editor after an export (preview players are reloaded).
+- Auto captions now work: CaptionApi.kt (app) -> https://clipverse.click/api/transcribe -> Gemini (free key).
+  SERVER STEP (once): copy server-add/api/transcribe.js into the website repo as api/transcribe.js and add the Vercel
+  environment variables GEMINI_API_KEY (+ FIREBASE_API_KEY) as written at the top of that file, then redeploy.
+  Limit: about 3 minutes of audio per clip. Captions need a login and internet.

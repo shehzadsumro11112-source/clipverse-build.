@@ -74,7 +74,7 @@ object WatchPlayerHolder {
             return p to true
         }
         release()
-        val n = ExoPlayer.Builder(ctx.applicationContext).build()
+        val n = com.clipverse.app.core.util.PlayerFactory.build(ctx)
         player = n
         videoId = v.id
         video = v

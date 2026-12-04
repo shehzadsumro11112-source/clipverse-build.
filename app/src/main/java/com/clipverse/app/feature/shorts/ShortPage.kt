@@ -121,7 +121,8 @@ fun ShortPage(
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { c ->
-                PlayerView(c).apply {
+                // TextureView surface: a SurfaceView inside a pager often stays black
+                (android.view.LayoutInflater.from(c).inflate(com.clipverse.app.R.layout.editor_player, null) as PlayerView).apply {
                     useController = false
                 }
             },

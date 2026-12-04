@@ -221,6 +221,7 @@ class PreviewController(context: Context) {
             p.stop()
             p.clearMediaItems()
         }
+        overlaySlots.values.forEach { it.key = "" }     // so setOverlays() reloads them when the preview comes back
     }
 
     fun release() {
