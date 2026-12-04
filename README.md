@@ -250,3 +250,12 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 ### Update: Editor v4 (timeline) + picture overlays
 - Merged ClipVerse-Editor-v4: undo/redo, voice bar, draggable audio/text bars, pinch-zoom, context toolbar, video overlay.
 - Overlay > Photo is now a real layer: visible in the preview, drag / pinch / twist, opacity, mask (oval / rounded), flip, rotate 90, split, trim and move on the timeline, duplicate, replace, reset, delete; several pictures at once. Exported with the video.
+
+## Update (versionCode 30) - Video overlay layers
+- Up to 3 video overlay layers; each has Split, Opacity, Rotate, Mute, Replace, Duplicate, Reset, Delete.
+- Export now carries every video layer (forced video track for delayed overlay sequences) plus photos, texts, audio.
+
+## Update (versionCode 31)
+- Removed the extra play button on the preview (play is under the preview).
+- Text and stickers: drag, pinch to resize, twist to rotate on the preview; position/rotation also in export.
+- New bottom tabs (scrollable): Adjust (brightness/contrast/saturation), Ratio (aspect), AI (Generate media hint, AI avatar soon, Background soon). Edit > Add clip appends a video.

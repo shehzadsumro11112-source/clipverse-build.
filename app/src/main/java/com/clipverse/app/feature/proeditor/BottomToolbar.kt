@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.ClosedCaption
@@ -86,7 +88,10 @@ enum class ToolTab(val label: String, val icon: ImageVector) {
     EFFECTS("Effects", Icons.Filled.AutoAwesome),
     OVERLAY("Overlay", Icons.Filled.Layers),
     CAPTIONS("Captions", Icons.Filled.ClosedCaption),
-    FILTERS("Filters", Icons.Filled.Tune)
+    FILTERS("Filters", Icons.Filled.Tune),
+    ADJUST("Adjust", Icons.Filled.Brightness6),
+    RATIO("Ratio", Icons.Filled.CropFree),
+    AI("AI", Icons.Filled.SmartToy)
 }
 
 /** Black rounded toolbar. Selected tab = white icon/label + white underline, others grey (as in the design). */
@@ -98,13 +103,14 @@ fun EditorBottomToolbar(selected: ToolTab, onSelect: (ToolTab) -> Unit, modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
                 .background(Color(0xFF16161F))
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 6.dp, vertical = 12.dp)
         ) {
             ToolTab.values().forEach { tab ->
                 val active = tab == selected
                 val tint = if (active) Color.White else Color(0xFF8E8E9C)
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onSelect(tab) }.padding(vertical = 4.dp),
+                    Modifier.width(76.dp).clip(RoundedCornerShape(14.dp)).clickable { onSelect(tab) }.padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(tab.icon, tab.label, tint = tint, modifier = Modifier.size(26.dp))
@@ -124,7 +130,7 @@ fun EditorBottomToolbar(selected: ToolTab, onSelect: (ToolTab) -> Unit, modifier
 interface EditorActions {
     // Edit
     fun split(); fun trim(); fun speed(); fun volume(); fun toggleMute(); fun delete(); fun duplicate(); fun reverse()
-    fun rotate(); fun crop()
+    fun rotate(); fun crop(); fun addClip()
     // Audio
     fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects()
     // Text + Captions
@@ -137,6 +143,8 @@ interface EditorActions {
     fun addSticker(emoji: String); fun photoOverlay(); fun videoOverlay()
     // Filters
     fun setFilter(i: Int); fun setFilterIntensity(v: Float)
+    // Adjust / AI
+    fun setAdjust(kind: Int, v: Float); fun resetAdjust(); fun generateMedia(); fun aiAvatar()
 }
 
 private class Act(val label: String, val icon: ImageVector, val pro: Boolean = false, val onClick: () -> Unit)
@@ -157,6 +165,7 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
             when (tab) {
                 ToolTab.EDIT -> ActionGrid(
                     listOf(
+                        Act("Add clip", Icons.Filled.VideoLibrary, onClick = actions::addClip),
                         Act("Split", Icons.Filled.CallSplit, onClick = actions::split),
                         Act("Trim", Icons.Filled.Crop, onClick = actions::trim),
                         Act("Speed", Icons.Filled.Speed, onClick = actions::speed),
@@ -208,6 +217,16 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                 }
                 ToolTab.CAPTIONS -> CaptionOptions(state, isPro, actions)
                 ToolTab.FILTERS -> FilterOptions(state, actions)
+                ToolTab.ADJUST -> AdjustOptions(state, actions)
+                ToolTab.RATIO -> Unit
+                ToolTab.AI -> ActionGrid(
+                    listOf(
+                        Act("Generate media", Icons.Filled.AutoAwesome, onClick = actions::generateMedia),
+                        Act("AI avatar", Icons.Filled.SmartToy, onClick = actions::aiAvatar),
+                        Act("Background", Icons.Filled.PersonOff, pro = true, onClick = actions::backgroundRemove)
+                    ),
+                    isPro
+                )
             }
         }
     }
@@ -328,6 +347,22 @@ private fun CaptionOptions(state: EditorState, isPro: Boolean, actions: EditorAc
 }
 
 /** Filters tab: 10 filters + intensity slider (Light <-> Strong). */
+@Composable
+private fun AdjustOptions(state: EditorState, actions: EditorActions) {
+    listOf("Brightness" to state.adjBrightness, "Contrast" to state.adjContrast, "Saturation" to state.adjSaturation).forEachIndexed { i, (name, v) ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, color = Muted, fontSize = 12.sp, modifier = Modifier.width(78.dp))
+            Slider(
+                value = v, onValueChange = { actions.setAdjust(i, it) }, valueRange = -1f..1f,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+            )
+            Text("${(v * 100).toInt()}", color = Color.White, fontSize = 12.sp, modifier = Modifier.width(34.dp))
+        }
+    }
+    Text("Reset", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { actions.resetAdjust() }.padding(6.dp))
+}
+
 @Composable
 private fun FilterOptions(state: EditorState, actions: EditorActions) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

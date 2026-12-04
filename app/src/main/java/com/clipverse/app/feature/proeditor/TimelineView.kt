@@ -66,11 +66,11 @@ fun TimelineView(
     onSelectClip: (Long?) -> Unit,
     onClipAction: (ClipAction, Clip) -> Unit,
     modifier: Modifier = Modifier,
-    overlay: OverlayClip? = null,
-    selectedOverlay: Boolean = false,
-    onSelectOverlay: () -> Unit = {},
-    onMoveOverlay: (Long) -> Unit = {},
-    onResizeOverlay: (Long, Long) -> Unit = { _, _ -> },
+    overlays: List<OverlayClip> = emptyList(),
+    selectedOverlayId: Long? = null,
+    onSelectOverlay: (Long) -> Unit = {},
+    onMoveOverlay: (Long, Long) -> Unit = { _, _ -> },
+    onResizeOverlay: (Long, Long, Long) -> Unit = { _, _, _ -> },
     images: List<ImageLayer> = emptyList(),
     selectedImageId: Long? = null,
     onSelectImage: (Long) -> Unit = {},
@@ -95,7 +95,7 @@ fun TimelineView(
     val laneCount = textLanes(texts).second
     val imageLaneCount = imageLaneMap(images).second
     val hasVoice = voice != null
-    val hasOverlay = overlay != null
+    val hasOverlay = overlays.size
     var zoom by remember { mutableFloatStateOf(1f) }          // pinch to zoom the timeline
     val pxPerMs = with(density) { DP_PER_SECOND.dp.toPx() } / 1000f * zoom
     val totalPx = max(1, (totalMs * pxPerMs).roundToInt())
@@ -173,10 +173,11 @@ fun TimelineView(
                 onAction = onClipAction
             )
             androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
-            if (overlay != null) {
+            overlays.forEach { ov ->
                 OverlayLane(
-                    overlay, selectedOverlay, pxPerMs,
-                    onSelect = onSelectOverlay, onGestureStart = onGestureStart, onMove = onMoveOverlay, onResize = onResizeOverlay
+                    ov, ov.id == selectedOverlayId, pxPerMs,
+                    onSelect = { onSelectOverlay(ov.id) }, onGestureStart = onGestureStart,
+                    onMove = { onMoveOverlay(ov.id, it) }, onResize = { a, b -> onResizeOverlay(ov.id, a, b) }
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(TimelineLayout.Gap))
             }
