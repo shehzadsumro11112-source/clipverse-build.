@@ -53,10 +53,26 @@ class ServerCaptionProvider(private val context: Context, private val exporter: 
                 .put("mime", "audio/mp4")
                 .put("lang", when (lang) { CaptionLang.URDU -> "ur"; CaptionLang.ROMAN_URDU -> "roman"; CaptionLang.ENGLISH -> "en" })
                 .toString()
-            val req = Request.Builder().url("https://clipverse.click/api/transcribe")
-                .header("Authorization", "Bearer $token")
-                .post(body.toRequestBody("application/json".toMediaType())).build()
-            client.newCall(req).execute().use { r ->
+            // clipverse.click can be blocked on some networks, so the vercel.app address is tried first, then the main one
+            var lastError: java.io.IOException? = null
+            var response: okhttp3.Response? = null
+            var notFound = false
+            for (base in listOf("https://clipverse-pwa-v7.vercel.app", "https://clipverse.click")) {
+                val req = Request.Builder().url("$base/api/transcribe")
+                    .header("Authorization", "Bearer $token")
+                    .post(body.toRequestBody("application/json".toMediaType())).build()
+                try {
+                    val resp = client.newCall(req).execute()
+                    if (resp.code == 404 && base.contains("vercel.app")) { resp.close(); notFound = true; continue }
+                    response = resp
+                    break
+                } catch (e: java.io.IOException) {
+                    lastError = e
+                }
+            }
+            if (response == null && notFound) throw IllegalStateException("Captions are not set up on the server yet (api/transcribe not found). Deploy the website again.")
+            val finalResponse = response ?: throw (lastError ?: java.io.IOException("Server not reachable"))
+            finalResponse.use { r ->
                 val text = r.body?.string().orEmpty()
                 if (!r.isSuccessful) {
                     val msg = runCatching { JSONObject(text).optString("error") }.getOrDefault("")
