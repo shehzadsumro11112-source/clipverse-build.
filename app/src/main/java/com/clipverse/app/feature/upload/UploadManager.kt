@@ -3,7 +3,8 @@ package com.clipverse.app.feature.upload
 import android.content.Context
 import android.net.Uri
 import com.clipverse.app.core.di.ServiceLocator
-import com.clipverse.app.core.util.BunnyApi
+import com.clipverse.app.core.util.MuxApi
+import com.clipverse.app.core.util.VideoUrls
 import com.clipverse.app.core.util.UploadException
 import com.clipverse.app.feature.editor.EditProject
 import com.clipverse.app.feature.editor.EditorExporter
@@ -90,18 +91,17 @@ object UploadManager {
                     EditorExporter.export(app, p) { _state.value = UploadState.Working("Preparing video", it) }
                 }
 
-                // 2) upload to Bunny
+                // 2) upload to Mux
                 val token = auth.getIdToken() ?: throw UploadException("Please log in again.")
                 val caption = p.caption.trim().ifBlank { "My new ClipVerse video 🔥" }
                 val title = p.title.trim().take(90)
-                val bunnyTitle = title.ifBlank { caption.take(90) }
+                val muxTitle = title.ifBlank { caption.take(90) }
                 _state.value = UploadState.Working("Uploading", 0)
-                val ticket = BunnyApi.createTicket(token, bunnyTitle)
+                val ticket = MuxApi.createTicket(token, muxTitle)
                 var pct = 0
-                BunnyApi.tusUpload(
+                MuxApi.upload(
                     file = checkNotNull(file),
                     t = ticket,
-                    title = bunnyTitle,
                     onProgress = { p ->
                         pct = p
                         _state.value = UploadState.Working("Uploading", p)
@@ -109,11 +109,20 @@ object UploadManager {
                     onMessage = { m -> _state.value = UploadState.Working("Uploading", pct, m) }
                 )
 
-                // 3) save the post (the website shows it as "Processing" until it is ready)
+                // Mux gives the video its play id a moment after the upload ends
                 _state.value = UploadState.Working("Saving", 100)
+                var st: MuxApi.Status? = null
+                var tries = 0
+                while (st == null && tries < 60) {
+                    st = MuxApi.status(ticket.uploadId)
+                    if (st == null) { delay(2000); tries++ }
+                }
+                val playId = st?.playbackId ?: throw UploadException("The video was uploaded but Mux is slow to answer. Please check My World in a minute.")
+
+                // 3) save the post (the app and website show it only when it is ready)
                 val seconds = (p.outDurationMs / 1000).toInt()
                 val name = ServiceLocator.videos.loadProfileName(me.uid).ifBlank { me.name }.ifBlank { "User" }
-                val url = "https://video.clipverse.click/${ticket.videoId}/play_720p.mp4"
+                val url = VideoUrls.muxUrl(playId)
                 val thumbSec = (p.outPosition(p.coverMs) / 1000).toInt().coerceAtLeast(0)
                 val id = ServiceLocator.videos.createVideo(
                     url = url,
@@ -130,12 +139,12 @@ object UploadManager {
                     pro = com.clipverse.app.core.pro.ProAccess.isPaidPro
                 ).getOrElse { throw UploadException("The video was uploaded but could not be saved. Please try again.") }
 
-                // 4) wait until Bunny has converted it (about a minute for a Short)
+                // 4) wait until Mux has prepared it (about a minute for a Short)
                 var ready = false
                 var waited = 0
                 while (!ready && waited < 90) {
                     _state.value = UploadState.Working("Processing on the server", 100)
-                    ready = BunnyApi.isReady(ticket.videoId)
+                    ready = MuxApi.status(ticket.uploadId)?.ready == true
                     if (!ready) {
                         delay(4000)
                         waited++

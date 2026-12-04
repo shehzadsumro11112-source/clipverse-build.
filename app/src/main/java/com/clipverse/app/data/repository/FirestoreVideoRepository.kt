@@ -36,7 +36,7 @@ class FirestoreVideoRepository(
         val now = System.currentTimeMillis()
         val items = snap.documents.mapNotNull { parseVideo(it, onlyShort = false) }.filter { v ->
             val fresh = v.createdAt > 0 && now - v.createdAt < 15 * 60_000L
-            v.type == type && (!fresh || !VideoUrls.isBunny(v.url) || isReady(v.url))
+            v.type == type && (!fresh || !(VideoUrls.isBunny(v.url) || VideoUrls.isMux(v.url)) || isReady(v.url))
         }
         return ShortsPage(items = items, cursor = snap.documents.lastOrNull(), endReached = snap.size() < pageSize)
     }
@@ -229,7 +229,7 @@ class FirestoreVideoRepository(
     private suspend fun isReady(url: String): Boolean = withContext(Dispatchers.IO) {
         try {
             val c = URL(VideoUrls.candidates(url).last()).openConnection() as HttpURLConnection
-            c.requestMethod = "HEAD"
+            c.requestMethod = if (VideoUrls.isMux(url)) "GET" else "HEAD"
             c.connectTimeout = 5000
             c.readTimeout = 5000
             val ok = c.responseCode in 200..299

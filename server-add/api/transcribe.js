@@ -5,7 +5,7 @@
 // Vercel -> Project -> Settings -> Environment Variables:
 //   GEMINI_API_KEY    free key from https://aistudio.google.com/apikey   (required)
 //   FIREBASE_API_KEY  the web apiKey of the Firebase project clipverse-df27c (same one as in index.html) - used to check the login
-//   GEMINI_MODEL      optional, default gemini-2.0-flash (change it if Google retires that name)
+//   GEMINI_MODEL      optional, tried first; if Google retired it, newer names are tried automatically
 
 const LANG = {
   ur: 'Urdu, written in Urdu script (Arabic letters)',
@@ -35,7 +35,9 @@ module.exports = async (req, res) => {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     if (!body.audio) return res.status(400).json({ error: 'No audio' });
     const lang = LANG[body.lang] || LANG.en;
-    const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+    // Google retires model names from time to time: try the chosen one first, then newer names until one works
+    const models = [process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview']
+      .filter((m, i, a) => m && a.indexOf(m) === i);
 
     const prompt =
       'Transcribe the speech in this audio as subtitles. Language/script: ' + lang + '. ' +
@@ -44,15 +46,22 @@ module.exports = async (req, res) => {
       'Ignore music and noise. If there is no speech return an empty array. ' +
       'Reply with ONLY a JSON array like [{"start":0.0,"end":1.8,"text":"..."}].';
 
-    const g = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + key, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ inline_data: { mime_type: body.mime || 'audio/mp4', data: body.audio } }, { text: prompt }] }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json' }
-      })
+    const payload = JSON.stringify({
+      contents: [{ parts: [{ inline_data: { mime_type: body.mime || 'audio/mp4', data: body.audio } }, { text: prompt }] }],
+      generationConfig: { temperature: 0, responseMimeType: 'application/json' }
     });
-    const j = await g.json();
-    if (!g.ok) return res.status(502).json({ error: (j.error && j.error.message) || 'Transcription service error' });
+    let j = null, lastErr = 'Transcription service error';
+    for (const model of models) {
+      const g = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + key, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload
+      });
+      const r = await g.json().catch(() => ({}));
+      if (g.ok) { j = r; break; }
+      lastErr = (r.error && r.error.message) || lastErr;
+      const gone = g.status === 404 || /no longer available|not found|not supported|deprecated/i.test(lastErr);
+      if (!gone) return res.status(502).json({ error: lastErr });   // quota, bad key, ... : another model will not help
+    }
+    if (!j) return res.status(502).json({ error: lastErr });
 
     let txt = (((j.candidates || [])[0] || {}).content || {}).parts;
     txt = txt && txt[0] && txt[0].text ? txt[0].text : '[]';

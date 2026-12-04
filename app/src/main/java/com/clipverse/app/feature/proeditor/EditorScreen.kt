@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -122,6 +123,7 @@ fun ProEditorScreen(
     var recording by remember { mutableStateOf(false) }
     var showPaywall by remember { mutableStateOf(false) }
     var exportedFile by remember { mutableStateOf<File?>(null) }
+    var exportError by remember { mutableStateOf<String?>(null) }
     var exportProgress by remember { mutableIntStateOf(0) }
     var exportJob by remember { mutableStateOf<Job?>(null) }
 
@@ -236,6 +238,7 @@ fun ProEditorScreen(
             } catch (e: CancellationException) {
                 vm.toast("Export cancelled"); throw e
             } catch (e: Exception) {
+                exportError = exportErrorReport(e, vm.state.value, q, context)
                 vm.toast("Export failed. Please try again.")
             } finally {
                 dialog = null
@@ -529,6 +532,21 @@ fun ProEditorScreen(
             onDismissRequest = { showPaywall = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
         ) { com.clipverse.app.feature.pro.PaywallScreen(onClose = { showPaywall = false }) }
+    }
+    exportError?.let { msg ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { exportError = null },
+            title = { Text("Export failed") },
+            text = { androidx.compose.foundation.layout.Box(Modifier.heightIn(max = 320.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) { Text(msg, fontSize = 12.sp) } },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("export error", msg))
+                    vm.toast("Copied")
+                }) { Text("Copy") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { exportError = null }) { Text("Close") } }
+        )
     }
     exportedFile?.let { f ->
         ExportDoneDialog(

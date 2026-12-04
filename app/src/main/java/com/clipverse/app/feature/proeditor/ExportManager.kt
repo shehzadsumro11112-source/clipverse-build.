@@ -465,3 +465,28 @@ private class TimedTextOverlay(private val item: TextItem, sizePx: Float) : Text
         return s
     }
 }
+
+/** Plain-text report of a failed export (error code, message, causes, project summary). Shown in a copyable dialog. */
+fun exportErrorReport(e: Throwable, state: EditorState, q: ExportQuality, context: Context): String {
+    val sb = StringBuilder()
+    if (e is ExportException) sb.append("Code: ").append(e.errorCodeName).append(" (").append(e.errorCode).append(")\n")
+    sb.append(e.javaClass.simpleName).append(": ").append(e.message ?: "").append('\n')
+    var c: Throwable? = e.cause
+    var n = 0
+    while (c != null && n < 4) {
+        sb.append("Cause: ").append(c.javaClass.name).append(": ").append(c.message ?: "").append('\n')
+        c = c.cause; n++
+    }
+    sb.append("Quality: ").append(q.label).append('\n')
+    sb.append("Clips ").append(state.clips.size).append(", overlays ").append(state.overlays.size)
+        .append(", music ").append(state.audio != null).append(", voice ").append(state.voice != null)
+        .append(", texts ").append(state.texts.size).append(", images ").append(state.images.size).append('\n')
+    sb.append("Length ms: ").append(state.totalMs).append('\n')
+    sb.append("Device: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL)
+        .append(", Android ").append(android.os.Build.VERSION.SDK_INT).append('\n')
+    val trace = android.util.Log.getStackTraceString(e).lines().take(14).joinToString("\n")
+    sb.append(trace)
+    val text = sb.toString()
+    runCatching { File(context.filesDir, "last_export_error.txt").writeText(text) }
+    return text
+}

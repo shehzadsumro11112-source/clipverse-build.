@@ -108,6 +108,7 @@ dependencies {
 
     // Slice 1C: native video player (Media3 ExoPlayer)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.common)
 
