@@ -71,6 +71,11 @@ fun TimelineView(
     onSelectOverlay: () -> Unit = {},
     onMoveOverlay: (Long) -> Unit = {},
     onResizeOverlay: (Long, Long) -> Unit = { _, _ -> },
+    images: List<ImageLayer> = emptyList(),
+    selectedImageId: Long? = null,
+    onSelectImage: (Long) -> Unit = {},
+    onMoveImage: (Long, Long) -> Unit = { _, _ -> },
+    onResizeImage: (Long, Long, Long) -> Unit = { _, _, _ -> },
     audio: AudioItem? = null,
     voice: AudioItem? = null,
     texts: List<TextItem> = emptyList(),
@@ -88,6 +93,7 @@ fun TimelineView(
 ) {
     val density = LocalDensity.current
     val laneCount = textLanes(texts).second
+    val imageLaneCount = imageLaneMap(images).second
     val hasVoice = voice != null
     val hasOverlay = overlay != null
     var zoom by remember { mutableFloatStateOf(1f) }          // pinch to zoom the timeline
@@ -98,7 +104,7 @@ fun TimelineView(
 
     BoxWithConstraints(
         modifier = modifier
-            .height(TimelineLayout.cardHeight(laneCount, hasOverlay, hasVoice))
+            .height(TimelineLayout.cardHeight(laneCount, hasOverlay, hasVoice, imageLaneCount))
             .clip(RoundedCornerShape(20.dp))
             .background(Color(0xFF15151F))
             .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onSelectClip(null) }
@@ -174,6 +180,13 @@ fun TimelineView(
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.height(TimelineLayout.Gap))
             }
+            if (images.isNotEmpty()) {
+                ImageLanes(
+                    images, selectedImageId, pxPerMs,
+                    onSelect = onSelectImage, onGestureStart = onGestureStart, onMove = onMoveImage, onResize = onResizeImage
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.height(TimelineLayout.Gap))
+            }
             AudioLane(audio, totalMs, pxPerMs, onClick = onAddAudio, onRemove = onRemoveAudio, onGestureStart = onGestureStart, onMove = onMoveAudio)
             androidx.compose.foundation.layout.Spacer(Modifier.height(TimelineLayout.Gap))
             if (voice != null) {
@@ -188,12 +201,12 @@ fun TimelineView(
 
         // fixed "add" buttons: pills while a lane is empty, a small + at the right end of the text lane otherwise
         if (audio == null) {
-            AddPill("Add audio", MusicIcon, onAddAudio, Modifier.offset(x = 12.dp, y = TimelineLayout.audioTop(hasOverlay)))
+            AddPill("Add audio", MusicIcon, onAddAudio, Modifier.offset(x = 12.dp, y = TimelineLayout.audioTop(hasOverlay, imageLaneCount)))
         }
         if (texts.isEmpty()) {
-            AddPill("Add text", TextIcon, onAddText, Modifier.offset(x = 12.dp, y = TimelineLayout.textTop(hasOverlay, hasVoice)))
+            AddPill("Add text", TextIcon, onAddText, Modifier.offset(x = 12.dp, y = TimelineLayout.textTop(hasOverlay, hasVoice, imageLaneCount)))
         } else {
-            AddPill("", AddIcon, onAddText, Modifier.align(androidx.compose.ui.Alignment.TopEnd).offset(x = (-8).dp, y = TimelineLayout.textTop(hasOverlay, hasVoice)))
+            AddPill("", AddIcon, onAddText, Modifier.align(androidx.compose.ui.Alignment.TopEnd).offset(x = (-8).dp, y = TimelineLayout.textTop(hasOverlay, hasVoice, imageLaneCount)))
         }
 
         Playhead({ positionMs() * pxPerMs + offsetFor(positionMs()) }, Modifier.fillMaxSize())

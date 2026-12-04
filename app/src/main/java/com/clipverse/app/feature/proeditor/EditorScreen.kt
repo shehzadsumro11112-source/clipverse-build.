@@ -168,7 +168,14 @@ fun ProEditorScreen(
     // ---- pickers (Photo Picker API: no storage permission needed)
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importAudio) }
     val extractPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::extractAudio) }
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::setPhotoOverlay) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { uri -> vm.addImage(uri, controller.positionMs) } }
+    var replaceImageId by remember { mutableStateOf<Long?>(null) }
+    var imageAdjustId by remember { mutableStateOf<Long?>(null) }
+    val imageReplacePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val id = replaceImageId
+        if (uri != null && id != null) vm.replaceImage(id, uri)
+        replaceImageId = null
+    }
     val overlayPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
         it?.let { uri -> vm.setOverlay(uri, controller.positionMs) }
     }
@@ -209,6 +216,7 @@ fun ProEditorScreen(
     fun startExport(q: ExportQuality) {
         if (q.isPro && locked()) { dialog = null; return }
         controller.pause()
+        controller.suspendForExport()
         exportProgress = 0
         dialog = EditorDialog.Exporting
         exportJob = scope.launch {
@@ -222,6 +230,9 @@ fun ProEditorScreen(
                 vm.toast("Export failed. Please try again.")
             } finally {
                 dialog = null
+                // bring the preview back
+                val st = vm.state.value
+                controller.setClips(st.clips); controller.setAudio(st.audio); controller.setVoice(st.voice); controller.setOverlay(st.overlay)
             }
         }
     }
@@ -286,6 +297,9 @@ fun ProEditorScreen(
             onOverlayGestureStart = vm::beginGesture,
             onOverlayTransform = vm::transformOverlay,
             onOverlayResize = vm::resizeOverlayScale,
+            onSelectImage = vm::selectImage,
+            onImageTransform = vm::transformImage,
+            onImageResize = vm::scaleImage,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 150.dp)
         )
         PlaybackRow(
@@ -317,6 +331,11 @@ fun ProEditorScreen(
             onSelectOverlay = vm::selectOverlay,
             onMoveOverlay = vm::moveOverlay,
             onResizeOverlay = vm::resizeOverlay,
+            images = state.images,
+            selectedImageId = state.selectedImageId,
+            onSelectImage = vm::selectImage,
+            onMoveImage = vm::moveImage,
+            onResizeImage = vm::resizeImageBar,
             audio = state.audio,
             voice = state.voice,
             texts = state.texts,
@@ -337,7 +356,24 @@ fun ProEditorScreen(
         val selClip = state.clips.firstOrNull { it.id == state.selectedClipId }
         val selText = state.texts.firstOrNull { it.id == state.selectedTextId }
         val selOverlay = state.overlay?.takeIf { state.selectedOverlay }
+        val selImage = state.images.firstOrNull { it.id == state.selectedImageId }
         when {
+            selImage != null -> ContextToolbar(
+                imageToolbarItems(
+                    onSplit = { vm.splitImage(selImage.id, controller.positionMs) },
+                    onAdjust = { imageAdjustId = selImage.id },
+                    onRotate = { vm.rotateImage90(selImage.id) },
+                    onFlip = { vm.flipImage(selImage.id) },
+                    onReplace = {
+                        replaceImageId = selImage.id
+                        imageReplacePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onDuplicate = { vm.duplicateImage(selImage.id) },
+                    onReset = { vm.resetImage(selImage.id) },
+                    onDelete = { vm.removeImage(selImage.id) }
+                ),
+                onDone = { vm.selectImage(null) }
+            )
             selOverlay != null -> ContextToolbar(
                 overlayToolbarItems(
                     selOverlay,
@@ -373,6 +409,16 @@ fun ProEditorScreen(
             onExtractFromVideo = { if (!locked()) pickVideoForExtract() },
             onUse = { vm.useTrack(it); musicSheet = false }
         )
+    }
+    imageAdjustId?.let { id ->
+        state.images.firstOrNull { it.id == id }?.let { l ->
+            ImageAdjustDialog(
+                layer = l,
+                onOpacity = { vm.setImageOpacity(id, it) },
+                onMask = { vm.setImageMask(id, it) },
+                onDismiss = { imageAdjustId = null }
+            )
+        }
     }
     if (cropSheet) CropSheet(state.crop, onPick = { vm.setCrop(it); cropSheet = false }, onDismiss = { cropSheet = false })
     if (templatesSheet) {
@@ -501,7 +547,10 @@ private fun TopBar(onBack: () -> Unit, onExport: () -> Unit) {
 private fun PreviewCard(
     controller: PreviewController, state: EditorState, modifier: Modifier,
     onSelectOverlay: () -> Unit, onOverlayGestureStart: () -> Unit,
-    onOverlayTransform: (Float, Float, Float) -> Unit, onOverlayResize: (Float) -> Unit
+    onOverlayTransform: (Float, Float, Float) -> Unit, onOverlayResize: (Float) -> Unit,
+    onSelectImage: (Long) -> Unit,
+    onImageTransform: (Long, Float, Float, Float, Float) -> Unit,
+    onImageResize: (Long, Float) -> Unit
 ) {
     val aspect = outputAspect(state)
 
@@ -549,11 +598,16 @@ private fun PreviewCard(
                 derivedStateOf { val pos = controller.positionMs; texts.filter { pos >= it.startMs && pos < it.endMs } }
             }
 
-            state.photo?.let { p ->
-                AsyncImage(
-                    model = p.uri, contentDescription = null,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).width(maxWidth * 0.28f)
-                )
+            state.images.forEach { l ->
+                androidx.compose.runtime.key(l.id) {
+                    ImageLayerView(
+                        layer = l, controller = controller, selected = state.selectedImageId == l.id,
+                        areaW = maxWidth, areaH = maxHeight,
+                        onSelect = { onSelectImage(l.id) }, onGestureStart = onOverlayGestureStart,
+                        onTransform = { dx, dy, z, t -> onImageTransform(l.id, dx, dy, z, t) },
+                        onResizeScale = { d -> onImageResize(l.id, d) }
+                    )
+                }
             }
             activeTexts.forEach { t ->
                 val style = styleFor(t)

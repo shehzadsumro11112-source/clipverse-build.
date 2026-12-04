@@ -5,6 +5,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
+import com.clipverse.app.feature.editor.EditorFiles
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -75,7 +76,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = target.copy(
             selectedClipId = target.selectedClipId?.takeIf { id -> target.clips.any { it.id == id } },
             selectedTextId = target.selectedTextId?.takeIf { id -> target.texts.any { it.id == id } },
-            selectedOverlay = target.selectedOverlay && target.overlay != null
+            selectedOverlay = target.selectedOverlay && target.overlay != null,
+            selectedImageId = target.selectedImageId?.takeIf { id -> target.images.any { it.id == id } }
         )
         lastKey = null
         syncHistoryFlags()
@@ -128,7 +130,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.getOrNull()
 
-    fun selectClip(id: Long?) = _state.update { it.copy(selectedClipId = id, selectedTextId = null, selectedOverlay = false) }
+    fun selectClip(id: Long?) = _state.update { it.copy(selectedClipId = id, selectedTextId = null, selectedOverlay = false, selectedImageId = null) }
 
     /** The selected clip, or the clip under the playhead if nothing is selected. */
     fun targetClip(positionMs: Long): Clip? {
@@ -197,7 +199,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             sizeFrac = when (kind) { TextKind.STICKER -> 0.16f; TextKind.CAPTION -> 0.05f; TextKind.TEXT -> 0.07f },
             y = if (kind == TextKind.CAPTION) 0.82f else 0.5f
         )
-        mutate { it.copy(texts = it.texts + item, selectedTextId = item.id, selectedClipId = null, selectedOverlay = false) }
+        mutate { it.copy(texts = it.texts + item, selectedTextId = item.id, selectedClipId = null, selectedOverlay = false, selectedImageId = null) }
         return item.id
     }
 
@@ -216,7 +218,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val len = t.endMs - t.startMs
         val start = (t.startMs + len).coerceAtMost(maxOf(0L, s.totalMs - len))
         val copy = t.copy(id = ids.getAndIncrement(), startMs = start, endMs = start + len)
-        s.copy(texts = s.texts + copy, selectedTextId = copy.id, selectedOverlay = false)
+        s.copy(texts = s.texts + copy, selectedTextId = copy.id, selectedOverlay = false, selectedImageId = null)
     }
 
     // --- drag gestures on the timeline (call beginGesture() first; these do not add undo steps themselves)
@@ -251,7 +253,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(voice = s.voice?.copy(startMs = startMs.coerceIn(0L, maxOf(0L, s.totalMs - 300))))
     }
 
-    fun selectText(id: Long?) = _state.update { it.copy(selectedTextId = id, selectedClipId = null, selectedOverlay = false) }
+    fun selectText(id: Long?) = _state.update { it.copy(selectedTextId = id, selectedClipId = null, selectedOverlay = false, selectedImageId = null) }
     fun removeText(id: Long) = mutate { s -> s.copy(texts = s.texts.filterNot { it.id == id }, selectedTextId = null) }
 
     fun setStyle(i: Int) { if (!updateSelectedText { it.copy(styleIndex = i, colorArgb = null) }) toast("Add or select a text first") }
@@ -311,7 +313,134 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setFilter(i: Int) = mutate { it.copy(filterIndex = i) }
     fun setFilterIntensity(v: Float) = mutate("intensity") { it.copy(filterIntensity = v) }
     fun toggleMirror() = mutate { it.copy(mirror = !it.mirror) }
-    fun setPhotoOverlay(uri: Uri) = mutate { it.copy(photo = PhotoOverlay(uri)) }
+
+    // ------------------------------------------------------------ picture overlays (photos on top of the video)
+
+    /** Copies the picked picture into the app (upright, max 1600 px, PNG keeps transparency). Returns file + size. */
+    private fun importPicture(uri: Uri): Triple<File, Int, Int>? = runCatching {
+        val ctx = getApplication<Application>()
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > 3200 || bounds.outHeight / sample > 3200) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        var bmp = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        // camera photos store their turn in EXIF: apply it so the picture is upright everywhere
+        val turn = ctx.contentResolver.openInputStream(uri)?.use { ins ->
+            when (android.media.ExifInterface(ins).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        } ?: 0f
+        val side = maxOf(bmp.width, bmp.height).toFloat()
+        val k = if (side > 1600f) 1600f / side else 1f
+        if (turn != 0f || k != 1f) {
+            val mx = android.graphics.Matrix().apply { postScale(k, k); postRotate(turn) }
+            bmp = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, mx, true)
+        }
+        val png = bounds.outMimeType == "image/png"
+        val out = File(EditorFiles.dir(ctx), "overlay_${System.currentTimeMillis()}_${ids.getAndIncrement()}." + if (png) "png" else "jpg")
+        java.io.FileOutputStream(out).use {
+            bmp.compress(if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 92, it)
+        }
+        Triple(out, bmp.width, bmp.height)
+    }.getOrNull()
+
+    fun addImage(uri: Uri, atMs: Long) {
+        viewModelScope.launch {
+            val made = withContext(Dispatchers.IO) { importPicture(uri) }
+            if (made == null) { toast("The picture could not be loaded"); return@launch }
+            mutate { s ->
+                val start = atMs.coerceIn(0L, maxOf(0L, s.totalMs - 500L))
+                val end = minOf(start + 3000L, maxOf(start + 500L, s.totalMs))
+                val layer = ImageLayer(ids.getAndIncrement(), Uri.fromFile(made.first), made.second, made.third, start, end)
+                s.copy(
+                    images = s.images + layer, selectedImageId = layer.id,
+                    selectedClipId = null, selectedTextId = null, selectedOverlay = false
+                )
+            }
+        }
+    }
+
+    fun replaceImage(id: Long, uri: Uri) {
+        viewModelScope.launch {
+            val made = withContext(Dispatchers.IO) { importPicture(uri) }
+            if (made == null) { toast("The picture could not be loaded"); return@launch }
+            mutate { s -> s.copy(images = s.images.map { if (it.id == id) it.copy(uri = Uri.fromFile(made.first), width = made.second, height = made.third) else it }) }
+        }
+    }
+
+    fun selectImage(id: Long?) = _state.update {
+        it.copy(selectedImageId = id, selectedClipId = null, selectedTextId = null, selectedOverlay = false)
+    }
+
+    private fun updateImage(id: Long, f: (ImageLayer) -> ImageLayer) = mutate { s ->
+        s.copy(images = s.images.map { if (it.id == id) f(it) else it })
+    }
+
+    fun removeImage(id: Long) = mutate { s -> s.copy(images = s.images.filterNot { it.id == id }, selectedImageId = null) }
+
+    fun duplicateImage(id: Long) = mutate { s ->
+        val l = s.images.firstOrNull { it.id == id } ?: return@mutate s
+        val copy = l.copy(id = ids.getAndIncrement(), x = (l.x + 0.06f).coerceAtMost(1f), y = (l.y + 0.06f).coerceAtMost(1f))
+        s.copy(images = s.images + copy, selectedImageId = copy.id)
+    }
+
+    /** Cuts the picture's bar in two at the playhead. */
+    fun splitImage(id: Long, positionMs: Long) {
+        val l = _state.value.images.firstOrNull { it.id == id } ?: return
+        if (positionMs < l.startMs + 300L || positionMs > l.endMs - 300L) { toast("Move the playhead inside the picture's bar"); return }
+        mutate { s ->
+            val second = l.copy(id = ids.getAndIncrement(), startMs = positionMs)
+            s.copy(
+                images = s.images.flatMap { if (it.id == id) listOf(it.copy(endMs = positionMs), second) else listOf(it) },
+                selectedImageId = second.id
+            )
+        }
+    }
+
+    fun setImageOpacity(id: Long, v: Float) = mutate("op$id") { s -> s.copy(images = s.images.map { if (it.id == id) it.copy(opacity = v.coerceIn(0.05f, 1f)) else it }) }
+    fun setImageMask(id: Long, mask: Int) = updateImage(id) { it.copy(mask = mask) }
+    fun rotateImage90(id: Long) = updateImage(id) { it.copy(rotation = ((it.rotation + 90f) % 360f)) }
+    fun flipImage(id: Long) = updateImage(id) { it.copy(flipH = !it.flipH) }
+    fun resetImage(id: Long) = updateImage(id) { it.copy(x = 0.5f, y = 0.5f, scale = 0.45f, rotation = 0f, opacity = 1f, flipH = false, mask = 0) }
+
+    // --- gestures (call beginGesture() first)
+
+    fun moveImage(id: Long, startMs: Long) = _state.update { s ->
+        val l = s.images.firstOrNull { it.id == id } ?: return@update s
+        val len = l.endMs - l.startMs
+        val st = startMs.coerceIn(0L, maxOf(0L, s.totalMs - len))
+        s.copy(images = s.images.map { if (it.id == id) it.copy(startMs = st, endMs = st + len) else it })
+    }
+
+    fun resizeImageBar(id: Long, newStartMs: Long, newEndMs: Long) = _state.update { s ->
+        val l = s.images.firstOrNull { it.id == id } ?: return@update s
+        val st = newStartMs.coerceIn(0L, l.endMs - 300L)
+        val en = newEndMs.coerceIn(st + 300L, maxOf(st + 300L, s.totalMs))
+        s.copy(images = s.images.map { if (it.id == id) it.copy(startMs = st, endMs = en) else it })
+    }
+
+    /** Finger drag / pinch / twist on the preview: dx, dy = fractions of the frame, zoom = multiplier, turn = degrees. */
+    fun transformImage(id: Long, dx: Float, dy: Float, zoom: Float, turn: Float) = _state.update { s ->
+        s.copy(images = s.images.map {
+            if (it.id != id) it else {
+                var r = (it.rotation + turn) % 360f
+                if (r < 0f) r += 360f
+                it.copy(
+                    x = (it.x + dx).coerceIn(0f, 1f), y = (it.y + dy).coerceIn(0f, 1f),
+                    scale = (it.scale * zoom).coerceIn(0.05f, 2f), rotation = r
+                )
+            }
+        })
+    }
+
+    fun scaleImage(id: Long, dScale: Float) = _state.update { s ->
+        s.copy(images = s.images.map { if (it.id == id) it.copy(scale = (it.scale + dScale).coerceIn(0.05f, 2f)) else it })
+    }
 
     // ------------------------------------------------------------ video overlay (picture-in-picture)
 
@@ -327,17 +456,17 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     overlay = OverlayClip(
                         ids.getAndIncrement(), uri, c.sourceDurationMs, 0L, len, c.width, c.height, timelineStartMs = start
                     ),
-                    selectedOverlay = true, selectedClipId = null, selectedTextId = null
+                    selectedOverlay = true, selectedImageId = null, selectedClipId = null, selectedTextId = null
                 )
             }
         }
     }
 
     fun selectOverlay() = _state.update {
-        if (it.overlay == null) it else it.copy(selectedOverlay = true, selectedClipId = null, selectedTextId = null)
+        if (it.overlay == null) it else it.copy(selectedOverlay = true, selectedImageId = null, selectedClipId = null, selectedTextId = null)
     }
 
-    fun removeOverlay() = mutate { it.copy(overlay = null, selectedOverlay = false) }
+    fun removeOverlay() = mutate { it.copy(overlay = null, selectedOverlay = false, selectedImageId = null) }
 
     fun toggleOverlayMute() = mutate { s -> s.copy(overlay = s.overlay?.let { it.copy(volume = if (it.volume == 0f) 1f else 0f) }) }
 

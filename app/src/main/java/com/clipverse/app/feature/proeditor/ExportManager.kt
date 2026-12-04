@@ -55,6 +55,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -214,7 +215,7 @@ class ExportManager(context: Context) {
         effects += Presentation.createForShortSide(short)
 
         val overlays = mutableListOf<TextureOverlay>()
-        state.photo?.let { p -> photoOverlay(p.uri, short)?.let { overlays += it } }
+        state.images.forEach { l -> imageLayerOverlay(l.copy(endMs = minOf(l.endMs, maxOf(l.startMs + 100L, state.totalMs))), state, short)?.let { overlays += it } }
         state.texts.forEach { overlays += TimedTextOverlay(it, it.sizeFrac * short) }
         if (watermark) overlays += watermarkOverlay(short)
         if (overlays.isNotEmpty()) effects += OverlayEffect(ImmutableList.copyOf(overlays))
@@ -266,6 +267,39 @@ class ExportManager(context: Context) {
     }
 
     /** Photo sticker, bottom-right, ~28% of the short side, shown for the whole video. */
+    /** A picture overlay drawn at its place, size, turn, flip and mask; visible only between its start and end. */
+    private fun imageLayerOverlay(l: ImageLayer, state: EditorState, short: Int): TextureOverlay? {
+        val bmp = runCatching { renderImageLayer(l, state, short) }.getOrNull() ?: return null
+        return TimedImageOverlay(bmp, l)
+    }
+
+    private fun renderImageLayer(l: ImageLayer, state: EditorState, short: Int): android.graphics.Bitmap? {
+        val file = l.uri.path ?: return null
+        val src = android.graphics.BitmapFactory.decodeFile(file) ?: return null
+        val aspect = outputAspect(state)
+        val frameW = if (aspect >= 1f) short * aspect else short.toFloat()   // the overlay is drawn at its pixel size
+        val w = (l.scale * frameW).roundToInt().coerceIn(8, 4096)
+        val h = (w * l.height / l.width.coerceAtLeast(1).toFloat()).roundToInt().coerceIn(8, 4096)
+        val base = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(base)
+        if (l.mask != 0) {
+            val path = android.graphics.Path()
+            val rect = android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat())
+            if (l.mask == 1) path.addOval(rect, android.graphics.Path.Direction.CW)
+            else { val r = 0.2f * minOf(w, h); path.addRoundRect(rect, r, r, android.graphics.Path.Direction.CW) }
+            canvas.clipPath(path)
+        }
+        val mx = android.graphics.Matrix().apply {
+            postScale(w / src.width.toFloat(), h / src.height.toFloat())
+            if (l.flipH) postScale(-1f, 1f, w / 2f, h / 2f)
+        }
+        canvas.drawBitmap(src, mx, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG))
+        src.recycle()
+        if (l.rotation % 360f == 0f) return base
+        val turn = android.graphics.Matrix().apply { postRotate(l.rotation) }
+        return android.graphics.Bitmap.createBitmap(base, 0, 0, w, h, turn, true)
+    }
+
     private fun photoOverlay(uri: Uri, short: Int): TextureOverlay? {
         val bmp = runCatching {
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
@@ -356,6 +390,17 @@ class ExportManager(context: Context) {
         resolver.update(uri, values, null, null)
         uri
     }
+}
+
+/** A picture that is only visible between layer.startMs..layer.endMs of the export timeline (alpha 0 outside). */
+private class TimedImageOverlay(private val bmp: android.graphics.Bitmap, private val l: ImageLayer) : BitmapOverlay() {
+    private val shown = StaticOverlaySettings.Builder()
+        .setBackgroundFrameAnchor(l.x * 2f - 1f, 1f - l.y * 2f).setOverlayFrameAnchor(0f, 0f)
+        .setAlphaScale(l.opacity).build()
+    private val hidden = StaticOverlaySettings.Builder().setAlphaScale(0f).build()
+    override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap = bmp
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
+        if (presentationTimeUs >= l.startMs * 1000L && presentationTimeUs < l.endMs * 1000L) shown else hidden
 }
 
 /** Text that is only visible between item.startMs..item.endMs of the export timeline. */

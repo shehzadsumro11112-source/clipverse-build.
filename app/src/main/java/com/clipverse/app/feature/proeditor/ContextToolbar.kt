@@ -28,6 +28,9 @@ import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -149,5 +152,21 @@ fun overlayToolbarItems(overlay: OverlayClip, onMute: () -> Unit, onReset: () ->
     CtxItem(if (overlay.volume == 0f) "Unmute" else "Mute", if (overlay.volume == 0f) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff) { onMute() },
     CtxItem("Reset", Icons.Filled.CenterFocusStrong) { onReset() },
     CtxItem("Replace", Icons.Filled.Edit) { onReplace() },
+    CtxItem("Delete", Icons.Filled.Delete, danger = true) { onDelete() }
+)
+
+/** Buttons shown while a picture overlay is selected. */
+fun imageToolbarItems(
+    onSplit: () -> Unit, onAdjust: () -> Unit, onRotate: () -> Unit, onFlip: () -> Unit,
+    onReplace: () -> Unit, onDuplicate: () -> Unit, onReset: () -> Unit, onDelete: () -> Unit
+): List<CtxItem> = listOf(
+    CtxItem("Split", Icons.Filled.CallSplit) { onSplit() },
+    CtxItem("Opacity", Icons.Filled.Tune) { onAdjust() },
+    CtxItem("Mask", Icons.Filled.Crop) { onAdjust() },
+    CtxItem("Rotate", Icons.Filled.RotateRight) { onRotate() },
+    CtxItem("Flip", Icons.Filled.Flip) { onFlip() },
+    CtxItem("Replace", Icons.Filled.SwapHoriz) { onReplace() },
+    CtxItem("Duplicate", Icons.Filled.ContentCopy) { onDuplicate() },
+    CtxItem("Reset", Icons.Filled.CenterFocusStrong) { onReset() },
     CtxItem("Delete", Icons.Filled.Delete, danger = true) { onDelete() }
 )

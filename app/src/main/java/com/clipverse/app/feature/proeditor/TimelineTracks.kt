@@ -49,6 +49,7 @@ import kotlin.math.roundToInt
 private val AudioColor = Color(0xFF6D4AFF)
 private val VoiceColor = Color(0xFFE0692E)
 private val OverlayColor = Color(0xFF2E6BD6)
+private val ImageColor = Color(0xFFB0409A)
 private val SelectedBorder = Color.White
 
 private fun textColor(kind: TextKind) = when (kind) {
@@ -70,12 +71,31 @@ object TimelineLayout {
     val Gap = 6.dp
     val LaneH = 30.dp
     const val MaxLanes = 2
+    const val ImageMaxLanes = 3
 
     private val Lane: Dp get() = AudioH + Gap
-    fun audioTop(hasOverlay: Boolean): Dp = RowsTop + if (hasOverlay) Lane else 0.dp
-    fun textTop(hasOverlay: Boolean, hasVoice: Boolean): Dp = audioTop(hasOverlay) + Lane * (if (hasVoice) 2 else 1)
-    fun cardHeight(lanes: Int, hasOverlay: Boolean, hasVoice: Boolean): Dp =
-        textTop(hasOverlay, hasVoice) + LaneH * max(1, lanes) + 10.dp
+    fun imageTop(hasOverlay: Boolean): Dp = RowsTop + if (hasOverlay) Lane else 0.dp
+    fun audioTop(hasOverlay: Boolean, imageLanes: Int = 0): Dp =
+        imageTop(hasOverlay) + if (imageLanes > 0) LaneH * imageLanes + Gap else 0.dp
+    fun textTop(hasOverlay: Boolean, hasVoice: Boolean, imageLanes: Int = 0): Dp =
+        audioTop(hasOverlay, imageLanes) + Lane * (if (hasVoice) 2 else 1)
+    fun cardHeight(lanes: Int, hasOverlay: Boolean, hasVoice: Boolean, imageLanes: Int = 0): Dp =
+        textTop(hasOverlay, hasVoice, imageLanes) + LaneH * max(1, lanes) + 10.dp
+}
+
+/** Puts overlapping pictures on different lanes. Returns layer id -> lane, and the number of lanes used. */
+fun imageLaneMap(images: List<ImageLayer>): Pair<Map<Long, Int>, Int> {
+    val laneEnds = ArrayList<Long>()
+    val result = HashMap<Long, Int>()
+    images.sortedBy { it.startMs }.forEach { t ->
+        var lane = laneEnds.indexOfFirst { it <= t.startMs }
+        if (lane == -1) {
+            lane = if (laneEnds.size < TimelineLayout.ImageMaxLanes) { laneEnds.add(0L); laneEnds.lastIndex } else laneEnds.indices.minByOrNull { laneEnds[it] }!!
+        }
+        laneEnds[lane] = t.endMs
+        result[t.id] = lane
+    }
+    return result to laneEnds.size
 }
 
 /** Puts overlapping texts on different lanes. Returns item id -> lane, and the number of lanes used (max 3). */
@@ -246,6 +266,62 @@ fun TextLanes(
                     Icon(textIcon(t.kind), null, tint = Color.White, modifier = Modifier.size(14.dp))
                     Text(
                         t.text, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+                if (selected) {
+                    Handle(Modifier.align(Alignment.CenterStart).then(left))
+                    Handle(Modifier.align(Alignment.CenterEnd).then(right))
+                }
+            }
+        } }
+    }
+}
+
+/**
+ * Picture-overlay bars (inside the sliding content). Tap = select, drag = move, a selected bar has handles to trim
+ * (change where the picture starts / ends).
+ */
+@Composable
+fun ImageLanes(
+    images: List<ImageLayer>, selectedId: Long?, pxPerMs: Float,
+    onSelect: (Long) -> Unit, onGestureStart: () -> Unit,
+    onMove: (Long, Long) -> Unit, onResize: (Long, Long, Long) -> Unit
+) {
+    val density = LocalDensity.current
+    val (lanes, count) = imageLaneMap(images)
+    Box(Modifier.fillMaxWidth().height(TimelineLayout.LaneH * max(1, count))) {
+        images.forEach { l -> androidx.compose.runtime.key(l.id) {
+            val lane = lanes[l.id] ?: 0
+            val selected = l.id == selectedId
+            val widthDp = with(density) { ((l.endMs - l.startMs) * pxPerMs).toDp() }.coerceAtLeast(56.dp)
+            val shape = RoundedCornerShape(8.dp)
+            val body = dragMs(pxPerMs, l.startMs, { onSelect(l.id); onGestureStart() }) { onMove(l.id, it) }
+            val left = dragMs(pxPerMs, l.startMs, onGestureStart) { onResize(l.id, it, l.endMs) }
+            val right = dragMs(pxPerMs, l.endMs, onGestureStart) { onResize(l.id, l.startMs, it) }
+            Box(
+                Modifier
+                    .offset { IntOffset((l.startMs * pxPerMs).roundToInt(), with(density) { (TimelineLayout.LaneH * lane).roundToPx() }) }
+                    .width(widthDp).height(TimelineLayout.LaneH - 4.dp)
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(shape).background(ImageColor)
+                        .then(if (selected) Modifier.border(2.dp, SelectedBorder, shape) else Modifier)
+                        .clickable { onSelect(l.id) }
+                        .then(body)
+                        .padding(horizontal = if (selected) 16.dp else 4.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    coil.compose.AsyncImage(
+                        model = l.uri, contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.size(22.dp).clip(RoundedCornerShape(4.dp))
+                    )
+                    Text(
+                        "Photo", color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.padding(start = 6.dp)
                     )

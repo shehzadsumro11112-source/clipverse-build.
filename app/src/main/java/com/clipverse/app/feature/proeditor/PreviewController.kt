@@ -196,6 +196,16 @@ class PreviewController(context: Context) {
         if (isPlaying) syncAudio(force = false)
     }
 
+    /** Frees the preview players' memory while exporting: 4 players + their buffers can fill the app heap and crash the export. */
+    fun suspendForExport() {
+        ThumbnailStore.release()
+        for (p in listOf(player, audioPlayer, voicePlayer, overlayPlayer)) {
+            p.playWhenReady = false
+            p.stop()
+            p.clearMediaItems()
+        }
+    }
+
     fun release() {
         ThumbnailStore.release()
         player.release(); audioPlayer.release(); voicePlayer.release(); overlayPlayer.release()

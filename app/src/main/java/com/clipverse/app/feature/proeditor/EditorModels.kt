@@ -73,13 +73,33 @@ data class TextItem(
     val y: Float                  // vertical centre, 0 = top, 1 = bottom
 )
 
-data class PhotoOverlay(val uri: Uri)
+/**
+ * A picture on top of the video (overlay), like CapCut: drag, pinch, rotate, opacity, flip, mask, split, trim.
+ * startMs..endMs = when it is visible (timeline time). x, y = centre as a fraction of the video frame,
+ * scale = its width as a fraction of the frame width, rotation = clockwise degrees, mask: 0 none, 1 oval, 2 rounded.
+ */
+data class ImageLayer(
+    val id: Long,
+    val uri: Uri,
+    val width: Int,
+    val height: Int,
+    val startMs: Long,
+    val endMs: Long,
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    val scale: Float = 0.45f,
+    val rotation: Float = 0f,
+    val opacity: Float = 1f,
+    val flipH: Boolean = false,
+    val mask: Int = 0
+)
 
 data class EditorState(
     val clips: List<Clip> = emptyList(),
     val audio: AudioItem? = null,
     val texts: List<TextItem> = emptyList(),
-    val photo: PhotoOverlay? = null,
+    val images: List<ImageLayer> = emptyList(),   // picture overlays
+    val selectedImageId: Long? = null,
     val selectedClipId: Long? = null,
     val selectedTextId: Long? = null,
     val filterIndex: Int = 0,
