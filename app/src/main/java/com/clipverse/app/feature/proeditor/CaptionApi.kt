@@ -17,25 +17,33 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Auto captions: the audio of each clip is pulled out on the phone, sent to our server
- * (https://clipverse.click/api/transcribe, the Gemini key stays on the server) and comes back as timed lines.
+ * (https://clipverse.click/api/transcribe, the Whisper key stays on the server) and comes back as timed words (or lines).
  * Needs the person to be logged in. Timeline times are worked out here from each clip's trim and speed.
  */
+private class AuthExpired : Exception()
+
 class ServerCaptionProvider(private val context: Context, private val exporter: ExportManager) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
     suspend fun transcribe(clips: List<Clip>, lang: CaptionLang): List<CaptionLine> = withContext(Dispatchers.IO) {
-        val token = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
-            ?: throw IllegalStateException("Please log in first")
+        val user = FirebaseAuth.getInstance().currentUser ?: throw IllegalStateException("Please log in first")
+        // always a fresh login token (a stale one was the cause of "log in again")
+        var token = user.getIdToken(true).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")
         val out = ArrayList<CaptionLine>()
         var offset = 0L                                   // where this clip begins on the timeline
         for (c in clips) {
-            val lines = transcribeSource(c.uri, lang, token)
+            val lines = try {
+                transcribeSource(c.uri, lang, token)
+            } catch (e: AuthExpired) {
+                token = user.getIdToken(true).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")
+                transcribeSource(c.uri, lang, token)
+            }
             for (l in lines) {
                 val s = maxOf(l.startMs, c.startMs); val e = minOf(l.endMs, c.endMs)
                 if (e - s < 150L) continue                // outside the trimmed part
-                out += CaptionLine(l.text, offset + ((s - c.startMs) / c.speed).toLong(), offset + ((e - c.startMs) / c.speed).toLong())
+                out += CaptionLine(l.text, offset + ((s - c.startMs) / c.speed).toLong(), offset + ((e - c.startMs) / c.speed).toLong(), l.isWord)
             }
             offset += c.timelineMs
         }
@@ -58,11 +66,21 @@ class ServerCaptionProvider(private val context: Context, private val exporter: 
                 .post(body.toRequestBody("application/json".toMediaType())).build()
             client.newCall(req).execute().use { r ->
                 val text = r.body?.string().orEmpty()
+                if (r.code == 401) throw AuthExpired()
                 if (!r.isSuccessful) {
                     val msg = runCatching { JSONObject(text).optString("error") }.getOrDefault("")
                     throw IllegalStateException(msg.ifBlank { "Server error ${r.code}" })
                 }
-                val arr: JSONArray = JSONObject(text).optJSONArray("lines") ?: JSONArray()
+                val root = JSONObject(text)
+                val words: JSONArray? = root.optJSONArray("words")
+                if (words != null && words.length() > 0) {
+                    return (0 until words.length()).mapNotNull { i ->
+                        val o = words.optJSONObject(i) ?: return@mapNotNull null
+                        val t = o.optString("text").trim()
+                        if (t.isEmpty()) null else CaptionLine(t, (o.optDouble("start", 0.0) * 1000).toLong(), (o.optDouble("end", 0.0) * 1000).toLong(), isWord = true)
+                    }
+                }
+                val arr: JSONArray = root.optJSONArray("lines") ?: JSONArray()
                 return (0 until arr.length()).mapNotNull { i ->
                     val o = arr.optJSONObject(i) ?: return@mapNotNull null
                     val t = o.optString("text").trim()

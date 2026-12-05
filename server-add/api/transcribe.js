@@ -1,17 +1,91 @@
-// ClipVerse auto captions: POST /api/transcribe   (Vercel serverless function, put this file in the website repo: api/transcribe.js)
+// ClipVerse auto captions: POST /api/transcribe   (Vercel serverless function: website repo -> api/transcribe.js)
 // Body: { audio: <base64 m4a>, mime: "audio/mp4", lang: "ur" | "roman" | "en" }   Header: Authorization: Bearer <Firebase ID token>
-// Returns: { lines: [ { start: seconds, end: seconds, text } ] }
+// Returns: { words: [ { start, end, text } ] }   (seconds)  - or { lines: [...] } when the Gemini fallback is used
 //
-// Vercel -> Project -> Settings -> Environment Variables:
-//   GEMINI_API_KEY    free key from https://aistudio.google.com/apikey   (required)
-//   FIREBASE_API_KEY  the web apiKey of the Firebase project clipverse-df27c (same one as in index.html) - used to check the login
-//   GEMINI_MODEL      optional; if set it is tried first. Otherwise (or if a model is retired) the list below is tried one by one
+// Vercel -> Project -> Settings -> Environment Variables (then Redeploy):
+//   OPENAI_API_KEY    OpenAI key (Whisper whisper-1, word timestamps)        <- main engine
+//   FIREBASE_API_KEY  web apiKey of Firebase project clipverse-df27c (checks the login)
+//   GEMINI_API_KEY    optional: used only if OPENAI_API_KEY is missing or Whisper fails
 
-const LANG = {
-  ur: 'Urdu, written in Urdu script (Arabic letters)',
-  roman: 'Roman Urdu: the spoken Urdu / Hindi written with English letters (for example "kya haal hai")',
-  en: 'English'
-};
+const clean = v => String(v || '').replace(/^[\s\[\]"']+|[\s\[\]"']+$/g, '');
+
+async function checkLogin(token) {
+  const key = clean(process.env.FIREBASE_API_KEY);
+  if (!key) return { ok: true };
+  const v = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + key, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: token })
+  });
+  if (v.ok) return { ok: true };
+  const j = await v.json().catch(() => ({}));
+  const m = String((j.error && j.error.message) || '');
+  // only a bad / expired person-token is a login problem; a wrong server key is OUR problem
+  if (/INVALID_ID_TOKEN|TOKEN_EXPIRED|USER_NOT_FOUND|USER_DISABLED|CREDENTIAL_TOO_OLD/i.test(m)) return { ok: false, auth: true };
+  return { ok: false, auth: false, message: 'Server login check failed (' + (m || v.status) + '). Check FIREBASE_API_KEY in Vercel.' };
+}
+
+async function whisper(buf, mime, lang, key) {
+  const form = new FormData();
+  form.append('file', new Blob([buf], { type: mime || 'audio/mp4' }), 'audio.m4a');
+  form.append('model', 'whisper-1');
+  form.append('response_format', 'verbose_json');
+  form.append('timestamp_granularities[]', 'word');
+  form.append('language', lang === 'en' ? 'en' : 'ur');
+  const r = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: form
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || ('Whisper error ' + r.status));
+  return (j.words || []).map(w => ({ start: Number(w.start) || 0, end: Number(w.end) || 0, text: String(w.word || '').trim() }))
+    .filter(w => w.text && w.end >= w.start);
+}
+
+// Urdu script -> Roman Urdu (same number of words, same order)
+async function toRoman(words, key) {
+  try {
+    const r = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini', temperature: 0, response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: 'You convert Urdu / Hindi words into Roman Urdu (Urdu written with English letters, the way people type on WhatsApp, e.g. "kya haal hai"). Return JSON {"words":[...]} with EXACTLY the same number of items, same order, one Roman word per input word, lower case, no punctuation.' },
+          { role: 'user', content: JSON.stringify(words.map(w => w.text)) }
+        ]
+      })
+    });
+    const j = await r.json();
+    const out = JSON.parse(j.choices[0].message.content).words;
+    if (!Array.isArray(out) || out.length !== words.length) return words;
+    return words.map((w, i) => ({ start: w.start, end: w.end, text: String(out[i] || w.text).trim() || w.text }));
+  } catch (e) { return words; }
+}
+
+// fallback: Gemini lines (no word timing)
+async function gemini(body, lang, key) {
+  const L = { ur: 'Urdu, written in Urdu script', roman: 'Roman Urdu (Urdu written with English letters)', en: 'English' }[lang] || 'English';
+  const prompt = 'Transcribe the speech in this audio as subtitles. Language/script: ' + L + '. Split into short lines of at most 7 words with start and end time in seconds. ' +
+    'Reply with ONLY a JSON array like [{"start":0.0,"end":1.8,"text":"..."}]. If there is no speech return [].';
+  const payload = JSON.stringify({
+    contents: [{ parts: [{ inline_data: { mime_type: body.mime || 'audio/mp4', data: body.audio } }, { text: prompt }] }],
+    generationConfig: { temperature: 0, responseMimeType: 'application/json' }
+  });
+  let lastErr = 'Transcription service error';
+  for (const model of [process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest'].filter(Boolean)) {
+    const g = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + key, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload
+    });
+    const r = await g.json().catch(() => ({}));
+    if (g.ok) {
+      let txt = (((r.candidates || [])[0] || {}).content || {}).parts;
+      txt = txt && txt[0] && txt[0].text ? txt[0].text : '[]';
+      txt = txt.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+      let arr = []; try { arr = JSON.parse(txt); } catch (e) { arr = []; }
+      return (Array.isArray(arr) ? arr : []).map(o => ({ start: Number(o.start) || 0, end: Number(o.end) || 0, text: String(o.text || '').trim() })).filter(o => o.text && o.end > o.start);
+    }
+    lastErr = (r.error && r.error.message) || lastErr;
+    if (![404, 429, 500, 503].includes(g.status) && !/no longer available|not found|not supported/i.test(lastErr)) break;
+  }
+  throw new Error(lastErr);
+}
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -19,56 +93,27 @@ module.exports = async (req, res) => {
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   try {
-    const key = process.env.GEMINI_API_KEY;
-    if (!key) return res.status(500).json({ error: 'Server is missing GEMINI_API_KEY' });
-
-    // only logged-in people may use it
     const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     if (!token) return res.status(401).json({ error: 'Please log in' });
-    if (process.env.FIREBASE_API_KEY) {
-      const v = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + process.env.FIREBASE_API_KEY, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: token })
-      });
-      if (!v.ok) return res.status(401).json({ error: 'Please log in again' });
-    }
+    const login = await checkLogin(token);
+    if (!login.ok) return login.auth ? res.status(401).json({ error: 'Login expired' }) : res.status(500).json({ error: login.message });
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     if (!body.audio) return res.status(400).json({ error: 'No audio' });
-    const lang = LANG[body.lang] || LANG.en;
-    const models = [process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'].filter(Boolean);
+    const lang = ['ur', 'roman', 'en'].includes(body.lang) ? body.lang : 'en';
+    const openai = clean(process.env.OPENAI_API_KEY), gem = clean(process.env.GEMINI_API_KEY);
+    if (!openai && !gem) return res.status(500).json({ error: 'Server is missing OPENAI_API_KEY' });
 
-    const prompt =
-      'Transcribe the speech in this audio as subtitles. Language/script: ' + lang + '. ' +
-      'Split it into short caption lines of at most 7 words each. Give each line a start and end time in seconds ' +
-      '(decimal, measured from the start of the audio). Lines must be in order and must not overlap. ' +
-      'Ignore music and noise. If there is no speech return an empty array. ' +
-      'Reply with ONLY a JSON array like [{"start":0.0,"end":1.8,"text":"..."}].';
-
-    const payload = JSON.stringify({
-      contents: [{ parts: [{ inline_data: { mime_type: body.mime || 'audio/mp4', data: body.audio } }, { text: prompt }] }],
-      generationConfig: { temperature: 0, responseMimeType: 'application/json' }
-    });
-    let j = null, lastErr = 'Transcription service error';
-    for (const model of models) {
-      const g = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + key, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload
-      });
-      const r = await g.json().catch(() => ({}));
-      if (g.ok) { j = r; break; }
-      lastErr = (r.error && r.error.message) || lastErr;
-      // retired / unknown model or busy -> try the next one; other errors (bad key, bad audio) stop here
-      if (![404, 429, 500, 503].includes(g.status) && !/no longer available|not found|not supported/i.test(lastErr)) break;
+    if (openai) {
+      try {
+        let words = await whisper(Buffer.from(body.audio, 'base64'), body.mime, lang, openai);
+        if (lang === 'roman' && words.length) words = await toRoman(words, openai);
+        return res.status(200).json({ words });
+      } catch (e) {
+        if (!gem) return res.status(502).json({ error: String(e.message || 'Whisper failed') });
+      }
     }
-    if (!j) return res.status(502).json({ error: lastErr });
-
-    let txt = (((j.candidates || [])[0] || {}).content || {}).parts;
-    txt = txt && txt[0] && txt[0].text ? txt[0].text : '[]';
-    txt = txt.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
-    let arr = [];
-    try { arr = JSON.parse(txt); } catch (e) { arr = []; }
-    const lines = (Array.isArray(arr) ? arr : [])
-      .map(o => ({ start: Number(o.start) || 0, end: Number(o.end) || 0, text: String(o.text || '').trim() }))
-      .filter(o => o.text && o.end > o.start);
+    const lines = await gemini(body, lang, gem);
     return res.status(200).json({ lines });
   } catch (e) {
     return res.status(500).json({ error: 'Transcription failed' });

@@ -290,3 +290,12 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 ## Version 38 notes
 - Editor preview: play button starts at once (faster start buffers, effect pipeline only when an effect is on, auto-retry after a decoder error, helper players no longer re-seeked every frame).
 - The old Bunny upload code (BunnyApi) was removed; uploads go to Mux only. Old Bunny / Oracle video links in Firestore still open through VideoUrls.
+
+## Version 5 (versionCode 39): CapCut-style Auto Captions
+- Engine: OpenAI Whisper (word timestamps) through Vercel `api/transcribe.js`. Add `OPENAI_API_KEY` in Vercel and Redeploy. (Gemini is only a fallback if no OpenAI key.)
+- Urdu = ur, Roman Urdu = Whisper ur + converted to Roman letters on the server, English = en.
+- Word by word: 2-3 words at a time, the spoken word is bigger + highlight colour + pop, the others smaller / lighter.
+- 10 caption styles, Position (Top / Middle / Bottom) and Font size. Style, font and colour changes apply to all captions.
+- Tap a caption to edit its text; drag it on the timeline to change its timing.
+- Free: 1 Auto Caption per day. Pro: unlimited.
+- Login fix: a fresh Firebase token is taken for every caption request and refreshed once more if the server says it expired.

@@ -30,6 +30,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -274,14 +275,29 @@ fun TextLayerView(
                 }
             }
     ) {
+        val word = item.kind == TextKind.CAPTION && item.hiStart >= 0 && item.hiEnd in (item.hiStart + 1)..item.text.length
+        // pop: a new word grows from 0.8 to 1.0 with a small bounce
+        val pop = remember(item.id) { androidx.compose.animation.core.Animatable(if (word) 0.8f else 1f) }
+        LaunchedEffect(item.id) {
+            if (word) pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 600f))
+        }
+        val shown: androidx.compose.ui.text.AnnotatedString = if (word) {
+            androidx.compose.ui.text.buildAnnotatedString {
+                val dim = color.copy(alpha = 0.7f)
+                append(item.text)
+                addStyle(androidx.compose.ui.text.SpanStyle(color = dim, fontSize = with(density) { (item.sizeFrac * shortPx * 0.85f).toSp() }), 0, item.hiStart)
+                addStyle(androidx.compose.ui.text.SpanStyle(color = style.hi, fontSize = with(density) { (item.sizeFrac * shortPx * 1.25f).toSp() }), item.hiStart, item.hiEnd)
+                addStyle(androidx.compose.ui.text.SpanStyle(color = dim, fontSize = with(density) { (item.sizeFrac * shortPx * 0.85f).toSp() }), item.hiEnd, item.text.length)
+            }
+        } else androidx.compose.ui.text.AnnotatedString(item.text)
         Text(
-            item.text, color = color,
+            shown, color = color,
             fontSize = with(density) { (item.sizeFrac * shortPx).toSp() },
             fontFamily = fontSpecs[item.fontIndex.coerceIn(0, fontSpecs.lastIndex)].compose,
             fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
             fontStyle = if (style.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
             modifier = Modifier
-                .graphicsLayer { rotationZ = item.rotation }
+                .graphicsLayer { rotationZ = item.rotation; scaleX = pop.value; scaleY = pop.value }
                 .then(if (selected) Modifier.border(1.5.dp, Color.White) else Modifier)
                 .background(style.bg ?: Color.Transparent)
                 .padding(2.dp)

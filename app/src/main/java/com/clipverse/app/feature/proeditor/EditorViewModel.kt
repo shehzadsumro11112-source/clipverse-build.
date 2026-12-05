@@ -211,7 +211,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateText(id: Long, text: String) = mutate { s ->
-        s.copy(texts = s.texts.map { if (it.id == id) it.copy(text = text) else it })
+        s.copy(texts = s.texts.map { if (it.id == id) it.copy(text = text, hiStart = if (it.hiEnd in 1..text.length) it.hiStart else -1, hiEnd = if (it.hiEnd in 1..text.length) it.hiEnd else -1) else it })
     }
 
     /** Finger drag / pinch / twist on the preview (call beginGesture() first). */
@@ -271,30 +271,44 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectText(id: Long?) = _state.update { it.copy(selectedAudio = false, selectedTextId = id, selectedClipId = null, selectedOverlayId = null, selectedImageId = null) }
     fun removeText(id: Long) = mutate { s -> s.copy(texts = s.texts.filterNot { it.id == id }, selectedTextId = null) }
 
-    fun setStyle(i: Int) { if (!updateSelectedText { it.copy(styleIndex = i, colorArgb = null) }) toast("Add or select a text first") }
-    fun setFont(i: Int) { if (!updateSelectedText { it.copy(fontIndex = i) }) toast("Add or select a text first") }
-    fun setColor(argb: Int?) { if (!updateSelectedText { it.copy(colorArgb = argb) }) toast("Add or select a text first") }
+    /** A caption change (style / font / colour) is applied to ALL captions, so they stay the same look. */
+    private fun updateTextOrCaptions(f: (TextItem) -> TextItem): Boolean {
+        val s = _state.value
+        val sel = s.texts.firstOrNull { it.id == s.selectedTextId }
+        if ((sel == null || sel.kind == TextKind.CAPTION) && s.texts.any { it.kind == TextKind.CAPTION }) {
+            mutate { st -> st.copy(texts = st.texts.map { if (it.kind == TextKind.CAPTION) f(it) else it }) }
+            return true
+        }
+        return updateSelectedText(f)
+    }
+    fun setStyle(i: Int) { if (!updateTextOrCaptions { it.copy(styleIndex = i, colorArgb = null) }) toast("Add or select a text first") }
+    fun setFont(i: Int) { if (!updateTextOrCaptions { it.copy(fontIndex = i) }) toast("Add or select a text first") }
+    fun setColor(argb: Int?) { if (!updateTextOrCaptions { it.copy(colorArgb = argb) }) toast("Add or select a text first") }
 
     /** Makes caption texts from the speech in the video (server + Gemini). Old captions are replaced. */
+    private val capPrefs = app.getSharedPreferences("caption_usage", android.content.Context.MODE_PRIVATE)
+    private fun today() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+
+    /** Free plan: 1 auto caption per day. Pro: unlimited. */
     fun autoCaptions(lang: CaptionLang) {
         val clips = _state.value.clips
         if (clips.isEmpty()) return
+        if (!com.clipverse.app.core.pro.ProAccess.isPaidPro && capPrefs.getString("day", "") == today() && capPrefs.getInt("n", 0) >= 1) {
+            toast("Free plan: 1 Auto Caption per day. Go Pro for unlimited.")
+            return
+        }
         viewModelScope.launch {
             toast("${lang.label} captions are being created... this can take a minute")
             try {
                 val lines = captions.transcribe(clips, lang)
                 if (lines.isEmpty()) { toast("No speech was found in the video"); return@launch }
                 mutate { s ->
-                    val items = lines.map {
-                        TextItem(
-                            ids.getAndIncrement(), it.text, TextKind.CAPTION,
-                            it.startMs.coerceIn(0L, s.totalMs), it.endMs.coerceIn(0L, s.totalMs).coerceAtLeast(it.startMs + 300L),
-                            sizeFrac = 0.05f, y = 0.82f
-                        )
-                    }
+                    val oldStyle = s.texts.firstOrNull { it.kind == TextKind.CAPTION }
+                    val items = buildCaptionItems(lines, s.totalMs, oldStyle?.styleIndex ?: 1, oldStyle?.y ?: 0.5f, oldStyle?.sizeFrac ?: 0.07f)
                     s.copy(texts = s.texts.filterNot { it.kind == TextKind.CAPTION } + items)
                 }
-                toast("${lines.size} captions added. Tap a caption to edit it.")
+                capPrefs.edit().putString("day", today()).putInt("n", (if (capPrefs.getString("day", "") == today()) capPrefs.getInt("n", 0) else 0) + 1).apply()
+                toast("Captions added. Tap a caption to edit it.")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -302,6 +316,47 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /**
+     * CapCut style: 2-3 words at a time; one item per spoken word. Every item shows the whole group, and the word
+     * being spoken is marked (hiStart..hiEnd) so it is drawn bigger and in the highlight colour.
+     * If the server only sent whole lines, one plain item per line is made instead.
+     */
+    private fun buildCaptionItems(lines: List<CaptionLine>, total: Long, style: Int, y: Float, size: Float): List<TextItem> {
+        if (lines.none { it.isWord }) {
+            return lines.map {
+                TextItem(ids.getAndIncrement(), it.text, TextKind.CAPTION, it.startMs.coerceIn(0L, total),
+                    it.endMs.coerceIn(0L, total).coerceAtLeast(it.startMs + 300L), styleIndex = style, sizeFrac = size, y = y)
+            }
+        }
+        val out = ArrayList<TextItem>()
+        val groups = ArrayList<List<CaptionLine>>()
+        var cur = ArrayList<CaptionLine>()
+        for (w in lines) {
+            if (cur.isNotEmpty() && (cur.size >= 3 || w.startMs - cur.last().endMs > 700L)) { groups += cur; cur = ArrayList() }
+            cur += w
+        }
+        if (cur.isNotEmpty()) groups += cur
+        for ((gi, g) in groups.withIndex()) {
+            val text = g.joinToString(" ") { it.text }
+            val nextGroupStart = groups.getOrNull(gi + 1)?.first()?.startMs
+            var from = 0
+            for ((i, w) in g.withIndex()) {
+                val start = w.startMs.coerceIn(0L, total)
+                var end = if (i < g.lastIndex) g[i + 1].startMs else minOf(w.endMs + 200L, nextGroupStart ?: Long.MAX_VALUE)
+                end = end.coerceIn(0L, total).coerceAtLeast(start + 120L)
+                out += TextItem(ids.getAndIncrement(), text, TextKind.CAPTION, start, end, styleIndex = style, sizeFrac = size, y = y,
+                    hiStart = from, hiEnd = from + w.text.length)
+                from += w.text.length + 1
+            }
+        }
+        return out
+    }
+
+    /** Position (Top 0.18 / Middle 0.5 / Bottom 0.82) for all captions. */
+    fun setCaptionPosition(y: Float) = mutate { s -> s.copy(texts = s.texts.map { if (it.kind == TextKind.CAPTION) it.copy(y = y) else it }) }
+    /** Font size for all captions (fraction of the short side). */
+    fun setCaptionSize(f: Float) = mutate { s -> s.copy(texts = s.texts.map { if (it.kind == TextKind.CAPTION) it.copy(sizeFrac = f) else it }) }
 
     // ------------------------------------------------------------ filters / overlays
 

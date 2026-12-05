@@ -10,7 +10,9 @@
 const API = 'https://api.mux.com/video/v1';
 
 function auth() {
-  const id = process.env.MUX_TOKEN_ID, secret = process.env.MUX_TOKEN_SECRET;
+  // trim spaces / brackets / quotes that sneak in when pasting on a phone
+  const clean = v => String(v || '').replace(/^[\s\[\]"']+|[\s\[\]"']+$/g, '');
+  const id = clean(process.env.MUX_TOKEN_ID), secret = clean(process.env.MUX_TOKEN_SECRET);
   if (!id || !secret) return null;
   return 'Basic ' + Buffer.from(id + ':' + secret).toString('base64');
 }

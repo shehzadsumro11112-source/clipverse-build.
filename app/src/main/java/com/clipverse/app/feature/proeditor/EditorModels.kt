@@ -148,7 +148,9 @@ data class TextItem(
     val sizeFrac: Float,          // font size as a fraction of the video's short side
     val y: Float,                 // vertical centre, 0 = top, 1 = bottom
     val x: Float = 0.5f,          // horizontal centre, 0 = left, 1 = right
-    val rotation: Float = 0f      // clockwise degrees
+    val rotation: Float = 0f,     // clockwise degrees
+    val hiStart: Int = -1,        // word-by-word caption: characters hiStart until hiEnd are the word being spoken (-1 = none)
+    val hiEnd: Int = -1
 )
 
 /**
@@ -206,7 +208,8 @@ data class TextStyleSpec(
     val color: Color,
     val bg: Color? = null,
     val bold: Boolean = false,
-    val italic: Boolean = false
+    val italic: Boolean = false,
+    val hi: Color = Color(0xFFFFE23D)      // colour of the word that is being spoken (word-by-word captions)
 )
 
 /** 10 Text Styles */
@@ -223,18 +226,18 @@ val textStyles = listOf(
     TextStyleSpec("Cyan", Color(0xFF4DE1FF), bold = true, italic = true)
 )
 
-/** 10 Caption Styles */
+/** 10 Caption Styles (hi = colour of the word being spoken) */
 val captionStyles = listOf(
-    TextStyleSpec("Plain", Color.White),
-    TextStyleSpec("Yellow", Color(0xFFFFE23D), bold = true),
-    TextStyleSpec("Black Bar", Color.White, bg = Color(0xCC000000), bold = true),
-    TextStyleSpec("White Bar", Color.Black, bg = Color(0xE6FFFFFF), bold = true),
-    TextStyleSpec("Purple", Color.White, bg = Color(0xFF7C3AED), bold = true),
-    TextStyleSpec("Green", Color(0xFF5CFF8A), bold = true),
-    TextStyleSpec("Pink", Color(0xFFFF6BD6), bold = true),
-    TextStyleSpec("Italic", Color.White, italic = true),
-    TextStyleSpec("Orange Bar", Color.Black, bg = Color(0xFFFFA63D), bold = true),
-    TextStyleSpec("Blue", Color(0xFF6BB8FF), bold = true)
+    TextStyleSpec("Classic White", Color.White, bold = true, hi = Color(0xFFFFE23D)),
+    TextStyleSpec("Yellow Pop", Color(0xFFFFFFFF), bold = true, hi = Color(0xFFFFD400)),
+    TextStyleSpec("Neon Glow", Color(0xFFB8F7FF), bold = true, hi = Color(0xFFFF4DDB)),
+    TextStyleSpec("Bold Black Box", Color.White, bg = Color(0xCC000000), bold = true, hi = Color(0xFFFFE23D)),
+    TextStyleSpec("Hormozi", Color.White, bold = true, hi = Color(0xFF3DFF6B)),
+    TextStyleSpec("MrBeast", Color(0xFFFFFFFF), bold = true, hi = Color(0xFFFF3B30)),
+    TextStyleSpec("Karaoke", Color(0xFFCFCFE0), bold = true, hi = Color(0xFF4DE1FF)),
+    TextStyleSpec("Minimal", Color(0xFFEDEDED), hi = Color.White),
+    TextStyleSpec("Shadow", Color.White, bg = Color(0x66000000), bold = true, hi = Color(0xFFFFA63D)),
+    TextStyleSpec("Outline", Color.White, bold = true, italic = true, hi = Color(0xFFFF6BD6))
 )
 
 fun styleFor(item: TextItem): TextStyleSpec {
@@ -302,7 +305,7 @@ fun formatTime(ms: Long): String {
 
 // ---------------------------------------------------------------- auto captions hook
 
-data class CaptionLine(val text: String, val startMs: Long, val endMs: Long)
+data class CaptionLine(val text: String, val startMs: Long, val endMs: Long, val isWord: Boolean = false)
 
 /**
  * Plug a speech-to-text engine in here (Whisper, Google Cloud STT, Azure...).

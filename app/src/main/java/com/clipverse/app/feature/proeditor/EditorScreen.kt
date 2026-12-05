@@ -271,7 +271,9 @@ fun ProEditorScreen(
             override fun setStyle(i: Int) = vm.setStyle(i)
             override fun setFont(i: Int) = vm.setFont(i)
             override fun setColor(argb: Int?) = vm.setColor(argb)
-            override fun autoCaptions(lang: CaptionLang) { if (!locked()) vm.autoCaptions(lang) }
+            override fun autoCaptions(lang: CaptionLang) { vm.autoCaptions(lang) }
+            override fun captionPosition(y: Float) = vm.setCaptionPosition(y)
+            override fun captionSize(f: Float) = vm.setCaptionSize(f)
 
             override fun openFilters() { tab = ToolTab.FILTERS }
             override fun toggleMirror() = vm.toggleMirror()

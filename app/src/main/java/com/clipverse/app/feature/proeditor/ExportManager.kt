@@ -484,22 +484,48 @@ private class TimedImageOverlay(private val bmp: android.graphics.Bitmap, privat
 private class TimedTextOverlay(private val item: TextItem, sizePx: Float) : TextOverlay() {
     private val visible = buildSpan(item, sizePx)
     private val hidden = SpannableString(" ")
+    private val isWordCaption = item.kind == TextKind.CAPTION && item.hiStart >= 0
     // NDC: y = +1 is the top of the frame, so flip our 0(top)..1(bottom) value
-    private val settings = StaticOverlaySettings.Builder()
+    private fun settingsFor(scale: Float) = StaticOverlaySettings.Builder()
         .setBackgroundFrameAnchor(item.x * 2f - 1f, 1f - 2f * item.y).setOverlayFrameAnchor(0f, 0f)
+        .setScale(scale, scale)
         .setRotationDegrees(-item.rotation).build()
+    private val settings = settingsFor(1f)
 
     override fun getText(presentationTimeUs: Long): SpannableString =
         if (presentationTimeUs / 1000 in item.startMs until item.endMs) visible else hidden
 
-    override fun getOverlaySettings(presentationTimeUs: Long) = settings
+    // pop: every new word of a word-by-word caption grows from 0.8 to 1.0 with a small bounce in its first 180 ms
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        if (!isWordCaption) return settings
+        val t = (presentationTimeUs / 1000 - item.startMs).toFloat()
+        if (t < 0f || t > 180f) return settings
+        val k = t / 180f
+        val scale = 0.8f + 0.2f * k + 0.12f * kotlin.math.sin(Math.PI * k).toFloat()
+        return settingsFor(scale)
+    }
 
     private fun buildSpan(item: TextItem, px: Float): SpannableString {
         val style = styleFor(item)
         val s = SpannableString(item.text)
         val flag = Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-        s.setSpan(ForegroundColorSpan(item.colorArgb ?: style.color.toArgb()), 0, s.length, flag)
-        s.setSpan(AbsoluteSizeSpan(px.toInt()), 0, s.length, flag)
+        val base = item.colorArgb ?: style.color.toArgb()
+        val word = item.kind == TextKind.CAPTION && item.hiStart >= 0 && item.hiEnd in (item.hiStart + 1)..item.text.length
+        if (word) {
+            // others: smaller and lighter; the spoken word: bigger and in the highlight colour
+            val dim = (base and 0x00FFFFFF) or (0xB0 shl 24)
+            fun seg(a: Int, b: Int, color: Int, size: Float) {
+                if (b <= a) return
+                s.setSpan(ForegroundColorSpan(color), a, b, flag)
+                s.setSpan(AbsoluteSizeSpan((px * size).toInt()), a, b, flag)
+            }
+            seg(0, item.hiStart, dim, 0.85f)
+            seg(item.hiStart, item.hiEnd, style.hi.toArgb(), 1.25f)
+            seg(item.hiEnd, s.length, dim, 0.85f)
+        } else {
+            s.setSpan(ForegroundColorSpan(base), 0, s.length, flag)
+            s.setSpan(AbsoluteSizeSpan(px.toInt()), 0, s.length, flag)
+        }
         s.setSpan(TypefaceSpan(fontSpecs[item.fontIndex.coerceIn(0, fontSpecs.lastIndex)].android), 0, s.length, flag)
         val face = when {
             style.bold && style.italic -> android.graphics.Typeface.BOLD_ITALIC

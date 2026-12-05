@@ -137,6 +137,7 @@ interface EditorActions {
     fun addText(kind: TextKind)
     fun setStyle(i: Int); fun setFont(i: Int); fun setColor(argb: Int?)
     fun autoCaptions(lang: CaptionLang)
+    fun captionPosition(y: Float); fun captionSize(f: Float)
     // Effects / Overlay
     fun openFilters(); fun toggleMirror(); fun transitions()
     fun templates(); fun autoReframe(); fun backgroundRemove()
@@ -337,13 +338,27 @@ private fun CaptionOptions(state: EditorState, isPro: Boolean, actions: EditorAc
     }
     ActionGrid(
         listOf(
-            Act("Auto Captions", Icons.Filled.AutoAwesome, pro = true) { actions.autoCaptions(lang) },
+            Act("Auto Captions", Icons.Filled.AutoAwesome) { actions.autoCaptions(lang) },
             Act("By hand", Icons.Filled.Subtitles) { actions.addText(TextKind.CAPTION) }
         ),
         isPro
     )
     SectionLabel("10 Caption Styles")
-    StyleRow(captionStyles, selected?.styleIndex, actions::setStyle)
+    StyleRow(captionStyles, (selected ?: state.texts.firstOrNull { it.kind == TextKind.CAPTION })?.styleIndex, actions::setStyle)
+    SectionLabel("Position")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Top" to 0.18f, "Middle" to 0.5f, "Bottom" to 0.82f).forEach { (n, y) ->
+            Text(n, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF26263A)).clickable { actions.captionPosition(y) }.padding(horizontal = 16.dp, vertical = 9.dp))
+        }
+    }
+    SectionLabel("Font size")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Small" to 0.05f, "Medium" to 0.07f, "Large" to 0.095f).forEach { (n, f) ->
+            Text(n, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF26263A)).clickable { actions.captionSize(f) }.padding(horizontal = 16.dp, vertical = 9.dp))
+        }
+    }
 }
 
 /** Filters tab: 10 filters + intensity slider (Light <-> Strong). */
