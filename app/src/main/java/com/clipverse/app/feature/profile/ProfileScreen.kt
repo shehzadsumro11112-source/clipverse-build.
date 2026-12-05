@@ -456,7 +456,7 @@ private fun VideoTile(v: ShortVideo, onClick: () -> Unit) {
             .background(CvColors.Surface)
             .clickable(onClick = onClick)
     ) {
-        val thumb = VideoUrls.thumbnail(v.url)
+        val thumb = VideoUrls.thumbnail(v.url, v.thumbAt)
         if (thumb != null) {
             AsyncImage(model = thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {

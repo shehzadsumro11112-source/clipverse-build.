@@ -239,7 +239,8 @@ fun TextLayerView(
     areaH: Dp,
     onSelect: () -> Unit,
     onGestureStart: () -> Unit,
-    onTransform: (dx: Float, dy: Float, zoom: Float, turn: Float) -> Unit
+    onTransform: (dx: Float, dy: Float, zoom: Float, turn: Float) -> Unit,
+    positionProvider: () -> Long = { -1L }
 ) {
     val density = LocalDensity.current
     val areaWPx = with(density) { areaW.toPx() }
@@ -252,11 +253,28 @@ fun TextLayerView(
     var size by remember { mutableStateOf(IntSize.Zero) }
     val style = styleFor(item)
     val color = item.colorArgb?.let { Color(it) } ?: style.color
+    val animated = item.kind != TextKind.CAPTION && (item.animIn != 0 || item.animOut != 0 || item.animLoop != 0)
+    // typewriter: how many letters are shown now (only recomposes while the letters change)
+    val shownChars by remember(item) {
+        androidx.compose.runtime.derivedStateOf {
+            if (animated && item.animIn == 6) kotlin.math.ceil(textAnimAt(item, positionProvider().coerceAtLeast(item.startMs)).chars * item.text.length).toInt().coerceIn(1, item.text.length)
+            else item.text.length
+        }
+    }
 
     Box(
         Modifier
             .offset { IntOffset((item.x * areaWPx - size.width / 2f).roundToInt(), (item.y * areaHPx - size.height / 2f).roundToInt()) }
             .onSizeChanged { size = it }
+            .graphicsLayer {
+                // text animation (in / out / loop), same maths as the export
+                val p = positionProvider()
+                if (animated && p >= 0L) {
+                    val a = textAnimAt(item, p)
+                    alpha = a.alpha; scaleX = a.scale; scaleY = a.scale
+                    translationX = a.dx * areaWPx; translationY = a.dy * areaHPx
+                }
+            }
             .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { selectNow() }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -290,7 +308,7 @@ fun TextLayerView(
             )
         } else {
             Text(
-                item.text, color = color,
+                item.text.take(shownChars), color = color,
                 fontSize = with(density) { (item.sizeFrac * shortPx).toSp() },
                 fontFamily = fontSpecs[item.fontIndex.coerceIn(0, fontSpecs.lastIndex)].compose,
                 fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,

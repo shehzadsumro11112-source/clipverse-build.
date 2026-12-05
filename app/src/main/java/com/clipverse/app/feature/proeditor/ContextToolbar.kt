@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Speed
@@ -112,6 +113,7 @@ fun ContextToolbar(items: List<CtxItem>, onDone: () -> Unit, modifier: Modifier 
 fun clipToolbarItems(clip: Clip, a: EditorActions): List<CtxItem> = listOf(
     CtxItem("Split", Icons.Filled.CallSplit) { a.split() },
     CtxItem("Trim", Icons.Filled.ContentCut) { a.trim() },
+    CtxItem("Freeze", Icons.Filled.PauseCircle) { a.freeze() },
     CtxItem("Speed", Icons.Filled.Speed) { a.speed() },
     CtxItem("Volume", Icons.Filled.VolumeUp) { a.volume() },
     CtxItem(if (clip.volume == 0f) "Unmute" else "Mute", if (clip.volume == 0f) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff) { a.toggleMute() },
@@ -122,9 +124,10 @@ fun clipToolbarItems(clip: Clip, a: EditorActions): List<CtxItem> = listOf(
 )
 
 /** Buttons shown while a text / caption / sticker is selected. */
-fun textToolbarItems(onEdit: () -> Unit, onStyle: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit): List<CtxItem> = listOf(
+fun textToolbarItems(onEdit: () -> Unit, onStyle: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit, onAnim: (() -> Unit)? = null): List<CtxItem> = listOfNotNull(
     CtxItem("Edit", Icons.Filled.Edit) { onEdit() },
     CtxItem("Style", Icons.Filled.Palette) { onStyle() },
+    onAnim?.let { f -> CtxItem("Animation", Icons.Filled.Animation) { f() } },
     CtxItem("Duplicate", Icons.Filled.ContentCopy) { onDuplicate() },
     CtxItem("Delete", Icons.Filled.Delete, danger = true) { onDelete() }
 )
@@ -186,9 +189,10 @@ fun overlayToolbarItems(
 
 /** Buttons shown while the background music bar is selected. */
 fun audioToolbarItems(
-    onVolume: () -> Unit, onCutStart: () -> Unit, onCutEnd: () -> Unit, onReplace: () -> Unit, onDelete: () -> Unit
+    onVolume: () -> Unit, onFade: () -> Unit, onCutStart: () -> Unit, onCutEnd: () -> Unit, onReplace: () -> Unit, onDelete: () -> Unit
 ): List<CtxItem> = listOf(
     CtxItem("Volume", Icons.Filled.VolumeUp) { onVolume() },
+    CtxItem("Fade", Icons.Filled.Tune) { onFade() },
     CtxItem("Cut start", Icons.Filled.ContentCut) { onCutStart() },
     CtxItem("Cut end", Icons.Filled.ContentCut) { onCutEnd() },
     CtxItem("Replace", Icons.Filled.SwapHoriz) { onReplace() },

@@ -396,7 +396,7 @@ private fun PostCard(
 @Composable
 fun VideoThumb(v: ShortVideo, modifier: Modifier, showDuration: Boolean = true) {
     Box(modifier.background(CvColors.Surface)) {
-        val thumb = VideoUrls.thumbnail(v.url)
+        val thumb = VideoUrls.thumbnail(v.url, v.thumbAt)
         val ctx = androidx.compose.ui.platform.LocalContext.current
         if (thumb != null) {
             AsyncImage(model = thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

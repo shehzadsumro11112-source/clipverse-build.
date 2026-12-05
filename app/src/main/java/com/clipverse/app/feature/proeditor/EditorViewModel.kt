@@ -167,6 +167,80 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var freezeBusy = false
+
+    /**
+     * Freeze frame: splits the clip at the playhead and puts a silent "still" clip of [seconds] between the halves.
+     * The still is made off the main thread. Texts / pictures / overlays / music that start after the playhead move
+     * later by the same time; a text or picture that is showing at the playhead is made longer. One undo step.
+     */
+    fun freeze(positionMs: Long, seconds: Float) {
+        if (freezeBusy) return
+        val s = _state.value
+        var acc = 0L
+        var idx = -1
+        for ((i, c) in s.clips.withIndex()) {
+            if (positionMs < acc + c.timelineMs) { idx = i; break }
+            acc += c.timelineMs
+        }
+        if (idx < 0) { toast("Move the playhead inside the clip"); return }
+        val c = s.clips[idx]
+        val inClip = ((positionMs - acc) * c.speed).toLong()
+        if (inClip < 300 || (c.endMs - c.startMs) - inClip < 300) { toast("Move the playhead inside the clip"); return }
+        val cut = c.startMs + inClip
+        val durMs = (seconds * 1000f).toLong().coerceIn(1000L, 5000L)
+        freezeBusy = true
+        toast("Creating freeze frame...")
+        viewModelScope.launch {
+            try {
+                val dir = File(getApplication<Application>().cacheDir, "freeze").apply { mkdirs() }
+                val out = File(dir, "freeze_${System.currentTimeMillis()}.mp4")
+                val size = exporter.freezeFrame(c.uri, cut, durMs / 1000f, out)
+                if (size == null) { toast("The freeze frame could not be created."); return@launch }
+                applyFreeze(c.id, cut, out, durMs, size.first, size.second)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast("The freeze frame could not be created.")
+            } finally {
+                freezeBusy = false
+            }
+        }
+    }
+
+    private fun applyFreeze(clipId: Long, cut: Long, file: File, durMs: Long, w: Int, h: Int) {
+        val now = _state.value
+        val idx = now.clips.indexOfFirst { it.id == clipId }
+        val c = now.clips.getOrNull(idx)
+        if (c == null || cut < c.startMs + 300 || cut > c.endMs - 300) { toast("The clip changed. Please try again."); return }
+        val before = now.clips.take(idx).sumOf { it.timelineMs }
+        val p = before + ((cut - c.startMs) / c.speed).toLong()       // timeline time of the freeze
+        val first = c.copy(endMs = cut)
+        val still = Clip(ids.getAndIncrement(), file.toUri(), durMs, 0L, durMs, w, h, speed = 1f, volume = 0f)
+        val second = c.copy(id = ids.getAndIncrement(), startMs = cut)
+        mutate { s ->
+            val i = s.clips.indexOfFirst { it.id == clipId }
+            if (i < 0) return@mutate s
+            s.copy(
+                clips = s.clips.toMutableList().apply { set(i, first); add(i + 1, still); add(i + 2, second) },
+                texts = s.texts.map { t ->
+                    if (t.startMs >= p) t.copy(startMs = t.startMs + durMs, endMs = t.endMs + durMs)
+                    else if (t.endMs > p) t.copy(endMs = t.endMs + durMs) else t
+                },
+                images = s.images.map { l ->
+                    if (l.startMs >= p) l.copy(startMs = l.startMs + durMs, endMs = l.endMs + durMs)
+                    else if (l.endMs > p) l.copy(endMs = l.endMs + durMs) else l
+                },
+                overlays = s.overlays.map { o -> if (o.timelineStartMs >= p) o.copy(timelineStartMs = o.timelineStartMs + durMs) else o },
+                audio = s.audio?.let { a -> if (a.startMs >= p) a.copy(startMs = a.startMs + durMs) else a },
+                voice = s.voice?.let { a -> if (a.startMs >= p) a.copy(startMs = a.startMs + durMs) else a },
+                coverMs = if (s.coverMs >= p) s.coverMs + durMs else s.coverMs,
+                selectedClipId = still.id
+            )
+        }
+        toast("Freeze frame added")
+    }
+
     fun deleteClip(id: Long) = mutate { s ->
         s.copy(clips = s.clips.filterNot { it.id == id }, selectedClipId = null)
     }
@@ -228,12 +302,29 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
-    fun duplicateText(id: Long) = mutate { s ->
-        val t = s.texts.firstOrNull { it.id == id } ?: return@mutate s
-        val len = t.endMs - t.startMs
-        val start = (t.startMs + len).coerceAtMost(maxOf(0L, s.totalMs - len))
-        val copy = t.copy(id = ids.getAndIncrement(), startMs = start, endMs = start + len)
-        s.copy(texts = s.texts + copy, selectedTextId = copy.id, selectedOverlayId = null, selectedImageId = null)
+    fun duplicateText(id: Long) {
+        val s0 = _state.value
+        val t0 = s0.texts.firstOrNull { it.id == id } ?: return
+        if (t0.kind == TextKind.CAPTION && t0.groupId != 0L) {
+            // a word-by-word caption: the whole group is copied and placed right after the original
+            val grp = s0.texts.filter { it.groupId == t0.groupId }
+            val from = grp.minOf { it.startMs }; val to = grp.maxOf { it.endMs }
+            val len = to - from
+            if (to + len > s0.totalMs + 50L) { toast("There is no room after this caption"); return }
+            val gid = ids.getAndIncrement()
+            mutate { s ->
+                val copies = grp.map { it.copy(id = ids.getAndIncrement(), groupId = gid, startMs = it.startMs + len, endMs = it.endMs + len) }
+                s.copy(texts = s.texts + copies, selectedTextId = copies.first().id, selectedOverlayId = null, selectedImageId = null)
+            }
+            return
+        }
+        mutate { s ->
+            val t = s.texts.firstOrNull { it.id == id } ?: return@mutate s
+            val len = t.endMs - t.startMs
+            val start = (t.startMs + len).coerceAtMost(maxOf(0L, s.totalMs - len))
+            val copy = t.copy(id = ids.getAndIncrement(), startMs = start, endMs = start + len)
+            s.copy(texts = s.texts + copy, selectedTextId = copy.id, selectedOverlayId = null, selectedImageId = null)
+        }
     }
 
     // --- drag gestures on the timeline (call beginGesture() first; these do not add undo steps themselves)
@@ -269,7 +360,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectText(id: Long?) = _state.update { it.copy(selectedAudio = false, selectedTextId = id, selectedClipId = null, selectedOverlayId = null, selectedImageId = null) }
-    fun removeText(id: Long) = mutate { s -> s.copy(texts = s.texts.filterNot { it.id == id }, selectedTextId = null) }
+    fun removeText(id: Long) = mutate { s ->
+        val g = s.texts.firstOrNull { it.id == id }?.groupId ?: 0L          // a word-by-word caption is deleted as a whole group
+        s.copy(texts = s.texts.filterNot { it.id == id || (g != 0L && it.groupId == g) }, selectedTextId = null)
+    }
 
     /** A caption change (style / font / colour) is applied to ALL captions, so they stay the same look. */
     private fun updateTextOrCaptions(f: (TextItem) -> TextItem): Boolean {
@@ -304,7 +398,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 if (lines.isEmpty()) { toast("No speech was found in the video"); return@launch }
                 mutate { s ->
                     val oldStyle = s.texts.firstOrNull { it.kind == TextKind.CAPTION }
-                    val items = buildCaptionItems(lines, s.totalMs, oldStyle?.styleIndex ?: 1, oldStyle?.y ?: 0.62f, oldStyle?.sizeFrac ?: 0.075f)
+                    val items = buildCaptionItems(lines, s.totalMs, oldStyle?.styleIndex ?: 1, oldStyle?.y ?: 0.62f, oldStyle?.sizeFrac ?: 0.075f, capPrefs.getInt("wpc", 3))
                     s.copy(texts = s.texts.filterNot { it.kind == TextKind.CAPTION } + items)
                 }
                 capPrefs.edit().putString("day", today()).putInt("n", (if (capPrefs.getString("day", "") == today()) capPrefs.getInt("n", 0) else 0) + 1).apply()
@@ -322,39 +416,88 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
      * being spoken is marked (hiStart..hiEnd) so it is drawn bigger and in the highlight colour.
      * If the server only sent whole lines, one plain item per line is made instead.
      */
-    private fun buildCaptionItems(lines: List<CaptionLine>, total: Long, style: Int, y: Float, size: Float): List<TextItem> {
+    private fun buildCaptionItems(lines: List<CaptionLine>, total: Long, style: Int, y: Float, size: Float, perGroup: Int): List<TextItem> {
         if (lines.none { it.isWord }) {
             return lines.map {
                 TextItem(ids.getAndIncrement(), it.text, TextKind.CAPTION, it.startMs.coerceIn(0L, total),
                     it.endMs.coerceIn(0L, total).coerceAtLeast(it.startMs + 300L), styleIndex = style, sizeFrac = size, y = y)
             }
         }
-        val out = ArrayList<TextItem>()
-        val groups = ArrayList<List<CaptionLine>>()
-        var cur = ArrayList<CaptionLine>()
-        for (w in lines) {
-            if (cur.isNotEmpty() && (cur.size >= 3 || w.startMs - cur.last().endMs > 700L)) { groups += cur; cur = ArrayList() }
+        val tpl = TextItem(0L, "", TextKind.CAPTION, 0L, 0L, styleIndex = style, sizeFrac = size, y = y)
+        return regroup(lines.map { CapWord(it.text, it.startMs, it.endMs) }, perGroup, tpl, total)
+    }
+
+    /** Words in time order -> groups of [n] words (a pause over 0.7 s also starts a new group) -> caption items. */
+    private fun regroup(words: List<CapWord>, n: Int, tpl: TextItem, total: Long): List<TextItem> {
+        val groups = ArrayList<List<CapWord>>()
+        var cur = ArrayList<CapWord>()
+        for (w in words.sortedBy { it.startMs }) {
+            if (cur.isNotEmpty() && (cur.size >= n.coerceIn(1, 3) || w.startMs - cur.last().endMs > 700L)) { groups += cur; cur = ArrayList() }
             cur += w
         }
         if (cur.isNotEmpty()) groups += cur
-        for ((gi, g) in groups.withIndex()) {
-            val text = g.joinToString(" ") { it.text }
-            val nextGroupStart = groups.getOrNull(gi + 1)?.first()?.startMs
-            var from = 0
-            for ((i, w) in g.withIndex()) {
-                val start = w.startMs.coerceIn(0L, total)
-                var end = if (i < g.lastIndex) g[i + 1].startMs else minOf(w.endMs + 200L, nextGroupStart ?: Long.MAX_VALUE)
-                end = end.coerceIn(0L, total).coerceAtLeast(start + 120L)
-                // pop: the spoken word first overshoots (1.4x) for a moment, then settles (1.2x)
-                val popEnd = if (end - start > 260L) start + 110L else end
-                out += TextItem(ids.getAndIncrement(), text, TextKind.CAPTION, start, popEnd, styleIndex = style, sizeFrac = size, y = y,
-                    hiStart = from, hiEnd = from + w.text.length, hiScale = 1.4f)
-                if (popEnd < end) out += TextItem(ids.getAndIncrement(), text, TextKind.CAPTION, popEnd, end, styleIndex = style, sizeFrac = size, y = y,
-                    hiStart = from, hiEnd = from + w.text.length, hiScale = 1.2f)
-                from += w.text.length + 1
-            }
+        return groups.flatMapIndexed { gi, g -> groupItems(g, ids.getAndIncrement(), tpl, total, groups.getOrNull(gi + 1)?.first()?.startMs) }
+    }
+
+    /**
+     * Items of ONE caption group: one per spoken word (2 steps: pop 1.4x for ~110 ms, then 1.2x). Every item shows the
+     * whole group text and marks the spoken word (hiStart..hiEnd). Look and place come from [tpl].
+     */
+    private fun groupItems(g: List<CapWord>, gid: Long, tpl: TextItem, total: Long, nextGroupStart: Long?): List<TextItem> {
+        val out = ArrayList<TextItem>()
+        val text = g.joinToString(" ") { it.text }
+        var from = 0
+        for ((i, w) in g.withIndex()) {
+            val start = w.startMs.coerceIn(0L, total)
+            var end = if (i < g.lastIndex) g[i + 1].startMs else minOf(w.endMs, nextGroupStart ?: Long.MAX_VALUE)
+            end = end.coerceIn(0L, total).coerceAtLeast(start + 120L)
+            val popEnd = if (end - start > 260L) start + 110L else end
+            fun item(from0: Long, to0: Long, scale: Float) = tpl.copy(
+                id = ids.getAndIncrement(), text = text, startMs = from0, endMs = to0, hiStart = from, hiEnd = from + w.text.length,
+                hiScale = scale, groupId = gid, wordIndex = i
+            )
+            out += item(start, popEnd, 1.4f)
+            if (popEnd < end) out += item(popEnd, end, 1.2f)
+            from += w.text.length + 1
         }
         return out
+    }
+
+    private fun wordsOf(items: List<TextItem>): List<CapWord> {
+        if (items.isEmpty()) return emptyList()
+        val parts = items.first().text.split(' ')
+        return items.groupBy { it.wordIndex }.toSortedMap().map { (idx, its) ->
+            CapWord(parts.getOrElse(idx) { "" }, its.minOf { it.startMs }, its.maxOf { it.endMs })
+        }
+    }
+
+    /** The words of one caption group, for the "Edit caption" sheet. */
+    fun captionWords(groupId: Long): List<CapWord> =
+        wordsOf(_state.value.texts.filter { it.kind == TextKind.CAPTION && it.groupId == groupId })
+
+    /** Applies the edited words of a group (text, start / end). One undo step. */
+    fun applyCaptionEdit(groupId: Long, edited: List<CapWord>) = mutate { s ->
+        val old = s.texts.filter { it.groupId == groupId }
+        if (old.isEmpty()) return@mutate s
+        val rest = s.texts.filter { it.groupId != groupId }
+        val ws = edited.map { it.copy(text = it.text.replace(" ", "").trim()) }.filter { it.text.isNotEmpty() }.sortedBy { it.startMs }
+        if (ws.isEmpty()) return@mutate s.copy(texts = rest, selectedTextId = null)
+        val nextStart = rest.filter { it.kind == TextKind.CAPTION && it.startMs >= ws.last().startMs }.minOfOrNull { it.startMs }
+        val items = groupItems(ws, groupId, old.first(), s.totalMs, nextStart)
+        s.copy(texts = rest + items, selectedTextId = items.first().id)
+    }
+
+    /** 1, 2 or 3 words per caption: all auto captions are grouped again (look and place stay the same). */
+    fun setWordsPerCaption(n: Int) {
+        val k = n.coerceIn(1, 3)
+        capPrefs.edit().putInt("wpc", k).apply()
+        mutate { s ->
+            val caps = s.texts.filter { it.kind == TextKind.CAPTION && it.groupId != 0L }
+            if (caps.isEmpty()) return@mutate s
+            val words = caps.groupBy { it.groupId }.values.flatMap { wordsOf(it) }
+            val rest = s.texts.filterNot { t -> caps.any { it.id == t.id } }
+            s.copy(texts = rest + regroup(words, k, caps.first(), s.totalMs), selectedTextId = null)
+        }
     }
 
     /** Position (Top 0.18 / Middle 0.5 / Bottom 0.82) for all captions. */
@@ -769,6 +912,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         else it.copy(selectedAudio = false)
     }
 
+    /** Cover frame (timeline ms), clamped to the video length. One undo step. */
+    fun setCover(ms: Long) = mutate { it.copy(coverMs = ms.coerceIn(0L, it.totalMs)) }
+
+    /** Music fade in / out (ms). One undo step. Together they never exceed half of the bar. */
+    fun setAudioFade(fadeInMs: Long, fadeOutMs: Long) = mutate { s ->
+        val a = s.audio ?: return@mutate s
+        val cap = a.barLengthMs(s.totalMs) / 2
+        val fi = fadeInMs.coerceIn(0L, cap)
+        val fo = fadeOutMs.coerceIn(0L, (cap - fi).coerceAtLeast(0L))
+        s.copy(audio = a.copy(fadeInMs = fi, fadeOutMs = fo))
+    }
+
     fun setAudioVolume(v: Float) = mutate { it.copy(audio = it.audio?.copy(volume = v.coerceIn(0f, 1f))) }
 
     /** Cuts the music at the playhead: [keepAfter] = true removes the part before it, false removes the part after it. */
@@ -804,6 +959,67 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeVoice() = mutate { it.copy(voice = null) }
+
+    /** Text animation (in / out / loop + length) for one text or sticker. One undo step. */
+    fun setTextAnim(id: Long, animIn: Int, animOut: Int, animLoop: Int, ms: Long) = mutate { s ->
+        s.copy(texts = s.texts.map { if (it.id == id) it.copy(animIn = animIn, animOut = animOut, animLoop = animLoop, animMs = ms) else it })
+    }
+
+    private var ttsBusy = false
+
+    /**
+     * Text to speech with the phone's own engine (free, works offline): speaks [text] into a wav file and adds it as the
+     * voice-over. [voiceKind] 0 normal, 1 deep, 2 high; [rate] speech speed (1 = normal). Urdu needs the Urdu voice installed.
+     */
+    fun textToSpeech(text: String, localeTag: String, voiceKind: Int, rate: Float) {
+        val t = text.trim()
+        if (t.isEmpty()) { toast("Type some text first"); return }
+        if (ttsBusy) return
+        ttsBusy = true
+        toast("Creating the voice...")
+        viewModelScope.launch {
+            try {
+                val app = getApplication<Application>()
+                val out = File(File(app.cacheDir, "tts").apply { mkdirs() }, "tts_${System.currentTimeMillis()}.wav")
+                val err = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
+                    var engine: android.speech.tts.TextToSpeech? = null
+                    engine = android.speech.tts.TextToSpeech(app) { status ->
+                        val e = engine
+                        if (status != android.speech.tts.TextToSpeech.SUCCESS || e == null) {
+                            if (cont.isActive) cont.resume("The phone's text-to-speech engine is not available.", null); return@TextToSpeech
+                        }
+                        val loc = java.util.Locale.forLanguageTag(localeTag)
+                        val avail = e.isLanguageAvailable(loc)
+                        if (avail < android.speech.tts.TextToSpeech.LANG_AVAILABLE) {
+                            e.shutdown()
+                            if (cont.isActive) cont.resume("This voice (${loc.displayLanguage}) is not installed on this phone. Install it in Settings > Text-to-speech.", null); return@TextToSpeech
+                        }
+                        e.language = loc
+                        e.setPitch(when (voiceKind) { 1 -> 0.75f; 2 -> 1.3f; else -> 1f })
+                        e.setSpeechRate(rate.coerceIn(0.5f, 1.8f))
+                        e.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {}
+                            override fun onDone(utteranceId: String?) { e.shutdown(); if (cont.isActive) cont.resume(null, null) }
+                            @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { e.shutdown(); if (cont.isActive) cont.resume("The voice could not be created.", null) }
+                        })
+                        val r = e.synthesizeToFile(t, null, out, "clipverse_tts")
+                        if (r != android.speech.tts.TextToSpeech.SUCCESS) { e.shutdown(); if (cont.isActive) cont.resume("The voice could not be created.", null) }
+                    }
+                    cont.invokeOnCancellation { try { engine?.shutdown() } catch (_: Exception) {} }
+                }
+                if (err != null) { toast(err); return@launch }
+                if (!out.exists() || out.length() < 200L) { toast("The voice could not be created."); return@launch }
+                setVoice(out)
+                toast("Voice added")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast("The voice could not be created.")
+            } finally {
+                ttsBusy = false
+            }
+        }
+    }
 
     /** Copy a music file picked from the device into the Music Library. */
     fun importAudio(uri: Uri) {

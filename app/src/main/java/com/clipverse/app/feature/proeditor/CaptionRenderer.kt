@@ -84,16 +84,37 @@ object CaptionRenderer {
                 }
                 val color = if (active && st.activeBox == null) hi else if (active) base else base
                 val glowColor = st.glow?.toArgb()
-                if (glowColor != null) {                // neon: soft coloured glow around the letters
-                    val g = Paint(fill).apply { this.color = if (active) hi else glowColor; setShadowLayer(sizePx * 0.45f, 0f, 0f, if (active) hi else glowColor) }
-                    c.drawText(w.t, x, baseline, g); c.drawText(w.t, x, baseline, g)
+                val tw = w.sz
+                if (glowColor != null) {                // neon: layered soft glow (wide + tight) around the letters, then a bright core
+                    val gc = if (active) hi else glowColor
+                    for ((rad, alpha) in listOf(0.55f to 0.45f, 0.32f to 0.7f, 0.14f to 1f)) {
+                        val g = Paint(fill).apply {
+                            this.color = gc; this.alpha = (255 * alpha).toInt()
+                            style = Paint.Style.FILL_AND_STROKE; strokeWidth = tw * 0.05f
+                            maskFilter = android.graphics.BlurMaskFilter(tw * rad, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                        }
+                        c.drawText(w.t, x, baseline, g)
+                    }
                 }
-                if (st.shadow) {                        // drop shadow
-                    val sh = Paint(fill).apply { this.color = 0x00000000; setShadowLayer(sizePx * 0.18f, sizePx * 0.06f, sizePx * 0.10f, 0xE6000000.toInt()) }
-                    c.drawText(w.t, x, baseline, sh)
+                if (st.shadow) {                        // soft drop shadow (blurred) + a tight contact shadow
+                    val soft = Paint(fill).apply {
+                        this.color = 0xB3000000.toInt(); style = Paint.Style.FILL_AND_STROKE; strokeWidth = tw * st.strokeEm
+                        maskFilter = android.graphics.BlurMaskFilter(tw * 0.14f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                    }
+                    c.drawText(w.t, x + tw * 0.05f, baseline + tw * 0.09f, soft)
+                    val tight = Paint(fill).apply {
+                        this.color = 0x66000000; style = Paint.Style.FILL_AND_STROKE; strokeWidth = tw * st.strokeEm
+                        maskFilter = android.graphics.BlurMaskFilter(tw * 0.04f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                    }
+                    c.drawText(w.t, x + tw * 0.02f, baseline + tw * 0.04f, tight)
                 }
-                if (st.stroke != null) { line.color = st.stroke.toArgb(); c.drawText(w.t, x, baseline, line) }
-                fill.color = color; fill.clearShadowLayer()
+                if (st.stroke != null) {
+                    // the spoken word of an Outline caption gets a bolder outline in white so the colour fill stands out
+                    line.color = if (st.name == "Outline" && active) android.graphics.Color.WHITE else st.stroke.toArgb()
+                    if (st.name == "Outline") line.strokeWidth = tw * (if (active) 0.10f else 0.07f) * 2f
+                    c.drawText(w.t, x, baseline, line)
+                }
+                fill.color = color; fill.clearShadowLayer(); fill.maskFilter = null; fill.alpha = 255
                 if (!(st.name == "Outline" && !active)) c.drawText(w.t, x, baseline, fill)   // Outline: only the spoken word is filled
                 x += w.w + space
             }

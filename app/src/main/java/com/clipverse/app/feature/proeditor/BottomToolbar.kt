@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Audiotrack
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mic
@@ -130,14 +132,14 @@ fun EditorBottomToolbar(selected: ToolTab, onSelect: (ToolTab) -> Unit, modifier
 interface EditorActions {
     // Edit
     fun split(); fun trim(); fun speed(); fun volume(); fun toggleMute(); fun delete(); fun duplicate(); fun reverse()
-    fun rotate(); fun crop(); fun addClip()
+    fun rotate(); fun crop(); fun addClip(); fun cover(); fun freeze()
     // Audio
-    fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects()
+    fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects(); fun textToSpeech()
     // Text + Captions
     fun addText(kind: TextKind)
     fun setStyle(i: Int); fun setFont(i: Int); fun setColor(argb: Int?)
     fun autoCaptions(lang: CaptionLang)
-    fun captionPosition(y: Float); fun captionSize(f: Float)
+    fun captionPosition(y: Float); fun captionSize(f: Float); fun wordsPerCaption(n: Int)
     // Effects / Overlay
     fun openFilters(); fun toggleMirror(); fun transitions()
     fun templates(); fun autoReframe(); fun backgroundRemove()
@@ -177,6 +179,8 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                         Act("Reverse", Icons.Filled.Replay, onClick = actions::reverse),
                         Act("Rotate", Icons.Filled.RotateRight, onClick = actions::rotate),
                         Act("Crop", Icons.Filled.CropFree, onClick = actions::crop),
+                        Act("Freeze", Icons.Filled.PauseCircle, onClick = actions::freeze),
+                        Act("Cover", Icons.Filled.Image, onClick = actions::cover),
                         Act("Reframe 9:16", Icons.Filled.CropPortrait, pro = true, onClick = actions::autoReframe)
                     ),
                     isPro
@@ -186,6 +190,7 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                         Act("Music Library", Icons.Filled.LibraryMusic, onClick = actions::musicLibrary),
                         Act("Extract Audio", Icons.Filled.GraphicEq, pro = true, onClick = actions::extractAudio),
                         Act("Voiceover", Icons.Filled.Mic, onClick = actions::voiceover),
+                        Act("Text to Speech", Icons.Filled.RecordVoiceOver, onClick = actions::textToSpeech),
                         Act("Sound Effects", Icons.Filled.Audiotrack, onClick = actions::soundEffects)
                     ),
                     isPro
@@ -345,6 +350,16 @@ private fun CaptionOptions(state: EditorState, isPro: Boolean, actions: EditorAc
     )
     SectionLabel("10 Caption Styles")
     StyleRow(captionStyles, (selected ?: state.texts.firstOrNull { it.kind == TextKind.CAPTION })?.styleIndex, actions::setStyle)
+    SectionLabel("Words per caption")
+    val curWords = state.texts.filter { it.kind == TextKind.CAPTION && it.groupId != 0L }.groupBy { it.groupId }.values
+        .maxOfOrNull { g -> g.map { it.wordIndex }.distinct().size }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(1, 2, 3).forEach { n ->
+            Text("$n", fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (curWords == n) Accent else Color(0xFF26263A))
+                    .clickable { actions.wordsPerCaption(n) }.padding(horizontal = 22.dp, vertical = 9.dp))
+        }
+    }
     SectionLabel("Position")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Top" to 0.18f, "Middle" to 0.5f, "Bottom" to 0.82f).forEach { (n, y) ->

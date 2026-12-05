@@ -23,8 +23,12 @@ object VideoUrls {
     private val bunnySteps = listOf(360, 240, 480, 720)
 
     /** Picture of a Bunny video for grids (null for other hosts). */
-    fun thumbnail(url: String): String? {
-        mux.find(url)?.let { return "https://image.mux.com/${it.groupValues[1]}/thumbnail.jpg" }
+    fun thumbnail(url: String, atSec: Int = 0): String? {
+        // Mux can give the picture at a chosen second (the cover the person picked): ...thumbnail.jpg?time=SECONDS
+        mux.find(url)?.let {
+            val t = if (atSec > 0) "?time=$atSec" else ""
+            return "https://image.mux.com/${it.groupValues[1]}/thumbnail.jpg$t"
+        }
         val b = bunny.find(url) ?: return null
         return "$BUNNY_HOST/${b.groupValues[1]}/thumbnail.jpg"
     }

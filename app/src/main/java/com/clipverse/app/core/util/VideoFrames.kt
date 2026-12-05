@@ -21,7 +21,7 @@ object VideoFrames {
     private val gate = Semaphore(2) // never more than 2 videos opened at once (slow 4G)
 
     suspend fun thumbnail(ctx: Context, v: com.clipverse.app.data.model.ShortVideo): Bitmap? {
-        val key = v.id
+        val key = if (v.thumbAt > 0) v.id + "_" + v.thumbAt else v.id
         memory.get(key)?.let { return it }
         val file = File(File(ctx.cacheDir, "thumbs").apply { mkdirs() }, sha(key) + ".jpg")
         return withContext(Dispatchers.IO) {
@@ -34,7 +34,7 @@ object VideoFrames {
             gate.withPermit {
                 // try the fast link first, then the others
                 for (link in VideoUrls.candidates(v.url)) {
-                    val b = grab(link, 1)
+                    val b = grab(link, if (v.thumbAt > 0) v.thumbAt else 1)
                     if (b != null) {
                         memory.put(key, b)
                         try {

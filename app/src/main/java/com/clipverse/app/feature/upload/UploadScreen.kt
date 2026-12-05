@@ -116,7 +116,7 @@ fun UploadScreen(
                 muteOriginal = p.videoVolume == 0f,
                 isPro = pro,
                 onBack = { vm.discardDraft() },
-                onPost = { vm.useExported(it) }
+                onPost = { f, cover -> vm.useExported(f, cover) }
             )
             return
         }

@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
 import android.os.Handler
@@ -75,6 +76,10 @@ enum class ExportQuality(val label: String, val tag: String, val shortSide: Int,
  * Transformer must be used from the main thread, so the suspend functions switch to Main.
  */
 class ExportManager(context: Context) {
+    /** Export settings chosen in the Export sheet: frame rate (0 = as the video) and High quality (more bitrate). */
+    var fps: Int = 0
+    var highQuality: Boolean = false
+    private var videoBitrate: Int = 0
 
     private val context = context.applicationContext
 
@@ -90,6 +95,7 @@ class ExportManager(context: Context) {
         onProgress: (Int) -> Unit
     ): File {
         note = null
+        videoBitrate = if (highQuality) minOf(50_000_000, (quality.shortSide * quality.shortSide * 16 / 9 * 30 * 0.35).toInt()) else 0
         // Video layers are the riskiest part for the phone's encoder, so try them in up to 3 ways:
         // 0 = a transparent picture fills the wait before a layer starts, 1 = a Media3 "gap" does, 2 = export without video layers.
         // 3 = last resort: only the main video (plus the watermark); music, voice, texts and pictures are left out.
@@ -115,12 +121,25 @@ class ExportManager(context: Context) {
 
     /**
      * "Photo to video": each photo becomes a clip with a slow zoom / pan (9:16, 720p).
-     * mode: 0 zoom in, 1 zoom out, 2 pan, 3 mixed. Runs fully on the phone, no server.
+     * mode: 0 zoom in, 1 zoom out, 2 pan, 3 mixed, 4 no motion (the picture keeps its own shape; used by Freeze frame).
+     * Runs fully on the phone, no server.
      */
     suspend fun photosToVideo(files: List<File>, secPerPhoto: Float, mode: Int, out: File, onProgress: (Int) -> Unit): File {
         val comp = withContext(Dispatchers.IO) {
             val durUs = (secPerPhoto * 1_000_000f).toLong().coerceAtLeast(1_000_000L)
             val items = files.mapIndexed { i, f ->
+                if (mode == 4) {
+                    // still picture: no zoom / pan, and the output has the same shape as the picture (not cropped to 9:16)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(f.absolutePath, bounds)
+                    val w = (bounds.outWidth and 1.inv()).coerceAtLeast(2)
+                    val h = (bounds.outHeight and 1.inv()).coerceAtLeast(2)
+                    return@mapIndexed EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(f)))
+                        .setDurationUs(durUs)
+                        .setFrameRate(30)
+                        .setEffects(Effects(emptyList(), listOf<Effect>(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT))))
+                        .build()
+                }
                 val m = if (mode == 3) i % 3 else mode
                 val motion = MatrixTransformation { t ->
                     // t may be item-relative or cumulative: modulo keeps it correct either way
@@ -151,6 +170,39 @@ class ExportManager(context: Context) {
         }
         withContext(Dispatchers.Main) { runTransformer(comp, out.absolutePath, onProgress) }
         return out
+    }
+
+    /**
+     * Freeze frame: takes the exact frame at [atSourceMs] of [uri] (scaled down if its short side is over 1080) and turns it
+     * into a silent mp4 of [seconds] with photosToVideo(mode 4). Returns the picture size, or null if no frame could be read.
+     */
+    suspend fun freezeFrame(uri: Uri, atSourceMs: Long, seconds: Float, out: File): Pair<Int, Int>? {
+        val jpg = File(context.cacheDir, "freeze_${System.currentTimeMillis()}.jpg")
+        val size = withContext(Dispatchers.IO) {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(context, uri)
+                var bmp = r.getFrameAtTime(atSourceMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) ?: return@withContext null
+                val shortSide = minOf(bmp.width, bmp.height)
+                if (shortSide > 1080) {
+                    val k = 1080f / shortSide
+                    bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(2), (bmp.height * k).toInt().coerceAtLeast(2), true)
+                }
+                jpg.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                (bmp.width and 1.inv()).coerceAtLeast(2) to (bmp.height and 1.inv()).coerceAtLeast(2)
+            } catch (e: Exception) {
+                null
+            } finally {
+                try { r.release() } catch (_: Exception) {}
+            }
+        } ?: return null
+        try {
+            out.parentFile?.mkdirs()
+            photosToVideo(listOf(jpg), seconds, 4, out) { }
+        } finally {
+            jpg.delete()
+        }
+        return size
     }
 
     /** Pulls the audio track out of a video into the Music Library (app storage). */
@@ -228,7 +280,9 @@ class ExportManager(context: Context) {
 
         // --- background music sequence (starts at 0, trimmed to the video length)
         if (mode < 3) state.audio?.let { a ->
-            val fx = if (a.volume != 1f) listOf(volumeProcessor(a.volume)) else emptyList()
+            val fx = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+            if (a.volume != 1f) fx += volumeProcessor(a.volume)
+            fadeProcessorOrNull(a, minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L)))?.let { fx += it }   // after the volume processor
             val item = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
@@ -246,7 +300,10 @@ class ExportManager(context: Context) {
                     MediaItem.ClippingConfiguration.Builder()
                         .setEndPositionMs(minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L))).build()
                 ).build()
-            ).setRemoveVideo(true).build()
+            ).setRemoveVideo(true).let { b ->
+                val vfx = fadeProcessorOrNull(a, minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L)))
+                if (vfx != null) b.setEffects(Effects(listOf<androidx.media3.common.audio.AudioProcessor>(vfx), emptyList())) else b
+            }.build()
             sequences += delayedSequence(item, a.startMs)
         }
 
@@ -254,6 +311,7 @@ class ExportManager(context: Context) {
         val effects = mutableListOf<Effect>()
         if (pip == null) effects += projectVideoEffects(state)
         effects += Presentation.createForShortSide(short)
+        if (fps in 10..59) effects += androidx.media3.effect.FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat())
 
         val overlays = mutableListOf<TextureOverlay>()
         if (mode < 3) state.images.forEach { l -> imageLayerOverlay(l.copy(endMs = minOf(l.endMs, maxOf(l.startMs + 100L, state.totalMs))), state, short)?.let { overlays += it } }
@@ -339,6 +397,10 @@ class ExportManager(context: Context) {
         b.addItem(item)
         return b.build()
     }
+
+    /** The fade processor for a music / voice item, or null when no fade is set (then the export is exactly as before). */
+    private fun fadeProcessorOrNull(a: AudioItem, itemLengthMs: Long): androidx.media3.common.audio.AudioProcessor? =
+        if (a.fadeInMs <= 0L && a.fadeOutMs <= 0L) null else AudioFadeProcessor(a.fadeInMs, a.fadeOutMs, itemLengthMs)
 
     private fun volumeProcessor(volume: Float) = ChannelMixingAudioProcessor().apply {
         putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(volume))
@@ -428,7 +490,13 @@ class ExportManager(context: Context) {
             suspendCancellableCoroutine<Unit> { cont ->
                 val builder = Transformer.Builder(context)
                 if (audioOnly) builder.setAudioMimeType(MimeTypes.AUDIO_AAC)
-                else builder.setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+                else {
+                    builder.setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    if (videoBitrate > 0) builder.setEncoderFactory(
+                        androidx.media3.transformer.DefaultEncoderFactory.Builder(context)
+                            .setRequestedVideoEncoderSettings(androidx.media3.transformer.VideoEncoderSettings.Builder().setBitrate(videoBitrate).build()).build()
+                    )
+                }
                 val t = builder.addListener(object : Transformer.Listener {
                     override fun onCompleted(c: Composition, r: ExportResult) { if (cont.isActive) cont.resume(Unit) }
                     override fun onError(c: Composition, r: ExportResult, e: ExportException) {
@@ -483,22 +551,37 @@ private class TimedImageOverlay(private val bmp: android.graphics.Bitmap, privat
 }
 
 /** Text that is only visible between item.startMs..item.endMs of the export timeline. */
-private class TimedTextOverlay(private val item: TextItem, sizePx: Float) : TextOverlay() {
+private class TimedTextOverlay(private val item: TextItem, private val sizePx: Float) : TextOverlay() {
     private val visible = buildSpan(item, sizePx)
     private val hidden = SpannableString(" ")
+    private val typed = HashMap<Int, SpannableString>()
     private val isWordCaption = item.kind == TextKind.CAPTION && item.hiStart >= 0
+    private val animated = item.kind != TextKind.CAPTION && (item.animIn != 0 || item.animOut != 0 || item.animLoop != 0)
     // NDC: y = +1 is the top of the frame, so flip our 0(top)..1(bottom) value
-    private fun settingsFor(scale: Float) = StaticOverlaySettings.Builder()
-        .setBackgroundFrameAnchor(item.x * 2f - 1f, 1f - 2f * item.y).setOverlayFrameAnchor(0f, 0f)
-        .setScale(scale, scale)
+    private fun settingsFor(scale: Float, alpha: Float = 1f, dx: Float = 0f, dy: Float = 0f) = StaticOverlaySettings.Builder()
+        .setBackgroundFrameAnchor((item.x + dx) * 2f - 1f, 1f - 2f * (item.y + dy)).setOverlayFrameAnchor(0f, 0f)
+        .setScale(scale, scale).setAlphaScale(alpha)
         .setRotationDegrees(-item.rotation).build()
     private val settings = settingsFor(1f)
 
-    override fun getText(presentationTimeUs: Long): SpannableString =
-        if (presentationTimeUs / 1000 in item.startMs until item.endMs) visible else hidden
+    override fun getText(presentationTimeUs: Long): SpannableString {
+        val ms = presentationTimeUs / 1000
+        if (ms !in item.startMs until item.endMs) return hidden
+        if (animated && item.animIn == 6) {                       // typewriter: only the first letters
+            val c = textAnimAt(item, ms).chars
+            if (c < 1f) {
+                val n = kotlin.math.ceil(c * item.text.length).toInt().coerceIn(1, item.text.length)
+                return typed.getOrPut(n) { buildSpan(item.copy(text = item.text.substring(0, n)), sizePx) }
+            }
+        }
+        return visible
+    }
 
-    // pop: every new word of a word-by-word caption grows from 0.8 to 1.0 with a small bounce in its first 180 ms
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        if (animated) {
+            val a = textAnimAt(item, presentationTimeUs / 1000)
+            return settingsFor(a.scale, a.alpha, a.dx, a.dy)
+        }
         if (!isWordCaption) return settings
         val t = (presentationTimeUs / 1000 - item.startMs).toFloat()
         if (t < 0f || t > 180f) return settings

@@ -54,6 +54,8 @@ class PreviewController(context: Context) {
     private var audioKeyNow = ""
     private var voiceId = -1L
     private var audioStartMs = 0L
+    private var audioItem: AudioItem? = null     // kept so the fade gain can follow the playhead
+    private var voiceItem: AudioItem? = null
     private var voiceStartMs = 0L
 
     private var clips: List<Clip> = emptyList()
@@ -128,9 +130,10 @@ class PreviewController(context: Context) {
 
     fun setAudio(a: AudioItem?) {
         hasAudio = a != null
+        audioItem = a
         if (a == null) { audioId = -1; audioKeyNow = ""; audioPlayer.clearMediaItems(); return }
         audioStartMs = a.startMs
-        audioPlayer.volume = a.volume
+        applyFadeVolumes()
         val key = "${a.id}:${a.inMs}:${a.durationMs}"
         if (key != audioKeyNow) {           // new sound or new cut: load it. Same sound moved on the timeline: only re-align.
             audioKeyNow = key
@@ -147,9 +150,10 @@ class PreviewController(context: Context) {
 
     fun setVoice(a: AudioItem?) {
         hasVoice = a != null
+        voiceItem = a
         if (a == null) { voiceId = -1; voicePlayer.clearMediaItems(); return }
         voiceStartMs = a.startMs
-        voicePlayer.volume = a.volume
+        applyFadeVolumes()
         if (a.id != voiceId) {
             voiceId = a.id
             voicePlayer.setMediaItem(MediaItem.fromUri(a.uri))
@@ -236,6 +240,7 @@ class PreviewController(context: Context) {
                 player.seekTo(i, within)
                 applyClipParams(i)
                 positionMs = target
+                applyFadeVolumes()
                 if (!scrubbing) syncAudio(force = true, at = target)
                 return
             }
@@ -248,6 +253,7 @@ class PreviewController(context: Context) {
         if (player.playbackState == Player.STATE_ENDED) return
         val p = globalPosition()
         positionMs = p
+        applyFadeVolumes(onlyFaded = true)
         if (isPlaying) syncAudio(force = false)
     }
 
@@ -276,6 +282,22 @@ class PreviewController(context: Context) {
         val idx = player.currentMediaItemIndex.coerceIn(0, clips.lastIndex)
         val before = clips.take(idx).sumOf { it.timelineMs }
         return before + (player.currentPosition.coerceAtLeast(0) / clips[idx].speed).toLong()
+    }
+
+    /**
+     * Music / voice volume = the item's volume x its fade gain at the playhead. Only the player volume is touched
+     * (seek / align logic is unchanged). [onlyFaded] skips items without a fade, so the 30x per second call stays cheap.
+     */
+    private fun applyFadeVolumes(onlyFaded: Boolean = false) {
+        val pos = positionMs
+        audioItem?.let { a ->
+            if (!onlyFaded || a.fadeInMs > 0L || a.fadeOutMs > 0L)
+                audioPlayer.volume = (a.volume * a.fadeGainAt(pos, totalMs)).coerceIn(0f, 1f)
+        }
+        voiceItem?.let { a ->
+            if (!onlyFaded || a.fadeInMs > 0L || a.fadeOutMs > 0L)
+                voicePlayer.volume = (a.volume * a.fadeGainAt(pos, totalMs)).coerceIn(0f, 1f)
+        }
     }
 
     private fun applyClipParams(index: Int = player.currentMediaItemIndex) {

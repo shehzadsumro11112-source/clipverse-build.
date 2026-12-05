@@ -33,7 +33,8 @@ internal fun parseVideo(d: DocumentSnapshot, onlyShort: Boolean): ShortVideo? {
             duration = (d.get("duration") as? Number)?.toInt() ?: 0,
             soundUrl = (sound?.get("url") as? String).orEmpty(),
             soundId = (sound?.get("id") as? String).orEmpty(),
-            pro = d.getBoolean("pro") == true
+            pro = d.getBoolean("pro") == true,
+            thumbAt = (d.get("thumbAt") as? Number)?.toInt() ?: 0
         )
     } catch (e: Exception) {
         null // one broken document must never break a list

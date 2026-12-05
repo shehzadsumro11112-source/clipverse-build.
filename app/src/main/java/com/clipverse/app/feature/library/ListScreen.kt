@@ -215,7 +215,7 @@ private fun MenuLine(text: String, onClick: () -> Unit) {
 private fun ListCard(v: ShortVideo, onMore: () -> Unit, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.78f).clip(RoundedCornerShape(16.dp)).background(CvColors.Surface)) {
-            val thumb = VideoUrls.thumbnail(v.url)
+            val thumb = VideoUrls.thumbnail(v.url, v.thumbAt)
             if (thumb != null) {
                 AsyncImage(model = thumb, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }

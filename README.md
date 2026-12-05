@@ -304,3 +304,47 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 - Captions are drawn by `CaptionRenderer` (same picture in preview and export): heavy font, real outline, shadow, neon glow, rounded boxes, karaoke box behind the spoken word.
 - The group of 2-3 words stays still; only the spoken word changes colour and pops (1.4x then 1.2x).
 - Hormozi and MrBeast styles are upper case.
+
+## Version 6 / versionCode 41: CHANGES (audio fade, cover frame, freeze frame done; captions still to do)
+- Added: music / voice-over fade in and fade out (`AudioItem.fadeInMs`, `fadeOutMs`, default 0 = old projects unchanged).
+- UI: music toolbar has a new "Fade" button -> dialog with "Fade in" / "Fade out" sliders (0 - 5 s, step 0.1 s, together at most half of the bar), Cancel / Done, one undo step, toast "Fade applied". The bar in the timeline shows a dark diagonal ramp where a fade is set.
+- Preview: `PreviewController` multiplies the music / voice player volume by the fade gain (`AudioItem.fadeGainAt`), updated from `refreshPosition()`, `seekToGlobal()` and `setAudio/setVoice`. Seek / align logic is untouched.
+- Export: new `AudioFadeProcessor` (PCM 16-bit, any channel count), added in `ExportManager.buildComposition` after the volume processor for the music and voice items. Not added when both fades are 0.
+- Files: EditorModels.kt, EditorViewModel.kt, EditorDialogs.kt, ContextToolbar.kt, EditorScreen.kt, PreviewController.kt, ExportManager.kt, TimelineTracks.kt, AudioFadeProcessor.kt (new), app/build.gradle.kts (versionCode 41), README.md.
+- NOT compiled here (no Android SDK / Gradle in the build environment): please run assembleDebug / assembleRelease in Android Studio.
+
+### Cover frame picker
+- `EditorState.coverMs` (timeline ms, default 0 = not chosen), set with `EditorViewModel.setCover` (clamped to 0..totalMs, one undo step).
+- Edit tab has a new "Cover" action -> `CoverSheet` ("Choose cover"): big frame, strip of 14 frames, slider, Cancel / Set cover. While open the preview player is paused and moved to the same time. Toast "Cover set".
+- Upload: `ProEditorScreen.onPost` now gives `(file, coverMs)`; `EditorViewModel.useExported(file, chosenCoverMs)` puts it in `EditProject.coverMs`, which `UploadManager` already turns into `thumbAtSec` (UploadManager is unchanged). If no cover was chosen the old default (1 s) is kept.
+- `VideoUrls.thumbnail(url, atSec = 0)`: Mux links get `?time=SECONDS` when atSec > 0. The feed / profile / list screens still call it without a time, because `ShortVideo` has no `thumbAt` field yet (Firestore already stores `thumbAt`).
+- Files: CoverSheet.kt (new), EditorModels.kt, EditorViewModel.kt (proeditor + editor), BottomToolbar.kt, EditorScreen.kt (proeditor), UploadScreen.kt (one line), VideoUrls.kt.
+
+### Freeze frame
+- New "Freeze" action in the Edit tab and in the clip toolbar (next to Split / Trim). A dialog (chips 1 / 2 / 3 / 5 s, default 2 s, Cancel / Done) sets the length. Free users can use it.
+- `EditorViewModel.freeze(positionMs, seconds)`: checks the playhead is inside a clip (same 300 ms rule as Split), toasts "Creating freeze frame...", makes the still off the main thread, then in ONE undo step splits the clip, inserts a silent still clip (volume 0, speed 1) between the halves and selects it.
+- `ExportManager.freezeFrame(...)`: `MediaMetadataRetriever.getFrameAtTime(OPTION_CLOSEST)`, scaled down if the short side is over 1080, saved as a jpg in the cache, then `photosToVideo(..., mode = 4)`. New mode 4 = no zoom / pan and the video keeps the picture's own shape (modes 0-3 are unchanged).
+- Shifting after the freeze: texts, captions, picture layers, overlay videos, music, voice-over and the cover time that start at or after the playhead move later by the freeze length; a text or picture that is showing at the playhead gets longer by the same time. A music bar that is playing across the playhead is not changed.
+- Files: ExportManager.kt, EditorViewModel.kt, EditorDialogs.kt, BottomToolbar.kt, ContextToolbar.kt, EditorScreen.kt.
+
+## Version 7 / versionCode 42: captions word editing + cover in the feed
+- Auto caption items now carry `groupId` + `wordIndex` (TextItem); `CapWord` = one word with start / end.
+- Tap a caption -> toolbar "Edit" opens "Edit caption": every word of the group can be re-typed, moved in time (+/- 50 ms), deleted, or a word added. One undo step.
+- Caption tab: "Words per caption" 1 / 2 / 3 re-groups all auto captions (look and place stay). New Auto Captions use the last choice (default 3).
+- Deleting a word-by-word caption deletes the whole group.
+- Cover: `ShortVideo.thumbAt` is read from Firestore `thumbAt`; the feed / profile / list thumbnails of Mux videos use it (`VideoUrls.thumbnail(url, thumbAt)`).
+- NOT compiled in the sandbox: run assembleDebug / assembleRelease first.
+
+## Version 8 / versionCode 43
+- Cover now also works for old Bunny / Oracle videos (the chosen second is grabbed from the video; cached per cover).
+- "Duplicate" on a word-by-word caption copies the whole group and puts it right after the original.
+- "Edit caption" sheet has a timing bar: one coloured handle per word start (and one for the end); drag to move words in time.
+- CaptionRenderer: neon = layered blurred glow + bright core; shadow = soft blurred drop shadow + contact shadow; Outline = bolder outline, spoken word filled with a white edge.
+- Not compiled in the sandbox: run assembleDebug / assembleRelease first.
+
+## Version 9 / versionCode 44
+- Text animations (texts and stickers, not word-by-word captions): In (Fade, Pop, Slide up, Slide left, Zoom, Typewriter), Out (Fade, Slide down, Zoom out), Loop (Pulse, Shake, Float) + speed. "Animation" button in the text toolbar. Same maths in preview (`textAnimAt`) and export (TimedTextOverlay alpha / scale / position, typewriter = growing text).
+- Text to Speech (Audio tab): phone engine, English / Urdu / Hindi, voice Normal / Deep / High, speed; replaces the voice-over. Urdu / Hindi need the voice installed on the phone (clear message if not).
+- Export sheet: Frame rate (Original / 30 / 24) and Quality (Standard / High = bigger bitrate). Resolutions 720p / 1080p / 4K were already there.
+- Not done in this version (still planned): multi music tracks, animated stickers / GIF, keyframes on the main video, speed curve, blend modes, voice effects, noise reduction, stabilize, auto reframe, beat sync, AI avatar / generate media.
+- Not compiled in the sandbox: run assembleDebug / assembleRelease first.

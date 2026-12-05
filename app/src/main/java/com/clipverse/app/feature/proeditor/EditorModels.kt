@@ -33,7 +33,26 @@ data class Clip(
 
 /** startMs = where the sound begins on the timeline (0 = at the start of the video). */
 /** [durationMs] = how long it plays (after cutting); [inMs] = where in the file it starts (after cutting the beginning). */
-data class AudioItem(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val volume: Float = 1f, val startMs: Long = 0L, val inMs: Long = 0L)
+data class AudioItem(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val volume: Float = 1f, val startMs: Long = 0L, val inMs: Long = 0L,
+    val fadeInMs: Long = 0L,    // sound ramps 0 -> full volume over this time at the start (0 = no fade)
+    val fadeOutMs: Long = 0L    // and full -> 0 over this time at the end
+) {
+    /** Length of the bar on the timeline: the sound, clipped to the video length (same rule as the export). */
+    fun barLengthMs(totalMs: Long): Long = minOf(durationMs, (totalMs - startMs).coerceAtLeast(300L))
+
+    /**
+     * Fade factor 0..1 at a timeline time (1 in the middle of the bar, or when no fade is set).
+     * The preview multiplies the player volume by this; the export uses the same maths in AudioFadeProcessor.
+     */
+    fun fadeGainAt(timelineMs: Long, totalMs: Long): Float {
+        if (fadeInMs <= 0L && fadeOutMs <= 0L) return 1f
+        val rel = timelineMs - startMs
+        val len = barLengthMs(totalMs)
+        val fin = if (fadeInMs > 0L) (rel / fadeInMs.toFloat()).coerceIn(0f, 1f) else 1f
+        val fout = if (fadeOutMs > 0L) ((len - rel) / fadeOutMs.toFloat()).coerceIn(0f, 1f) else 1f
+        return minOf(fin, fout)
+    }
+}
 
 /**
  * A second video shown on top of the main video (picture-in-picture).
@@ -151,6 +170,12 @@ data class TextItem(
     val rotation: Float = 0f,     // clockwise degrees
     val hiStart: Int = -1,        // word-by-word caption: characters hiStart until hiEnd are the word being spoken (-1 = none)
     val hiEnd: Int = -1,
+    val animIn: Int = 0,          // text animation in: 1 Fade 2 Pop 3 Slide up 4 Slide left 5 Zoom 6 Typewriter
+    val animOut: Int = 0,         // out: 1 Fade 2 Slide down 3 Zoom out
+    val animLoop: Int = 0,        // loop: 1 Pulse 2 Shake 3 Float
+    val animMs: Long = 500L,      // length of the in / out animation
+    val groupId: Long = 0L,       // word-by-word caption: all items of one caption group share it (0 = a plain text)
+    val wordIndex: Int = -1,      // which word of the group this item is for
     val hiScale: Float = 1.2f     // size of the spoken word (1.0 = same as the others); the pop is 2 steps: 1.4 then 1.2
 )
 
@@ -195,7 +220,8 @@ data class EditorState(
     val voice: AudioItem? = null,   // voice-over recording
     val overlays: List<OverlayClip> = emptyList(),   // picture-in-picture videos (several layers)
     val selectedOverlayId: Long? = null,
-    val selectedAudio: Boolean = false
+    val selectedAudio: Boolean = false,
+    val coverMs: Long = 0L          // cover frame of the video (timeline time); 0 = not chosen
 ) {
     val totalMs: Long get() = clips.sumOf { it.timelineMs }
 }
@@ -244,7 +270,7 @@ val captionStyles = listOf(
     TextStyleSpec("Karaoke", Color.White, hi = Color.White, stroke = Color(0xCC000000), strokeEm = 0.08f, activeBox = Color(0xFF7C3AED), shadow = true),
     TextStyleSpec("Minimal", Color(0xFFF2F2F2), hi = Color.White, shadow = true),
     TextStyleSpec("Shadow", Color.White, hi = Color(0xFFFFA63D), shadow = true),
-    TextStyleSpec("Outline", Color.White, hi = Color(0xFFFF4DDB), stroke = Color.White, strokeEm = 0.07f)
+    TextStyleSpec("Outline", Color.White, hi = Color(0xFFFF4DDB), stroke = Color.White, strokeEm = 0.07f, shadow = true)
 )
 
 fun styleFor(item: TextItem): TextStyleSpec {
@@ -389,3 +415,46 @@ val editorTemplates = listOf(
     EditorTemplate("Birthday", "🎂", 5, 0.7f, "Happy Birthday", 4, "🎂", category = "Daily Life"),
     EditorTemplate("Dark Mood", "🌑", 4, 1f, "MOOD", 3, "🖤", "9:16", "Selfie")
 )
+
+/** One word of a caption group: its text and when it starts / ends (timeline ms). */
+data class CapWord(val text: String, val startMs: Long, val endMs: Long)
+
+/** How a text / sticker looks at a moment of its life: alpha, scale, shift (fraction of the frame) and how much of the text is typed. */
+class TextAnimState(val alpha: Float = 1f, val scale: Float = 1f, val dx: Float = 0f, val dy: Float = 0f, val chars: Float = 1f)
+
+private fun easeOutQuad(t: Float) = 1f - (1f - t) * (1f - t)
+
+/** Same maths for the preview and the exported video. [ms] = timeline time. */
+fun textAnimAt(it: TextItem, ms: Long): TextAnimState {
+    if (it.animIn == 0 && it.animOut == 0 && it.animLoop == 0) return TextAnimState()
+    val len = (it.endMs - it.startMs).coerceAtLeast(1L)
+    val d = it.animMs.coerceIn(100L, maxOf(100L, len / 2)).toFloat()
+    val t = (ms - it.startMs).toFloat().coerceAtLeast(0f)
+    var a = 1f; var s = 1f; var dx = 0f; var dy = 0f; var chars = 1f
+    if (it.animIn != 0 && t < d) {
+        val k = easeOutQuad((t / d).coerceIn(0f, 1f))
+        when (it.animIn) {
+            1 -> a = k
+            2 -> { s = 0.5f + 0.5f * k + 0.15f * kotlin.math.sin(Math.PI * k).toFloat(); a = minOf(1f, k * 2f) }
+            3 -> { dy = 0.08f * (1f - k); a = k }
+            4 -> { dx = 0.12f * (1f - k); a = k }
+            5 -> { s = 2f - k; a = k }
+            6 -> chars = (t / d).coerceIn(0f, 1f)
+        }
+    }
+    val rest = (len - t)
+    if (it.animOut != 0 && rest < d) {
+        val k = easeOutQuad((rest / d).coerceIn(0f, 1f))   // 1 -> 0
+        when (it.animOut) {
+            1 -> a *= k
+            2 -> { dy += 0.08f * (1f - k); a *= k }
+            3 -> { s *= 0.5f + 0.5f * k; a *= k }
+        }
+    }
+    when (it.animLoop) {
+        1 -> s *= 1f + 0.06f * kotlin.math.sin(t / 180f)
+        2 -> dx += 0.012f * kotlin.math.sin(t / 45f)
+        3 -> dy += 0.015f * kotlin.math.sin(t / 300f)
+    }
+    return TextAnimState(a.coerceIn(0f, 1f), s, dx, dy, chars)
+}

@@ -236,7 +236,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The new Pro editor exported a finished video: it becomes a plain project and we go to the details step. */
-    fun useExported(file: File) {
+    fun useExported(file: File, chosenCoverMs: Long = -1L) {
         viewModelScope.launch {
             val ctx = getApplication<Application>()
             val info = withContext(Dispatchers.IO) { VideoPrep.readInfo(ctx, Uri.fromFile(file)) }
@@ -251,7 +251,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 srcWidth = info.width,
                 srcHeight = info.height,
                 segments = listOf(Segment(0L, info.durationMs)),
-                coverMs = minOf(1_000L, info.durationMs / 2),
+                // the cover chosen in the Pro editor (the exported video has the same timeline), else the old default
+                coverMs = if (chosenCoverMs >= 0L) chosenCoverMs.coerceIn(0L, info.durationMs) else minOf(1_000L, info.durationMs / 2),
                 type = if (info.portrait) "short" else "long",
                 caption = old?.caption.orEmpty(),
                 soundId = old?.soundId.orEmpty(),

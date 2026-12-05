@@ -95,7 +95,7 @@ fun ProEditorScreen(
     muteOriginal: Boolean,
     isPro: Boolean,
     onBack: () -> Unit,
-    onPost: (File) -> Unit,
+    onPost: (File, Long) -> Unit,   // exported file + chosen cover time in ms (-1 = no cover chosen)
     vm: EditorViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -178,6 +178,9 @@ fun ProEditorScreen(
         replaceImageId = null
     }
     var audioVolumeDialog by remember { mutableStateOf(false) }
+    var audioFadeDialog by remember { mutableStateOf(false) }
+    var coverSheet by remember { mutableStateOf(false) }
+    var freezeDialog by remember { mutableStateOf(false) }
     var replaceOverlayId by remember { mutableStateOf<Long?>(null) }
     var overlayAdjustId by remember { mutableStateOf<Long?>(null) }
     // which overlay-video tool dialog is open: (overlay id, 1 speed / 2 mask / 3 green screen / 4 animation)
@@ -261,11 +264,20 @@ fun ProEditorScreen(
             override fun reverse() = vm.toast("Reverse is coming soon")
             override fun rotate() = vm.rotate()
             override fun crop() { tab = null; cropSheet = true }
+            override fun freeze() {
+                if (vm.state.value.clips.isEmpty()) { vm.toast("Add a video first"); return }
+                controller.pause(); tab = null; freezeDialog = true
+            }
+            override fun cover() {
+                if (vm.state.value.clips.isEmpty()) { vm.toast("Add a video first"); return }
+                controller.pause(); tab = null; coverSheet = true
+            }
 
             override fun musicLibrary() { tab = null; musicSheet = true }
             override fun extractAudio() { if (!locked()) pickVideoForExtract() }
             override fun voiceover() { tab = null; voiceDialog = true }
             override fun soundEffects() = vm.toast("Sound effects are coming soon")
+            override fun textToSpeech() { dialog = EditorDialog.Tts }
 
             override fun addText(kind: TextKind) { dialog = EditorDialog.Text(null, kind) }
             override fun setStyle(i: Int) = vm.setStyle(i)
@@ -274,6 +286,7 @@ fun ProEditorScreen(
             override fun autoCaptions(lang: CaptionLang) { vm.autoCaptions(lang) }
             override fun captionPosition(y: Float) = vm.setCaptionPosition(y)
             override fun captionSize(f: Float) = vm.setCaptionSize(f)
+            override fun wordsPerCaption(n: Int) = vm.setWordsPerCaption(n)
 
             override fun openFilters() { tab = ToolTab.FILTERS }
             override fun toggleMirror() = vm.toggleMirror()
@@ -387,6 +400,7 @@ fun ProEditorScreen(
             selAudio -> ContextToolbar(
                 audioToolbarItems(
                     onVolume = { audioVolumeDialog = true },
+                    onFade = { audioFadeDialog = true },
                     onCutStart = { vm.cutAudio(controller.positionMs, keepAfter = true) },
                     onCutEnd = { vm.cutAudio(controller.positionMs, keepAfter = false) },
                     onReplace = { musicSheet = true },
@@ -436,10 +450,11 @@ fun ProEditorScreen(
             selClip != null -> ContextToolbar(clipToolbarItems(selClip, actions), onDone = { vm.selectClip(null) })
             selText != null -> ContextToolbar(
                 textToolbarItems(
-                    onEdit = { dialog = EditorDialog.Text(selText.id, selText.kind) },
+                    onEdit = { dialog = if (selText.kind == TextKind.CAPTION && selText.groupId != 0L) EditorDialog.CaptionWords(selText.groupId) else EditorDialog.Text(selText.id, selText.kind) },
                     onStyle = { tab = ToolTab.TEXT },
                     onDuplicate = { vm.duplicateText(selText.id) },
-                    onDelete = { vm.removeText(selText.id) }
+                    onDelete = { vm.removeText(selText.id) },
+                    onAnim = if (selText.kind != TextKind.CAPTION) ({ dialog = EditorDialog.TextAnim(selText.id) }) else null
                 ),
                 onDone = { vm.selectText(null) }
             )
@@ -461,6 +476,29 @@ fun ProEditorScreen(
     }
     if (audioVolumeDialog) {
         state.audio?.let { a -> AudioVolumeDialog(a.volume, onApply = { vm.setAudioVolume(it); audioVolumeDialog = false }, onDismiss = { audioVolumeDialog = false }) }
+    }
+    if (freezeDialog) {
+        FreezeDialog(
+            onApply = { sec -> freezeDialog = false; vm.freeze(controller.positionMs, sec) },
+            onDismiss = { freezeDialog = false }
+        )
+    }
+    if (coverSheet) {
+        CoverSheet(
+            clips = state.clips, totalMs = state.totalMs, initialMs = state.coverMs,
+            onSeek = { controller.seekToGlobal(it) },
+            onSet = { vm.setCover(it); coverSheet = false; vm.toast("Cover set") },
+            onDismiss = { coverSheet = false }
+        )
+    }
+    if (audioFadeDialog) {
+        state.audio?.let { a ->
+            AudioFadeDialog(
+                a.fadeInMs, a.fadeOutMs, a.barLengthMs(state.totalMs),
+                onApply = { fi, fo -> vm.setAudioFade(fi, fo); audioFadeDialog = false; vm.toast("Fade applied") },
+                onDismiss = { audioFadeDialog = false }
+            )
+        } ?: run { audioFadeDialog = false }
     }
     overlayAdjustId?.let { id ->
         state.overlays.firstOrNull { it.id == id }?.let { o ->
@@ -538,7 +576,11 @@ fun ProEditorScreen(
     exportedFile?.let { f ->
         ExportDoneDialog(
             isPro = proNow,
-            onPost = { exportedFile = null; onPost(f) },
+            onPost = {
+                exportedFile = null
+                val cm = vm.state.value.let { it.coverMs.coerceIn(0L, it.totalMs) }
+                onPost(f, if (cm > 0L) cm else -1L)
+            },
             onSave = {
                 if (locked()) return@ExportDoneDialog
                 scope.launch {
@@ -576,6 +618,14 @@ fun ProEditorScreen(
         is EditorDialog.Volume -> state.clips.firstOrNull { it.id == d.clipId }?.let { c ->
             VolumeDialog(c, onApply = { vm.setVolume(c.id, it); dialog = null }, onDismiss = { dialog = null })
         }
+        is EditorDialog.CaptionWords -> {
+            val words = remember(d.groupId) { vm.captionWords(d.groupId) }
+            if (words.isEmpty()) {
+                dialog = null
+            } else {
+                CaptionWordsDialog(words, onApply = { vm.applyCaptionEdit(d.groupId, it); dialog = null }, onDismiss = { dialog = null })
+            }
+        }
         is EditorDialog.Text -> {
             val existing = d.itemId?.let { id -> state.texts.firstOrNull { it.id == id } }
             TextInputDialog(
@@ -588,7 +638,11 @@ fun ProEditorScreen(
                 onDismiss = { dialog = null }
             )
         }
-        EditorDialog.ExportOptions -> ExportOptionsSheet(isPro, onPick = ::startExport, onDismiss = { dialog = null })
+        EditorDialog.ExportOptions -> ExportOptionsSheet(isPro, onPick = ::startExport, onDismiss = { dialog = null }, onSettings = { f, h -> vm.exporter.fps = f; vm.exporter.highQuality = h })
+        is EditorDialog.TextAnim -> state.texts.firstOrNull { it.id == d.itemId }?.let { t ->
+            TextAnimDialog(t, onApply = { i, o, l, ms -> vm.setTextAnim(t.id, i, o, l, ms); dialog = null }, onDismiss = { dialog = null })
+        }
+        EditorDialog.Tts -> TtsDialog(onCreate = { txt, loc, kind, rate -> vm.textToSpeech(txt, loc, kind, rate); dialog = null }, onDismiss = { dialog = null })
         EditorDialog.Exporting -> ExportProgressDialog(exportProgress, onCancel = { exportJob?.cancel() })
         null -> {}
     }
@@ -706,7 +760,8 @@ private fun PreviewCard(
                         item = t, selected = state.selectedTextId == t.id, shortPx = shortPx,
                         areaW = maxWidth, areaH = maxHeight,
                         onSelect = { onSelectText(t.id) }, onGestureStart = onOverlayGestureStart,
-                        onTransform = { dx, dy, z, r -> onTextTransform(t.id, dx, dy, z, r) }
+                        onTransform = { dx, dy, z, r -> onTextTransform(t.id, dx, dy, z, r) },
+                        positionProvider = { controller.positionMs }
                     )
                 }
             }

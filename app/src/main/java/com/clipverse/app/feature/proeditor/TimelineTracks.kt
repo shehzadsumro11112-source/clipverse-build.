@@ -156,6 +156,20 @@ fun SoundLane(
                     .then(if (selected) Modifier.border(2.dp, SelectedBorder, RoundedCornerShape(8.dp)) else Modifier)
                     .clickable(onClick = onClick)
                     .then(drag)
+                    // fade ramps: a subtle dark diagonal over the part where the sound is still getting louder / quieter
+                    .then(
+                        if (item.fadeInMs > 0L || item.fadeOutMs > 0L) Modifier.drawBehind {
+                            val ramp = Color.Black.copy(alpha = 0.28f)
+                            val fi = (item.fadeInMs * pxPerMs).coerceIn(0f, size.width)
+                            val fo = (item.fadeOutMs * pxPerMs).coerceIn(0f, size.width)
+                            if (fi > 0f) drawPath(androidx.compose.ui.graphics.Path().apply {
+                                moveTo(0f, 0f); lineTo(fi, 0f); lineTo(0f, size.height); close()
+                            }, ramp)
+                            if (fo > 0f) drawPath(androidx.compose.ui.graphics.Path().apply {
+                                moveTo(size.width, 0f); lineTo(size.width - fo, 0f); lineTo(size.width, size.height); close()
+                            }, ramp)
+                        } else Modifier
+                    )
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
