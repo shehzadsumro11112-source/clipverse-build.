@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
  * (https://clipverse.click/api/transcribe, the Whisper key stays on the server) and comes back as timed words (or lines).
  * Needs the person to be logged in. Timeline times are worked out here from each clip's trim and speed.
  */
-private class AuthExpired : Exception()
+private class AuthExpired : Exception("The server could not verify your login (401). Please try again; if it stays, the website server file api/transcribe.js must be updated.")
 
 class ServerCaptionProvider(private val context: Context, private val exporter: ExportManager) {
     private val client = OkHttpClient.Builder()

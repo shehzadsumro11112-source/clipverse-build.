@@ -150,7 +150,8 @@ data class TextItem(
     val x: Float = 0.5f,          // horizontal centre, 0 = left, 1 = right
     val rotation: Float = 0f,     // clockwise degrees
     val hiStart: Int = -1,        // word-by-word caption: characters hiStart until hiEnd are the word being spoken (-1 = none)
-    val hiEnd: Int = -1
+    val hiEnd: Int = -1,
+    val hiScale: Float = 1.2f     // size of the spoken word (1.0 = same as the others); the pop is 2 steps: 1.4 then 1.2
 )
 
 /**
@@ -209,7 +210,13 @@ data class TextStyleSpec(
     val bg: Color? = null,
     val bold: Boolean = false,
     val italic: Boolean = false,
-    val hi: Color = Color(0xFFFFE23D)      // colour of the word that is being spoken (word-by-word captions)
+    val hi: Color = Color(0xFFFFE23D),     // colour of the word that is being spoken (word-by-word captions)
+    val stroke: Color? = null,             // outline colour (captions)
+    val strokeEm: Float = 0.12f,           // outline width as a part of the font size
+    val shadow: Boolean = false,
+    val glow: Color? = null,
+    val upper: Boolean = false,
+    val activeBox: Color? = null           // colour box behind the spoken word (karaoke)
 )
 
 /** 10 Text Styles */
@@ -226,18 +233,18 @@ val textStyles = listOf(
     TextStyleSpec("Cyan", Color(0xFF4DE1FF), bold = true, italic = true)
 )
 
-/** 10 Caption Styles (hi = colour of the word being spoken) */
+/** 10 Caption Styles: heavy font + real outline / shadow / glow / boxes (drawn by CaptionRenderer) */
 val captionStyles = listOf(
-    TextStyleSpec("Classic White", Color.White, bold = true, hi = Color(0xFFFFE23D)),
-    TextStyleSpec("Yellow Pop", Color(0xFFFFFFFF), bold = true, hi = Color(0xFFFFD400)),
-    TextStyleSpec("Neon Glow", Color(0xFFB8F7FF), bold = true, hi = Color(0xFFFF4DDB)),
-    TextStyleSpec("Bold Black Box", Color.White, bg = Color(0xCC000000), bold = true, hi = Color(0xFFFFE23D)),
-    TextStyleSpec("Hormozi", Color.White, bold = true, hi = Color(0xFF3DFF6B)),
-    TextStyleSpec("MrBeast", Color(0xFFFFFFFF), bold = true, hi = Color(0xFFFF3B30)),
-    TextStyleSpec("Karaoke", Color(0xFFCFCFE0), bold = true, hi = Color(0xFF4DE1FF)),
-    TextStyleSpec("Minimal", Color(0xFFEDEDED), hi = Color.White),
-    TextStyleSpec("Shadow", Color.White, bg = Color(0x66000000), bold = true, hi = Color(0xFFFFA63D)),
-    TextStyleSpec("Outline", Color.White, bold = true, italic = true, hi = Color(0xFFFF6BD6))
+    TextStyleSpec("Classic White", Color.White, hi = Color(0xFFFFD400), stroke = Color.Black, strokeEm = 0.13f, shadow = true),
+    TextStyleSpec("Yellow Pop", Color.White, hi = Color(0xFFFFE600), stroke = Color(0xFF111111), strokeEm = 0.15f, shadow = true),
+    TextStyleSpec("Neon Glow", Color.White, hi = Color(0xFF00F0FF), glow = Color(0xFFFF2BD6)),
+    TextStyleSpec("Bold Black Box", Color.White, bg = Color(0xE6000000), hi = Color(0xFFFFD400)),
+    TextStyleSpec("Hormozi", Color.White, hi = Color(0xFF00E676), stroke = Color.Black, strokeEm = 0.16f, upper = true, shadow = true),
+    TextStyleSpec("MrBeast", Color.White, hi = Color(0xFFFF3B30), stroke = Color.Black, strokeEm = 0.2f, upper = true, shadow = true),
+    TextStyleSpec("Karaoke", Color.White, hi = Color.White, stroke = Color(0xCC000000), strokeEm = 0.08f, activeBox = Color(0xFF7C3AED), shadow = true),
+    TextStyleSpec("Minimal", Color(0xFFF2F2F2), hi = Color.White, shadow = true),
+    TextStyleSpec("Shadow", Color.White, hi = Color(0xFFFFA63D), shadow = true),
+    TextStyleSpec("Outline", Color.White, hi = Color(0xFFFF4DDB), stroke = Color.White, strokeEm = 0.07f)
 )
 
 fun styleFor(item: TextItem): TextStyleSpec {

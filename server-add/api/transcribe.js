@@ -3,49 +3,62 @@
 // Returns: { words: [ { start, end, text } ] }   (seconds)  - or { lines: [...] } when the Gemini fallback is used
 //
 // Vercel -> Project -> Settings -> Environment Variables (then Redeploy):
-//   OPENAI_API_KEY    OpenAI key (Whisper whisper-1, word timestamps)        <- main engine
-//   FIREBASE_API_KEY  web apiKey of Firebase project clipverse-df27c (checks the login)
-//   GEMINI_API_KEY    optional: used only if OPENAI_API_KEY is missing or Whisper fails
+//   GROQ_API_KEY      FREE key from https://console.groq.com/keys (no card)  <- main engine: Whisper large-v3-turbo with word timing
+//   GEMINI_API_KEY    FREE key from https://aistudio.google.com/apikey        <- backup if Groq is missing or busy
+//   OPENAI_API_KEY    optional (paid), used only if neither of the above exists
+//   (the login token is checked inside this file; no Firebase key is needed)
 
 const clean = v => String(v || '').replace(/^[\s\[\]"']+|[\s\[\]"']+$/g, '');
 
+// Checks the Firebase login token here (signature, project, expiry) - no Firebase API key needed.
+const crypto = require('crypto');
+let certCache = { at: 0, certs: null };
+async function googleCerts() {
+  if (certCache.certs && Date.now() - certCache.at < 3600e3) return certCache.certs;
+  const r = await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
+  certCache = { at: Date.now(), certs: await r.json() };
+  return certCache.certs;
+}
 async function checkLogin(token) {
-  const key = clean(process.env.FIREBASE_API_KEY);
-  if (!key) return { ok: true };
-  const v = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + key, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: token })
-  });
-  if (v.ok) return { ok: true };
-  const j = await v.json().catch(() => ({}));
-  const m = String((j.error && j.error.message) || '');
-  // only a bad / expired person-token is a login problem; a wrong server key is OUR problem
-  if (/INVALID_ID_TOKEN|TOKEN_EXPIRED|USER_NOT_FOUND|USER_DISABLED|CREDENTIAL_TOO_OLD/i.test(m)) return { ok: false, auth: true };
-  return { ok: false, auth: false, message: 'Server login check failed (' + (m || v.status) + '). Check FIREBASE_API_KEY in Vercel.' };
+  try {
+    const [h, p, sig] = token.split('.');
+    const head = JSON.parse(Buffer.from(h, 'base64url').toString());
+    const pay = JSON.parse(Buffer.from(p, 'base64url').toString());
+    const project = clean(process.env.FIREBASE_PROJECT_ID) || 'clipverse-df27c';
+    const cert = (await googleCerts())[head.kid];
+    if (!cert || head.alg !== 'RS256') return { ok: false, auth: true };
+    const good = crypto.createVerify('RSA-SHA256').update(h + '.' + p).verify(cert, Buffer.from(sig, 'base64url'));
+    const now = Date.now() / 1000;
+    if (!good || pay.aud !== project || pay.iss !== 'https://securetoken.google.com/' + project || !pay.sub || pay.exp < now) return { ok: false, auth: true };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, auth: true };
+  }
 }
 
-async function whisper(buf, mime, lang, key) {
+async function whisper(buf, mime, lang, key, base, model) {
   const form = new FormData();
   form.append('file', new Blob([buf], { type: mime || 'audio/mp4' }), 'audio.m4a');
-  form.append('model', 'whisper-1');
+  form.append('model', model);
   form.append('response_format', 'verbose_json');
   form.append('timestamp_granularities[]', 'word');
   form.append('language', lang === 'en' ? 'en' : 'ur');
-  const r = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+  const r = await fetch(base + '/audio/transcriptions', {
     method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: form
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((j.error && j.error.message) || ('Whisper error ' + r.status));
+  if (!r.ok) throw new Error((j.error && j.error.message) || ('Speech service error ' + r.status));
   return (j.words || []).map(w => ({ start: Number(w.start) || 0, end: Number(w.end) || 0, text: String(w.word || '').trim() }))
     .filter(w => w.text && w.end >= w.start);
 }
 
 // Urdu script -> Roman Urdu (same number of words, same order)
-async function toRoman(words, key) {
+async function toRoman(words, key, base, model) {
   try {
-    const r = await fetch('https://api.openai.com/v1/chat/completions', {
+    const r = await fetch(base + '/chat/completions', {
       method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'gpt-4o-mini', temperature: 0, response_format: { type: 'json_object' },
+        model: model, temperature: 0, response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: 'You convert Urdu / Hindi words into Roman Urdu (Urdu written with English letters, the way people type on WhatsApp, e.g. "kya haal hai"). Return JSON {"words":[...]} with EXACTLY the same number of items, same order, one Roman word per input word, lower case, no punctuation.' },
           { role: 'user', content: JSON.stringify(words.map(w => w.text)) }
@@ -62,8 +75,8 @@ async function toRoman(words, key) {
 // fallback: Gemini lines (no word timing)
 async function gemini(body, lang, key) {
   const L = { ur: 'Urdu, written in Urdu script', roman: 'Roman Urdu (Urdu written with English letters)', en: 'English' }[lang] || 'English';
-  const prompt = 'Transcribe the speech in this audio as subtitles. Language/script: ' + L + '. Split into short lines of at most 7 words with start and end time in seconds. ' +
-    'Reply with ONLY a JSON array like [{"start":0.0,"end":1.8,"text":"..."}]. If there is no speech return [].';
+  const prompt = 'Transcribe the speech in this audio as subtitles. Language/script: ' + L + '. Give EVERY spoken word its own entry with start and end time in seconds (decimal, from the start of the audio, in order, no overlap). ' +
+    'Reply with ONLY a JSON array like [{"start":0.0,"end":0.4,"text":"word"}]. If there is no speech return [].';
   const payload = JSON.stringify({
     contents: [{ parts: [{ inline_data: { mime_type: body.mime || 'audio/mp4', data: body.audio } }, { text: prompt }] }],
     generationConfig: { temperature: 0, responseMimeType: 'application/json' }
@@ -96,25 +109,35 @@ module.exports = async (req, res) => {
     const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     if (!token) return res.status(401).json({ error: 'Please log in' });
     const login = await checkLogin(token);
-    if (!login.ok) return login.auth ? res.status(401).json({ error: 'Login expired' }) : res.status(500).json({ error: login.message });
+    if (!login.ok) return res.status(401).json({ error: 'Login could not be verified. Please close and open the app, then try again.' });
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     if (!body.audio) return res.status(400).json({ error: 'No audio' });
     const lang = ['ur', 'roman', 'en'].includes(body.lang) ? body.lang : 'en';
-    const openai = clean(process.env.OPENAI_API_KEY), gem = clean(process.env.GEMINI_API_KEY);
-    if (!openai && !gem) return res.status(500).json({ error: 'Server is missing OPENAI_API_KEY' });
+    const groq = clean(process.env.GROQ_API_KEY), openai = clean(process.env.OPENAI_API_KEY), gem = clean(process.env.GEMINI_API_KEY);
+    if (!groq && !openai && !gem) return res.status(500).json({ error: 'Server is missing GROQ_API_KEY (free) or GEMINI_API_KEY' });
 
-    if (openai) {
+    let lastErr = '';
+    const engines = [];
+    if (groq) engines.push({ key: groq, base: 'https://api.groq.com/openai/v1', stt: 'whisper-large-v3-turbo', chat: 'llama-3.3-70b-versatile' });
+    if (openai) engines.push({ key: openai, base: 'https://api.openai.com/v1', stt: 'whisper-1', chat: 'gpt-4o-mini' });
+    for (const e of engines) {
       try {
-        let words = await whisper(Buffer.from(body.audio, 'base64'), body.mime, lang, openai);
-        if (lang === 'roman' && words.length) words = await toRoman(words, openai);
+        let words = await whisper(Buffer.from(body.audio, 'base64'), body.mime, lang, e.key, e.base, e.stt);
+        if (lang === 'roman' && words.length) words = await toRoman(words, e.key, e.base, e.chat);
         return res.status(200).json({ words });
-      } catch (e) {
-        if (!gem) return res.status(502).json({ error: String(e.message || 'Whisper failed') });
-      }
+      } catch (err) { lastErr = String(err.message || 'Speech service failed'); }
     }
-    const lines = await gemini(body, lang, gem);
-    return res.status(200).json({ lines });
+    if (!gem) return res.status(502).json({ error: lastErr });
+    const items = await gemini(body, lang, gem);
+    // Gemini gives rough times: make sure every entry is one word so the word-by-word captions still work
+    const words = [];
+    for (const it of items) {
+      const parts = it.text.split(/\s+/).filter(Boolean);
+      const step = (it.end - it.start) / Math.max(parts.length, 1);
+      parts.forEach((t, i) => words.push({ start: it.start + step * i, end: it.start + step * (i + 1), text: t }));
+    }
+    return res.status(200).json({ words });
   } catch (e) {
     return res.status(500).json({ error: 'Transcription failed' });
   }

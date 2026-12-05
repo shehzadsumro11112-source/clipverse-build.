@@ -304,7 +304,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 if (lines.isEmpty()) { toast("No speech was found in the video"); return@launch }
                 mutate { s ->
                     val oldStyle = s.texts.firstOrNull { it.kind == TextKind.CAPTION }
-                    val items = buildCaptionItems(lines, s.totalMs, oldStyle?.styleIndex ?: 1, oldStyle?.y ?: 0.5f, oldStyle?.sizeFrac ?: 0.07f)
+                    val items = buildCaptionItems(lines, s.totalMs, oldStyle?.styleIndex ?: 1, oldStyle?.y ?: 0.62f, oldStyle?.sizeFrac ?: 0.075f)
                     s.copy(texts = s.texts.filterNot { it.kind == TextKind.CAPTION } + items)
                 }
                 capPrefs.edit().putString("day", today()).putInt("n", (if (capPrefs.getString("day", "") == today()) capPrefs.getInt("n", 0) else 0) + 1).apply()
@@ -345,8 +345,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 val start = w.startMs.coerceIn(0L, total)
                 var end = if (i < g.lastIndex) g[i + 1].startMs else minOf(w.endMs + 200L, nextGroupStart ?: Long.MAX_VALUE)
                 end = end.coerceIn(0L, total).coerceAtLeast(start + 120L)
-                out += TextItem(ids.getAndIncrement(), text, TextKind.CAPTION, start, end, styleIndex = style, sizeFrac = size, y = y,
-                    hiStart = from, hiEnd = from + w.text.length)
+                // pop: the spoken word first overshoots (1.4x) for a moment, then settles (1.2x)
+                val popEnd = if (end - start > 260L) start + 110L else end
+                out += TextItem(ids.getAndIncrement(), text, TextKind.CAPTION, start, popEnd, styleIndex = style, sizeFrac = size, y = y,
+                    hiStart = from, hiEnd = from + w.text.length, hiScale = 1.4f)
+                if (popEnd < end) out += TextItem(ids.getAndIncrement(), text, TextKind.CAPTION, popEnd, end, styleIndex = style, sizeFrac = size, y = y,
+                    hiStart = from, hiEnd = from + w.text.length, hiScale = 1.2f)
                 from += w.text.length + 1
             }
         }

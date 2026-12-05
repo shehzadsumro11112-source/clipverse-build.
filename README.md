@@ -292,10 +292,15 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 - The old Bunny upload code (BunnyApi) was removed; uploads go to Mux only. Old Bunny / Oracle video links in Firestore still open through VideoUrls.
 
 ## Version 5 (versionCode 39): CapCut-style Auto Captions
-- Engine: OpenAI Whisper (word timestamps) through Vercel `api/transcribe.js`. Add `OPENAI_API_KEY` in Vercel and Redeploy. (Gemini is only a fallback if no OpenAI key.)
+- Engine: FREE Groq Whisper (word timestamps) via Vercel `api/transcribe.js`; backup Gemini (free). Add `GROQ_API_KEY` (console.groq.com/keys) and/or `GEMINI_API_KEY` in Vercel and Redeploy.
 - Urdu = ur, Roman Urdu = Whisper ur + converted to Roman letters on the server, English = en.
 - Word by word: 2-3 words at a time, the spoken word is bigger + highlight colour + pop, the others smaller / lighter.
 - 10 caption styles, Position (Top / Middle / Bottom) and Font size. Style, font and colour changes apply to all captions.
 - Tap a caption to edit its text; drag it on the timeline to change its timing.
 - Free: 1 Auto Caption per day. Pro: unlimited.
 - Login fix: a fresh Firebase token is taken for every caption request and refreshed once more if the server says it expired.
+
+## Version 5 / versionCode 40: premium captions
+- Captions are drawn by `CaptionRenderer` (same picture in preview and export): heavy font, real outline, shadow, neon glow, rounded boxes, karaoke box behind the spoken word.
+- The group of 2-3 words stays still; only the spoken word changes colour and pops (1.4x then 1.2x).
+- Hormozi and MrBeast styles are upper case.

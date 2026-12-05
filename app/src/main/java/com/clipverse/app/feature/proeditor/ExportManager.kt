@@ -257,7 +257,9 @@ class ExportManager(context: Context) {
 
         val overlays = mutableListOf<TextureOverlay>()
         if (mode < 3) state.images.forEach { l -> imageLayerOverlay(l.copy(endMs = minOf(l.endMs, maxOf(l.startMs + 100L, state.totalMs))), state, short)?.let { overlays += it } }
-        if (mode < 3) state.texts.forEach { overlays += TimedTextOverlay(it, it.sizeFrac * short) }
+        if (mode < 3) state.texts.filter { it.kind != TextKind.CAPTION }.forEach { overlays += TimedTextOverlay(it, it.sizeFrac * short) }
+        val caps = state.texts.filter { it.kind == TextKind.CAPTION }
+        if (mode < 3 && caps.isNotEmpty()) overlays += CaptionTrackOverlay(caps, short)
         if (watermark) overlays += watermarkOverlay(short)
         if (overlays.isNotEmpty()) effects += OverlayEffect(ImmutableList.copyOf(overlays))
 
@@ -536,5 +538,25 @@ private class TimedTextOverlay(private val item: TextItem, sizePx: Float) : Text
         s.setSpan(StyleSpan(face), 0, s.length, flag)
         style.bg?.let { s.setSpan(BackgroundColorSpan(it.toArgb()), 0, s.length, flag) }
         return s
+    }
+}
+
+/** All captions in one overlay: draws only the caption that is on screen now (the pictures come from CaptionRenderer). */
+private class CaptionTrackOverlay(items: List<TextItem>, private val short: Int) : BitmapOverlay() {
+    private val items = items.sortedBy { it.startMs }
+    private val empty = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+    private val noSettings = StaticOverlaySettings.Builder().build()
+    private fun active(us: Long): TextItem? { val ms = us / 1000; return items.firstOrNull { ms >= it.startMs && ms < it.endMs } }
+
+    override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap {
+        val it = active(presentationTimeUs) ?: return empty
+        return CaptionRenderer.render(it, it.sizeFrac * short, (short * 0.94f).toInt())
+    }
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        val it = active(presentationTimeUs) ?: return noSettings
+        return StaticOverlaySettings.Builder()
+            .setBackgroundFrameAnchor(it.x * 2f - 1f, 1f - 2f * it.y).setOverlayFrameAnchor(0f, 0f)
+            .setRotationDegrees(-it.rotation).build()
     }
 }
