@@ -394,3 +394,21 @@ Everything of Version 11 stays (overlay play/export fixes, Clip FX, beat sync, e
 - Overlay > "Chroma key": tap the picture to pick the colour to remove (up to 3 points), plus Intensity, Shadow, Feather edge, Clean up edge (spill removal). Reset button.
 - One shader (OverlayShaders.kt) for preview and export. The panel sits at the bottom without dimming so the preview stays visible.
 - New OverlayClip fields: chromaC1..C3, chromaShadow, chromaClean (old drafts load with 0 = off).
+
+## Version 17 - HSV Chroma key (CapCut-style clean cut)
+- OverlayShaders.kt: key is now HSV (hue window x saturation ramp x value ramp, up to 3 picked colours) instead of YCbCr distance. Partly-green pixels (hair) get a soft alpha instead of being cut.
+- Spill suppression (automatic), edge clean-up (erosion + dilation + choke), feather = blurred matte, shadow keep.
+- Intensity and Feather sliders now go 0..100. Preview and export use the same shader; only overlay clips are keyed.
+
+## Version 18 - CapCut-style timeline buttons
+- Main layer: white square "+" at the end of the main video row (inside the timeline). Opens the gallery, pick many videos / photos, they are appended to the MAIN video one after another (same code as Edit > Add clip).
+- "Add overlay": separate button with its label under it, in its own row under the timeline. Opens a picker: Video / Photo / Sticker / Text. These go on top of the main video and do not cut it; move them in the preview by drag, resize by pinch / corner handle.
+- New file AddOverlayUi.kt. Small edits in VideoTrack.kt, TimelineView.kt, EditorScreen.kt. Nothing else changed.
+
+## Version 19 - CapCut-style transitions
+- Every cut between two main clips (split or joined) shows a thin white pill with "||" (the transition's small icon once one is set). Tap it = transition bottom sheet.
+- Sheet: Search / AI transition (coming soon) / Saved (long-press a transition to save it) / Trending / New Year / tick; "Apply to all"; grid of 16 (None, Slam Merge, Zoom Swipe, Hi-tech Panel, Swipe Flip, Black Fade, Overlapping, Light Fade, Heat Flicks, Optic Zoom, Slice Zoom, Fake Zoom, Slanted Vision, Flash Zoom, Slanted Shaft, Shards Fusion) with white border on the selected one; "View matching assets" pill (matching clip effects); duration slider 0.1s - 1.2s.
+- Picking a transition or moving the slider plays the cut in the preview. Also reachable from Edit > Effects > Transitions (nearest cut to the playhead).
+- New Clip fields: transition, transitionMs (old drafts load as "none"). Splitting a clip puts no transition on the new cut.
+- Effect: TransitionEffect in GlEffects.kt, used by the preview (previewEffects) and by the export (ExportManager) on the same timeline clock. It works on the frames that exist around the cut (no overlap of the two clips, project length unchanged, no black frame inserted; only Black Fade dips to black on purpose).
+- Files: TransitionUi.kt (new), GlEffects.kt, EditorModels.kt, EditorViewModel.kt, ClipFxModels.kt, ExportManager.kt, VideoTrack.kt, TimelineView.kt, EditorScreen.kt.

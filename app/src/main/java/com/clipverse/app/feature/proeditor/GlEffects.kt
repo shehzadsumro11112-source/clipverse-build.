@@ -436,3 +436,154 @@ private class GradeProgram(private val look: GradeLook, private val amount: Floa
         program.setFloatUniform("uTime", presentationTimeUs / 1_000_000f)
     }
 }
+
+
+// =====================================================================================================
+// Transitions (Version 19): an effect around every cut between two main clips.
+// The SAME effect runs in the live preview and in the export (Media3 Transformer), on the project timeline clock.
+// It works on the frames that exist: the end of the clip before the cut is pushed into the cut, the start of the clip
+// after the cut comes out of it (zoom, slide, flip, fade ...). The project length does not change and no black frame
+// is inserted (only "Black Fade" goes dark on purpose).
+// =====================================================================================================
+
+val transitionNames = listOf(
+    "None", "Slam Merge", "Zoom Swipe", "Hi-tech Panel", "Swipe Flip", "Black Fade", "Overlapping", "Light Fade",
+    "Heat Flicks", "Optic Zoom", "Slice Zoom", "Fake Zoom", "Slanted Vision", "Flash Zoom", "Slanted Shaft", "Shards Fusion"
+)
+const val TRANSITION_MIN_MS = 100L
+const val TRANSITION_MAX_MS = 1200L
+const val TRANSITION_DEFAULT_MS = 600L
+
+/** One cut: [atMs] = timeline time of the cut, the effect runs from atMs - halfMs to atMs + halfMs. */
+data class CutTransition(val atMs: Long, val halfMs: Long, val kind: Int)
+
+/** Every cut that has a transition, as timeline times. The window is never longer than the clips next to the cut. */
+fun transitionCutsOf(clips: List<Clip>): List<CutTransition> {
+    var acc = 0L
+    val out = ArrayList<CutTransition>()
+    for (i in 0 until clips.size - 1) {
+        val c = clips[i]
+        acc += c.timelineMs
+        if (c.transition in 1..transitionNames.lastIndex) {
+            val d = if (c.transitionMs > 0L) c.transitionMs else TRANSITION_DEFAULT_MS
+            val half = minOf(d / 2, (c.timelineMs * 0.45f).toLong(), (clips[i + 1].timelineMs * 0.45f).toLong())
+            if (half >= 40L) out += CutTransition(acc, half, c.transition)
+        }
+    }
+    return out
+}
+
+class TransitionEffect(private val cuts: List<CutTransition>, private val clock: TimelineClock) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = TransitionProgram(cuts, clock, useHdr)
+}
+
+private const val TRANSITION_FRAGMENT = GL_PRECISION + """
+uniform sampler2D uTexSampler;
+varying vec2 vTexSamplingCoord;
+uniform vec2 uSize;
+uniform float uKind;   // 0 = off
+uniform float uK;      // strength 0..1: 0 at the start / end of the window, 1 at the cut (eased)
+uniform float uSide;   // -1 = clip before the cut, +1 = clip after the cut
+uniform float uP;      // progress 0..1 through the window
+
+float rnd(vec2 v) { return fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453); }
+vec2 mir(vec2 u) { return 1.0 - abs(1.0 - mod(u, 2.0)); }          // mirrored edges: never a black border
+vec4 tex(vec2 uv) { return texture2D(uTexSampler, mir(uv)); }
+
+// zoom into the centre with a trail (radial blur)
+vec3 radial(vec2 uv, float zoom, float blur) {
+  vec3 s = vec3(0.0);
+  for (int i = 0; i < 8; i++) {
+    float f = float(i) / 7.0;
+    float z = max(zoom - blur * f, 0.6);
+    s += tex((uv - 0.5) / z + 0.5).rgb;
+  }
+  return s / 8.0;
+}
+
+void main() {
+  vec2 uv = vTexSamplingCoord;
+  float t = uK;
+  float s = uSide;
+  vec3 c = tex(uv).rgb;
+  if (uKind < 0.5) {
+    c = tex(uv).rgb;
+  } else if (uKind < 1.5) {                                    // Slam Merge: slides into the cut with motion blur
+    float off = -s * t * 0.55;
+    vec3 a = vec3(0.0);
+    for (int i = 0; i < 6; i++) { float f = float(i) / 5.0 - 0.5; a += tex(uv + vec2(off + f * 0.12 * t, 0.0)).rgb; }
+    c = a / 6.0;
+  } else if (uKind < 2.5) {                                    // Zoom Swipe
+    c = radial(uv + vec2(-s * t * 0.2, 0.0), 1.0 + t * 0.7, 0.35 * t);
+  } else if (uKind < 3.5) {                                    // Hi-tech Panel: vertical panels slide
+    float col = floor(uv.x * 8.0);
+    float r = rnd(vec2(col, 3.0));
+    c = tex(uv + vec2(0.0, (r - 0.5) * 1.6 * t * -s)).rgb;
+    c += step(fract(uv.x * 8.0), 0.02) * t * 0.6;
+  } else if (uKind < 4.5) {                                    // Swipe Flip: card turns around
+    float sx = 1.0 - 0.85 * t;
+    vec2 u2 = vec2((uv.x - 0.5) / sx + 0.5, uv.y);
+    float inside = step(0.0, u2.x) * step(u2.x, 1.0);
+    c = tex(u2).rgb * inside * (1.0 - 0.35 * t);
+  } else if (uKind < 5.5) {                                    // Black Fade: dip to black
+    c = c * (1.0 - t);
+  } else if (uKind < 6.5) {                                    // Overlapping: ghost image slides over
+    vec3 o = tex(uv + vec2(s * 0.28 * t, 0.0)).rgb;
+    vec3 z = tex((uv - 0.5) / (1.0 + 0.15 * t) + 0.5).rgb;
+    c = mix(c, 0.5 * (o + z), 0.6 * t);
+  } else if (uKind < 7.5) {                                    // Light Fade: dip to white
+    c = mix(c, vec3(1.0), t);
+  } else if (uKind < 8.5) {                                    // Heat Flicks: heat wave + warm tint
+    vec2 w = vec2(sin(uv.y * 38.0 + uP * 25.0) * 0.035 * t, cos(uv.x * 30.0 + uP * 20.0) * 0.012 * t);
+    c = vec3(tex(uv + w + vec2(0.01 * t, 0.0)).r, tex(uv + w).g, tex(uv + w - vec2(0.01 * t, 0.0)).b);
+    c += vec3(0.25, 0.08, -0.05) * t;
+  } else if (uKind < 9.5) {                                    // Optic Zoom
+    c = radial(uv, 1.0 + 0.45 * t, 0.45 * t) + 0.12 * t;
+  } else if (uKind < 10.5) {                                   // Slice Zoom: diagonal slices slide
+    float band = floor((uv.x + uv.y * 0.6) * 7.0);
+    float d = mod(band, 2.0) * 2.0 - 1.0;
+    c = tex((uv - 0.5) / (1.0 + 0.25 * t) + 0.5 + vec2(0.0, d * t * 0.3 * -s)).rgb;
+  } else if (uKind < 11.5) {                                   // Fake Zoom
+    c = radial(uv, 1.0 + 0.6 * t, 0.2 * t);
+  } else if (uKind < 12.5) {                                   // Slanted Vision: the picture breaks on a slanted line
+    float diag = uv.x - uv.y * 0.5 - 0.35;
+    float region = step(0.0, diag);
+    c = tex(uv + vec2(0.0, (region * 2.0 - 1.0) * t * 0.5)).rgb;
+    c += (1.0 - smoothstep(0.0, 0.02, abs(diag))) * t;
+  } else if (uKind < 13.5) {                                   // Flash Zoom
+    c = radial(uv, 1.0 + 0.5 * t, 0.3 * t) + vec3(t * t * 0.9);
+  } else if (uKind < 14.5) {                                   // Slanted Shaft: slanted bars slide, light on the edges
+    float b = (uv.x + uv.y * 0.5) * 5.0;
+    float bi = floor(b);
+    c = tex(uv + vec2(0.0, (mod(bi, 2.0) * 2.0 - 1.0) * t * 0.25 * -s)).rgb;
+    c += step(0.92, fract(b)) * t * 0.8;
+  } else {                                                     // Shards Fusion: tiles fly apart and come together
+    vec2 g = floor(uv * vec2(6.0, 10.0));
+    vec2 r = vec2(rnd(g), rnd(g + 7.3)) - 0.5;
+    c = tex(uv + r * t * 0.5 * -s).rgb;
+    vec2 fr = fract(uv * vec2(6.0, 10.0));
+    c += step(min(fr.x, fr.y), 0.04) * t * 0.5;
+    c *= 1.0 - 0.15 * t * rnd(g);
+  }
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+"""
+
+private class TransitionProgram(private val cuts: List<CutTransition>, private val clock: TimelineClock, useHdr: Boolean) : SimpleGlProgram(useHdr, TRANSITION_FRAGMENT) {
+    override fun setUniforms(presentationTimeUs: Long) {
+        val t = clock(presentationTimeUs)
+        val c = cuts.firstOrNull { t >= it.atMs - it.halfMs && t < it.atMs + it.halfMs }
+        program.setFloatsUniform("uSize", floatArrayOf(inW.toFloat(), inH.toFloat()))
+        if (c == null) {
+            program.setFloatUniform("uKind", 0f); program.setFloatUniform("uK", 0f)
+            program.setFloatUniform("uSide", 1f); program.setFloatUniform("uP", 0f)
+        } else {
+            val p = (t - (c.atMs - c.halfMs)).toFloat() / (2f * c.halfMs)
+            val k = 1f - kotlin.math.abs(2f * p - 1f)
+            program.setFloatUniform("uKind", c.kind.toFloat())
+            program.setFloatUniform("uK", k * k * (3f - 2f * k))
+            program.setFloatUniform("uSide", if (t < c.atMs) -1f else 1f)
+            program.setFloatUniform("uP", p)
+        }
+    }
+}

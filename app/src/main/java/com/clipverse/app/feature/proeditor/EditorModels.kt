@@ -46,7 +46,9 @@ data class Clip(
     val motion: Int = 0,          // label of the last motion preset, see motionNames
     val fx: Int = 0,              // video effect on this clip, see fxNames
     val eq: Int = 0,              // equalizer preset of the clip sound (export), see eqNames
-    val keyframes: List<ClipKf> = emptyList()   // zoom / move keyframes (time = ms from the start of the clip)
+    val keyframes: List<ClipKf> = emptyList(),  // zoom / move keyframes (time = ms from the start of the clip)
+    val transition: Int = 0,      // Version 19: transition at the cut AFTER this clip, see transitionNames (0 = none)
+    val transitionMs: Long = 600L // how long that transition lasts (100 .. 1200 ms)
 ) {
     /** Length of this clip on the timeline (speed changes it). */
     val timelineMs: Long get() = ((endMs - startMs) / speed).toLong()

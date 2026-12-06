@@ -16,45 +16,51 @@ import androidx.media3.effect.GlShaderProgram
 /**
  * One small GPU effect for an overlay video:
  *  - [mask]: 0 none, 1 circle / oval, 2 rounded corners  (pixels outside the shape become transparent)
- *  - [chroma]: pixels close to the key colour become transparent (green screen)
- * It only changes the alpha channel; the colour of the picture is left as it is.
- * Used by the export, and by the live preview for the green-screen part.
+ *  - [chroma]: HSV green-screen key (CapCut style): hue window + saturation / value ramps, up to 3 picked colours,
+ *    spill suppression, edge clean-up (erosion / dilation + choke), blurred feather edge, shadow keep.
+ * The SAME shader runs in the live preview and in the export (Media3 Transformer), so both look identical.
  */
 data class OverlayFx(
     val mask: Int,
     val chroma: Boolean,
-    val keys: List<Float>,        // up to 3 key colours as (Cb, Cr) pairs
-    val keyLuma: Float,
-    val similarity: Float,        // intensity
-    val smooth: Float,            // feather edge
-    val shadow: Float,
-    val clean: Float
+    val keys: List<Float>,        // 3 key colours as (H, S, V) triples, each 0..1 (unused picks repeat the first one)
+    val keyCount: Int,            // how many of the 3 are really used (1..3)
+    val similarity: Float,        // Intensity 0..1
+    val smooth: Float,            // Feather edge 0..1 (blur of the matte)
+    val shadow: Float,            // Shadow 0..1
+    val clean: Float              // Clean up edge 0..1 (erosion / dilation + choke)
 ) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = OverlayFxProgram(this, useHdr)
+}
+
+/** RGB 0..1 -> (H, S, V) 0..1 */
+private fun rgbToHsv(r: Float, g: Float, b: Float): Triple<Float, Float, Float> {
+    val hsv = FloatArray(3)
+    android.graphics.Color.RGBToHSV((r * 255f).toInt(), (g * 255f).toInt(), (b * 255f).toInt(), hsv)
+    return Triple(hsv[0] / 360f, hsv[1], hsv[2])
 }
 
 /** The effect for an overlay, or null when it needs none. [withMask] = false leaves the mask to the caller (the preview). */
 fun overlayFxFor(o: OverlayClip, withMask: Boolean): OverlayFx? {
     val mask = if (withMask) o.mask else 0
     if (mask == 0 && !o.chroma) return null
-    // key colours as (Cb, Cr) in YCbCr: only the colour matters, not how bright it is
+    // key colours: the points picked on the picture, or the Green / Blue / Red preset when nothing was picked
     val rgbs: List<Triple<Float, Float, Float>> = listOf(o.chromaC1, o.chromaC2, o.chromaC3).filter { it != 0 }.map {
         Triple(android.graphics.Color.red(it) / 255f, android.graphics.Color.green(it) / 255f, android.graphics.Color.blue(it) / 255f)
     }.ifEmpty {
         listOf(when (o.chromaKey) {
-            1 -> Triple(0f, 0f, 1f)      // blue
-            2 -> Triple(1f, 0f, 0f)      // red
-            else -> Triple(0f, 1f, 0f)   // green
+            1 -> Triple(0.05f, 0.25f, 0.95f)     // blue screen
+            2 -> Triple(0.95f, 0.10f, 0.10f)     // red
+            else -> Triple(0.05f, 0.80f, 0.15f)  // typical studio green
         })
     }
     val keys = ArrayList<Float>()
-    var luma = 0f
-    for ((r, g, b) in rgbs) {
-        keys += -0.168736f * r - 0.331264f * g + 0.5f * b
-        keys += 0.5f * r - 0.418688f * g - 0.081312f * b
-        luma += 0.299f * r + 0.587f * g + 0.114f * b
+    for (i in 0 until 3) {
+        val (r, g, b) = rgbs[if (i < rgbs.size) i else 0]
+        val (h, s, v) = rgbToHsv(r, g, b)
+        keys += h; keys += s; keys += v
     }
-    return OverlayFx(mask, o.chroma, keys, luma / rgbs.size, o.chromaSim, o.chromaSmooth, o.chromaShadow, o.chromaClean)
+    return OverlayFx(mask, o.chroma, keys, rgbs.size.coerceIn(1, 3), o.chromaSim, o.chromaSmooth, o.chromaShadow, o.chromaClean)
 }
 
 private const val VERTEX = """
@@ -70,17 +76,76 @@ void main() {
 """
 
 private const val FRAGMENT = """
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform sampler2D uTexSampler;
 varying vec2 vTexSamplingCoord;
 uniform vec2 uSize;
 uniform int uMask;
 uniform float uChroma;
-uniform vec2 uK0;
-uniform vec2 uK1;
-uniform vec2 uK2;
+uniform vec3 uK0;       // key colours (H, S, V)
+uniform vec3 uK1;
+uniform vec3 uK2;
+uniform float uKeyN;    // number of keys really used
 uniform vec4 uP;        // intensity, feather, shadow, clean
-uniform float uKeyLuma;
+
+vec3 rgb2hsv(vec3 c) {
+  vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+  vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+  vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+  float d = q.x - min(q.w, q.y);
+  float e = 1.0e-10;
+  return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+// How much of this pixel is background for ONE key colour (0 = keep, 1 = remove).
+// Hue window (circular) x saturation ramp x value ramp. A hair pixel that is part green has a lower saturation, so it
+// is only PARTLY removed (soft alpha) instead of being cut hard: that keeps the hair.
+float keyAmount(vec3 hsv, vec3 k) {
+  float dh = abs(hsv.x - k.x);
+  dh = min(dh, 1.0 - dh);
+  float hTol  = 0.012 + 0.17 * uP.x;
+  float hSoft = 0.020 + 0.10 * uP.x;
+  float hueW = 1.0 - smoothstep(hTol, hTol + hSoft, dh);
+  float sMin  = k.y * mix(0.40, 0.06, uP.x);
+  float sFull = max(k.y * mix(0.85, 0.50, uP.x), sMin + 0.08);
+  float satW = smoothstep(sMin, sFull, hsv.y);
+  float valW = smoothstep(0.06, 0.22, hsv.z);       // near-black has no real hue: never key it
+  return hueW * satW * valW;
+}
+
+// Background amount over all picked keys.
+float removeAmount(vec3 rgb) {
+  vec3 hsv = rgb2hsv(rgb);
+  float r = keyAmount(hsv, uK0);
+  if (uKeyN > 1.5) r = max(r, keyAmount(hsv, uK1));
+  if (uKeyN > 2.5) r = max(r, keyAmount(hsv, uK2));
+  return r;
+}
+
+// Matte at a texture position: 1 = keep, 0 = background.
+float matteAt(vec2 uv) {
+  return 1.0 - removeAmount(texture2D(uTexSampler, uv).rgb);
+}
+
+// min / max / sum of the matte on a ring of 8 points (radius in pixels) = erosion / dilation / blur taps.
+void ring(vec2 uv, float rPx, out float mn, out float mx, out float sm) {
+  vec2 t = rPx / uSize;
+  float a;
+  mn = 1.0; mx = 0.0; sm = 0.0;
+  a = matteAt(uv + vec2( 1.0,  0.0) * t); mn = min(mn, a); mx = max(mx, a); sm += a;
+  a = matteAt(uv + vec2(-1.0,  0.0) * t); mn = min(mn, a); mx = max(mx, a); sm += a;
+  a = matteAt(uv + vec2( 0.0,  1.0) * t); mn = min(mn, a); mx = max(mx, a); sm += a;
+  a = matteAt(uv + vec2( 0.0, -1.0) * t); mn = min(mn, a); mx = max(mx, a); sm += a;
+  a = matteAt(uv + vec2( 0.7071,  0.7071) * t); mn = min(mn, a); mx = max(mx, a); sm += a;
+  a = matteAt(uv + vec2(-0.7071,  0.7071) * t); mn = min(mn, a); mx = max(mx, a); sm += a;
+  a = matteAt(uv + vec2( 0.7071, -0.7071) * t); mn = min(mn, a); mx = max(mx, a); sm += a;
+  a = matteAt(uv + vec2(-0.7071, -0.7071) * t); mn = min(mn, a); mx = max(mx, a); sm += a;
+}
+
 void main() {
   vec4 c = texture2D(uTexSampler, vTexSamplingCoord);
   float a = c.a;
@@ -96,29 +161,61 @@ void main() {
   }
   vec3 rgb = c.rgb;
   if (uChroma > 0.5) {
-    float y = 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b;
-    vec2 p = vec2(-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b, 0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b);
-    // distance to the nearest key colour
-    vec2 k = uK0;
-    float d = distance(p, uK0);
-    float d1 = distance(p, uK1);
-    if (d1 < d) { d = d1; k = uK1; }
-    float d2 = distance(p, uK2);
-    if (d2 < d) { d = d2; k = uK2; }
-    // intensity + feather (clean up pulls the edge in a little)
-    float lo = uP.x + uP.w * 0.08;
-    float a0 = smoothstep(lo, lo + uP.y, d);
-    // clean up edge: take the key colour out of the pixels near it (colour spill)
-    float kl = length(k);
-    if (uP.w > 0.0 && kl > 0.02) {
-      vec2 kn = k / kl;
-      float w = uP.w * (1.0 - smoothstep(uP.x, uP.x + 0.3, d));
-      p -= kn * max(0.0, dot(p, kn)) * w;
-      rgb = clamp(vec3(y + 1.402 * p.y, y - 0.344136 * p.x - 0.714136 * p.y, y + 1.772 * p.x), 0.0, 1.0);
+    float scale = max(min(uSize.x, uSize.y) / 720.0, 0.5);   // same look at 720p, 1080p, 4K
+    float feather = uP.y;
+    float clean = uP.w;
+
+    // 1) raw matte of this pixel
+    float m0 = matteAt(vTexSamplingCoord);
+    float m = m0;
+
+    // 2) edge clean-up: erosion pulls the green fringe in, a little dilation gives thin hair back;
+    //    the same slider also chokes the matte (shifts the soft edge inward)
+    if (clean > 0.001) {
+      float mn; float mx; float sm;
+      ring(vTexSamplingCoord, (1.0 + 2.0 * clean) * scale, mn, mx, sm);
+      float shaped = mix(mn, mx, 0.25);
+      m = mix(m0, shaped, clamp(clean * 1.5, 0.0, 1.0));
     }
-    // shadow: darker-than-screen pixels near the key stay as a soft black shadow
-    float sh = uP.z * clamp(1.0 - y / max(uKeyLuma, 0.05), 0.0, 1.0) * (1.0 - smoothstep(uP.x, uP.x + 0.25, d)) * (1.0 - a0);
-    if (sh > a0) { rgb = vec3(0.0); a *= sh; } else { a *= a0; }
+
+    // 3) feather edge: blur of the matte (centre + 8 taps), radius grows with the slider
+    if (feather > 0.001) {
+      float mn; float mx; float sm;
+      ring(vTexSamplingCoord, (0.5 + 7.0 * feather) * scale, mn, mx, sm);
+      float blur = (m0 * 2.0 + sm) / 10.0;
+      m = mix(m, blur, clamp(feather * 4.0, 0.0, 1.0));
+    }
+    if (clean > 0.001) {
+      float k = clean * 0.25;
+      m = clamp((m - k) / (1.0 - k), 0.0, 1.0);     // choke
+    }
+
+    // 4) nearest key of this pixel (for spill + shadow)
+    vec3 hsv = rgb2hsv(rgb);
+    vec3 kb = uK0;
+    float dh = abs(hsv.x - uK0.x); dh = min(dh, 1.0 - dh);
+    if (uKeyN > 1.5) { float d1 = abs(hsv.x - uK1.x); d1 = min(d1, 1.0 - d1); if (d1 < dh) { dh = d1; kb = uK1; } }
+    if (uKeyN > 2.5) { float d2 = abs(hsv.x - uK2.x); d2 = min(d2, 1.0 - d2); if (d2 < dh) { dh = d2; kb = uK2; } }
+
+    // 5) spill suppression: take the screen colour out of the kept pixels that lean towards the key hue
+    //    (green / blue / red edge light on skin, hair, clothes). Pixels far from the key hue are not touched.
+    float hTol = 0.012 + 0.17 * uP.x;
+    float nearW = 1.0 - smoothstep(hTol * 1.5, hTol * 3.5 + 0.05, dh);
+    if (nearW > 0.0 && m > 0.0) {
+      vec3 oh = (kb.x > 0.1667 && kb.x < 0.5) ? vec3(0.0, 1.0, 0.0)
+              : ((kb.x >= 0.5 && kb.x < 0.8333) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0));
+      float dom = dot(rgb, oh);
+      float other = dot(rgb, vec3(1.0) - oh) * 0.5;
+      float spill = max(dom - other, 0.0);
+      float amt = spill * nearW * mix(0.80, 1.0, clean);
+      rgb = rgb - oh * amt + (vec3(1.0) - oh) * amt * 0.25;    // brightness is partly given back to the other channels
+      rgb = clamp(rgb, 0.0, 1.0);
+    }
+
+    // 6) shadow: darker-than-screen background pixels stay as a soft black shadow
+    float hueW = 1.0 - smoothstep(hTol, hTol + 0.02 + 0.10 * uP.x, dh);
+    float sh = uP.z * hueW * clamp(1.0 - hsv.z / max(kb.z, 0.05), 0.0, 1.0) * 0.9;
+    if (sh > m) { rgb = vec3(0.0); a *= sh; } else { a *= m; }
   }
   gl_FragColor = vec4(rgb, a);
 }
@@ -152,11 +249,11 @@ private class OverlayFxProgram(private val fx: OverlayFx, useHdr: Boolean) : Bas
             program.setIntUniform("uMask", fx.mask)
             program.setFloatUniform("uChroma", if (fx.chroma) 1f else 0f)
             val k = fx.keys
-            program.setFloatsUniform("uK0", floatArrayOf(k[0], k[1]))
-            program.setFloatsUniform("uK1", floatArrayOf(k[if (k.size > 2) 2 else 0], k[if (k.size > 2) 3 else 1]))
-            program.setFloatsUniform("uK2", floatArrayOf(k[if (k.size > 4) 4 else 0], k[if (k.size > 4) 5 else 1]))
+            program.setFloatsUniform("uK0", floatArrayOf(k[0], k[1], k[2]))
+            program.setFloatsUniform("uK1", floatArrayOf(k[3], k[4], k[5]))
+            program.setFloatsUniform("uK2", floatArrayOf(k[6], k[7], k[8]))
+            program.setFloatUniform("uKeyN", fx.keyCount.toFloat())
             program.setFloatsUniform("uP", floatArrayOf(fx.similarity, fx.smooth, fx.shadow, fx.clean))
-            program.setFloatUniform("uKeyLuma", fx.keyLuma)
             program.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         } catch (e: Exception) {

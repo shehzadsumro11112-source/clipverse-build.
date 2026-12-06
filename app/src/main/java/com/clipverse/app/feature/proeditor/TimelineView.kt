@@ -66,6 +66,8 @@ fun TimelineView(
     onSelectClip: (Long?) -> Unit,
     onClipAction: (ClipAction, Clip) -> Unit,
     modifier: Modifier = Modifier,
+    onAddClip: (() -> Unit)? = null,
+    onCutClick: ((Long) -> Unit)? = null,
     overlays: List<OverlayClip> = emptyList(),
     selectedOverlayId: Long? = null,
     onSelectOverlay: (Long) -> Unit = {},
@@ -107,6 +109,8 @@ fun TimelineView(
     var zoom by remember { mutableFloatStateOf(1f) }          // pinch to zoom the timeline
     val pxPerMs = with(density) { DP_PER_SECOND.dp.toPx() } / 1000f * zoom
     val totalPx = max(1, (totalMs * pxPerMs).roundToInt())
+    // the content is a little wider than the project so the white "+" after the last clip is inside the timeline (and tappable)
+    val contentPx = totalPx + if (onAddClip != null) with(density) { AddClipSlot.toPx() }.roundToInt() else 0
     val positionNow by rememberUpdatedState(positionMs)
     val ppmNow by rememberUpdatedState(pxPerMs)
 
@@ -149,7 +153,7 @@ fun TimelineView(
         // Short video: strip starts at the left edge and the playhead travels across it.
         // Long video: playhead stays in the middle and the strip slides (like the design).
         val offsetFor: (Long) -> Float = { pos ->
-            if (totalPx <= widthPx) 0f else (halfPx - pos * pxPerMs).coerceIn(widthPx - totalPx, 0f)
+            if (contentPx <= widthPx) 0f else (halfPx - pos * pxPerMs).coerceIn(widthPx - contentPx, 0f)
         }
         // What is visible only needs to be known roughly (it decides which thumbnails / ruler marks exist), so it is
         // computed from the position rounded to 0.5 s with a wide margin. That way the heavy parts recompose
@@ -165,7 +169,7 @@ fun TimelineView(
                 .padding(top = 6.dp)
                 .layout { measurable, c ->
                     // content is exactly as wide as the project; it may be wider than the card
-                    val p = measurable.measure(Constraints(totalPx, totalPx, 0, c.maxHeight))
+                    val p = measurable.measure(Constraints(contentPx, contentPx, 0, c.maxHeight))
                     layout(c.maxWidth, p.height) { p.place(offsetFor(positionMs()).roundToInt(), 0) }
                 }
         ) {
@@ -178,7 +182,9 @@ fun TimelineView(
                 viewStartPx = viewStart,
                 viewEndPx = viewEnd,
                 onSelect = onSelectClip,
-                onAction = onClipAction
+                onAction = onClipAction,
+                onAddClip = onAddClip,
+                onCutClick = onCutClick
             )
             androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
             overlays.forEach { ov ->

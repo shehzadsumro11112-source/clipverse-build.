@@ -76,27 +76,50 @@ fun VideoTrack(
     viewEndPx: Float,
     onSelect: (Long) -> Unit,
     onAction: (ClipAction, Clip) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAddClip: (() -> Unit)? = null,     // Version 18: white square "+" after the last clip (adds MAIN clips)
+    onCutClick: ((Long) -> Unit)? = null // Version 19: tap on the white pill of a cut (id of the clip before the cut)
 ) {
     val density = LocalDensity.current
-    Row(modifier) {
-        var leftPx = 0f
-        clips.forEach { clip ->
-            val widthPx = clip.timelineMs * pxPerMs
-            ClipStrip(
-                clip = clip,
-                selected = clip.id == selectedClipId,
-                widthPx = widthPx,
-                leftPx = leftPx,
-                pxPerMs = pxPerMs,
-                viewStartPx = viewStartPx,
-                viewEndPx = viewEndPx,
-                onClick = { onSelect(clip.id) },
-                onAction = { onAction(it, clip) },
-                modifier = Modifier.width(with(density) { widthPx.toDp() })
-            )
-            leftPx += widthPx
+    Row(modifier, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Box {
+            Row {
+                var leftPx = 0f
+                clips.forEach { clip ->
+                    val widthPx = clip.timelineMs * pxPerMs
+                    ClipStrip(
+                        clip = clip,
+                        selected = clip.id == selectedClipId,
+                        widthPx = widthPx,
+                        leftPx = leftPx,
+                        pxPerMs = pxPerMs,
+                        viewStartPx = viewStartPx,
+                        viewEndPx = viewEndPx,
+                        onClick = { onSelect(clip.id) },
+                        onAction = { onAction(it, clip) },
+                        modifier = Modifier.width(with(density) { widthPx.toDp() })
+                    )
+                    leftPx += widthPx
+                }
+            }
+            // white pill on every cut between two clips (drawn on top, so it is tapped first)
+            if (onCutClick != null && clips.size > 1) {
+                val halfHit = with(density) { (CutHitWidth / 2).toPx() }
+                var x = 0f
+                clips.forEachIndexed { i, clip ->
+                    x += clip.timelineMs * pxPerMs
+                    if (i < clips.lastIndex) {
+                        val atPx = x
+                        CutMarker(
+                            transition = clip.transition,
+                            onClick = { onCutClick(clip.id) },
+                            modifier = Modifier.offset { IntOffset((atPx - halfHit).roundToInt(), 0) }
+                        )
+                    }
+                }
+            }
         }
+        if (onAddClip != null) AddClipPlusButton(onAddClip)
     }
 }
 

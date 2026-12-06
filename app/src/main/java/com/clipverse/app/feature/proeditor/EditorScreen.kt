@@ -232,6 +232,9 @@ fun ProEditorScreen(
     var beatDialog by remember { mutableStateOf(false) }
     var freezeDialog by remember { mutableStateOf(false) }
     var replaceOverlayId by remember { mutableStateOf<Long?>(null) }
+    var transitionClipId by remember { mutableStateOf<Long?>(null) }     // Version 19: the cut (clip before it) whose picker is open
+    var transitionApplyAll by remember { mutableStateOf(false) }
+    var overlayPickerOpen by remember { mutableStateOf(false) }      // Version 18: "Add overlay" picker
     var overlayAdjustId by remember { mutableStateOf<Long?>(null) }
     // which overlay-video tool dialog is open: (overlay id, 1 speed / 2 mask / 3 green screen / 4 animation)
     var overlayTool by remember { mutableStateOf<Pair<Long, Int>?>(null) }
@@ -344,7 +347,11 @@ fun ProEditorScreen(
 
             override fun openFilters() { tab = ToolTab.FILTERS }
             override fun toggleMirror() = vm.toggleMirror()
-            override fun transitions() = vm.toast("Transitions are coming soon")
+            override fun transitions() {
+                tab = null
+                val id = vm.nearestCutClipId(controller.positionMs)
+                if (id == null) vm.toast("Add another clip first") else transitionClipId = id
+            }
             override fun templates() { if (!locked()) { tab = null; templatesSheet = true } }
             override fun autoReframe() { if (!locked()) { vm.autoReframe(); vm.toast("Reframed to 9:16") } }
             override fun backgroundRemove() { if (!locked()) vm.toast("Background Remove is coming soon") }
@@ -419,6 +426,8 @@ fun ProEditorScreen(
                 }
             },
             modifier = Modifier.fillMaxWidth(),
+            onAddClip = { actions.addClip() },
+            onCutClick = { transitionClipId = it },
             overlays = state.overlays,
             selectedOverlayId = state.selectedOverlayId,
             onSelectOverlay = vm::selectOverlay,
@@ -523,12 +532,55 @@ fun ProEditorScreen(
                 ),
                 onDone = { vm.selectText(null) }
             )
-            else -> EditorBottomToolbar(selected = tab ?: ToolTab.EDIT, onSelect = { if (it == ToolTab.RATIO) { tab = null; cropSheet = true } else tab = if (tab == it) null else it })
+            else -> {
+                AddOverlayBar(onClick = { overlayPickerOpen = true })
+                EditorBottomToolbar(selected = tab ?: ToolTab.EDIT, onSelect = { if (it == ToolTab.RATIO) { tab = null; cropSheet = true } else tab = if (tab == it) null else it })
+            }
         }
     }
 
     // ================================================================ sheets + dialogs
     tab?.let { t -> ToolSheet(t, state, isPro, actions, onDismiss = { tab = null }) }
+
+    // ---- Version 19: transition picker for a cut
+    transitionClipId?.let { tid ->
+        val idx = state.clips.indexOfFirst { it.id == tid }
+        val lc = state.clips.getOrNull(idx)
+        if (lc != null && idx < state.clips.lastIndex) {
+            // live preview: after a pick or a slider move, play the cut (debounced, so a slider drag does not restart it all the time)
+            LaunchedEffect(tid, lc.transition, lc.transitionMs) {
+                if (lc.transition == 0) return@LaunchedEffect
+                delay(300)
+                val cutMs = state.clips.take(idx + 1).sumOf { it.timelineMs }
+                val cut = transitionCutsOf(state.clips).firstOrNull { it.atMs == cutMs } ?: return@LaunchedEffect
+                controller.seekToGlobal((cut.atMs - cut.halfMs - 500L).coerceAtLeast(0L))
+                if (!controller.isPlaying) controller.togglePlay()
+                delay(cut.halfMs * 2 + 1000L)
+                controller.pause()
+            }
+            TransitionSheet(
+                leftClip = lc,
+                rightClip = state.clips.getOrNull(idx + 1),
+                applyAll = transitionApplyAll,
+                onPick = { vm.setTransition(tid, it, transitionApplyAll) },
+                onDuration = { vm.setTransitionDuration(tid, it, transitionApplyAll) },
+                onApplyAll = { on -> transitionApplyAll = on; if (on) vm.applyTransitionToAll(tid) },
+                onMatchingFx = { fx -> vm.setClipFx(tid, fx) },
+                onToast = vm::toast,
+                onDismiss = { transitionClipId = null; controller.pause() }
+            )
+        } else { transitionClipId = null }
+    }
+
+    if (overlayPickerOpen) {
+        OverlayPickerSheet(
+            onVideo = { overlayPickerOpen = false; actions.videoOverlay() },
+            onPhoto = { overlayPickerOpen = false; actions.photoOverlay() },
+            onSticker = { overlayPickerOpen = false; tab = ToolTab.OVERLAY },          // sticker + animated sticker + GIF list
+            onText = { overlayPickerOpen = false; dialog = EditorDialog.Text(null, TextKind.TEXT) },
+            onDismiss = { overlayPickerOpen = false }
+        )
+    }
 
     if (musicSheet) {
         MusicLibrarySheet(

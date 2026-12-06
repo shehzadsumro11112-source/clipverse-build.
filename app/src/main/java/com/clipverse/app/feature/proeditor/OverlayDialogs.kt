@@ -127,7 +127,7 @@ fun OverlayChromaDialog(
                     Text("Remove background", fontSize = 14.sp, modifier = Modifier.weight(1f))
                     Switch(checked = overlay.chroma, onCheckedChange = onOn)
                 }
-                Text("Color picker: tap the colour to remove (tap more places for uneven light)", fontSize = 12.sp, color = Color(0xFF9A9AAE))
+                Text("Color picker: tap the background (tap 2-3 places, light and dark parts, for uneven light)", fontSize = 12.sp, color = Color(0xFF9A9AAE))
                 if (frame != null) {
                     androidx.compose.foundation.Image(
                         bitmap = frame.asImageBitmap(), contentDescription = "Pick a colour",
@@ -159,11 +159,11 @@ fun OverlayChromaDialog(
                     }
                 }
                 Text("Intensity ${(overlay.chromaSim * 100).roundToInt()}%", fontSize = 14.sp)
-                Slider(value = overlay.chromaSim, onValueChange = onSim, valueRange = 0.02f..0.7f)
+                Slider(value = overlay.chromaSim, onValueChange = onSim, valueRange = 0f..1f)
                 Text("Shadow ${(overlay.chromaShadow * 100).roundToInt()}%", fontSize = 14.sp)
                 Slider(value = overlay.chromaShadow, onValueChange = onShadow, valueRange = 0f..1f)
                 Text("Feather edge ${(overlay.chromaSmooth * 100).roundToInt()}%", fontSize = 14.sp)
-                Slider(value = overlay.chromaSmooth, onValueChange = onSmooth, valueRange = 0.01f..0.4f)
+                Slider(value = overlay.chromaSmooth, onValueChange = onSmooth, valueRange = 0f..1f)
                 Text("Clean up edge ${(overlay.chromaClean * 100).roundToInt()}%", fontSize = 14.sp)
                 Slider(value = overlay.chromaClean, onValueChange = onClean, valueRange = 0f..1f)
             }

@@ -188,7 +188,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             toast("Move the playhead inside the clip"); return
         }
         val cut = c.startMs + inClip
-        val first = c.copy(endMs = cut)
+        val first = c.copy(endMs = cut, transition = 0)      // the new cut starts without a transition; the old one stays at the end of the second half
         val second = c.copy(id = ids.getAndIncrement(), startMs = cut)
         mutate {
             it.copy(clips = it.clips.toMutableList().apply { set(idx, first); add(idx + 1, second) }, selectedClipId = second.id)
@@ -243,7 +243,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (c == null || cut < c.startMs + 300 || cut > c.endMs - 300) { toast("The clip changed. Please try again."); return }
         val before = now.clips.take(idx).sumOf { it.timelineMs }
         val p = before + ((cut - c.startMs) / c.speed).toLong()       // timeline time of the freeze
-        val first = c.copy(endMs = cut)
+        val first = c.copy(endMs = cut, transition = 0)
         val still = Clip(ids.getAndIncrement(), file.toUri(), durMs, 0L, durMs, w, h, speed = 1f, volume = 0f)
         val second = c.copy(id = ids.getAndIncrement(), startMs = cut)
         mutate { s ->
@@ -348,7 +348,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     val inClip = ((t - acc) * c.speed).toLong()
                     if (inClip >= 300 && (c.endMs - c.startMs) - inClip >= 300) {
                         val cut = c.startMs + inClip
-                        out += c.copy(endMs = cut); out += c.copy(id = ids.getAndIncrement(), startMs = cut); done = true
+                        out += c.copy(endMs = cut, transition = 0); out += c.copy(id = ids.getAndIncrement(), startMs = cut); done = true
                         acc += c.timelineMs; continue
                     }
                 }
@@ -648,6 +648,45 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFitMode(mode: Int) = mutate { it.copy(fitMode = mode.coerceIn(0, fitNames.lastIndex)) }
     fun setClipFx(id: Long, fx: Int) = updateClip(id) { it.copy(fx = fx.coerceIn(0, fxNames.lastIndex)) }
+
+    // ------------------------------------------------------------ transitions (Version 19)
+
+    /** The cut (id of the clip BEFORE it) that is nearest to [positionMs], or null with fewer than 2 clips. */
+    fun nearestCutClipId(positionMs: Long): Long? {
+        val clips = _state.value.clips
+        var acc = 0L
+        var best: Long? = null
+        var bestD = Long.MAX_VALUE
+        for (i in 0 until clips.size - 1) {
+            acc += clips[i].timelineMs
+            val d = kotlin.math.abs(acc - positionMs)
+            if (d < bestD) { bestD = d; best = clips[i].id }
+        }
+        return best
+    }
+
+    /** Transition [kind] at the cut after clip [clipId]; [all] = on every cut. */
+    fun setTransition(clipId: Long, kind: Int, all: Boolean) = mutate { s ->
+        val last = s.clips.lastIndex
+        s.copy(clips = s.clips.mapIndexed { i, c ->
+            if (i < last && (all || c.id == clipId)) c.copy(transition = kind.coerceIn(0, transitionNames.lastIndex)) else c
+        })
+    }
+
+    /** Duration of the transition (100 .. 1200 ms); slider drags are one undo step. */
+    fun setTransitionDuration(clipId: Long, ms: Long, all: Boolean) = mutate("trdur") { s ->
+        val last = s.clips.lastIndex
+        s.copy(clips = s.clips.mapIndexed { i, c ->
+            if (i < last && (all || c.id == clipId)) c.copy(transitionMs = ms.coerceIn(TRANSITION_MIN_MS, TRANSITION_MAX_MS)) else c
+        })
+    }
+
+    /** "Apply to all" switched on: the transition and duration of this cut go to every cut. */
+    fun applyTransitionToAll(clipId: Long) = mutate { s ->
+        val src = s.clips.firstOrNull { it.id == clipId } ?: return@mutate s
+        val last = s.clips.lastIndex
+        s.copy(clips = s.clips.mapIndexed { i, c -> if (i < last) c.copy(transition = src.transition, transitionMs = src.transitionMs) else c })
+    }
     fun setClipEq(id: Long, eq: Int) = updateClip(id) { it.copy(eq = eq.coerceIn(0, eqNames.lastIndex)) }
 
     /** Imports a .cube LUT: the file is copied into app storage and used as a colour look for the whole video. */
@@ -966,10 +1005,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setOverlayChroma(id: Long, on: Boolean) = updateOverlay(id) { it.copy(chroma = on) }
     fun setOverlayChromaKey(id: Long, key: Int) = updateOverlay(id) { it.copy(chromaKey = key.coerceIn(0, 2)) }
     fun setOverlayChromaSim(id: Long, v: Float) = mutate("cksim$id") { s ->
-        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaSim = v.coerceIn(0.02f, 0.7f)) else it })
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaSim = v.coerceIn(0f, 1f)) else it })
     }
     fun setOverlayChromaSmooth(id: Long, v: Float) = mutate("cksm$id") { s ->
-        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaSmooth = v.coerceIn(0.01f, 0.4f)) else it })
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaSmooth = v.coerceIn(0f, 1f)) else it })
     }
 
     /** A colour picked on the picture: up to 3 are kept (the oldest drops out); picking turns the green screen on. */
