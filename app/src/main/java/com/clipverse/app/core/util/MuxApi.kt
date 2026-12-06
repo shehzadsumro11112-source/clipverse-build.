@@ -25,7 +25,8 @@ import java.util.concurrent.TimeUnit
  * 3) status -> server tells when Mux has converted the video and gives the playback id.
  */
 object MuxApi {
-    private const val SERVER = "https://clipverse.click/api/mux-upload"
+    // clipverse.click is sometimes unreachable on some mobile networks; the same server also answers on its vercel.app name
+    private val SERVERS = listOf("https://clipverse.click/api/mux-upload", "https://clipverse-pwa-v7.vercel.app/api/mux-upload")
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -39,12 +40,18 @@ object MuxApi {
     suspend fun createTicket(idToken: String, title: String): Ticket = withContext(Dispatchers.IO) {
         val body = JSONObject().put("idToken", idToken).put("title", title).toString()
             .toRequestBody("application/json".toMediaType())
-        val req = Request.Builder().url(SERVER).post(body).build()
-        val (code, text) = try {
-            client.newCall(req).execute().use { it.code to it.body?.string().orEmpty() }
-        } catch (e: IOException) {
-            throw UploadException("Could not reach the ClipVerse server. Please check your internet and try again.")
+        var answer: Pair<Int, String>? = null
+        for (server in SERVERS) {
+            try {
+                val req = Request.Builder().url(server).post(body).build()
+                answer = client.newCall(req).execute().use { it.code to it.body?.string().orEmpty() }
+                break
+            } catch (e: IOException) {
+                // try the next address
+            }
         }
+        val (code, text) = answer
+            ?: throw UploadException("Could not reach the ClipVerse server. Please check your internet and try again.")
         val json = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
         val id = json.optString("uploadId")
         val url = json.optString("url")
@@ -101,18 +108,21 @@ object MuxApi {
 
     /** done = converted and the mp4 file is ready; throws when Mux says it failed. */
     suspend fun status(uploadId: String): Status = withContext(Dispatchers.IO) {
-        try {
-            val req = Request.Builder().url("$SERVER?status=$uploadId").get().build()
-            client.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) return@use Status(false, "")
-                val j = JSONObject(r.body?.string().orEmpty())
-                if (j.optBoolean("error")) throw UploadException("The video could not be processed. Please try another video.")
-                Status(j.optBoolean("done"), j.optString("playbackId"))
+        for (server in SERVERS) {
+            try {
+                val req = Request.Builder().url("$server?status=$uploadId").get().build()
+                return@withContext client.newCall(req).execute().use { r ->
+                    if (!r.isSuccessful) return@use Status(false, "")
+                    val j = JSONObject(r.body?.string().orEmpty())
+                    if (j.optBoolean("error")) throw UploadException("The video could not be processed. Please try another video.")
+                    Status(j.optBoolean("done"), j.optString("playbackId"))
+                }
+            } catch (e: UploadException) {
+                throw e
+            } catch (e: Exception) {
+                // try the next address
             }
-        } catch (e: UploadException) {
-            throw e
-        } catch (e: Exception) {
-            Status(false, "")
         }
+        Status(false, "")
     }
 }

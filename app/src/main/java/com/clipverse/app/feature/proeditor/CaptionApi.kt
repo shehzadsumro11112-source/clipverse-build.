@@ -61,10 +61,13 @@ class ServerCaptionProvider(private val context: Context, private val exporter: 
                 .put("mime", "audio/mp4")
                 .put("lang", when (lang) { CaptionLang.URDU -> "ur"; CaptionLang.ROMAN_URDU -> "roman"; CaptionLang.ENGLISH -> "en" })
                 .toString()
-            val req = Request.Builder().url("https://clipverse.click/api/transcribe")
+            val reqFor = { host: String -> Request.Builder().url("$host/api/transcribe")
                 .header("Authorization", "Bearer $token")
-                .post(body.toRequestBody("application/json".toMediaType())).build()
-            client.newCall(req).execute().use { r ->
+                .post(body.toRequestBody("application/json".toMediaType())).build() }
+            // clipverse.click is sometimes unreachable on some mobile networks: the same server answers on vercel.app
+            val resp = try { client.newCall(reqFor("https://clipverse.click")).execute() }
+                catch (e: java.io.IOException) { client.newCall(reqFor("https://clipverse-pwa-v7.vercel.app")).execute() }
+            resp.use { r ->
                 val text = r.body?.string().orEmpty()
                 if (r.code == 401) throw AuthExpired()
                 if (!r.isSuccessful) {
