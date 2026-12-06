@@ -115,7 +115,12 @@ data class OverlayClip(
     val chroma: Boolean = false,      // remove a plain background colour (green screen)
     val chromaKey: Int = 0,           // 0 green, 1 blue, 2 red
     val chromaSim: Float = 0.30f,     // how close to the key colour is removed
-    val chromaSmooth: Float = 0.10f,  // soft edge
+    val chromaSmooth: Float = 0.10f,  // feather edge
+    val chromaC1: Int = 0,            // colours picked on the picture (ARGB, 0 = none); with no pick the preset above is used
+    val chromaC2: Int = 0,
+    val chromaC3: Int = 0,
+    val chromaShadow: Float = 0f,     // keep the shadow that falls on the screen (0 .. 1)
+    val chromaClean: Float = 0f,      // clean up the edge: remove the colour spill, pull the edge in a little (0 .. 1)
     val animIn: Int = 0,              // 0 none, 1 zoom, 2 left, 3 right, 4 up, 5 down, 6 spin
     val animOut: Int = 0,
     val animMs: Long = 500L,

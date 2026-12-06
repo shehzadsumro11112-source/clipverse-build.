@@ -23,10 +23,12 @@ import androidx.media3.effect.GlShaderProgram
 data class OverlayFx(
     val mask: Int,
     val chroma: Boolean,
-    val keyCb: Float,
-    val keyCr: Float,
-    val similarity: Float,
-    val smooth: Float
+    val keys: List<Float>,        // up to 3 key colours as (Cb, Cr) pairs
+    val keyLuma: Float,
+    val similarity: Float,        // intensity
+    val smooth: Float,            // feather edge
+    val shadow: Float,
+    val clean: Float
 ) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = OverlayFxProgram(this, useHdr)
 }
@@ -35,15 +37,24 @@ data class OverlayFx(
 fun overlayFxFor(o: OverlayClip, withMask: Boolean): OverlayFx? {
     val mask = if (withMask) o.mask else 0
     if (mask == 0 && !o.chroma) return null
-    // key colour as (Cb, Cr) in YCbCr: only the colour matters, not how bright it is
-    val (r, g, b) = when (o.chromaKey) {
-        1 -> Triple(0f, 0f, 1f)      // blue
-        2 -> Triple(1f, 0f, 0f)      // red
-        else -> Triple(0f, 1f, 0f)   // green
+    // key colours as (Cb, Cr) in YCbCr: only the colour matters, not how bright it is
+    val rgbs: List<Triple<Float, Float, Float>> = listOf(o.chromaC1, o.chromaC2, o.chromaC3).filter { it != 0 }.map {
+        Triple(android.graphics.Color.red(it) / 255f, android.graphics.Color.green(it) / 255f, android.graphics.Color.blue(it) / 255f)
+    }.ifEmpty {
+        listOf(when (o.chromaKey) {
+            1 -> Triple(0f, 0f, 1f)      // blue
+            2 -> Triple(1f, 0f, 0f)      // red
+            else -> Triple(0f, 1f, 0f)   // green
+        })
     }
-    val cb = -0.168736f * r - 0.331264f * g + 0.5f * b
-    val cr = 0.5f * r - 0.418688f * g - 0.081312f * b
-    return OverlayFx(mask, o.chroma, cb, cr, o.chromaSim, o.chromaSmooth)
+    val keys = ArrayList<Float>()
+    var luma = 0f
+    for ((r, g, b) in rgbs) {
+        keys += -0.168736f * r - 0.331264f * g + 0.5f * b
+        keys += 0.5f * r - 0.418688f * g - 0.081312f * b
+        luma += 0.299f * r + 0.587f * g + 0.114f * b
+    }
+    return OverlayFx(mask, o.chroma, keys, luma / rgbs.size, o.chromaSim, o.chromaSmooth, o.chromaShadow, o.chromaClean)
 }
 
 private const val VERTEX = """
@@ -65,8 +76,11 @@ varying vec2 vTexSamplingCoord;
 uniform vec2 uSize;
 uniform int uMask;
 uniform float uChroma;
-uniform vec2 uKey;
-uniform vec2 uRange;
+uniform vec2 uK0;
+uniform vec2 uK1;
+uniform vec2 uK2;
+uniform vec4 uP;        // intensity, feather, shadow, clean
+uniform float uKeyLuma;
 void main() {
   vec4 c = texture2D(uTexSampler, vTexSamplingCoord);
   float a = c.a;
@@ -80,13 +94,33 @@ void main() {
     float d = length(max(p, vec2(0.0))) + min(max(p.x, p.y), 0.0) - r;
     a *= 1.0 - smoothstep(-1.0, 0.5, d);
   }
+  vec3 rgb = c.rgb;
   if (uChroma > 0.5) {
-    float cb = -0.168736 * c.r - 0.331264 * c.g + 0.5 * c.b;
-    float cr = 0.5 * c.r - 0.418688 * c.g - 0.081312 * c.b;
-    float dist = distance(vec2(cb, cr), uKey);
-    a *= smoothstep(uRange.x, uRange.x + uRange.y, dist);
+    float y = 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b;
+    vec2 p = vec2(-0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b, 0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b);
+    // distance to the nearest key colour
+    vec2 k = uK0;
+    float d = distance(p, uK0);
+    float d1 = distance(p, uK1);
+    if (d1 < d) { d = d1; k = uK1; }
+    float d2 = distance(p, uK2);
+    if (d2 < d) { d = d2; k = uK2; }
+    // intensity + feather (clean up pulls the edge in a little)
+    float lo = uP.x + uP.w * 0.08;
+    float a0 = smoothstep(lo, lo + uP.y, d);
+    // clean up edge: take the key colour out of the pixels near it (colour spill)
+    float kl = length(k);
+    if (uP.w > 0.0 && kl > 0.02) {
+      vec2 kn = k / kl;
+      float w = uP.w * (1.0 - smoothstep(uP.x, uP.x + 0.3, d));
+      p -= kn * max(0.0, dot(p, kn)) * w;
+      rgb = clamp(vec3(y + 1.402 * p.y, y - 0.344136 * p.x - 0.714136 * p.y, y + 1.772 * p.x), 0.0, 1.0);
+    }
+    // shadow: darker-than-screen pixels near the key stay as a soft black shadow
+    float sh = uP.z * clamp(1.0 - y / max(uKeyLuma, 0.05), 0.0, 1.0) * (1.0 - smoothstep(uP.x, uP.x + 0.25, d)) * (1.0 - a0);
+    if (sh > a0) { rgb = vec3(0.0); a *= sh; } else { a *= a0; }
   }
-  gl_FragColor = vec4(c.rgb, a);
+  gl_FragColor = vec4(rgb, a);
 }
 """
 
@@ -117,8 +151,12 @@ private class OverlayFxProgram(private val fx: OverlayFx, useHdr: Boolean) : Bas
             program.setFloatsUniform("uSize", floatArrayOf(width, height))
             program.setIntUniform("uMask", fx.mask)
             program.setFloatUniform("uChroma", if (fx.chroma) 1f else 0f)
-            program.setFloatsUniform("uKey", floatArrayOf(fx.keyCb, fx.keyCr))
-            program.setFloatsUniform("uRange", floatArrayOf(fx.similarity, fx.smooth))
+            val k = fx.keys
+            program.setFloatsUniform("uK0", floatArrayOf(k[0], k[1]))
+            program.setFloatsUniform("uK1", floatArrayOf(k[if (k.size > 2) 2 else 0], k[if (k.size > 2) 3 else 1]))
+            program.setFloatsUniform("uK2", floatArrayOf(k[if (k.size > 4) 4 else 0], k[if (k.size > 4) 5 else 1]))
+            program.setFloatsUniform("uP", floatArrayOf(fx.similarity, fx.smooth, fx.shadow, fx.clean))
+            program.setFloatUniform("uKeyLuma", fx.keyLuma)
             program.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         } catch (e: Exception) {

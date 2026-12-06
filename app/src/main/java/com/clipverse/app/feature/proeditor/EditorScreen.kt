@@ -161,7 +161,12 @@ fun ProEditorScreen(
             vm.loadedFor = sourceFile.absolutePath
             vm.reset()
             vm.musicFor = null
-            vm.addVideos(listOf(Uri.fromFile(sourceFile)))
+            val extras = com.clipverse.app.core.pro.PendingExtras.uris
+            val firstPhoto = com.clipverse.app.core.pro.PendingExtras.firstIsPhoto
+            com.clipverse.app.core.pro.PendingExtras.uris = emptyList()
+            com.clipverse.app.core.pro.PendingExtras.firstIsPhoto = false
+            if (extras.isEmpty() && !firstPhoto) vm.addVideos(listOf(Uri.fromFile(sourceFile)))
+            else vm.addInitial(Uri.fromFile(sourceFile), firstPhoto, extras)
             if (withContext(Dispatchers.IO) { vm.hasDraftFor(sourceFile.absolutePath) }) draftAsk = true else draftReady = true
         } else draftReady = true
         vm.refreshLibrary()
@@ -235,7 +240,7 @@ fun ProEditorScreen(
         if (uri != null) { if (rid != null) vm.replaceOverlay(rid, uri) else vm.addOverlay(uri, controller.positionMs) }
         replaceOverlayId = null
     }
-    val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::addClip) }
+    val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { vm.addMedia(it) }
     fun pickVideoForExtract() = extractPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
 
     /** true = this tool is Pro and the person is not Pro: show the lock message and the Go Pro page. */
@@ -354,7 +359,7 @@ fun ProEditorScreen(
                 overlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
             }
 
-            override fun addClip() { tab = null; clipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
+            override fun addClip() { tab = null; clipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
             override fun generateMedia() = vm.toast("Open AI Lab on the home screen to make a video from a photo, then add it here with Add clip or Overlay > Video")
             override fun aiAvatar() = vm.toast("AI avatar is coming soon")
             override fun setAdjust(kind: Int, v: Float) = vm.setAdjust(kind, v)
@@ -623,14 +628,26 @@ fun ProEditorScreen(
             when (tool) {
                 1 -> OverlaySpeedDialog(o, onSpeed = { vm.setOverlaySpeed(id, it) }, onDismiss = close)
                 2 -> OverlayMaskDialog(o, onMask = { vm.setOverlayMask(id, it) }, onDismiss = close)
-                3 -> OverlayChromaDialog(
-                    o,
-                    onOn = { vm.setOverlayChroma(id, it) },
-                    onKey = { vm.setOverlayChromaKey(id, it) },
-                    onSim = { vm.setOverlayChromaSim(id, it) },
-                    onSmooth = { vm.setOverlayChromaSmooth(id, it) },
-                    onDismiss = close
-                )
+                3 -> {
+                    // a frame of the overlay video at the playhead, to pick the colour from
+                    val ckFrame by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, id) {
+                        val rel = ((controller.positionMs - o.timelineStartMs) * o.speed).toLong().coerceIn(0L, (o.endMs - o.startMs).coerceAtLeast(0L))
+                        value = ThumbnailStore.frame(context, o.uri, o.startMs + rel)
+                    }
+                    OverlayChromaDialog(
+                        o, ckFrame,
+                        onOn = { vm.setOverlayChroma(id, it) },
+                        onKey = { vm.setOverlayChromaKey(id, it) },
+                        onPick = { vm.pickOverlayChroma(id, it) },
+                        onClearPicks = { vm.clearOverlayChromaPicks(id) },
+                        onSim = { vm.setOverlayChromaSim(id, it) },
+                        onSmooth = { vm.setOverlayChromaSmooth(id, it) },
+                        onShadow = { vm.setOverlayChromaShadow(id, it) },
+                        onClean = { vm.setOverlayChromaClean(id, it) },
+                        onReset = { vm.resetOverlayChroma(id) },
+                        onDismiss = close
+                    )
+                }
                 4 -> OverlayAnimDialog(
                     o,
                     onIn = { vm.setOverlayAnim(id, it, null) },

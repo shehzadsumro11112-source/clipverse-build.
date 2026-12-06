@@ -177,8 +177,16 @@ private fun PickView(vm: EditorViewModel) {
     val ctx = LocalContext.current
     var camUri by remember { mutableStateOf<Uri?>(null) }
 
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
-        if (u != null) { if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { list ->
+        val u = list.firstOrNull()
+        if (u != null) {
+            if (SoundHub.duet != null) vm.startDuet(u)
+            else {
+                // everything picked after the first goes into the Pro Editor behind it (videos and photos)
+                com.clipverse.app.core.pro.PendingExtras.uris = list.drop(1)
+                vm.pick(u)
+            }
+        }
     }
     // a video made in AI Lab goes straight into the editor
     LaunchedEffect(Unit) {
@@ -196,7 +204,7 @@ private fun PickView(vm: EditorViewModel) {
     ) {
         Text("Create", color = CvColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        Text("Record a new video or choose one from your phone. The Pro Editor opens next.", color = CvColors.TextSecondary, textAlign = TextAlign.Center)
+        Text("Record a new video or choose videos and photos from your phone. The Pro Editor opens next.", color = CvColors.TextSecondary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(28.dp))
 
         SoundHub.pending?.let { s ->
@@ -272,9 +280,9 @@ private fun PickView(vm: EditorViewModel) {
         Spacer(Modifier.height(14.dp))
         BigChoice(
             title = "Choose from gallery",
-            sub = "Pick a video from your phone",
+            sub = "Pick videos or photos from your phone",
             onClick = {
-                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             }
         )
         if (vm.busy) {

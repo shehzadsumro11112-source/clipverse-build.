@@ -74,7 +74,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val ctx = getApplication<Application>()
                 withContext(Dispatchers.IO) { EditorFiles.clear(ctx) }
-                val file = EditorFiles.copyIn(ctx, uri, "video_${System.currentTimeMillis()}.mp4")
+                // a photo is first turned into a short silent video clip
+                val photo = com.clipverse.app.feature.proeditor.ImageToVideo.isImage(ctx, uri)
+                val srcUri = if (photo) (com.clipverse.app.feature.proeditor.ImageToVideo.make(ctx, uri)
+                    ?: throw IllegalStateException("photo")) else uri
+                com.clipverse.app.core.pro.PendingExtras.firstIsPhoto = photo
+                val file = EditorFiles.copyIn(ctx, srcUri, "video_${System.currentTimeMillis()}.mp4")
                 val info = withContext(Dispatchers.IO) { VideoPrep.readInfo(ctx, Uri.fromFile(file)) }
                 if (info == null) {
                     file.delete()

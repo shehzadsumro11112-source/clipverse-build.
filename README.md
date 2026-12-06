@@ -384,3 +384,13 @@ Everything of Version 11 stays (overlay play/export fixes, Clip FX, beat sync, e
 - New colour-grade engine (GradeEffect in GlEffects.kt): exposure, curves (S-contrast), gamma, fade, split-toning, vibrance, vignette, film grain. Runs the same in preview and export.
 - 36 new looks in FilterPack.kt (Cinematic, Fresh, Warm, Film, Mood, B&W) appended after the 10 classic filters, so old drafts and templates keep working.
 - Filters tab: category chips + real thumbnails from the user's own video frame.
+
+## Version 15 - multi-select + photos as clips
+- Create screen and "Add clip" now pick many videos AND photos at once (up to 20, in the picked order).
+- A photo becomes a silent 30 fps video clip (ImageToVideo.kt): 5 s by default, can be dragged up to 20 s, works with overlays/filters/export.
+- The extras picked on Create are handed to the Pro Editor through core/pro/PendingExtras.kt.
+
+## Version 16 - CapCut-style Chroma key
+- Overlay > "Chroma key": tap the picture to pick the colour to remove (up to 3 points), plus Intensity, Shadow, Feather edge, Clean up edge (spill removal). Reset button.
+- One shader (OverlayShaders.kt) for preview and export. The panel sits at the bottom without dimming so the preview stays visible.
+- New OverlayClip fields: chromaC1..C3, chromaShadow, chromaClean (old drafts load with 0 = off).

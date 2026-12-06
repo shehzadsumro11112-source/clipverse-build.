@@ -3,7 +3,16 @@ package com.clipverse.app.feature.proeditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -80,33 +89,83 @@ fun OverlayMaskDialog(overlay: OverlayClip, onMask: (Int) -> Unit, onDismiss: ()
     )
 }
 
-/** Green screen: removes a plain background colour from the overlay video. */
+/**
+ * Chroma key (like CapCut): tap the picture to pick the colour to remove (up to 3 points), then Intensity,
+ * Shadow, Feather edge and Clean up edge. The panel sits at the bottom with no dimming, so the preview stays visible.
+ */
 @Composable
 fun OverlayChromaDialog(
     overlay: OverlayClip,
+    frame: android.graphics.Bitmap?,
     onOn: (Boolean) -> Unit,
     onKey: (Int) -> Unit,
+    onPick: (Int) -> Unit,
+    onClearPicks: () -> Unit,
     onSim: (Float) -> Unit,
     onSmooth: (Float) -> Unit,
+    onShadow: (Float) -> Unit,
+    onClean: (Float) -> Unit,
+    onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+            w.setDimAmount(0f)
+            w.setGravity(android.view.Gravity.BOTTOM)
+        }
+    }
+    val picks = listOf(overlay.chromaC1, overlay.chromaC2, overlay.chromaC3).filter { it != 0 }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        title = { Text("Green screen") },
+        dismissButton = { TextButton(onClick = onReset) { Text("Reset") } },
+        title = { Text("Chroma key") },
         text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Remove background", fontSize = 14.sp, modifier = Modifier.weight(1f))
                     Switch(checked = overlay.chroma, onCheckedChange = onOn)
                 }
-                Text("Colour to remove", fontSize = 13.sp, color = Color(0xFF9A9AAE))
-                Chips(listOf("Green", "Blue", "Red"), overlay.chromaKey, onKey)
-                Text("Strength ${(overlay.chromaSim * 100).roundToInt()}%", fontSize = 14.sp)
+                Text("Color picker: tap the colour to remove (tap more places for uneven light)", fontSize = 12.sp, color = Color(0xFF9A9AAE))
+                if (frame != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = frame.asImageBitmap(), contentDescription = "Pick a colour",
+                        contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                        modifier = Modifier.heightIn(max = 130.dp).aspectRatio(frame.width.toFloat() / frame.height)
+                            .align(Alignment.CenterHorizontally).clip(RoundedCornerShape(10.dp))
+                            .pointerInput(frame) {
+                                detectTapGestures { off ->
+                                    val x = (off.x / size.width * frame.width).toInt().coerceIn(0, frame.width - 1)
+                                    val y = (off.y / size.height * frame.height).toInt().coerceIn(0, frame.height - 1)
+                                    // average a small square so a noisy pixel does not decide
+                                    var r = 0; var g = 0; var b = 0; var n = 0
+                                    for (yy in (y - 3)..(y + 3)) for (xx in (x - 3)..(x + 3)) {
+                                        if (xx < 0 || yy < 0 || xx >= frame.width || yy >= frame.height) continue
+                                        val p = frame.getPixel(xx, yy)
+                                        r += android.graphics.Color.red(p); g += android.graphics.Color.green(p); b += android.graphics.Color.blue(p); n++
+                                    }
+                                    if (n > 0) onPick(android.graphics.Color.rgb(r / n, g / n, b / n))
+                                }
+                            }
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (picks.isEmpty()) {
+                        Chips(listOf("Green", "Blue", "Red"), overlay.chromaKey, onKey)
+                    } else {
+                        picks.forEach { Box(Modifier.size(28.dp).clip(RoundedCornerShape(14.dp)).background(Color(it))) }
+                        Text("Clear", fontSize = 13.sp, color = Color(0xFFFF4D8D), modifier = Modifier.clickable { onClearPicks() }.padding(6.dp))
+                    }
+                }
+                Text("Intensity ${(overlay.chromaSim * 100).roundToInt()}%", fontSize = 14.sp)
                 Slider(value = overlay.chromaSim, onValueChange = onSim, valueRange = 0.02f..0.7f)
-                Text("Soft edge ${(overlay.chromaSmooth * 100).roundToInt()}%", fontSize = 14.sp)
+                Text("Shadow ${(overlay.chromaShadow * 100).roundToInt()}%", fontSize = 14.sp)
+                Slider(value = overlay.chromaShadow, onValueChange = onShadow, valueRange = 0f..1f)
+                Text("Feather edge ${(overlay.chromaSmooth * 100).roundToInt()}%", fontSize = 14.sp)
                 Slider(value = overlay.chromaSmooth, onValueChange = onSmooth, valueRange = 0.01f..0.4f)
-                Text("Works best when the video has one plain colour behind the person or object.", fontSize = 12.sp, color = Color(0xFF9A9AAE))
+                Text("Clean up edge ${(overlay.chromaClean * 100).roundToInt()}%", fontSize = 14.sp)
+                Slider(value = overlay.chromaClean, onValueChange = onClean, valueRange = 0f..1f)
             }
         }
     )

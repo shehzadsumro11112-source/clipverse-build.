@@ -181,7 +181,7 @@ fun overlayToolbarItems(
     CtxItem("Adjust", Icons.Filled.Tune) { onAdjust() },
     CtxItem("Speed", Icons.Filled.Speed) { onSpeed() },
     CtxItem("Mask", Icons.Filled.Crop) { onMask() },
-    CtxItem("Green screen", Icons.Filled.Colorize) { onChroma() },
+    CtxItem("Chroma key", Icons.Filled.Colorize) { onChroma() },
     CtxItem("Animation", Icons.Filled.Animation) { onAnim() },
     CtxItem("Keyframe", if (overlay.keyframes.isEmpty()) Icons.Filled.StarBorder else Icons.Filled.Star) { onKeyframe() },
     CtxItem("Rotate", Icons.Filled.RotateRight) { onRotate() },

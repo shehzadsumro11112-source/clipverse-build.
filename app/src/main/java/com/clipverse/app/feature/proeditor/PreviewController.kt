@@ -261,7 +261,7 @@ class PreviewController(context: Context) {
             slot.player.setPlaybackSpeed(o.speed)
             // green screen in the preview: the same GPU effect as the export (the mask is a plain Compose clip here)
             val fx = overlayFxFor(o, withMask = false)
-            val fxKey = if (fx == null) "" else "${o.chromaKey}:${o.chromaSim}:${o.chromaSmooth}"
+            val fxKey = if (fx == null) "" else "${o.chromaKey}:${o.chromaSim}:${o.chromaSmooth}:${o.chromaC1}:${o.chromaC2}:${o.chromaC3}:${o.chromaShadow}:${o.chromaClean}"
             if (fxKey != slot.fxKey) {
                 slot.fxKey = fxKey
                 try { slot.player.setVideoEffects(if (fx == null) emptyList() else listOf<Effect>(fx)) } catch (_: Throwable) {}

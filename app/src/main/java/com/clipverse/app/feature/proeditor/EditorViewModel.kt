@@ -678,11 +678,42 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun clearClipKeyframes(id: Long) = updateClip(id) { it.copy(keyframes = emptyList(), motion = 0) }
 
     /** "+": appends another video clip at the end of the main timeline. */
-    fun addClip(uri: Uri) {
+    fun addClip(uri: Uri) = addMedia(listOf(uri))
+
+    /** Videos and photos (any number, in the order picked). A photo becomes a 5 s clip that can be dragged longer. */
+    fun addMedia(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
-            val c = withContext(Dispatchers.IO) { readClip(uri) }
-            if (c == null) { toast("The video could not be loaded"); return@launch }
-            mutate { s -> s.copy(clips = s.clips + c, selectedClipId = c.id, selectedTextId = null, selectedImageId = null, selectedOverlayId = null) }
+            val clips = loadMedia(uris)
+            if (clips.isEmpty()) { toast("The video could not be loaded"); return@launch }
+            mutate { s -> s.copy(clips = s.clips + clips, selectedClipId = clips.last().id, selectedTextId = null, selectedImageId = null, selectedOverlayId = null) }
+        }
+    }
+
+    private suspend fun loadMedia(uris: List<Uri>): List<Clip> {
+        val ctx = getApplication<Application>()
+        val out = ArrayList<Clip>()
+        var failed = 0
+        for (u in uris) {
+            val photo = ImageToVideo.isImage(ctx, u)
+            if (photo) toast("Preparing your photo...")
+            val src = if (photo) ImageToVideo.make(ctx, u) else u
+            val c = src?.let { withContext(Dispatchers.IO) { readClip(it) } }
+            if (c == null) failed++
+            else out += if (photo) c.copy(endMs = minOf(ImageToVideo.DEFAULT_MS, c.sourceDurationMs)) else c
+        }
+        if (failed > 0 && out.isNotEmpty()) toast("$failed item(s) could not be loaded")
+        return out
+    }
+
+    /** First clip (already a video file; [firstIsPhoto] = it came from a photo) plus the other picked items, in order. */
+    fun addInitial(first: Uri, firstIsPhoto: Boolean, extras: List<Uri>) {
+        viewModelScope.launch {
+            val c0 = withContext(Dispatchers.IO) { readClip(first) }
+            val rest = loadMedia(extras)
+            val all = listOfNotNull(c0?.let { if (firstIsPhoto) it.copy(endMs = minOf(ImageToVideo.DEFAULT_MS, it.sourceDurationMs)) else it }) + rest
+            if (all.isEmpty()) { toast("The video could not be loaded"); return@launch }
+            mutate { it.copy(clips = it.clips + all) }
         }
     }
 
@@ -939,6 +970,26 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun setOverlayChromaSmooth(id: Long, v: Float) = mutate("cksm$id") { s ->
         s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaSmooth = v.coerceIn(0.01f, 0.4f)) else it })
+    }
+
+    /** A colour picked on the picture: up to 3 are kept (the oldest drops out); picking turns the green screen on. */
+    fun pickOverlayChroma(id: Long, argb: Int) = updateOverlay(id) { o ->
+        when {
+            o.chromaC1 == 0 -> o.copy(chroma = true, chromaC1 = argb)
+            o.chromaC2 == 0 -> o.copy(chroma = true, chromaC2 = argb)
+            o.chromaC3 == 0 -> o.copy(chroma = true, chromaC3 = argb)
+            else -> o.copy(chroma = true, chromaC1 = o.chromaC2, chromaC2 = o.chromaC3, chromaC3 = argb)
+        }
+    }
+    fun clearOverlayChromaPicks(id: Long) = updateOverlay(id) { it.copy(chromaC1 = 0, chromaC2 = 0, chromaC3 = 0) }
+    fun setOverlayChromaShadow(id: Long, v: Float) = mutate("ckshadow$id") { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaShadow = v.coerceIn(0f, 1f)) else it })
+    }
+    fun setOverlayChromaClean(id: Long, v: Float) = mutate("ckclean$id") { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaClean = v.coerceIn(0f, 1f)) else it })
+    }
+    fun resetOverlayChroma(id: Long) = updateOverlay(id) {
+        it.copy(chromaKey = 0, chromaSim = 0.30f, chromaSmooth = 0.10f, chromaC1 = 0, chromaC2 = 0, chromaC3 = 0, chromaShadow = 0f, chromaClean = 0f)
     }
 
     fun setOverlayAnim(id: Long, animIn: Int?, animOut: Int?) = updateOverlay(id) {
