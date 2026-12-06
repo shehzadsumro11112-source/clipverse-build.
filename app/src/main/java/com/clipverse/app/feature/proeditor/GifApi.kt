@@ -16,17 +16,28 @@ object GifApi {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
 
+    private val hosts = listOf("https://clipverse.click", "https://clipverse-pwa-v7.vercel.app")
+
     suspend fun search(query: String): List<GifItem> = withContext(Dispatchers.IO) {
-        val url = "https://clipverse.click/api/gifs".toHttpUrlOrNull()!!.newBuilder().addQueryParameter("q", query.trim()).build()
-        client.newCall(Request.Builder().url(url).build()).execute().use { r ->
-            val text = r.body?.string().orEmpty()
-            if (!r.isSuccessful) throw IllegalStateException(runCatching { JSONObject(text).optString("message") }.getOrNull().orEmpty().ifBlank { "GIF search failed (${r.code})" })
-            val arr = JSONObject(text).optJSONArray("items") ?: return@use emptyList<GifItem>()
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                GifItem(o.optString("id"), o.optString("thumb"), o.optString("gif")).takeIf { it.thumb.isNotBlank() && it.gif.isNotBlank() }
+        var last: Exception = IllegalStateException("GIF search failed")
+        // clipverse.click is sometimes unreachable on some mobile networks (connection reset): then the same server is tried by its vercel.app name
+        for (h in hosts) {
+            val url = "$h/api/gifs".toHttpUrlOrNull()!!.newBuilder().addQueryParameter("q", query.trim()).build()
+            try {
+                return@withContext client.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                    val text = r.body?.string().orEmpty()
+                    if (!r.isSuccessful) throw IllegalStateException(runCatching { JSONObject(text).optString("message") }.getOrNull().orEmpty().ifBlank { "GIF search failed (${r.code})" })
+                    val arr = JSONObject(text).optJSONArray("items") ?: return@use emptyList<GifItem>()
+                    (0 until arr.length()).mapNotNull { i ->
+                        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                        GifItem(o.optString("id"), o.optString("thumb"), o.optString("gif")).takeIf { it.thumb.isNotBlank() && it.gif.isNotBlank() }
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                last = e
             }
         }
+        throw last
     }
 
     suspend fun download(url: String, out: File): Boolean = withContext(Dispatchers.IO) {
