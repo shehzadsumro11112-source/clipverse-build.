@@ -79,10 +79,10 @@ object TimelineLayout {
     fun imageTop(overlayRows: Int): Dp = RowsTop + Lane * overlayRows
     fun audioTop(overlayRows: Int, imageLanes: Int = 0): Dp =
         imageTop(overlayRows) + if (imageLanes > 0) LaneH * imageLanes + Gap else 0.dp
-    fun textTop(overlayRows: Int, hasVoice: Boolean, imageLanes: Int = 0): Dp =
-        audioTop(overlayRows, imageLanes) + Lane * (if (hasVoice) 2 else 1)
-    fun cardHeight(lanes: Int, overlayRows: Int, hasVoice: Boolean, imageLanes: Int = 0): Dp =
-        textTop(overlayRows, hasVoice, imageLanes) + LaneH * max(1, lanes) + 10.dp
+    fun textTop(overlayRows: Int, hasVoice: Boolean, imageLanes: Int = 0, extraTracks: Int = 0): Dp =
+        audioTop(overlayRows, imageLanes) + Lane * ((if (hasVoice) 2 else 1) + extraTracks)
+    fun cardHeight(lanes: Int, overlayRows: Int, hasVoice: Boolean, imageLanes: Int = 0, extraTracks: Int = 0): Dp =
+        textTop(overlayRows, hasVoice, imageLanes, extraTracks) + LaneH * max(1, lanes) + 10.dp
 }
 
 /** Puts overlapping pictures on different lanes. Returns layer id -> lane, and the number of lanes used. */

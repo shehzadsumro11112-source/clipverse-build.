@@ -42,11 +42,22 @@ class PreviewController(context: Context) {
     private val audioPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private val voicePlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private var hasVoice = false
+    /** players for music tracks 2..4 (created on demand) */
+    private class ExtraSlot(val player: ExoPlayer, var key: String = "", var item: AudioItem? = null)
+    private val extraSlots = LinkedHashMap<Long, ExtraSlot>()
     private val appContext = context.applicationContext
     /** one small player per picture-in-picture video layer (at most TimelineLayout.MaxOverlays) */
     private class OverlaySlot(val player: ExoPlayer, var key: String = "", var startMs: Long = 0L, var speed: Float = 1f, var fxKey: String = "")
     private val overlaySlots = LinkedHashMap<Long, OverlaySlot>()
     var overlayVersion by mutableIntStateOf(0); private set
+    /** true after the phone could not run the main video and a video layer together: the layer is then not shown in the preview (the export still has it) */
+    var overlayPreviewOff by mutableStateOf(false); private set
+
+    /** A light player for a video layer: software-decoder fallback and at most 720p, so it does not starve the main video. */
+    private fun newOverlayPlayer(): ExoPlayer =
+        ExoPlayer.Builder(appContext, androidx.media3.exoplayer.DefaultRenderersFactory(appContext).setEnableDecoderFallback(true)).build().apply {
+            trackSelectionParameters = trackSelectionParameters.buildUpon().setMaxVideoSize(720, 1280).build()
+        }
 
     fun overlayPlayerFor(id: Long): ExoPlayer? = overlaySlots[id]?.player
     private var scrubbing = false
@@ -80,6 +91,11 @@ class PreviewController(context: Context) {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 if (clips.isEmpty() || errorRetries >= 3) return
                 errorRetries++
+                // two video decoders at once can be too much for some phones: give the main video the decoder back
+                if (overlaySlots.isNotEmpty() && !overlayPreviewOff) {
+                    overlayPreviewOff = true
+                    overlaySlots.values.forEach { it.player.stop(); it.player.clearMediaItems(); it.key = "" }
+                }
                 val at = positionMs
                 player.setMediaItems(clips.map { c ->
                     MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
@@ -94,7 +110,7 @@ class PreviewController(context: Context) {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    player.pause(); audioPlayer.pause(); voicePlayer.pause(); overlaySlots.values.forEach { it.player.pause() }; positionMs = totalMs
+                    player.pause(); audioPlayer.pause(); voicePlayer.pause(); extraSlots.values.forEach { it.player.pause() }; overlaySlots.values.forEach { it.player.pause() }; positionMs = totalMs
                 }
             }
         })
@@ -148,11 +164,33 @@ class PreviewController(context: Context) {
         syncAudio(force = true)
     }
 
+    fun setExtraAudios(list: List<AudioItem>) {
+        val ids = list.map { it.id }.toSet()
+        extraSlots.entries.removeAll { (id, slot) -> (id !in ids).also { if (it) slot.player.release() } }
+        for (a in list) {
+            val slot = extraSlots.getOrPut(a.id) { ExtraSlot(ExoPlayer.Builder(appContext).build()) }
+            slot.item = a
+            val key = "${a.id}:${a.inMs}:${a.durationMs}"
+            if (key != slot.key) {
+                slot.key = key
+                slot.player.setMediaItem(
+                    MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(a.inMs).setEndPositionMs(a.inMs + a.durationMs).build()
+                    ).build()
+                )
+                slot.player.prepare()
+            }
+        }
+        applyFadeVolumes()
+        syncAudio(force = true)
+    }
+
     fun setVoice(a: AudioItem?) {
         hasVoice = a != null
         voiceItem = a
         if (a == null) { voiceId = -1; voicePlayer.clearMediaItems(); return }
         voiceStartMs = a.startMs
+        voicePlayer.playbackParameters = PlaybackParameters(1f, voiceFxPitchOf(a.voiceFx))
         applyFadeVolumes()
         if (a.id != voiceId) {
             voiceId = a.id
@@ -167,7 +205,8 @@ class PreviewController(context: Context) {
         overlaySlots.keys.filter { it !in ids }.forEach { overlaySlots.remove(it)?.player?.release() }
         var added = false
         for (o in list) {
-            val slot = overlaySlots.getOrPut(o.id) { added = true; OverlaySlot(ExoPlayer.Builder(appContext).build()) }
+            if (overlayPreviewOff) continue
+            val slot = overlaySlots.getOrPut(o.id) { added = true; OverlaySlot(newOverlayPlayer()) }
             slot.startMs = o.timelineStartMs
             slot.speed = o.speed
             slot.player.volume = o.volume.coerceIn(0f, 1f)
@@ -222,6 +261,7 @@ class PreviewController(context: Context) {
                 player.prepare()
             }
             if (positionMs >= totalMs - 50) seekToGlobal(0)
+            player.playWhenReady = true
             player.play()
         }
     }
@@ -260,18 +300,20 @@ class PreviewController(context: Context) {
     /** Frees the preview players' memory while exporting: 4 players + their buffers can fill the app heap and crash the export. */
     fun suspendForExport() {
         ThumbnailStore.release()
-        for (p in listOf(player, audioPlayer, voicePlayer) + overlaySlots.values.map { it.player }) {
+        for (p in listOf(player, audioPlayer, voicePlayer) + overlaySlots.values.map { it.player } + extraSlots.values.map { it.player }) {
             p.playWhenReady = false
             p.stop()
             p.clearMediaItems()
         }
         audioKeyNow = ""
+        extraSlots.values.forEach { it.key = "" }
         overlaySlots.values.forEach { it.key = "" }     // so setOverlays() reloads them when the preview comes back
     }
 
     fun release() {
         ThumbnailStore.release()
         player.release(); audioPlayer.release(); voicePlayer.release()
+        extraSlots.values.forEach { it.player.release() }; extraSlots.clear()
         overlaySlots.values.forEach { it.player.release() }; overlaySlots.clear()
     }
 
@@ -294,6 +336,11 @@ class PreviewController(context: Context) {
             if (!onlyFaded || a.fadeInMs > 0L || a.fadeOutMs > 0L)
                 audioPlayer.volume = (a.volume * a.fadeGainAt(pos, totalMs)).coerceIn(0f, 1f)
         }
+        extraSlots.values.forEach { slot ->
+            val a = slot.item ?: return@forEach
+            if (!onlyFaded || a.fadeInMs > 0L || a.fadeOutMs > 0L)
+                slot.player.volume = (a.volume * a.fadeGainAt(pos, totalMs)).coerceIn(0f, 1f)
+        }
         voiceItem?.let { a ->
             if (!onlyFaded || a.fadeInMs > 0L || a.fadeOutMs > 0L)
                 voicePlayer.volume = (a.volume * a.fadeGainAt(pos, totalMs)).coerceIn(0f, 1f)
@@ -302,7 +349,7 @@ class PreviewController(context: Context) {
 
     private fun applyClipParams(index: Int = player.currentMediaItemIndex) {
         val c = clips.getOrNull(index) ?: return
-        player.playbackParameters = PlaybackParameters(c.speed)
+        player.playbackParameters = PlaybackParameters(c.speed, voiceFxPitchOf(c.voiceFx))
         player.volume = c.volume.coerceIn(0f, 1f)
     }
 
@@ -312,6 +359,7 @@ class PreviewController(context: Context) {
         val pos = at ?: if (clips.isEmpty()) positionMs else globalPosition()
         if (hasAudio) align(audioPlayer, audioStartMs, pos, playing, force)
         if (hasVoice) align(voicePlayer, voiceStartMs, pos, playing, force)
+        extraSlots.values.forEach { s -> s.item?.let { align(s.player, it.startMs, pos, playing, force) } }
         overlaySlots.values.forEach { align(it.player, it.startMs, pos, playing, force, it.speed) }
     }
 

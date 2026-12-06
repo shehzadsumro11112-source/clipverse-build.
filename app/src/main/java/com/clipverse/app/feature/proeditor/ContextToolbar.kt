@@ -30,10 +30,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Palette
@@ -115,6 +117,7 @@ fun clipToolbarItems(clip: Clip, a: EditorActions): List<CtxItem> = listOf(
     CtxItem("Trim", Icons.Filled.ContentCut) { a.trim() },
     CtxItem("Freeze", Icons.Filled.PauseCircle) { a.freeze() },
     CtxItem("Speed", Icons.Filled.Speed) { a.speed() },
+    CtxItem("FX", Icons.Filled.AutoAwesome) { a.clipFx() },
     CtxItem("Volume", Icons.Filled.VolumeUp) { a.volume() },
     CtxItem(if (clip.volume == 0f) "Unmute" else "Mute", if (clip.volume == 0f) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff) { a.toggleMute() },
     CtxItem("Crop", Icons.Filled.Crop) { a.crop() },
@@ -169,7 +172,8 @@ fun PlaybackRow(
 fun overlayToolbarItems(
     overlay: OverlayClip, onSplit: () -> Unit, onAdjust: () -> Unit, onSpeed: () -> Unit, onMask: () -> Unit,
     onChroma: () -> Unit, onAnim: () -> Unit, onKeyframe: () -> Unit, onRotate: () -> Unit, onFlip: () -> Unit,
-    onMute: () -> Unit, onReplace: () -> Unit, onDuplicate: () -> Unit, onReset: () -> Unit, onDelete: () -> Unit
+    onMute: () -> Unit, onReplace: () -> Unit, onDuplicate: () -> Unit, onReset: () -> Unit, onDelete: () -> Unit,
+    onExtractAudio: () -> Unit = {}
 ): List<CtxItem> = listOf(
     CtxItem("Split", Icons.Filled.CallSplit) { onSplit() },
     CtxItem("Adjust", Icons.Filled.Tune) { onAdjust() },
@@ -181,6 +185,7 @@ fun overlayToolbarItems(
     CtxItem("Rotate", Icons.Filled.RotateRight) { onRotate() },
     CtxItem("Flip", Icons.Filled.Flip) { onFlip() },
     CtxItem(if (overlay.volume == 0f) "Unmute" else "Mute", if (overlay.volume == 0f) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff) { onMute() },
+    CtxItem("Extract audio", Icons.Filled.GraphicEq) { onExtractAudio() },
     CtxItem("Replace", Icons.Filled.SwapHoriz) { onReplace() },
     CtxItem("Duplicate", Icons.Filled.ContentCopy) { onDuplicate() },
     CtxItem("Reset", Icons.Filled.CenterFocusStrong) { onReset() },

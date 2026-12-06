@@ -348,3 +348,18 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 - Export sheet: Frame rate (Original / 30 / 24) and Quality (Standard / High = bigger bitrate). Resolutions 720p / 1080p / 4K were already there.
 - Not done in this version (still planned): multi music tracks, animated stickers / GIF, keyframes on the main video, speed curve, blend modes, voice effects, noise reduction, stabilize, auto reframe, beat sync, AI avatar / generate media.
 - Not compiled in the sandbox: run assembleDebug / assembleRelease first.
+
+## Version 10 (versionCode 45)
+- Multiple music tracks: Pro can add up to 4 tracks that play together (free: 1). "+" at the right end of the music lane adds one; each track has its own bar, volume, fade, cut, replace, move and delete. Preview and export both mix all tracks.
+- Animated stickers: Sticker tab -> "GIF" (pick a .gif; plays in preview and export, loops, can be moved/scaled/rotated/masked) and "Animated sticker" row (emoji that pulse / shake / float).
+- NOT compiled or device-tested by the author. If the build fails, send the error text.
+
+## Version 11 (versionCode 46)
+- Removed the time chip at the top-right of the preview (the one under the video stays).
+- Video layers (Overlay): the preview no longer kills the main video's play button (light layer player + automatic fallback), and the export has a new compatibility mode that reads the layer frame by frame, so layers export on phones where two video decoders cannot run together.
+- Clip FX (Edit tab / clip toolbar "FX"): voice effects (pitch; also for voice-over), noise reduction (export), speed curves (Hero, Bullet, Montage, Ramp up/down, Jump cut), camera motion (zoom in/out, pan, pop; export).
+- Beat sync (Audio tab): finds the beat of the music on the phone and cuts the video on every 1st/2nd/4th/8th beat.
+- 4K and original fps (60 if the source is 60) were already in Export options.
+- Overlay toolbar "Extract audio": the layer's sound becomes a music track and is saved to the Music Library; the layer is muted.
+- Overlay toolbar "Extract audio": the layer sound becomes a music track and is saved to the Music Library; the layer is muted.
+- Not compiled or device-tested by the author.

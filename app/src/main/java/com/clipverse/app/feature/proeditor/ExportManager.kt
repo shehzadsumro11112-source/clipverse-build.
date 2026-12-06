@@ -99,20 +99,25 @@ class ExportManager(context: Context) {
         // Video layers are the riskiest part for the phone's encoder, so try them in up to 3 ways:
         // 0 = a transparent picture fills the wait before a layer starts, 1 = a Media3 "gap" does, 2 = export without video layers.
         // 3 = last resort: only the main video (plus the watermark); music, voice, texts and pictures are left out.
-        val modes = if (state.overlays.isEmpty()) listOf(2, 3) else listOf(0, 1, 2, 3)
+        // (2, frames = true) = compatibility mode: the video layers are read frame by frame and drawn like pictures,
+        // so only ONE video decoder is needed. Slower, but it works on phones where two video layers cannot run together.
+        val modes: List<Pair<Int, Boolean>> =
+            if (state.overlays.isEmpty()) listOf(2 to false, 3 to false)
+            else listOf(0 to false, 1 to false, 2 to true, 2 to false, 3 to false)
         var lastError: Exception? = null
-        for (mode in modes) {
+        for ((mode, frames) in modes) {
             try {
-                val composition = withContext(Dispatchers.IO) { buildComposition(state, quality, watermark, mode) }
+                val composition = withContext(Dispatchers.IO) { buildComposition(state, quality, watermark, mode, frames) }
                 withContext(Dispatchers.Main) { runTransformer(composition, out.absolutePath, onProgress) }
-                if (mode == 3) note = "Some parts (video layers, music, texts or pictures) could not be exported on this phone. Only the main video was exported."
+                if (mode == 2 && frames) note = "Your video layers were exported in compatibility mode (green screen is not applied)."
+                else if (mode == 3) note = "Some parts (video layers, music, texts or pictures) could not be exported on this phone. Only the main video was exported."
                 else if (mode == 2 && state.overlays.isNotEmpty()) note = "The video layers could not be exported on this phone. Everything else was exported."
                 return out
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 lastError = e
-                android.util.Log.e("ClipVerseExport", "export mode $mode failed", e)
+                android.util.Log.e("ClipVerseExport", "export mode $mode (frames=$frames) failed", e)
                 runCatching { out.delete() }
             }
         }
@@ -220,7 +225,7 @@ class ExportManager(context: Context) {
 
     // ------------------------------------------------------------ composition
 
-    private fun buildComposition(state: EditorState, q: ExportQuality, watermark: Boolean, mode: Int = 0): Composition {
+    private fun buildComposition(state: EditorState, q: ExportQuality, watermark: Boolean, mode: Int = 0, frames: Boolean = false): Composition {
         val short = q.shortSide
 
         // The overlay video (if any) is clamped to the project length.
@@ -234,10 +239,11 @@ class ExportManager(context: Context) {
         val videoItems = state.clips.map { c ->
             val audioFx = mutableListOf<AudioProcessor>()
             val videoFx = mutableListOf<Effect>()
-            if (c.speed != 1f) {
-                audioFx += SonicAudioProcessor().apply { setSpeed(c.speed); setPitch(1f) }
-                videoFx += SpeedChangeEffect(c.speed)
-            }
+            if (c.denoise) audioFx += NoiseReduceProcessor()
+            val pitch = voiceFxPitchOf(c.voiceFx)
+            if (c.speed != 1f || pitch != 1f) audioFx += SonicAudioProcessor().apply { setSpeed(c.speed); setPitch(pitch) }
+            if (c.speed != 1f) videoFx += SpeedChangeEffect(c.speed)
+            if (c.motion != 0) videoFx += motionEffect(c.motion, c.timelineMs)
             // With an overlay, crop / rotate / mirror / filter must act on the main video only (so the overlay is
             // placed on the finished frame, like in the preview). Without an overlay they stay project-wide below.
             if (pip != null) videoFx += projectVideoEffects(state)
@@ -293,6 +299,37 @@ class ExportManager(context: Context) {
             sequences += delayedSequence(item, a.startMs)
         }
 
+        // --- extra music tracks (Pro): same rules as the first track
+        if (mode < 3) state.extraAudios.forEach { a ->
+            val len = minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L))
+            if (a.startMs >= state.totalMs) return@forEach
+            val fx = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+            if (a.volume != 1f) fx += volumeProcessor(a.volume)
+            fadeProcessorOrNull(a, len)?.let { fx += it }
+            val item = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(a.inMs).setEndPositionMs(a.inMs + len).build()
+                ).build()
+            ).setRemoveVideo(true).setEffects(Effects(fx, emptyList())).build()
+            sequences += delayedSequence(item, a.startMs)
+        }
+
+        // --- compatibility mode: the sound of each video layer as its own audio sequence
+        if (frames && mode < 3) state.overlays.take(TimelineLayout.MaxOverlays).forEach { o ->
+            if (o.volume <= 0f || o.timelineStartMs >= state.totalMs) return@forEach
+            val room = (state.totalMs - o.timelineStartMs).coerceAtLeast(300L)
+            val end = o.startMs + (minOf(o.lengthMs, room) * o.speed).toLong()
+            val fx = mutableListOf<AudioProcessor>()
+            if (o.speed != 1f) fx += SonicAudioProcessor().apply { setSpeed(o.speed); setPitch(1f) }
+            if (o.volume != 1f) fx += volumeProcessor(o.volume)
+            val item = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(o.uri).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(end).build()
+                ).build()
+            ).setRemoveVideo(true).setEffects(Effects(fx, emptyList())).build()
+            sequences += delayedSequence(item, o.timelineStartMs)
+        }
+
         // --- voice-over sequence
         if (mode < 3) state.voice?.let { a ->
             val item = EditedMediaItem.Builder(
@@ -301,8 +338,10 @@ class ExportManager(context: Context) {
                         .setEndPositionMs(minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L))).build()
                 ).build()
             ).setRemoveVideo(true).let { b ->
-                val vfx = fadeProcessorOrNull(a, minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L)))
-                if (vfx != null) b.setEffects(Effects(listOf<androidx.media3.common.audio.AudioProcessor>(vfx), emptyList())) else b
+                val vfx = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+                if (a.voiceFx != 0) vfx += SonicAudioProcessor().apply { setSpeed(1f); setPitch(voiceFxPitchOf(a.voiceFx)) }
+                fadeProcessorOrNull(a, minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L)))?.let { vfx += it }
+                if (vfx.isNotEmpty()) b.setEffects(Effects(vfx, emptyList())) else b
             }.build()
             sequences += delayedSequence(item, a.startMs)
         }
@@ -314,6 +353,17 @@ class ExportManager(context: Context) {
         if (fps in 10..59) effects += androidx.media3.effect.FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat())
 
         val overlays = mutableListOf<TextureOverlay>()
+        if (frames && mode < 3) {
+            val aspect = outputAspect(state)
+            val frameW = if (aspect >= 1f) short * aspect else short.toFloat()
+            state.overlays.take(TimelineLayout.MaxOverlays).forEach { o ->
+                val room = (state.totalMs - o.timelineStartMs).coerceAtLeast(300L)
+                val clamped = o.copy(endMs = o.startMs + (minOf(o.lengthMs, room) * o.speed).toLong())
+                val w = (o.scale * frameW).roundToInt().coerceIn(16, 2048)
+                val h = (w * o.height / o.width.coerceAtLeast(1).toFloat()).roundToInt().coerceIn(16, 2048)
+                overlays += VideoFrameOverlay(context, clamped, w, h)
+            }
+        }
         if (mode < 3) state.images.forEach { l -> imageLayerOverlay(l.copy(endMs = minOf(l.endMs, maxOf(l.startMs + 100L, state.totalMs))), state, short)?.let { overlays += it } }
         if (mode < 3) state.texts.filter { it.kind != TextKind.CAPTION }.forEach { overlays += TimedTextOverlay(it, it.sizeFrac * short) }
         val caps = state.texts.filter { it.kind == TextKind.CAPTION }
@@ -402,6 +452,22 @@ class ExportManager(context: Context) {
     private fun fadeProcessorOrNull(a: AudioItem, itemLengthMs: Long): androidx.media3.common.audio.AudioProcessor? =
         if (a.fadeInMs <= 0L && a.fadeOutMs <= 0L) null else AudioFadeProcessor(a.fadeInMs, a.fadeOutMs, itemLengthMs)
 
+    /** Slow camera move over one clip: zoom in / out, pan, pop. [durMs] = length of the clip on the timeline. */
+    private fun motionEffect(kind: Int, durMs: Long): MatrixTransformation = object : MatrixTransformation {
+        override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
+            val p = (presentationTimeUs / 1000f / durMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+            val m = android.graphics.Matrix()
+            when (kind) {
+                1 -> { val s = 1f + 0.25f * p; m.postScale(s, s) }
+                2 -> { val s = 1.25f - 0.25f * p; m.postScale(s, s) }
+                3 -> { m.postScale(1.2f, 1.2f); m.postTranslate(0.2f * (1f - 2f * p), 0f) }
+                4 -> { m.postScale(1.2f, 1.2f); m.postTranslate(-0.2f * (1f - 2f * p), 0f) }
+                5 -> { val s = 1f + 0.15f * (1f - kotlin.math.abs(2f * p - 1f)); m.postScale(s, s) }
+            }
+            return m
+        }
+    }
+
     private fun volumeProcessor(volume: Float) = ChannelMixingAudioProcessor().apply {
         putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(volume))
         putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(volume))
@@ -410,13 +476,31 @@ class ExportManager(context: Context) {
     /** Photo sticker, bottom-right, ~28% of the short side, shown for the whole video. */
     /** A picture overlay drawn at its place, size, turn, flip and mask; visible only between its start and end. */
     private fun imageLayerOverlay(l: ImageLayer, state: EditorState, short: Int): TextureOverlay? {
+        if (l.animated) return runCatching { gifOverlay(l, state, short) }.getOrNull()
         val bmp = runCatching { renderImageLayer(l, state, short) }.getOrNull() ?: return null
-        return TimedImageOverlay(bmp, l)
+        return TimedImageOverlay(listOf(bmp), 0, l)
     }
 
-    private fun renderImageLayer(l: ImageLayer, state: EditorState, short: Int): android.graphics.Bitmap? {
-        val file = l.uri.path ?: return null
-        val src = android.graphics.BitmapFactory.decodeFile(file) ?: return null
+    /** A GIF: one loop is drawn into a few dozen small frames (max ~60) and shown in turn. */
+    private fun gifOverlay(l: ImageLayer, state: EditorState, short: Int): TextureOverlay? {
+        val gif = GifFrames.open(java.io.File(l.uri.path ?: return null)) ?: return null
+        val step = maxOf(66, gif.durationMs / 60)
+        val count = (gif.durationMs / step).coerceIn(1, 60)
+        val frames = ArrayList<android.graphics.Bitmap>(count)
+        for (i in 0 until count) {
+            val raw = gif.frameAt((i * step).toLong(), 360)
+            val copy = raw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+            frames += renderImageLayer(l, state, short, copy, recycle = true) ?: continue
+        }
+        if (frames.isEmpty()) return null
+        return TimedImageOverlay(frames, step, l)
+    }
+
+    private fun renderImageLayer(l: ImageLayer, state: EditorState, short: Int, given: android.graphics.Bitmap? = null, recycle: Boolean = true): android.graphics.Bitmap? {
+        val src = given ?: run {
+            val file = l.uri.path ?: return null
+            android.graphics.BitmapFactory.decodeFile(file) ?: return null
+        }
         val aspect = outputAspect(state)
         val frameW = if (aspect >= 1f) short * aspect else short.toFloat()   // the overlay is drawn at its pixel size
         val w = (l.scale * frameW).roundToInt().coerceIn(8, 4096)
@@ -540,12 +624,16 @@ class ExportManager(context: Context) {
 }
 
 /** A picture that is only visible between layer.startMs..layer.endMs of the export timeline (alpha 0 outside). */
-private class TimedImageOverlay(private val bmp: android.graphics.Bitmap, private val l: ImageLayer) : BitmapOverlay() {
+private class TimedImageOverlay(private val frames: List<android.graphics.Bitmap>, private val stepMs: Int, private val l: ImageLayer) : BitmapOverlay() {
     private val shown = StaticOverlaySettings.Builder()
         .setBackgroundFrameAnchor(l.x * 2f - 1f, 1f - l.y * 2f).setOverlayFrameAnchor(0f, 0f)
         .setAlphaScale(l.opacity).build()
     private val hidden = StaticOverlaySettings.Builder().setAlphaScale(0f).build()
-    override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap = bmp
+    override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap {
+        if (frames.size == 1 || stepMs <= 0) return frames[0]
+        val rel = (presentationTimeUs / 1000L - l.startMs).coerceAtLeast(0L)
+        return frames[((rel / stepMs) % frames.size).toInt()]
+    }
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
         if (presentationTimeUs >= l.startMs * 1000L && presentationTimeUs < l.endMs * 1000L) shown else hidden
 }
@@ -641,5 +729,69 @@ private class CaptionTrackOverlay(items: List<TextItem>, private val short: Int)
         return StaticOverlaySettings.Builder()
             .setBackgroundFrameAnchor(it.x * 2f - 1f, 1f - 2f * it.y).setOverlayFrameAnchor(0f, 0f)
             .setRotationDegrees(-it.rotation).build()
+    }
+}
+
+
+/**
+ * Compatibility mode for a video layer: its picture is read from the file frame by frame (15 per second) and
+ * drawn like a picture overlay. Position, size, turn, fades, keyframes and animations come from [OverlayClip.lookAt].
+ */
+private class VideoFrameOverlay(
+    context: android.content.Context,
+    private val o: OverlayClip,
+    private val w: Int,
+    private val h: Int
+) : BitmapOverlay() {
+    private val retriever = android.media.MediaMetadataRetriever().apply { runCatching { setDataSource(context, o.uri) } }
+    private val blank = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+    private val startUs = o.timelineStartMs * 1000L
+    private val endUs = o.timelineEndMs * 1000L
+    private val hidden = StaticOverlaySettings.Builder().setAlphaScale(0f).build()
+    private var cache: android.graphics.Bitmap? = null
+    private var cacheIdx = Long.MIN_VALUE
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+
+    override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap {
+        if (presentationTimeUs < startUs || presentationTimeUs >= endUs) return blank
+        val idx = (presentationTimeUs - startUs) / 66_000L
+        cache?.let { if (idx == cacheIdx) return it }
+        val srcMs = o.startMs + (idx * 66L * o.speed).toLong()
+        val frame = grab(srcMs.coerceIn(o.startMs, maxOf(o.startMs, o.endMs - 1))) ?: return cache ?: blank
+        val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        if (o.mask != 0) {
+            val path = android.graphics.Path()
+            val rect = android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat())
+            if (o.mask == 1) path.addOval(rect, android.graphics.Path.Direction.CW)
+            else { val r = 0.2f * minOf(w, h); path.addRoundRect(rect, r, r, android.graphics.Path.Direction.CW) }
+            c.clipPath(path)
+        }
+        val mx = android.graphics.Matrix().apply {
+            postScale(w / frame.width.toFloat(), h / frame.height.toFloat())
+            if (o.flipH) postScale(-1f, 1f, w / 2f, h / 2f)
+        }
+        c.drawBitmap(frame, mx, paint)
+        if (frame !== out) frame.recycle()
+        cache = out; cacheIdx = idx
+        return out
+    }
+
+    private fun grab(ms: Long): android.graphics.Bitmap? = runCatching {
+        val us = ms * 1000L
+        if (android.os.Build.VERSION.SDK_INT >= 27)
+            retriever.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST, w, h)
+        else retriever.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+    }.getOrNull()
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        if (presentationTimeUs < startUs || presentationTimeUs >= endUs) return hidden
+        val l = o.lookAt(presentationTimeUs / 1000L)
+        val k = l.scale / o.scale.coerceAtLeast(0.01f)
+        return StaticOverlaySettings.Builder()
+            .setScale(k, k)
+            .setRotationDegrees(-l.rotation)
+            .setBackgroundFrameAnchor(l.x * 2f - 1f, 1f - l.y * 2f).setOverlayFrameAnchor(0f, 0f)
+            .setAlphaScale(l.opacity).build()
     }
 }

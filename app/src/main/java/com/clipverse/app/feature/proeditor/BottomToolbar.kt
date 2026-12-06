@@ -142,8 +142,8 @@ interface EditorActions {
     fun captionPosition(y: Float); fun captionSize(f: Float); fun wordsPerCaption(n: Int)
     // Effects / Overlay
     fun openFilters(); fun toggleMirror(); fun transitions()
-    fun templates(); fun autoReframe(); fun backgroundRemove()
-    fun addSticker(emoji: String); fun photoOverlay(); fun videoOverlay()
+    fun templates(); fun autoReframe(); fun backgroundRemove(); fun clipFx(); fun beatSync()
+    fun addSticker(emoji: String); fun addAnimatedSticker(emoji: String, loop: Int); fun gifSticker(); fun photoOverlay(); fun videoOverlay()
     // Filters
     fun setFilter(i: Int); fun setFilterIntensity(v: Float)
     // Adjust / AI
@@ -180,6 +180,7 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                         Act("Rotate", Icons.Filled.RotateRight, onClick = actions::rotate),
                         Act("Crop", Icons.Filled.CropFree, onClick = actions::crop),
                         Act("Freeze", Icons.Filled.PauseCircle, onClick = actions::freeze),
+                        Act("Clip FX", Icons.Filled.AutoAwesome, pro = true, onClick = actions::clipFx),
                         Act("Cover", Icons.Filled.Image, onClick = actions::cover),
                         Act("Reframe 9:16", Icons.Filled.CropPortrait, pro = true, onClick = actions::autoReframe)
                     ),
@@ -191,7 +192,8 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                         Act("Extract Audio", Icons.Filled.GraphicEq, pro = true, onClick = actions::extractAudio),
                         Act("Voiceover", Icons.Filled.Mic, onClick = actions::voiceover),
                         Act("Text to Speech", Icons.Filled.RecordVoiceOver, onClick = actions::textToSpeech),
-                        Act("Sound Effects", Icons.Filled.Audiotrack, onClick = actions::soundEffects)
+                        Act("Sound Effects", Icons.Filled.Audiotrack, onClick = actions::soundEffects),
+                        Act("Beat sync", Icons.Filled.GraphicEq, pro = true, onClick = actions::beatSync)
                     ),
                     isPro
                 )
@@ -210,6 +212,7 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                     ActionGrid(
                         listOf(
                             Act("Photo", Icons.Filled.Image, onClick = actions::photoOverlay),
+                            Act("GIF", Icons.Filled.Image, onClick = actions::gifSticker),
                             Act("Video", Icons.Filled.VideoLibrary, onClick = actions::videoOverlay)
                         ),
                         isPro
@@ -218,6 +221,12 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         stickerEmojis.forEach { e ->
                             Text(e, fontSize = 30.sp, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF26263A)).clickable { actions.addSticker(e) }.padding(10.dp))
+                        }
+                    }
+                    SectionLabel("Animated sticker", Icons.Filled.EmojiEmotions)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        animatedStickers.forEach { (e, loop) ->
+                            Text(e, fontSize = 30.sp, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF26263A)).clickable { actions.addAnimatedSticker(e, loop) }.padding(10.dp))
                         }
                     }
                 }

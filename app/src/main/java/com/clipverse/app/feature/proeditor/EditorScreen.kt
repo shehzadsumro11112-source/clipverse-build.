@@ -155,6 +155,7 @@ fun ProEditorScreen(
         }
     }
     LaunchedEffect(state.audio) { controller.setAudio(state.audio) }
+    LaunchedEffect(state.extraAudios) { controller.setExtraAudios(state.extraAudios) }
     LaunchedEffect(state.voice) { controller.setVoice(state.voice) }
     LaunchedEffect(state.filterIndex, state.filterIntensity, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation) {
         controller.setEffects(projectVideoEffects(state))
@@ -167,6 +168,7 @@ fun ProEditorScreen(
     }
 
     // ---- pickers (Photo Picker API: no storage permission needed)
+    val gifPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { u -> vm.addGif(u, controller.positionMs) } }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importAudio) }
     val extractPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::extractAudio) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { uri -> vm.addImage(uri, controller.positionMs) } }
@@ -177,9 +179,12 @@ fun ProEditorScreen(
         if (uri != null && id != null) vm.replaceImage(id, uri)
         replaceImageId = null
     }
+    var musicReplace by remember { mutableStateOf(false) }
     var audioVolumeDialog by remember { mutableStateOf(false) }
     var audioFadeDialog by remember { mutableStateOf(false) }
     var coverSheet by remember { mutableStateOf(false) }
+    var clipFxId by remember { mutableStateOf<Long?>(null) }
+    var beatDialog by remember { mutableStateOf(false) }
     var freezeDialog by remember { mutableStateOf(false) }
     var replaceOverlayId by remember { mutableStateOf<Long?>(null) }
     var overlayAdjustId by remember { mutableStateOf<Long?>(null) }
@@ -247,7 +252,7 @@ fun ProEditorScreen(
                 dialog = null
                 // bring the preview back
                 val st = vm.state.value
-                controller.setClips(st.clips); controller.setAudio(st.audio); controller.setVoice(st.voice); controller.setOverlays(st.overlays)
+                controller.setClips(st.clips); controller.setAudio(st.audio); controller.setExtraAudios(st.extraAudios); controller.setVoice(st.voice); controller.setOverlays(st.overlays)
             }
         }
     }
@@ -256,6 +261,8 @@ fun ProEditorScreen(
         object : EditorActions {
             override fun split() = vm.split(controller.positionMs)
             override fun trim() = withTarget { dialog = EditorDialog.Trim(it.id) }
+            override fun clipFx() = withTarget { clipFxId = it.id }
+            override fun beatSync() { tab = null; beatDialog = true }
             override fun speed() = withTarget { dialog = EditorDialog.Speed(it.id) }
             override fun volume() = withTarget { dialog = EditorDialog.Volume(it.id) }
             override fun toggleMute() = withTarget { vm.toggleMute(it.id) }
@@ -273,7 +280,7 @@ fun ProEditorScreen(
                 controller.pause(); tab = null; coverSheet = true
             }
 
-            override fun musicLibrary() { tab = null; musicSheet = true }
+            override fun musicLibrary() { tab = null; musicReplace = false; musicSheet = true }
             override fun extractAudio() { if (!locked()) pickVideoForExtract() }
             override fun voiceover() { tab = null; voiceDialog = true }
             override fun soundEffects() = vm.toast("Sound effects are coming soon")
@@ -295,6 +302,8 @@ fun ProEditorScreen(
             override fun autoReframe() { if (!locked()) { vm.autoReframe(); vm.toast("Reframed to 9:16") } }
             override fun backgroundRemove() { if (!locked()) vm.toast("Background Remove is coming soon") }
             override fun addSticker(emoji: String) { vm.addText(emoji, TextKind.STICKER, controller.positionMs) }
+            override fun addAnimatedSticker(emoji: String, loop: Int) { vm.addAnimatedEmoji(emoji, loop, controller.positionMs) }
+            override fun gifSticker() = gifPicker.launch(arrayOf("image/gif"))
             override fun photoOverlay() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             override fun videoOverlay() {
                 tab = null
@@ -373,13 +382,18 @@ fun ProEditorScreen(
             onMoveImage = vm::moveImage,
             onResizeImage = vm::resizeImageBar,
             audio = state.audio,
+            extraAudios = state.extraAudios,
+            selectedExtraId = state.selectedExtraId,
+            onSelectExtra = vm::selectExtraTrack,
+            onRemoveExtra = vm::removeTrack,
+            onMoveExtra = vm::moveExtraTrack,
             voice = state.voice,
             texts = state.texts,
             selectedTextId = state.selectedTextId,
-            onAddAudio = { musicSheet = true },
+            onAddAudio = { musicReplace = false; musicSheet = true },
             audioSelected = state.selectedAudio,
-            onSelectAudio = { vm.selectAudio(!state.selectedAudio) },
-            onRemoveAudio = vm::removeAudio,
+            onSelectAudio = { vm.selectAudio(!(state.selectedAudio && state.selectedExtraId == null)) },
+            onRemoveAudio = { vm.removeTrack(0L) },
             onRemoveVoice = vm::removeVoice,
             onAddText = { dialog = EditorDialog.Text(null, TextKind.TEXT) },
             onSelectText = { vm.selectText(it.id) },
@@ -395,7 +409,7 @@ fun ProEditorScreen(
         val selText = state.texts.firstOrNull { it.id == state.selectedTextId }
         val selOverlay = state.overlays.firstOrNull { it.id == state.selectedOverlayId }
         val selImage = state.images.firstOrNull { it.id == state.selectedImageId }
-        val selAudio = state.selectedAudio && state.audio != null
+        val selAudio = state.selectedAudio && state.selectedTrack != null
         when {
             selAudio -> ContextToolbar(
                 audioToolbarItems(
@@ -403,7 +417,7 @@ fun ProEditorScreen(
                     onFade = { audioFadeDialog = true },
                     onCutStart = { vm.cutAudio(controller.positionMs, keepAfter = true) },
                     onCutEnd = { vm.cutAudio(controller.positionMs, keepAfter = false) },
-                    onReplace = { musicSheet = true },
+                    onReplace = { musicReplace = true; musicSheet = true },
                     onDelete = { vm.removeAudio() }
                 ),
                 onDone = { vm.selectAudio(false) }
@@ -443,7 +457,8 @@ fun ProEditorScreen(
                     },
                     onDuplicate = { vm.duplicateOverlay(selOverlay.id) },
                     onReset = { vm.resetOverlayLook(selOverlay.id) },
-                    onDelete = { vm.removeOverlay(selOverlay.id) }
+                    onDelete = { vm.removeOverlay(selOverlay.id) },
+                    onExtractAudio = { vm.extractOverlayAudio(selOverlay.id) }
                 ),
                 onDone = { vm.selectClip(null) }
             )
@@ -468,14 +483,29 @@ fun ProEditorScreen(
     if (musicSheet) {
         MusicLibrarySheet(
             tracks = library,
-            onDismiss = { musicSheet = false },
+            onDismiss = { musicSheet = false; musicReplace = false },
             onPickFromDevice = { musicPicker.launch(arrayOf("audio/*")) },
             onExtractFromVideo = { if (!locked()) pickVideoForExtract() },
-            onUse = { vm.useTrack(it); musicSheet = false }
+            onUse = { if (musicReplace) vm.replaceSelectedTrack(it) else vm.useTrack(it); musicReplace = false; musicSheet = false }
         )
     }
     if (audioVolumeDialog) {
-        state.audio?.let { a -> AudioVolumeDialog(a.volume, onApply = { vm.setAudioVolume(it); audioVolumeDialog = false }, onDismiss = { audioVolumeDialog = false }) }
+        state.selectedTrack?.let { a -> AudioVolumeDialog(a.volume, onApply = { vm.setAudioVolume(it); audioVolumeDialog = false }, onDismiss = { audioVolumeDialog = false }) }
+    }
+    clipFxId?.let { id ->
+        state.clips.firstOrNull { it.id == id }?.let { c ->
+            ClipFxDialog(
+                clip = c, hasVoiceOver = state.voice != null, voiceOverFx = state.voice?.voiceFx ?: 0,
+                onVoiceFx = { vm.setClipVoiceFx(id, it) }, onVoiceOverFx = vm::setVoiceOverFx,
+                onDenoise = { vm.toggleDenoise(id) },
+                onCurve = { curve -> vm.applySpeedCurve(id, curve); clipFxId = null },
+                onMotion = { vm.setMotion(id, it) },
+                onDismiss = { clipFxId = null }
+            )
+        } ?: run { clipFxId = null }
+    }
+    if (beatDialog) {
+        BeatSyncDialog(onApply = { vm.beatSync(it); beatDialog = false }, onDismiss = { beatDialog = false })
     }
     if (freezeDialog) {
         FreezeDialog(
@@ -492,7 +522,7 @@ fun ProEditorScreen(
         )
     }
     if (audioFadeDialog) {
-        state.audio?.let { a ->
+        state.selectedTrack?.let { a ->
             AudioFadeDialog(
                 a.fadeInMs, a.fadeOutMs, a.barLengthMs(state.totalMs),
                 onApply = { fi, fo -> vm.setAudioFade(fi, fo); audioFadeDialog = false; vm.toast("Fade applied") },
@@ -778,15 +808,5 @@ private fun PreviewCard(
             }
         }
 
-        // time chip (its text changes once a second)
-        val timeLabel by remember(state.totalMs) {
-            derivedStateOf { "${formatTime(controller.positionMs)} / ${formatTime(state.totalMs)}" }
-        }
-        Text(
-            timeLabel,
-            color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-            modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)
-                .clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 6.dp)
-        )
     }
 }

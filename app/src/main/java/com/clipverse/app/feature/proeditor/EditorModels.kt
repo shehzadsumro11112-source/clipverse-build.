@@ -25,7 +25,10 @@ data class Clip(
     val width: Int,
     val height: Int,
     val speed: Float = 1f,
-    val volume: Float = 1f // 0 = muted
+    val volume: Float = 1f, // 0 = muted
+    val voiceFx: Int = 0,         // voice effect (pitch) of the clip's sound, see voiceFxNames
+    val denoise: Boolean = false, // noise reduction on the clip's sound (export)
+    val motion: Int = 0           // camera motion over the clip (export), see motionNames
 ) {
     /** Length of this clip on the timeline (speed changes it). */
     val timelineMs: Long get() = ((endMs - startMs) / speed).toLong()
@@ -35,7 +38,8 @@ data class Clip(
 /** [durationMs] = how long it plays (after cutting); [inMs] = where in the file it starts (after cutting the beginning). */
 data class AudioItem(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val volume: Float = 1f, val startMs: Long = 0L, val inMs: Long = 0L,
     val fadeInMs: Long = 0L,    // sound ramps 0 -> full volume over this time at the start (0 = no fade)
-    val fadeOutMs: Long = 0L    // and full -> 0 over this time at the end
+    val fadeOutMs: Long = 0L,   // and full -> 0 over this time at the end
+    val voiceFx: Int = 0        // voice effect (pitch), used for the voice-over
 ) {
     /** Length of the bar on the timeline: the sound, clipped to the video length (same rule as the export). */
     fun barLengthMs(totalMs: Long): Long = minOf(durationMs, (totalMs - startMs).coerceAtLeast(300L))
@@ -197,12 +201,15 @@ data class ImageLayer(
     val rotation: Float = 0f,
     val opacity: Float = 1f,
     val flipH: Boolean = false,
-    val mask: Int = 0
+    val mask: Int = 0,
+    val animated: Boolean = false   // a GIF: the file is played frame by frame (preview + export)
 )
 
 data class EditorState(
     val clips: List<Clip> = emptyList(),
     val audio: AudioItem? = null,
+    val extraAudios: List<AudioItem> = emptyList(),   // more music tracks (track 2, 3, 4) played together with [audio]
+    val selectedExtraId: Long? = null,                // set while one of the extra tracks is the selected bar
     val texts: List<TextItem> = emptyList(),
     val images: List<ImageLayer> = emptyList(),   // picture overlays
     val selectedImageId: Long? = null,
@@ -224,6 +231,8 @@ data class EditorState(
     val coverMs: Long = 0L          // cover frame of the video (timeline time); 0 = not chosen
 ) {
     val totalMs: Long get() = clips.sumOf { it.timelineMs }
+    /** The music bar the toolbar works on: an extra track when one is selected, else track 1. */
+    val selectedTrack: AudioItem? get() = if (selectedExtraId != null) extraAudios.firstOrNull { it.id == selectedExtraId } else audio
 }
 
 enum class CaptionLang(val label: String) { URDU("Urdu"), ROMAN_URDU("Roman Urdu"), ENGLISH("English") }
@@ -292,6 +301,8 @@ val textColors = listOf(
     Color(0xFFFF6BD6), Color(0xFF4DE1FF), Color(0xFF5CFF8A), Color(0xFF7C3AED)
 )
 
+/** Emoji that keep moving: loop 1 = pulse, 2 = shake, 3 = float. */
+val animatedStickers = listOf("❤️" to 1, "🔥" to 3, "😂" to 2, "⭐" to 1, "🎉" to 2, "👏" to 2, "😍" to 1, "🚀" to 3, "💥" to 1, "👍" to 2)
 val stickerEmojis = listOf("😀", "😍", "🔥", "❤️", "⭐", "🎉", "👍", "😎", "💯", "🇵🇰")
 
 // ---------------------------------------------------------------- filters

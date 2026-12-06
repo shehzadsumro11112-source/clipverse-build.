@@ -24,6 +24,9 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
 /** Holds the project (EditorState) and every edit operation. UI never edits lists directly. */
+/** Most music tracks that can play together (Pro). */
+const val MAX_TRACKS = 4
+
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(EditorState())
@@ -233,6 +236,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 },
                 overlays = s.overlays.map { o -> if (o.timelineStartMs >= p) o.copy(timelineStartMs = o.timelineStartMs + durMs) else o },
                 audio = s.audio?.let { a -> if (a.startMs >= p) a.copy(startMs = a.startMs + durMs) else a },
+                extraAudios = s.extraAudios.map { a -> if (a.startMs >= p) a.copy(startMs = a.startMs + durMs) else a },
                 voice = s.voice?.let { a -> if (a.startMs >= p) a.copy(startMs = a.startMs + durMs) else a },
                 coverMs = if (s.coverMs >= p) s.coverMs + durMs else s.coverMs,
                 selectedClipId = still.id
@@ -260,6 +264,76 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setTrim(id: Long, startMs: Long, endMs: Long) = updateClip(id) { it.copy(startMs = startMs, endMs = endMs) }
     fun setSpeed(id: Long, speed: Float) = updateClip(id, "speed") { it.copy(speed = speed) }
     fun setVolume(id: Long, volume: Float) = updateClip(id, "volume") { it.copy(volume = volume) }
+    fun setClipVoiceFx(id: Long, fx: Int) = updateClip(id) { it.copy(voiceFx = fx) }
+    fun setVoiceOverFx(fx: Int) = mutate { it.copy(voice = it.voice?.copy(voiceFx = fx)) }
+    fun toggleDenoise(id: Long) = updateClip(id) { it.copy(denoise = !it.denoise) }
+    fun setMotion(id: Long, motion: Int) = updateClip(id) { it.copy(motion = motion) }
+
+    /** Speed curve: the clip is cut into parts, each part gets its own speed. [curve] null = back to normal speed. */
+    fun applySpeedCurve(id: Long, curve: SpeedCurve?) {
+        val s0 = _state.value
+        val idx = s0.clips.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val c = s0.clips[idx]
+        if (curve == null) { updateClip(id) { it.copy(speed = 1f) }; return }
+        val len = c.endMs - c.startMs
+        if (curve.parts.any { (share, _) -> (len * share).toLong() < 300L }) { toast("This clip is too short for this curve"); return }
+        var at = c.startMs
+        val pieces = curve.parts.mapIndexed { i, (share, speed) ->
+            val end = if (i == curve.parts.lastIndex) c.endMs else at + (len * share).toLong()
+            val piece = c.copy(id = if (i == 0) c.id else ids.getAndIncrement(), startMs = at, endMs = end, speed = speed)
+            at = end
+            piece
+        }
+        mutate { s -> s.copy(clips = s.clips.toMutableList().apply { removeAt(idx); addAll(idx, pieces) }, selectedClipId = c.id) }
+        toast("Speed curve applied")
+    }
+
+    /** Beat sync: finds the beat of the music and cuts the video on every [every]-th beat. */
+    fun beatSync(every: Int) {
+        val s0 = _state.value
+        val a = s0.selectedTrack ?: s0.audio
+        if (a == null) { toast("Add a music track first"); return }
+        if (s0.clips.isEmpty()) return
+        viewModelScope.launch {
+            toast("Finding the beat...")
+            val beats = withContext(Dispatchers.IO) { BeatDetector.detect(getApplication<Application>(), a.uri, a.inMs) }
+            if (beats.size < 3) { toast("Could not find a clear beat in this music"); return@launch }
+            val total = _state.value.totalMs
+            val times = ArrayList<Long>()
+            beats.filterIndexed { i, _ -> i % every.coerceAtLeast(1) == 0 }.forEach { b ->
+                if (b < a.inMs || b >= a.inMs + a.durationMs) return@forEach
+                val t = a.startMs + (b - a.inMs)
+                if (t in 600L..(total - 600L) && (times.isEmpty() || t - times.last() >= 600L)) times += t
+            }
+            if (times.isEmpty()) { toast("No beat inside the video"); return@launch }
+            mutate { s -> s.copy(clips = splitClipsAt(s.clips, times)) }
+            toast("Cut on ${times.size} beats")
+        }
+    }
+
+    private fun splitClipsAt(clips: List<Clip>, times: List<Long>): List<Clip> {
+        var list = clips
+        for (t in times) {
+            var acc = 0L
+            val out = ArrayList<Clip>()
+            var done = false
+            for (c in list) {
+                if (!done && t > acc && t < acc + c.timelineMs) {
+                    val inClip = ((t - acc) * c.speed).toLong()
+                    if (inClip >= 300 && (c.endMs - c.startMs) - inClip >= 300) {
+                        val cut = c.startMs + inClip
+                        out += c.copy(endMs = cut); out += c.copy(id = ids.getAndIncrement(), startMs = cut); done = true
+                        acc += c.timelineMs; continue
+                    }
+                }
+                out += c; acc += c.timelineMs
+            }
+            list = out
+        }
+        return list
+    }
+
     fun toggleMute(id: Long) = updateClip(id) { it.copy(volume = if (it.volume == 0f) 1f else 0f) }
 
     // ------------------------------------------------------------ text / captions / stickers
@@ -608,11 +682,39 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** An animated GIF sticker: the file is copied into app storage and kept as a GIF. */
+    fun addGif(uri: Uri, atMs: Long) {
+        viewModelScope.launch {
+            val made = withContext(Dispatchers.IO) {
+                runCatching {
+                    val ctx = getApplication<Application>()
+                    val out = File(EditorFiles.dir(ctx), "gif_${System.currentTimeMillis()}_${ids.getAndIncrement()}.gif")
+                    ctx.contentResolver.openInputStream(uri)!!.use { i -> out.outputStream().use { i.copyTo(it) } }
+                    val g = GifFrames.open(out)
+                    if (g == null) { out.delete(); null } else Triple(out, g.width, g.height)
+                }.getOrNull()
+            }
+            if (made == null) { toast("This GIF could not be loaded"); return@launch }
+            mutate { s ->
+                val start = atMs.coerceIn(0L, maxOf(0L, s.totalMs - 500L))
+                val end = minOf(start + 3000L, maxOf(start + 500L, s.totalMs))
+                val layer = ImageLayer(ids.getAndIncrement(), Uri.fromFile(made.first), made.second, made.third, start, end, scale = 0.3f, animated = true)
+                s.copy(images = s.images + layer, selectedImageId = layer.id, selectedClipId = null, selectedTextId = null, selectedOverlayId = null)
+            }
+        }
+    }
+
+    /** Built-in animated sticker: an emoji that keeps moving (pulse / shake / float). */
+    fun addAnimatedEmoji(emoji: String, loop: Int, positionMs: Long) {
+        val id = addText(emoji, TextKind.STICKER, positionMs)
+        mutate { s -> s.copy(texts = s.texts.map { if (it.id == id) it.copy(animIn = 2, animLoop = loop) else it }) }
+    }
+
     fun replaceImage(id: Long, uri: Uri) {
         viewModelScope.launch {
             val made = withContext(Dispatchers.IO) { importPicture(uri) }
             if (made == null) { toast("The picture could not be loaded"); return@launch }
-            mutate { s -> s.copy(images = s.images.map { if (it.id == id) it.copy(uri = Uri.fromFile(made.first), width = made.second, height = made.third) else it }) }
+            mutate { s -> s.copy(images = s.images.map { if (it.id == id) it.copy(uri = Uri.fromFile(made.first), width = made.second, height = made.third, animated = false) else it }) }
         }
     }
 
@@ -901,15 +1003,59 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun useTrack(track: LibraryTrack) = mutate {
-        it.copy(audio = AudioItem(ids.getAndIncrement(), track.file.toUri(), track.name, track.durationMs))
+    /** Free: one music track. Pro: up to [MAX_TRACKS] tracks that play together. */
+    fun useTrack(track: LibraryTrack) {
+        val s = _state.value
+        val count = (if (s.audio != null) 1 else 0) + s.extraAudios.size
+        if (s.audio != null) {
+            if (!com.clipverse.app.core.pro.ProAccess.isPaidPro) { toast("More than one music track is a Pro feature"); return }
+            if (count >= MAX_TRACKS) { toast("You can add up to $MAX_TRACKS music tracks"); return }
+        }
+        mutate {
+            val item = AudioItem(ids.getAndIncrement(), track.file.toUri(), track.name, track.durationMs)
+            if (it.audio == null) it.copy(audio = item)
+            else it.copy(extraAudios = it.extraAudios + item, selectedExtraId = item.id, selectedAudio = true,
+                selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null)
+        }
     }
 
-    fun removeAudio() = mutate { it.copy(audio = null, selectedAudio = false) }
+    /** "Replace" in the music toolbar: swaps the selected bar's sound, keeping its place and volume. */
+    fun replaceSelectedTrack(track: LibraryTrack) = mutate { s ->
+        val fresh = AudioItem(ids.getAndIncrement(), track.file.toUri(), track.name, track.durationMs)
+        val ex = s.selectedExtraId
+        if (ex != null) s.copy(extraAudios = s.extraAudios.map { if (it.id == ex) fresh.copy(startMs = it.startMs, volume = it.volume) else it }, selectedExtraId = fresh.id)
+        else s.copy(audio = s.audio?.let { fresh.copy(startMs = it.startMs, volume = it.volume) } ?: fresh)
+    }
+
+    /** Applies [f] to the selected music bar (track 1 or an extra one). */
+    private fun EditorState.mapSelectedTrack(f: (AudioItem) -> AudioItem): EditorState {
+        val ex = selectedExtraId
+        return if (ex != null) copy(extraAudios = extraAudios.map { if (it.id == ex) f(it) else it })
+        else copy(audio = audio?.let(f))
+    }
+
+    /** Deletes the selected bar when [id] is null, else track 1 (id = 0) or the extra track with that id. */
+    fun removeAudio() = mutate { it.removeTrack(if (it.selectedAudio) (it.selectedExtraId ?: 0L) else 0L) }
+    fun removeTrack(id: Long) = mutate { it.removeTrack(id) }
+    private fun EditorState.removeTrack(id: Long): EditorState =
+        if (id == 0L) {
+            // removing track 1 promotes the first extra track to track 1
+            val next = extraAudios.firstOrNull()
+            copy(audio = next, extraAudios = extraAudios.drop(1), selectedExtraId = null, selectedAudio = false)
+        } else copy(extraAudios = extraAudios.filterNot { it.id == id }, selectedExtraId = null, selectedAudio = false)
 
     fun selectAudio(on: Boolean) = _state.update {
-        if (on && it.audio != null) it.copy(selectedAudio = true, selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null)
-        else it.copy(selectedAudio = false)
+        if (on && it.audio != null) it.copy(selectedAudio = true, selectedExtraId = null, selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null)
+        else it.copy(selectedAudio = false, selectedExtraId = null)
+    }
+
+    fun selectExtraTrack(id: Long) = _state.update {
+        if (it.selectedAudio && it.selectedExtraId == id) it.copy(selectedAudio = false, selectedExtraId = null)
+        else it.copy(selectedAudio = true, selectedExtraId = id, selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null)
+    }
+
+    fun moveExtraTrack(id: Long, startMs: Long) = _state.update { s ->
+        s.copy(extraAudios = s.extraAudios.map { if (it.id == id) it.copy(startMs = startMs.coerceIn(0L, maxOf(0L, s.totalMs - 300))) else it })
     }
 
     /** Cover frame (timeline ms), clamped to the video length. One undo step. */
@@ -917,22 +1063,22 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Music fade in / out (ms). One undo step. Together they never exceed half of the bar. */
     fun setAudioFade(fadeInMs: Long, fadeOutMs: Long) = mutate { s ->
-        val a = s.audio ?: return@mutate s
+        val a = s.selectedTrack ?: return@mutate s
         val cap = a.barLengthMs(s.totalMs) / 2
         val fi = fadeInMs.coerceIn(0L, cap)
         val fo = fadeOutMs.coerceIn(0L, (cap - fi).coerceAtLeast(0L))
-        s.copy(audio = a.copy(fadeInMs = fi, fadeOutMs = fo))
+        s.mapSelectedTrack { it.copy(fadeInMs = fi, fadeOutMs = fo) }
     }
 
-    fun setAudioVolume(v: Float) = mutate { it.copy(audio = it.audio?.copy(volume = v.coerceIn(0f, 1f))) }
+    fun setAudioVolume(v: Float) = mutate { s -> s.mapSelectedTrack { it.copy(volume = v.coerceIn(0f, 1f)) } }
 
     /** Cuts the music at the playhead: [keepAfter] = true removes the part before it, false removes the part after it. */
     fun cutAudio(positionMs: Long, keepAfter: Boolean) {
-        val a = _state.value.audio ?: return
+        val a = _state.value.selectedTrack ?: return
         val rel = positionMs - a.startMs
         if (rel < 300L || rel > a.durationMs - 300L) { toast("Move the playhead inside the music bar"); return }
         mutate { s ->
-            s.copy(audio = if (keepAfter) a.copy(startMs = positionMs, inMs = a.inMs + rel, durationMs = a.durationMs - rel) else a.copy(durationMs = rel))
+            s.mapSelectedTrack { if (keepAfter) it.copy(startMs = positionMs, inMs = it.inMs + rel, durationMs = it.durationMs - rel) else it.copy(durationMs = rel) }
         }
     }
 
@@ -1041,6 +1187,31 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Gallery video -> its audio -> Music Library. */
+    /** Overlay video -> its sound becomes a music track (starting where the layer starts) and the layer is muted. Also saved in the Music Library. */
+    fun extractOverlayAudio(id: Long) {
+        val o = _state.value.overlays.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch {
+            toast("Extracting audio...")
+            val file = try { exporter.extractAudio(o.uri) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (file == null || !file.exists() || file.length() < 200L) { toast("This video has no sound to extract"); return@launch }
+            refreshLibrary()
+            val dur = withContext(Dispatchers.IO) { MusicLibrary.durationOf(file) }
+            val s = _state.value
+            val full = s.audio != null && (!com.clipverse.app.core.pro.ProAccess.isPaidPro || s.extraAudios.size + 1 >= MAX_TRACKS)
+            if (full) { toast("Audio saved to the Music Library (add it from there)"); return@launch }
+            mutate { st ->
+                val item = AudioItem(
+                    ids.getAndIncrement(), file.toUri(), "Audio from video",
+                    durationMs = (o.endMs - o.startMs).coerceAtMost(dur).coerceAtLeast(300L),
+                    startMs = o.timelineStartMs.coerceAtLeast(0L), inMs = o.startMs.coerceAtMost((dur - 300L).coerceAtLeast(0L))
+                )
+                val muted = st.overlays.map { if (it.id == id) it.copy(volume = 0f) else it }
+                if (st.audio == null) st.copy(audio = item, overlays = muted) else st.copy(extraAudios = st.extraAudios + item, overlays = muted)
+            }
+            toast("Audio extracted: it is now a music track")
+        }
+    }
+
     fun extractAudio(videoUri: Uri) {
         viewModelScope.launch {
             toast("Extracting audio...")

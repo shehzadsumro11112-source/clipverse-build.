@@ -134,7 +134,17 @@ fun ImageLayerView(
                 .clip(maskShape(layer.mask))
                 .then(if (selected) Modifier.border(2.dp, Color.White) else Modifier)
         ) {
-            AsyncImage(
+            if (layer.animated) {
+                val gif = remember(layer.uri) { layer.uri.path?.let { GifFrames.open(java.io.File(it)) } }
+                if (gif != null) {
+                    val frame = (controller.positionMs - start).coerceAtLeast(0L) / 40L      // a new picture every 40 ms
+                    val img = remember(frame, layer.uri) { gif.frameAt(frame * 40L, 480).asImageBitmap() }
+                    androidx.compose.foundation.Image(
+                        bitmap = img, contentDescription = null, contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = if (layer.flipH) -1f else 1f }
+                    )
+                }
+            } else AsyncImage(
                 model = layer.uri, contentDescription = null, contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = if (layer.flipH) -1f else 1f }
             )
