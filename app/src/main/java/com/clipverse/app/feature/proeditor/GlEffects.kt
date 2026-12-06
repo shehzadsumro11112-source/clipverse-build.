@@ -379,3 +379,60 @@ private class FitProgram(private val aspect: Float, private val mode: Int, useHd
         program.setFloatsUniform("uStep", floatArrayOf(0.02f * cover[0], 0.02f * cover[1]))
     }
 }
+
+// =====================================================================================================
+// Colour grade (filters): exposure, slope, gamma, S-curve contrast, fade, split-toning, vibrance, vignette, grain
+// =====================================================================================================
+
+class GradeEffect(private val look: GradeLook, private val amount: Float) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = GradeProgram(look, amount, useHdr)
+}
+
+private const val GRADE_FRAGMENT = GL_PRECISION + """
+uniform sampler2D uTexSampler;
+varying vec2 vTexSamplingCoord;
+uniform vec4 uA;       // exposure, contrast, saturation, vibrance
+uniform vec4 uB;       // fade, vignette, grain, amount
+uniform vec3 uSlope;
+uniform vec3 uInvGamma;
+uniform vec3 uSh;
+uniform vec3 uHi;
+uniform float uTime;
+
+float rnd(vec2 v) { return fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+  vec4 t = texture2D(uTexSampler, vTexSamplingCoord);
+  vec3 o = t.rgb;
+  vec3 c = clamp(o * exp2(uA.x) * uSlope, 0.0, 1.0);
+  c = pow(c, uInvGamma);
+  vec3 s = c * c * (3.0 - 2.0 * c);
+  c = clamp(c + (s - c) * uA.y, 0.0, 1.0);
+  c = vec3(uB.x) + (1.0 - uB.x) * c;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = clamp(c + uSh * (1.0 - l) * (1.0 - l) + uHi * l * l, 0.0, 1.0);
+  l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  float sa = uA.z + uA.w * (1.0 - chroma);
+  c = vec3(l) + (c - vec3(l)) * sa;
+  float d = length(vTexSamplingCoord - 0.5);
+  float v = smoothstep(0.3, 0.75, d);
+  c *= 1.0 - uB.y * v;
+  c += (rnd(vTexSamplingCoord * vec2(1280.0, 720.0) + fract(uTime) * 17.0) - 0.5) * uB.z;
+  c = clamp(c, 0.0, 1.0);
+  gl_FragColor = vec4(o + (c - o) * uB.w, t.a);
+}
+"""
+
+private class GradeProgram(private val look: GradeLook, private val amount: Float, useHdr: Boolean) : SimpleGlProgram(useHdr, GRADE_FRAGMENT) {
+    override fun setUniforms(presentationTimeUs: Long) {
+        program.setFloatsUniform("uA", floatArrayOf(look.exposure, look.contrast, look.sat, look.vibrance))
+        program.setFloatsUniform("uB", floatArrayOf(look.fade, look.vignette, look.grain, amount))
+        program.setFloatsUniform("uSlope", look.slope)
+        val ig = 1f / look.gamma
+        program.setFloatsUniform("uInvGamma", floatArrayOf(ig, ig, ig))
+        program.setFloatsUniform("uSh", look.shadowTint)
+        program.setFloatsUniform("uHi", look.highlightTint)
+        program.setFloatUniform("uTime", presentationTimeUs / 1_000_000f)
+    }
+}

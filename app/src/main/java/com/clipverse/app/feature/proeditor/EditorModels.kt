@@ -339,7 +339,7 @@ private fun rgb(r: Float, g: Float, b: Float): Effect =
 private fun sat(v: Float): Effect = HslAdjustment.Builder().adjustSaturation(v).build()
 
 /** A filter = a function from intensity (0..1) to Media3 effects. Same effects drive preview AND export. */
-class FilterDef(val name: String, val swatch: Color, val build: (Float) -> List<Effect>)
+class FilterDef(val name: String, val swatch: Color, val look: GradeLook? = null, val cat: String = "Classic", val build: (Float) -> List<Effect>)
 
 /** 10 Filters */
 val filterDefs = listOf(
@@ -354,7 +354,8 @@ val filterDefs = listOf(
     FilterDef("Cool", Color(0xFF68B7FF)) { i -> listOf(rgb(1f - .2f * i, 1f, 1f + .2f * i)) },
     // No real face-smoothing in Media3: this is a soft, bright, low-contrast look.
     FilterDef("Beauty", Color(0xFFFFC2D1)) { i -> listOf(Brightness(.08f * i), Contrast(-.12f * i), sat(10f * i)) }
-)
+) +
+    gradeLooks.map { lk -> FilterDef(lk.name, lk.swatch(), lk, lk.cat) { i -> if (i <= 0.01f) emptyList() else listOf<Effect>(GradeEffect(lk, i)) } }
 
 /** Project-wide video effects (filter + mirror). Used by the preview player and by the exporter. */
 fun projectVideoEffects(state: EditorState): List<Effect> = buildList {

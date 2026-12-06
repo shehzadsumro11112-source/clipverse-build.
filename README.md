@@ -379,3 +379,8 @@ Everything of Version 11 stays (overlay play/export fixes, Clip FX, beat sync, e
 ## Version 13 (versionCode 48)
 - Blend modes are now seen LIVE in the preview (CapCut style): a blended layer is no longer drawn by Compose; the same GPU blend effect as the export mixes it into the main video in the preview player. Picture / GIF layers use their bitmap; video layers are read through an ImageReader from the layer's player. If the phone cannot run it, the preview falls back to showing the layer normally (the export still blends).
 - Not compiled or device-tested by the author.
+
+## Version 14 - Premium filters
+- New colour-grade engine (GradeEffect in GlEffects.kt): exposure, curves (S-contrast), gamma, fade, split-toning, vibrance, vignette, film grain. Runs the same in preview and export.
+- 36 new looks in FilterPack.kt (Cinematic, Fresh, Warm, Film, Mood, B&W) appended after the 10 classic filters, so old drafts and templates keep working.
+- Filters tab: category chips + real thumbnails from the user's own video frame.

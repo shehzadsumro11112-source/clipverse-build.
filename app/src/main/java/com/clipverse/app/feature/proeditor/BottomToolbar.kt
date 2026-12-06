@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -406,14 +407,38 @@ private fun AdjustOptions(state: EditorState, actions: EditorActions) {
 
 @Composable
 private fun FilterOptions(state: EditorState, actions: EditorActions) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val first = state.clips.firstOrNull()
+    // a real frame of the user's video, so every filter tile shows what the filter does to THIS video
+    val frame by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, first?.uri) {
+        value = first?.let { ThumbnailStore.frame(ctx, it.uri, it.startMs) }
+    }
+    var cat by remember { mutableStateOf("All") }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        filterCategories.forEach { c ->
+            Text(c, fontSize = 13.sp, fontWeight = if (cat == c) FontWeight.Bold else FontWeight.Normal,
+                color = if (cat == c) Color.White else Muted,
+                modifier = Modifier.clickable { cat = c }.padding(vertical = 4.dp))
+        }
+    }
+    val shown = filterDefs.withIndex().filter { cat == "All" || it.value.cat == cat }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        itemsIndexed(filterDefs) { i, f ->
+        itemsIndexed(shown) { _, iv ->
+            val i = iv.index
+            val f = iv.value
+            val thumb = remember(frame, i) { frame?.let { fr -> if (f.look != null || i == 0) runCatching { renderFilterThumb(fr, f.look).asImageBitmap() }.getOrNull() else null } }
             Column(Modifier.clickable { actions.setFilter(i) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
-                    Modifier.size(58.dp).clip(RoundedCornerShape(14.dp)).background(f.swatch)
+                    Modifier.size(62.dp).clip(RoundedCornerShape(14.dp)).background(f.swatch)
                         .then(if (state.filterIndex == i) Modifier.border(2.5.dp, Color.White, RoundedCornerShape(14.dp)) else Modifier)
-                )
-                Text(f.name, fontSize = 11.sp, color = if (state.filterIndex == i) Color.White else Muted, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
+                ) {
+                    if (thumb != null) androidx.compose.foundation.Image(
+                        bitmap = thumb, contentDescription = f.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
+                Text(f.name, fontSize = 11.sp, color = if (state.filterIndex == i) Color.White else Muted, modifier = Modifier.padding(top = 4.dp).width(62.dp), maxLines = 1,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
