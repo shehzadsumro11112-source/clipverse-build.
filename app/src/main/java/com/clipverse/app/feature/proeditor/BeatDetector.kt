@@ -95,7 +95,7 @@ object BeatDetector {
                     val frames = info.size / 2 / ch
                     for (f in 0 until frames) {
                         var m = 0f
-                        for (c in 0 until ch) m += abs(ob.get()).toFloat()
+                        for (c in 0 until ch) m += abs(ob.get().toInt()).toFloat()
                         val v = m / ch / 32768f
                         acc += v * v; cnt++
                         if (cnt >= hop) { values += sqrt(acc / cnt).toFloat(); acc = 0.0; cnt = 0 }
