@@ -94,6 +94,8 @@ fun ImageLayerView(
 
     val start = layer.startMs
     val end = layer.endMs
+    // a blended layer is drawn by the GPU blend effect; this box then only takes the touches and shows the frame
+    val ghost = layer.blend != 0 && controller.blendPreviewOn
     val visible by remember(start, end) { derivedStateOf { controller.positionMs in start until end } }
     val interaction = remember { MutableInteractionSource() }
     if (!visible) return
@@ -130,9 +132,9 @@ fun ImageLayerView(
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { rotationZ = layer.rotation; alpha = layer.opacity }
+                .graphicsLayer { rotationZ = layer.rotation; alpha = if (ghost) 0f else layer.opacity }
                 .clip(maskShape(layer.mask))
-                .then(if (selected) Modifier.border(2.dp, Color.White) else Modifier)
+                .then(if (selected && !ghost) Modifier.border(2.dp, Color.White) else Modifier)
         ) {
             if (layer.animated) {
                 val gif = remember(layer.uri) { layer.uri.path?.let { GifFrames.open(java.io.File(it)) } }
@@ -149,6 +151,7 @@ fun ImageLayerView(
                 modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = if (layer.flipH) -1f else 1f }
             )
         }
+        if (selected && ghost) Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = layer.rotation }.border(2.dp, Color.White))
         if (selected) {
             Box(
                 Modifier

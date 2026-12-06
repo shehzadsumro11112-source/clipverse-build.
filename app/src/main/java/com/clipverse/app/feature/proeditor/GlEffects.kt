@@ -1,0 +1,381 @@
+@file:OptIn(UnstableApi::class)
+
+package com.clipverse.app.feature.proeditor
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.opengl.GLES20
+import android.opengl.GLUtils
+import androidx.media3.common.VideoFrameProcessingException
+import androidx.media3.common.util.GlProgram
+import androidx.media3.common.util.GlUtil
+import androidx.media3.common.util.Size
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BaseGlShaderProgram
+import androidx.media3.effect.GlEffect
+import androidx.media3.effect.GlShaderProgram
+
+/** Same vertex shader for every effect below (a full-frame quad). */
+private const val GL_VERTEX = """
+attribute vec4 aFramePosition;
+uniform mat4 uTransformationMatrix;
+uniform mat4 uTexTransformationMatrix;
+varying vec2 vTexSamplingCoord;
+void main() {
+  gl_Position = uTransformationMatrix * aFramePosition;
+  vec4 texturePosition = vec4(aFramePosition.x * 0.5 + 0.5, aFramePosition.y * 0.5 + 0.5, 0.0, 1.0);
+  vTexSamplingCoord = (uTexTransformationMatrix * texturePosition).xy;
+}
+"""
+
+private const val GL_PRECISION = """
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+"""
+
+/** Base for the small full-frame GPU effects of the editor. */
+private abstract class SimpleGlProgram(useHdr: Boolean, fragment: String) : BaseGlShaderProgram(useHdr, 1) {
+    protected val program: GlProgram = try {
+        GlProgram(GL_VERTEX, fragment).also { p ->
+            p.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+            p.setFloatsUniform("uTransformationMatrix", GlUtil.create4x4IdentityMatrix())
+            p.setFloatsUniform("uTexTransformationMatrix", GlUtil.create4x4IdentityMatrix())
+        }
+    } catch (e: Exception) {
+        throw VideoFrameProcessingException(e)
+    }
+    protected var inW = 1
+    protected var inH = 1
+    protected var outW = 1
+    protected var outH = 1
+
+    protected open fun outputSize(w: Int, h: Int): Size = Size(w, h)
+    protected open fun beforeDraw(presentationTimeUs: Long) {}
+    protected abstract fun setUniforms(presentationTimeUs: Long)
+
+    override fun configure(inputWidth: Int, inputHeight: Int): Size {
+        inW = inputWidth; inH = inputHeight
+        val s = outputSize(inputWidth, inputHeight)
+        outW = s.width; outH = s.height
+        return s
+    }
+
+    override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+        try {
+            beforeDraw(presentationTimeUs)
+            program.use()
+            program.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            setUniforms(presentationTimeUs)
+            program.bindAttributesAndUniforms()
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        } catch (e: Exception) {
+            throw VideoFrameProcessingException(e, presentationTimeUs)
+        }
+    }
+
+    override fun release() {
+        super.release()
+        try { program.delete() } catch (_: Exception) {}
+    }
+}
+
+// =====================================================================================================
+// Blend modes: a picture / video layer is mixed into the video with Screen, Multiply, Overlay ...
+// =====================================================================================================
+
+val blendNames = listOf("Normal", "Screen", "Multiply", "Overlay", "Add", "Darken", "Lighten", "Soft light", "Difference")
+
+/** Where a blended layer is, at one moment: centre (0..1, y down), size factor, turn (degrees, clockwise), opacity. */
+data class BlendPlace(
+    val x: Float, val y: Float, val k: Float, val rotation: Float, val opacity: Float,
+    /** when set, the layer is this share of the frame width (the preview); else its picture size x [k] (the export) */
+    val widthFrac: Float? = null
+)
+
+/** A layer that is blended into the video. [frame] is its picture now, [place] says where (null = not visible now). */
+interface BlendSource {
+    val mode: Int
+    fun frame(presentationTimeUs: Long): Bitmap?
+    fun place(presentationTimeUs: Long): BlendPlace?
+}
+
+class BlendEffect(private val source: BlendSource) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = BlendProgram(source, useHdr)
+}
+
+private const val BLEND_FRAGMENT = GL_PRECISION + """
+uniform sampler2D uTexSampler;
+uniform sampler2D uLayer;
+varying vec2 vTexSamplingCoord;
+uniform vec2 uCenter;
+uniform vec2 uSize;
+uniform float uAspect;
+uniform float uRot;
+uniform float uOpacity;
+uniform float uMode;
+uniform float uOn;
+
+float softLight(float b, float s) {
+  return s < 0.5 ? b - (1.0 - 2.0 * s) * b * (1.0 - b)
+                 : b + (2.0 * s - 1.0) * (sqrt(b) - b);
+}
+
+vec3 blendFn(vec3 b, vec3 s) {
+  if (uMode < 1.5) return 1.0 - (1.0 - b) * (1.0 - s);                         // screen
+  if (uMode < 2.5) return b * s;                                               // multiply
+  if (uMode < 3.5) {                                                           // overlay
+    return vec3(b.r < 0.5 ? 2.0 * b.r * s.r : 1.0 - 2.0 * (1.0 - b.r) * (1.0 - s.r),
+                b.g < 0.5 ? 2.0 * b.g * s.g : 1.0 - 2.0 * (1.0 - b.g) * (1.0 - s.g),
+                b.b < 0.5 ? 2.0 * b.b * s.b : 1.0 - 2.0 * (1.0 - b.b) * (1.0 - s.b));
+  }
+  if (uMode < 4.5) return min(b + s, vec3(1.0));                               // add
+  if (uMode < 5.5) return min(b, s);                                           // darken
+  if (uMode < 6.5) return max(b, s);                                           // lighten
+  if (uMode < 7.5) return vec3(softLight(b.r, s.r), softLight(b.g, s.g), softLight(b.b, s.b));
+  return abs(b - s);                                                           // difference
+}
+
+void main() {
+  vec4 base = texture2D(uTexSampler, vTexSamplingCoord);
+  if (uOn < 0.5) { gl_FragColor = base; return; }
+  vec2 p = vTexSamplingCoord - uCenter;
+  p.x *= uAspect;                                   // both axes now in "frame heights"
+  float c = cos(uRot);
+  float s = sin(uRot);
+  vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+  vec2 l = q / uSize + 0.5;
+  if (l.x < 0.0 || l.x > 1.0 || l.y < 0.0 || l.y > 1.0) { gl_FragColor = base; return; }
+  vec4 lay = texture2D(uLayer, vec2(l.x, 1.0 - l.y));
+  float a = lay.a * uOpacity;
+  vec3 sc = lay.a > 0.001 ? lay.rgb / lay.a : vec3(0.0);
+  vec3 res = mix(base.rgb, blendFn(base.rgb, sc), a);
+  gl_FragColor = vec4(res, base.a);
+}
+"""
+
+private class BlendProgram(private val source: BlendSource, useHdr: Boolean) : SimpleGlProgram(useHdr, BLEND_FRAGMENT) {
+    private var tex = 0
+    private var uploaded: Bitmap? = null
+    private var bmpW = 1
+    private var bmpH = 1
+    private var place: BlendPlace? = null
+
+    override fun beforeDraw(presentationTimeUs: Long) {
+        if (tex == 0) {
+            // the layer texture must exist even while no layer is visible (the shader always has the sampler bound)
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            tex = ids[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            val blank = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, blank, 0)
+            blank.recycle()
+        }
+        place = source.place(presentationTimeUs)
+        if (place == null) return
+        val bmp = source.frame(presentationTimeUs)
+        if (bmp == null || bmp.isRecycled) { place = null; return }
+        if (uploaded !== bmp) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+            uploaded = bmp; bmpW = bmp.width; bmpH = bmp.height
+        }
+    }
+
+    override fun setUniforms(presentationTimeUs: Long) {
+        val pl = place
+        val on = pl != null && tex != 0
+        program.setSamplerTexIdUniform("uLayer", tex, 1)
+        program.setFloatUniform("uOn", if (on) 1f else 0f)
+        if (pl == null || tex == 0) return
+        val frameH = inH.toFloat()
+        program.setFloatsUniform("uCenter", floatArrayOf(pl.x, 1f - pl.y))
+        val wf = pl.widthFrac
+        if (wf != null) {
+            val w = wf * inW / frameH                               // in "frame heights"
+            program.setFloatsUniform("uSize", floatArrayOf(w, w * bmpH / bmpW.toFloat()))
+        } else program.setFloatsUniform("uSize", floatArrayOf(bmpW * pl.k / frameH, bmpH * pl.k / frameH))
+        program.setFloatUniform("uAspect", inW.toFloat() / inH.toFloat())
+        program.setFloatUniform("uRot", Math.toRadians(pl.rotation.toDouble()).toFloat())
+        program.setFloatUniform("uOpacity", pl.opacity.coerceIn(0f, 1f))
+        program.setFloatUniform("uMode", source.mode.toFloat())
+    }
+
+    override fun release() {
+        if (tex != 0) { try { GLES20.glDeleteTextures(1, intArrayOf(tex), 0) } catch (_: Exception) {}; tex = 0 }
+        super.release()
+    }
+}
+
+// =====================================================================================================
+// Video effects (glitch, VHS, blur ...) that run on a clip's time range
+// =====================================================================================================
+
+val fxNames = listOf("None", "Glitch", "VHS", "Blur", "Vignette", "Shake", "Flash", "Pixelate", "Film grain", "RGB split", "Zoom pulse")
+
+/** Maps the time the GPU gives (microseconds) to timeline ms. Export: t / 1000. Preview: the playhead. */
+typealias TimelineClock = (Long) -> Long
+
+data class FxRange(val startMs: Long, val endMs: Long, val kind: Int)
+
+/** The effect of each clip, as time ranges on the timeline. Empty = no clip has an effect. */
+fun fxRangesOf(clips: List<Clip>): List<FxRange> {
+    var acc = 0L
+    val out = ArrayList<FxRange>()
+    for (c in clips) {
+        if (c.fx != 0) out += FxRange(acc, acc + c.timelineMs, c.fx)
+        acc += c.timelineMs
+    }
+    return out
+}
+
+class FxEffect(private val ranges: List<FxRange>, private val clock: TimelineClock) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = FxProgram(ranges, clock, useHdr)
+}
+
+private const val FX_FRAGMENT = GL_PRECISION + """
+uniform sampler2D uTexSampler;
+varying vec2 vTexSamplingCoord;
+uniform vec2 uSize;
+uniform float uKind;
+uniform float uTime;
+
+float rnd(vec2 v) { return fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453); }
+
+vec4 tex(vec2 uv) { return texture2D(uTexSampler, clamp(uv, 0.0, 1.0)); }
+
+void main() {
+  vec2 uv = vTexSamplingCoord;
+  vec4 c = tex(uv);
+  float t = uTime;
+  if (uKind < 0.5) {
+    c = tex(uv);
+  } else if (uKind < 1.5) {                                   // glitch
+    float step_t = floor(t * 12.0);
+    float row = floor(uv.y * 14.0);
+    float band = step(0.82, rnd(vec2(row, step_t)));
+    float off = band * (rnd(vec2(step_t, row)) - 0.5) * 0.12;
+    float sp = 0.004 + band * 0.02;
+    c = vec4(tex(uv + vec2(off + sp, 0.0)).r, tex(uv + vec2(off, 0.0)).g, tex(uv + vec2(off - sp, 0.0)).b, 1.0);
+  } else if (uKind < 2.5) {                                   // VHS
+    vec2 w = vec2(sin(uv.y * 40.0 + t * 8.0) * 0.0015, 0.0);
+    c = vec4(tex(uv + w + vec2(0.004, 0.0)).r, tex(uv + w).g, tex(uv + w - vec2(0.004, 0.0)).b, 1.0);
+    c.rgb *= 0.92 + 0.08 * sin(uv.y * uSize.y * 1.5);
+    c.rgb += (rnd(uv * uSize + t) - 0.5) * 0.08;
+  } else if (uKind < 3.5) {                                   // blur
+    vec4 s = c;
+    for (int i = 0; i < 12; i++) {
+      float a = float(i) * 0.5236;
+      s += tex(uv + vec2(cos(a), sin(a)) * 0.012 * vec2(uSize.y / uSize.x, 1.0));
+      s += tex(uv + vec2(cos(a), sin(a)) * 0.006 * vec2(uSize.y / uSize.x, 1.0));
+    }
+    c = s / 25.0;
+  } else if (uKind < 4.5) {                                   // vignette
+    vec2 d = (uv - 0.5) * 2.0;
+    c.rgb *= 1.0 - smoothstep(0.45, 1.25, length(d)) * 0.85;
+  } else if (uKind < 5.5) {                                   // shake
+    c = tex(uv + vec2(sin(t * 53.0), cos(t * 47.0)) * 0.012);
+  } else if (uKind < 6.5) {                                   // flash
+    float f = pow(abs(sin(t * 6.0)), 8.0);
+    c.rgb += 0.45 * f;
+  } else if (uKind < 7.5) {                                   // pixelate
+    float px = max(uSize.y / 90.0, 4.0);
+    vec2 g = (floor(uv * uSize / px) + 0.5) * px / uSize;
+    c = tex(g);
+  } else if (uKind < 8.5) {                                   // film grain
+    c.rgb += (rnd(uv * uSize + floor(t * 24.0)) - 0.5) * 0.2;
+  } else if (uKind < 9.5) {                                   // rgb split
+    c = vec4(tex(uv + vec2(0.006, 0.0)).r, c.g, tex(uv - vec2(0.006, 0.0)).b, 1.0);
+  } else {                                                    // zoom pulse
+    float z = 1.0 + 0.09 * pow(abs(sin(t * 5.0)), 3.0);
+    c = tex((uv - 0.5) / z + 0.5);
+  }
+  gl_FragColor = vec4(c.rgb, 1.0);
+}
+"""
+
+private class FxProgram(private val ranges: List<FxRange>, private val clock: TimelineClock, useHdr: Boolean) : SimpleGlProgram(useHdr, FX_FRAGMENT) {
+    override fun setUniforms(presentationTimeUs: Long) {
+        val t = clock(presentationTimeUs)
+        val r = ranges.firstOrNull { t >= it.startMs && t < it.endMs }
+        program.setFloatsUniform("uSize", floatArrayOf(inW.toFloat(), inH.toFloat()))
+        program.setFloatUniform("uKind", (r?.kind ?: 0).toFloat())
+        program.setFloatUniform("uTime", if (r == null) 0f else (t - r.startMs) / 1000f)
+    }
+}
+
+// =====================================================================================================
+// Fit with a background: the whole video is shown inside the chosen shape (no cropping)
+// =====================================================================================================
+
+val fitNames = listOf("Fill (crop)", "Blur background", "Black", "White", "Dark purple")
+
+class FitBackgroundEffect(private val aspect: Float, private val mode: Int) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = FitProgram(aspect, mode, useHdr)
+}
+
+private const val FIT_FRAGMENT = GL_PRECISION + """
+uniform sampler2D uTexSampler;
+varying vec2 vTexSamplingCoord;
+uniform vec2 uInScale;     // output uv -> input uv scale (>=1 when the video is smaller than the canvas)
+uniform vec2 uCover;       // output uv -> input uv scale that fills the canvas
+uniform float uMode;
+uniform vec2 uStep;
+
+vec4 tex(vec2 uv) { return texture2D(uTexSampler, clamp(uv, 0.0, 1.0)); }
+
+void main() {
+  vec2 uv = vTexSamplingCoord;
+  vec2 vi = (uv - 0.5) * uInScale + 0.5;
+  if (vi.x >= 0.0 && vi.x <= 1.0 && vi.y >= 0.0 && vi.y <= 1.0) {
+    gl_FragColor = vec4(tex(vi).rgb, 1.0);
+    return;
+  }
+  vec3 bg;
+  if (uMode < 1.5) {
+    vec2 cu = (uv - 0.5) * uCover + 0.5;
+    vec3 s = vec3(0.0);
+    for (int i = 0; i < 12; i++) {
+      float a = float(i) * 0.5236;
+      s += tex(cu + vec2(cos(a), sin(a)) * uStep).rgb;
+      s += tex(cu + vec2(cos(a), sin(a)) * uStep * 0.5).rgb;
+    }
+    bg = s / 24.0 * 0.6;
+  } else if (uMode < 2.5) {
+    bg = vec3(0.0);
+  } else if (uMode < 3.5) {
+    bg = vec3(1.0);
+  } else {
+    bg = vec3(0.09, 0.07, 0.16);
+  }
+  gl_FragColor = vec4(bg, 1.0);
+}
+"""
+
+private class FitProgram(private val aspect: Float, private val mode: Int, useHdr: Boolean) : SimpleGlProgram(useHdr, FIT_FRAGMENT) {
+    override fun outputSize(w: Int, h: Int): Size {
+        val inAspect = w.toFloat() / h
+        // the canvas holds the whole video: grow the short side
+        return if (aspect > inAspect) Size(((h * aspect).toInt() / 2 * 2).coerceAtLeast(2), h)
+        else Size(w, ((w / aspect).toInt() / 2 * 2).coerceAtLeast(2))
+    }
+
+    override fun setUniforms(presentationTimeUs: Long) {
+        val inAspect = inW.toFloat() / inH
+        val outAspect = outW.toFloat() / outH
+        // video drawn 1:1 in the middle: uv scale = out size / in size
+        program.setFloatsUniform("uInScale", floatArrayOf(outW.toFloat() / inW, outH.toFloat() / inH))
+        // cover (for the blurred background): the video fills the canvas
+        val cover = if (outAspect > inAspect) floatArrayOf(1f, inAspect / outAspect) else floatArrayOf(outAspect / inAspect, 1f)
+        program.setFloatsUniform("uCover", cover)
+        program.setFloatUniform("uMode", mode.toFloat())
+        program.setFloatsUniform("uStep", floatArrayOf(0.02f * cover[0], 0.02f * cover[1]))
+    }
+}

@@ -363,3 +363,19 @@ Bottom bar ka **+ / Upload** tap karo: pehle **Record** ya **Gallery** se video 
 - Overlay toolbar "Extract audio": the layer's sound becomes a music track and is saved to the Music Library; the layer is muted.
 - Overlay toolbar "Extract audio": the layer sound becomes a music track and is saved to the Music Library; the layer is muted.
 - Not compiled or device-tested by the author.
+
+## Version 12 (versionCode 47)
+Everything of Version 11 stays (overlay play/export fixes, Clip FX, beat sync, extract audio). New:
+- Blend modes (Screen, Multiply, Overlay, Add, Darken, Lighten, Soft light, Difference) for video layers and pictures/GIFs: select the layer -> "Blend". A GPU shader mixes the layer with the video in the EXPORT (the preview shows the layer normally).
+- Main video zoom / move KEYFRAMES (Clip FX -> Edit keyframes), seen in the preview and the export. The camera-motion presets now create keyframes you can edit.
+- Video effects per clip: Glitch, VHS, Blur, Vignette, Shake, Flash, Pixelate, Film grain, RGB split, Zoom pulse (preview + export).
+- Fit with background (Ratio / Crop sheet): blur, black, white or dark background instead of cropping.
+- Colour: Warmth, Tint, Hue sliders in Adjust; import a .cube LUT in Filters.
+- Equalizer per clip (Bass boost, Treble boost, Vocal, Soft) - heard in the export.
+- GIF search (Sticker tab -> "Search GIFs"): needs server file server-add/api/gifs.js and GIPHY_API_KEY in Vercel.
+- Drafts: the edit is saved automatically; opening the editor with the same video asks "Continue your last edit?". Adds the Gson library (app/build.gradle.kts) + keep rules in proguard-rules.pro.
+- Not compiled or device-tested by the author.
+
+## Version 13 (versionCode 48)
+- Blend modes are now seen LIVE in the preview (CapCut style): a blended layer is no longer drawn by Compose; the same GPU blend effect as the export mixes it into the main video in the preview player. Picture / GIF layers use their bitmap; video layers are read through an ImageReader from the layer's player. If the phone cannot run it, the preview falls back to showing the layer normally (the export still blends).
+- Not compiled or device-tested by the author.

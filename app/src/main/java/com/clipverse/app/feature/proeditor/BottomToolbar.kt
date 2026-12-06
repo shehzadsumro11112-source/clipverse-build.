@@ -143,9 +143,9 @@ interface EditorActions {
     // Effects / Overlay
     fun openFilters(); fun toggleMirror(); fun transitions()
     fun templates(); fun autoReframe(); fun backgroundRemove(); fun clipFx(); fun beatSync()
-    fun addSticker(emoji: String); fun addAnimatedSticker(emoji: String, loop: Int); fun gifSticker(); fun photoOverlay(); fun videoOverlay()
+    fun addSticker(emoji: String); fun addAnimatedSticker(emoji: String, loop: Int); fun gifSticker(); fun gifSearch(); fun photoOverlay(); fun videoOverlay()
     // Filters
-    fun setFilter(i: Int); fun setFilterIntensity(v: Float)
+    fun setFilter(i: Int); fun setFilterIntensity(v: Float); fun importLut(); fun removeLut()
     // Adjust / AI
     fun setAdjust(kind: Int, v: Float); fun resetAdjust(); fun generateMedia(); fun aiAvatar()
 }
@@ -213,6 +213,7 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                         listOf(
                             Act("Photo", Icons.Filled.Image, onClick = actions::photoOverlay),
                             Act("GIF", Icons.Filled.Image, onClick = actions::gifSticker),
+                            Act("Search GIFs", Icons.Filled.Image, onClick = actions::gifSearch),
                             Act("Video", Icons.Filled.VideoLibrary, onClick = actions::videoOverlay)
                         ),
                         isPro
@@ -388,7 +389,8 @@ private fun CaptionOptions(state: EditorState, isPro: Boolean, actions: EditorAc
 /** Filters tab: 10 filters + intensity slider (Light <-> Strong). */
 @Composable
 private fun AdjustOptions(state: EditorState, actions: EditorActions) {
-    listOf("Brightness" to state.adjBrightness, "Contrast" to state.adjContrast, "Saturation" to state.adjSaturation).forEachIndexed { i, (name, v) ->
+    listOf("Brightness" to state.adjBrightness, "Contrast" to state.adjContrast, "Saturation" to state.adjSaturation,
+        "Warmth" to state.adjWarmth, "Tint" to state.adjTint, "Hue" to state.adjHue).forEachIndexed { i, (name, v) ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, color = Muted, fontSize = 12.sp, modifier = Modifier.width(78.dp))
             Slider(
@@ -423,5 +425,10 @@ private fun FilterOptions(state: EditorState, actions: EditorActions) {
             colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
         )
         Text("Strong", color = Muted, fontSize = 12.sp)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(if (state.lutPath == null) "Import LUT (.cube)" else "LUT on - replace", color = Accent, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable { actions.importLut() }.padding(6.dp))
+        if (state.lutPath != null) Text("Remove LUT", color = Muted, modifier = Modifier.clickable { actions.removeLut() }.padding(6.dp))
     }
 }

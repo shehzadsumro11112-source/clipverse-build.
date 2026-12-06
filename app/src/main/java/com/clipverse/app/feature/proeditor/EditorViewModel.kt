@@ -43,6 +43,31 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val ids = AtomicLong(1)
 
+    // ------------------------------------------------------------ draft
+
+    fun saveDraft(source: String) {
+        val s = _state.value
+        if (s.clips.isEmpty()) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) { ProDraft.save(ctx, source, s) }
+    }
+
+    fun hasDraftFor(source: String): Boolean = ProDraft.exists(getApplication<Application>(), source)
+
+    fun clearDraft() { ProDraft.clear(getApplication<Application>()) }
+
+    /** Puts the saved edit back. Returns false when it could not be used (the files are gone). */
+    suspend fun restoreDraft(source: String): Boolean {
+        val ctx = getApplication<Application>()
+        val saved = withContext(Dispatchers.IO) { ProDraft.load(ctx, source) } ?: return false
+        var waited = 0
+        while (_state.value.clips.isEmpty() && waited < 20) { kotlinx.coroutines.delay(100); waited++ }   // the video of this edit is still loading
+        ids.set(maxOf(ids.get(), ProDraft.maxId(saved) + 1))
+        undoStack.clear(); redoStack.clear(); syncHistoryFlags()
+        _state.value = saved
+        return true
+    }
+
     // ------------------------------------------------------------ undo / redo
 
     private val undoStack = ArrayDeque<EditorState>()
@@ -267,7 +292,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setClipVoiceFx(id: Long, fx: Int) = updateClip(id) { it.copy(voiceFx = fx) }
     fun setVoiceOverFx(fx: Int) = mutate { it.copy(voice = it.voice?.copy(voiceFx = fx)) }
     fun toggleDenoise(id: Long) = updateClip(id) { it.copy(denoise = !it.denoise) }
-    fun setMotion(id: Long, motion: Int) = updateClip(id) { it.copy(motion = motion) }
+    fun setMotion(id: Long, motion: Int) = updateClip(id) { it.copy(motion = motion, keyframes = motionKeyframes(motion, it.timelineMs)) }
 
     /** Speed curve: the clip is cut into parts, each part gets its own speed. [curve] null = back to normal speed. */
     fun applySpeedCurve(id: Long, curve: SpeedCurve?) {
@@ -613,10 +638,44 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         when (kind) {
             0 -> it.copy(adjBrightness = v.coerceIn(-1f, 1f))
             1 -> it.copy(adjContrast = v.coerceIn(-1f, 1f))
-            else -> it.copy(adjSaturation = v.coerceIn(-1f, 1f))
+            2 -> it.copy(adjSaturation = v.coerceIn(-1f, 1f))
+            3 -> it.copy(adjWarmth = v.coerceIn(-1f, 1f))
+            4 -> it.copy(adjTint = v.coerceIn(-1f, 1f))
+            else -> it.copy(adjHue = v.coerceIn(-1f, 1f))
         }
     }
-    fun resetAdjust() = mutate { it.copy(adjBrightness = 0f, adjContrast = 0f, adjSaturation = 0f) }
+    fun resetAdjust() = mutate { it.copy(adjBrightness = 0f, adjContrast = 0f, adjSaturation = 0f, adjWarmth = 0f, adjTint = 0f, adjHue = 0f) }
+
+    fun setFitMode(mode: Int) = mutate { it.copy(fitMode = mode.coerceIn(0, fitNames.lastIndex)) }
+    fun setClipFx(id: Long, fx: Int) = updateClip(id) { it.copy(fx = fx.coerceIn(0, fxNames.lastIndex)) }
+    fun setClipEq(id: Long, eq: Int) = updateClip(id) { it.copy(eq = eq.coerceIn(0, eqNames.lastIndex)) }
+
+    /** Imports a .cube LUT: the file is copied into app storage and used as a colour look for the whole video. */
+    fun setLut(uri: Uri?) {
+        if (uri == null) { mutate { it.copy(lutPath = null, lutName = "") }; return }
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val made = withContext(Dispatchers.IO) {
+                runCatching {
+                    val out = File(EditorFiles.dir(ctx), "lut_${System.currentTimeMillis()}.cube")
+                    ctx.contentResolver.openInputStream(uri)!!.use { i -> out.outputStream().use { i.copyTo(it) } }
+                    if (LutLoader.load(out.absolutePath) == null) { out.delete(); null } else out
+                }.getOrNull()
+            }
+            if (made == null) { toast("This is not a valid .cube LUT file"); return@launch }
+            mutate { it.copy(lutPath = made.absolutePath, lutName = "LUT") }
+            toast("LUT applied")
+        }
+    }
+
+    /** Keyframe of the main clip at the playhead: sets / replaces it with the given zoom and move. */
+    fun setClipKeyframe(id: Long, relMs: Long, scale: Float, x: Float, y: Float) = updateClip(id) { c ->
+        val t = relMs.coerceIn(0L, maxOf(0L, c.timelineMs))
+        val others = c.keyframes.filter { kotlin.math.abs(it.tMs - t) > 80L }
+        c.copy(keyframes = (others + ClipKf(t, scale.coerceIn(1f, 3f), x.coerceIn(-0.5f, 0.5f), y.coerceIn(-0.5f, 0.5f))).sortedBy { it.tMs }, motion = 0)
+    }
+    fun removeClipKeyframe(id: Long, relMs: Long) = updateClip(id) { c -> c.copy(keyframes = c.keyframes.filter { kotlin.math.abs(it.tMs - relMs) > 80L }, motion = 0) }
+    fun clearClipKeyframes(id: Long) = updateClip(id) { it.copy(keyframes = emptyList(), motion = 0) }
 
     /** "+": appends another video clip at the end of the main timeline. */
     fun addClip(uri: Uri) {
@@ -679,6 +738,17 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     selectedClipId = null, selectedTextId = null, selectedOverlayId = null
                 )
             }
+        }
+    }
+
+    /** A GIF chosen in the GIF search: downloaded, then added like a GIF from the phone. */
+    fun addGifFromUrl(url: String, atMs: Long) {
+        viewModelScope.launch {
+            toast("Adding GIF...")
+            val ctx = getApplication<Application>()
+            val tmp = File(ctx.cacheDir, "gif_dl_${System.currentTimeMillis()}.gif")
+            if (!GifApi.download(url, tmp)) { toast("The GIF could not be downloaded"); return@launch }
+            addGif(Uri.fromFile(tmp), atMs)
         }
     }
 
@@ -858,6 +928,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
+    fun setOverlayBlend(id: Long, mode: Int) = updateOverlay(id) { it.copy(blend = mode.coerceIn(0, blendNames.lastIndex)) }
+    fun setImageBlend(id: Long, mode: Int) = updateImage(id) { it.copy(blend = mode.coerceIn(0, blendNames.lastIndex)) }
     fun setOverlayMask(id: Long, mask: Int) = updateOverlay(id) { it.copy(mask = mask.coerceIn(0, 2)) }
 
     fun setOverlayChroma(id: Long, on: Boolean) = updateOverlay(id) { it.copy(chroma = on) }

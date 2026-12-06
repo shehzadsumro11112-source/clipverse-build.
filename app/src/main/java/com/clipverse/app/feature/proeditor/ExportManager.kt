@@ -102,7 +102,7 @@ class ExportManager(context: Context) {
         // (2, frames = true) = compatibility mode: the video layers are read frame by frame and drawn like pictures,
         // so only ONE video decoder is needed. Slower, but it works on phones where two video layers cannot run together.
         val modes: List<Pair<Int, Boolean>> =
-            if (state.overlays.isEmpty()) listOf(2 to false, 3 to false)
+            if (state.overlays.none { it.blend == 0 }) listOf(2 to false, 3 to false)
             else listOf(0 to false, 1 to false, 2 to true, 2 to false, 3 to false)
         var lastError: Exception? = null
         for ((mode, frames) in modes) {
@@ -229,7 +229,7 @@ class ExportManager(context: Context) {
         val short = q.shortSide
 
         // The overlay video (if any) is clamped to the project length.
-        val pips = (if (mode >= 2) emptyList() else state.overlays.take(TimelineLayout.MaxOverlays)).map { o ->
+        val pips = (if (mode >= 2) emptyList() else state.overlays.take(TimelineLayout.MaxOverlays).filter { it.blend == 0 }).map { o ->
             val room = (state.totalMs - o.timelineStartMs).coerceAtLeast(300L)
             o.copy(endMs = o.startMs + (minOf(o.lengthMs, room) * o.speed).toLong())
         }
@@ -240,10 +240,15 @@ class ExportManager(context: Context) {
             val audioFx = mutableListOf<AudioProcessor>()
             val videoFx = mutableListOf<Effect>()
             if (c.denoise) audioFx += NoiseReduceProcessor()
+            if (c.eq != 0) eqGains[c.eq.coerceIn(0, eqGains.lastIndex)].let { (bass, treble) -> audioFx += EqProcessor(bass, treble) }
             val pitch = voiceFxPitchOf(c.voiceFx)
             if (c.speed != 1f || pitch != 1f) audioFx += SonicAudioProcessor().apply { setSpeed(c.speed); setPitch(pitch) }
             if (c.speed != 1f) videoFx += SpeedChangeEffect(c.speed)
-            if (c.motion != 0) videoFx += motionEffect(c.motion, c.timelineMs)
+            // zoom / move keyframes: without a video layer they run for the whole video below; with one they run on this clip
+            if (pip != null && c.keyframes.isNotEmpty()) {
+                val start = state.clips.takeWhile { it.id != c.id }.sumOf { it.timelineMs }
+                videoFx += clipMotionEffect(listOf(c)) { us -> us / 1000L - start }
+            }
             // With an overlay, crop / rotate / mirror / filter must act on the main video only (so the overlay is
             // placed on the finished frame, like in the preview). Without an overlay they stay project-wide below.
             if (pip != null) videoFx += projectVideoEffects(state)
@@ -315,7 +320,7 @@ class ExportManager(context: Context) {
         }
 
         // --- compatibility mode: the sound of each video layer as its own audio sequence
-        if (frames && mode < 3) state.overlays.take(TimelineLayout.MaxOverlays).forEach { o ->
+        state.overlays.take(TimelineLayout.MaxOverlays).filter { mode < 3 && (frames || it.blend != 0) }.forEach { o ->
             if (o.volume <= 0f || o.timelineStartMs >= state.totalMs) return@forEach
             val room = (state.totalMs - o.timelineStartMs).coerceAtLeast(300L)
             val end = o.startMs + (minOf(o.lengthMs, room) * o.speed).toLong()
@@ -348,27 +353,39 @@ class ExportManager(context: Context) {
 
         // --- project-wide video effects: mirror, rotate, crop, filter, then resolution, overlays
         val effects = mutableListOf<Effect>()
-        if (pip == null) effects += projectVideoEffects(state)
+        if (pip == null) {
+            if (state.clips.any { it.keyframes.isNotEmpty() }) effects += clipMotionEffect(state.clips) { us -> us / 1000L }
+            effects += projectVideoEffects(state)
+        }
         effects += Presentation.createForShortSide(short)
+        fxRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += FxEffect(it) { us -> us / 1000L } }
         if (fps in 10..59) effects += androidx.media3.effect.FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat())
 
         val overlays = mutableListOf<TextureOverlay>()
-        if (frames && mode < 3) {
+        val blendEffects = mutableListOf<Effect>()
+        if (mode < 3) {
             val aspect = outputAspect(state)
             val frameW = if (aspect >= 1f) short * aspect else short.toFloat()
             state.overlays.take(TimelineLayout.MaxOverlays).forEach { o ->
+                if (!(frames || o.blend != 0)) return@forEach
                 val room = (state.totalMs - o.timelineStartMs).coerceAtLeast(300L)
                 val clamped = o.copy(endMs = o.startMs + (minOf(o.lengthMs, room) * o.speed).toLong())
                 val w = (o.scale * frameW).roundToInt().coerceIn(16, 2048)
                 val h = (w * o.height / o.width.coerceAtLeast(1).toFloat()).roundToInt().coerceIn(16, 2048)
-                overlays += VideoFrameOverlay(context, clamped, w, h)
+                val layer = VideoFrameOverlay(context, clamped, w, h)
+                if (o.blend != 0) blendEffects += BlendEffect(layer) else overlays += layer
             }
         }
-        if (mode < 3) state.images.forEach { l -> imageLayerOverlay(l.copy(endMs = minOf(l.endMs, maxOf(l.startMs + 100L, state.totalMs))), state, short)?.let { overlays += it } }
+        if (mode < 3) state.images.forEach { l ->
+            val lay = l.copy(endMs = minOf(l.endMs, maxOf(l.startMs + 100L, state.totalMs)))
+            val ov = imageLayerOverlay(lay, state, short)
+            if (ov is TimedImageOverlay && l.blend != 0) blendEffects += BlendEffect(ov) else ov?.let { overlays += it }
+        }
         if (mode < 3) state.texts.filter { it.kind != TextKind.CAPTION }.forEach { overlays += TimedTextOverlay(it, it.sizeFrac * short) }
         val caps = state.texts.filter { it.kind == TextKind.CAPTION }
         if (mode < 3 && caps.isNotEmpty()) overlays += CaptionTrackOverlay(caps, short)
         if (watermark) overlays += watermarkOverlay(short)
+        effects += blendEffects                       // blended layers sit under the texts / stickers
         if (overlays.isNotEmpty()) effects += OverlayEffect(ImmutableList.copyOf(overlays))
 
         val builder = Composition.Builder(sequences).setEffects(Effects(emptyList(), effects))
@@ -624,7 +641,11 @@ class ExportManager(context: Context) {
 }
 
 /** A picture that is only visible between layer.startMs..layer.endMs of the export timeline (alpha 0 outside). */
-private class TimedImageOverlay(private val frames: List<android.graphics.Bitmap>, private val stepMs: Int, private val l: ImageLayer) : BitmapOverlay() {
+internal class TimedImageOverlay(private val frames: List<android.graphics.Bitmap>, private val stepMs: Int, private val l: ImageLayer) : BitmapOverlay(), BlendSource {
+    override val mode: Int get() = l.blend
+    override fun frame(presentationTimeUs: Long): android.graphics.Bitmap? = getBitmap(presentationTimeUs)
+    override fun place(presentationTimeUs: Long): BlendPlace? =
+        if (presentationTimeUs >= l.startMs * 1000L && presentationTimeUs < l.endMs * 1000L) BlendPlace(l.x, l.y, 1f, 0f, l.opacity) else null
     private val shown = StaticOverlaySettings.Builder()
         .setBackgroundFrameAnchor(l.x * 2f - 1f, 1f - l.y * 2f).setOverlayFrameAnchor(0f, 0f)
         .setAlphaScale(l.opacity).build()
@@ -737,12 +758,19 @@ private class CaptionTrackOverlay(items: List<TextItem>, private val short: Int)
  * Compatibility mode for a video layer: its picture is read from the file frame by frame (15 per second) and
  * drawn like a picture overlay. Position, size, turn, fades, keyframes and animations come from [OverlayClip.lookAt].
  */
-private class VideoFrameOverlay(
+internal class VideoFrameOverlay(
     context: android.content.Context,
     private val o: OverlayClip,
     private val w: Int,
     private val h: Int
-) : BitmapOverlay() {
+) : BitmapOverlay(), BlendSource {
+    override val mode: Int get() = o.blend
+    override fun frame(presentationTimeUs: Long): android.graphics.Bitmap? = getBitmap(presentationTimeUs)
+    override fun place(presentationTimeUs: Long): BlendPlace? {
+        if (presentationTimeUs < startUs || presentationTimeUs >= endUs) return null
+        val l = o.lookAt(presentationTimeUs / 1000L)
+        return BlendPlace(l.x, l.y, l.scale / o.scale.coerceAtLeast(0.01f), l.rotation, l.opacity)
+    }
     private val retriever = android.media.MediaMetadataRetriever().apply { runCatching { setDataSource(context, o.uri) } }
     private val blank = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
     private val startUs = o.timelineStartMs * 1000L

@@ -19,3 +19,81 @@ val speedCurves = listOf(
     SpeedCurve("Ramp down", listOf(0.4f to 2f, 0.3f to 1f, 0.3f to 0.5f)),
     SpeedCurve("Jump cut", listOf(0.3f to 1f, 0.2f to 3f, 0.3f to 1f, 0.2f to 3f))
 )
+
+// ---------------------------------------------------------------- keyframes, equalizer, LUT
+
+/** Equalizer presets for a clip's sound (export): (bass dB, treble dB). Index 0 = flat. */
+val eqNames = listOf("Flat", "Bass boost", "Treble boost", "Vocal", "Soft")
+val eqGains = listOf(0f to 0f, 8f to 0f, 0f to 7f, -4f to 3f, 2f to -5f)
+
+/** Zoom / move of the main video from the clips' keyframes. [clock] turns the GPU time into timeline ms. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+fun clipMotionEffect(clips: List<Clip>, clock: TimelineClock): androidx.media3.effect.MatrixTransformation =
+    object : androidx.media3.effect.MatrixTransformation {
+        override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
+            val t = clock(presentationTimeUs)
+            var acc = 0L
+            var look = ClipKf(0L)
+            for ((i, c) in clips.withIndex()) {
+                if (t < acc + c.timelineMs || i == clips.lastIndex) { look = clipKfLook(c.keyframes, (t - acc).coerceAtLeast(0L)); break }
+                acc += c.timelineMs
+            }
+            val s = look.scale.coerceIn(1f, 4f)
+            val room = s - 1f                                   // how far the picture may move before an edge shows
+            val m = android.graphics.Matrix()
+            m.postScale(s, s)
+            m.postTranslate((look.x * 2f).coerceIn(-room, room), (-look.y * 2f).coerceIn(-room, room))
+            return m
+        }
+    }
+
+/** Presets for the "Camera motion" chips, as keyframes over [durMs]. */
+fun motionKeyframes(kind: Int, durMs: Long): List<ClipKf> = when (kind) {
+    1 -> listOf(ClipKf(0L, 1f), ClipKf(durMs, 1.3f))                                   // zoom in
+    2 -> listOf(ClipKf(0L, 1.3f), ClipKf(durMs, 1f))                                   // zoom out
+    3 -> listOf(ClipKf(0L, 1.2f, 0.09f), ClipKf(durMs, 1.2f, -0.09f))                  // pan left
+    4 -> listOf(ClipKf(0L, 1.2f, -0.09f), ClipKf(durMs, 1.2f, 0.09f))                  // pan right
+    5 -> listOf(ClipKf(0L, 1f), ClipKf(durMs / 2, 1.18f), ClipKf(durMs, 1f))           // pop
+    else -> emptyList()
+}
+
+/** Effects the preview shows: zoom / move keyframes, project look (filter, crop, fit, colour) and clip effects. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSource> = emptyList()): List<androidx.media3.common.Effect> = buildList {
+    if (state.clips.any { it.keyframes.isNotEmpty() }) add(clipMotionEffect(state.clips, clock))
+    addAll(projectVideoEffects(state))
+    val fx = fxRangesOf(state.clips)
+    if (fx.isNotEmpty()) add(FxEffect(fx, clock))
+    blend.forEach { add(BlendEffect(it)) }
+}
+
+/** Reads a .cube LUT file into the cube Media3 wants ([r][g][b] ARGB), or null when the file is not a valid 3D LUT. */
+object LutLoader {
+    private val cache = HashMap<String, Array<Array<IntArray>>>()
+
+    fun load(path: String): Array<Array<IntArray>>? {
+        cache[path]?.let { return it }
+        return runCatching {
+            var size = 0
+            val vals = ArrayList<Float>()
+            java.io.File(path).forEachLine { raw ->
+                val line = raw.trim()
+                if (line.isEmpty() || line.startsWith("#")) return@forEachLine
+                if (line.startsWith("LUT_3D_SIZE")) { size = line.split(Regex("\\s+")).last().toInt(); return@forEachLine }
+                val p = line.split(Regex("\\s+"))
+                if (p.size == 3 && (p[0][0].isDigit() || p[0][0] == '-' || p[0][0] == '.')) p.forEach { vals += it.toFloat() }
+            }
+            if (size < 2 || vals.size < size * size * size * 3) return null
+            val cube = Array(size) { Array(size) { IntArray(size) } }
+            var i = 0
+            for (b in 0 until size) for (g in 0 until size) for (r in 0 until size) {
+                cube[r][g][b] = android.graphics.Color.rgb(
+                    (vals[i] * 255f).toInt().coerceIn(0, 255), (vals[i + 1] * 255f).toInt().coerceIn(0, 255), (vals[i + 2] * 255f).toInt().coerceIn(0, 255)
+                )
+                i += 3
+            }
+            cache[path] = cube
+            cube
+        }.getOrNull()
+    }
+}

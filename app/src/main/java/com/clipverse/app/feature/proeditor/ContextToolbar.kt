@@ -173,9 +173,11 @@ fun overlayToolbarItems(
     overlay: OverlayClip, onSplit: () -> Unit, onAdjust: () -> Unit, onSpeed: () -> Unit, onMask: () -> Unit,
     onChroma: () -> Unit, onAnim: () -> Unit, onKeyframe: () -> Unit, onRotate: () -> Unit, onFlip: () -> Unit,
     onMute: () -> Unit, onReplace: () -> Unit, onDuplicate: () -> Unit, onReset: () -> Unit, onDelete: () -> Unit,
-    onExtractAudio: () -> Unit = {}
+    onExtractAudio: () -> Unit = {},
+    onBlend: () -> Unit = {}
 ): List<CtxItem> = listOf(
     CtxItem("Split", Icons.Filled.CallSplit) { onSplit() },
+    CtxItem("Blend", Icons.Filled.Palette) { onBlend() },
     CtxItem("Adjust", Icons.Filled.Tune) { onAdjust() },
     CtxItem("Speed", Icons.Filled.Speed) { onSpeed() },
     CtxItem("Mask", Icons.Filled.Crop) { onMask() },
@@ -207,9 +209,11 @@ fun audioToolbarItems(
 /** Buttons shown while a picture overlay is selected. */
 fun imageToolbarItems(
     onSplit: () -> Unit, onAdjust: () -> Unit, onRotate: () -> Unit, onFlip: () -> Unit,
-    onReplace: () -> Unit, onDuplicate: () -> Unit, onReset: () -> Unit, onDelete: () -> Unit
+    onReplace: () -> Unit, onDuplicate: () -> Unit, onReset: () -> Unit, onDelete: () -> Unit,
+    onBlend: () -> Unit = {}
 ): List<CtxItem> = listOf(
     CtxItem("Split", Icons.Filled.CallSplit) { onSplit() },
+    CtxItem("Blend", Icons.Filled.Palette) { onBlend() },
     CtxItem("Opacity", Icons.Filled.Tune) { onAdjust() },
     CtxItem("Mask", Icons.Filled.Crop) { onAdjust() },
     CtxItem("Rotate", Icons.Filled.RotateRight) { onRotate() },

@@ -15,6 +15,21 @@ import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.ScaleAndRotateTransformation
 import java.util.Locale
 
+/** One zoom / move keyframe of a clip: scale (1 = normal), x / y = move as a share of the frame (-0.5..0.5). */
+data class ClipKf(val tMs: Long, val scale: Float = 1f, val x: Float = 0f, val y: Float = 0f)
+
+/** The zoom / move of a clip [relMs] after its start (linear between keyframes, held before the first and after the last). */
+fun clipKfLook(kfs: List<ClipKf>, relMs: Long): ClipKf {
+    if (kfs.isEmpty()) return ClipKf(relMs)
+    val s = kfs.sortedBy { it.tMs }
+    if (relMs <= s.first().tMs) return s.first().copy(tMs = relMs)
+    if (relMs >= s.last().tMs) return s.last().copy(tMs = relMs)
+    val i = s.indexOfLast { it.tMs <= relMs }
+    val a = s[i]; val b = s[i + 1]
+    val f = (relMs - a.tMs).toFloat() / (b.tMs - a.tMs).coerceAtLeast(1L)
+    return ClipKf(relMs, a.scale + (b.scale - a.scale) * f, a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)
+}
+
 /** One video clip on the timeline. start/end are positions inside the SOURCE file. */
 data class Clip(
     val id: Long,
@@ -28,7 +43,10 @@ data class Clip(
     val volume: Float = 1f, // 0 = muted
     val voiceFx: Int = 0,         // voice effect (pitch) of the clip's sound, see voiceFxNames
     val denoise: Boolean = false, // noise reduction on the clip's sound (export)
-    val motion: Int = 0           // camera motion over the clip (export), see motionNames
+    val motion: Int = 0,          // label of the last motion preset, see motionNames
+    val fx: Int = 0,              // video effect on this clip, see fxNames
+    val eq: Int = 0,              // equalizer preset of the clip sound (export), see eqNames
+    val keyframes: List<ClipKf> = emptyList()   // zoom / move keyframes (time = ms from the start of the clip)
 ) {
     /** Length of this clip on the timeline (speed changes it). */
     val timelineMs: Long get() = ((endMs - startMs) / speed).toLong()
@@ -93,6 +111,7 @@ data class OverlayClip(
     val fadeOutMs: Long = 0L,         // and full -> 0 over this time at its end
     val speed: Float = 1f,            // 0.25 .. 4 (video and sound)
     val mask: Int = 0,                // 0 none, 1 circle / oval, 2 rounded corners
+    val blend: Int = 0,               // blend mode, see blendNames (export)
     val chroma: Boolean = false,      // remove a plain background colour (green screen)
     val chromaKey: Int = 0,           // 0 green, 1 blue, 2 red
     val chromaSim: Float = 0.30f,     // how close to the key colour is removed
@@ -202,7 +221,8 @@ data class ImageLayer(
     val opacity: Float = 1f,
     val flipH: Boolean = false,
     val mask: Int = 0,
-    val animated: Boolean = false   // a GIF: the file is played frame by frame (preview + export)
+    val animated: Boolean = false,  // a GIF: the file is played frame by frame (preview + export)
+    val blend: Int = 0              // blend mode, see blendNames (export)
 )
 
 data class EditorState(
@@ -220,6 +240,12 @@ data class EditorState(
     val adjBrightness: Float = 0f,   // -1..1
     val adjContrast: Float = 0f,     // -1..1
     val adjSaturation: Float = 0f,   // -1..1
+    val adjWarmth: Float = 0f,       // -1..1
+    val adjTint: Float = 0f,         // -1..1
+    val adjHue: Float = 0f,          // -1..1 (= -180..180 degrees)
+    val lutPath: String? = null,     // an imported .cube colour LUT
+    val lutName: String = "",
+    val fitMode: Int = 0,            // 0 fill (crop), else fit with a background, see fitNames
 
     val mirror: Boolean = false,
     val rotation: Int = 0,          // clockwise degrees: 0 / 90 / 180 / 270
@@ -335,8 +361,15 @@ fun projectVideoEffects(state: EditorState): List<Effect> = buildList {
     if (state.mirror) add(ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build())
     // ScaleAndRotateTransformation turns counter-clockwise, so a clockwise turn is a negative angle
     if (state.rotation % 360 != 0) add(ScaleAndRotateTransformation.Builder().setRotationDegrees(-state.rotation.toFloat()).build())
-    cropAspect(state.crop)?.let { add(Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)) }
+    cropAspect(state.crop)?.let {
+        if (state.fitMode != 0) add(FitBackgroundEffect(it, state.fitMode))
+        else add(Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+    }
     addAll(filterDefs[state.filterIndex.coerceIn(0, filterDefs.lastIndex)].build(state.filterIntensity))
+    state.lutPath?.let { p -> LutLoader.load(p)?.let { cube -> add(androidx.media3.effect.SingleColorLut.createFromCube(cube)) } }
+    if (state.adjWarmth != 0f) add(rgb(1f + .25f * state.adjWarmth, 1f, 1f - .25f * state.adjWarmth))
+    if (state.adjTint != 0f) add(rgb(1f + .08f * state.adjTint, 1f - .2f * state.adjTint, 1f + .08f * state.adjTint))
+    if (state.adjHue != 0f) add(HslAdjustment.Builder().adjustHue(state.adjHue * 180f).build())
     if (state.adjBrightness != 0f) add(Brightness(state.adjBrightness))
     if (state.adjContrast != 0f) add(Contrast(state.adjContrast))
     if (state.adjSaturation != 0f) add(sat(state.adjSaturation * 100f))

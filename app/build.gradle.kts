@@ -18,7 +18,7 @@ android {
         minSdk = 24
         targetSdk = 36
         // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 46
+        versionCode = 48
         versionName = "4.0"
     }
 
@@ -115,6 +115,8 @@ dependencies {
     implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.media3.effect)
     implementation(libs.okhttp)
+    // Pro editor drafts (the edit is saved as JSON)
+    implementation("com.google.code.gson:gson:2.11.0")
 
     // Hybrid: the web app (other pages) opens full screen through this (Trusted Web Activity).
     implementation(libs.google.androidbrowserhelper)

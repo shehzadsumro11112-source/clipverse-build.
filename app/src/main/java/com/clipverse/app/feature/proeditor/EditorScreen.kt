@@ -74,6 +74,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -125,6 +127,32 @@ fun ProEditorScreen(
     var exportProgress by remember { mutableIntStateOf(0) }
     var exportJob by remember { mutableStateOf<Job?>(null) }
 
+    var draftAsk by remember { mutableStateOf(false) }
+    var draftReady by remember { mutableStateOf(false) }
+    // the edit is saved a moment after every change (not while the "continue?" question is open)
+    LaunchedEffect(state, draftReady) {
+        if (draftReady && state.clips.isNotEmpty()) { delay(1500); vm.saveDraft(sourceFile.absolutePath) }
+    }
+    if (draftAsk) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Continue your last edit?") },
+            text = { Text("You have a saved edit of this video.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    draftAsk = false
+                    scope.launch {
+                        if (!vm.restoreDraft(sourceFile.absolutePath)) Toast.makeText(context, "The saved edit could not be opened (its files are gone)", Toast.LENGTH_LONG).show()
+                        draftReady = true
+                    }
+                }) { Text("Continue") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.clearDraft(); draftAsk = false; draftReady = true }) { Text("Start over") }
+            }
+        )
+    }
+
     BackHandler { onBack() }
 
     // ---- load the chosen video once (coming back from another screen keeps the edits), keep the player in sync
@@ -134,7 +162,8 @@ fun ProEditorScreen(
             vm.reset()
             vm.musicFor = null
             vm.addVideos(listOf(Uri.fromFile(sourceFile)))
-        }
+            if (withContext(Dispatchers.IO) { vm.hasDraftFor(sourceFile.absolutePath) }) draftAsk = true else draftReady = true
+        } else draftReady = true
         vm.refreshLibrary()
     }
     // "Use this sound": the sound may finish downloading a moment after the editor opened
@@ -157,9 +186,16 @@ fun ProEditorScreen(
     LaunchedEffect(state.audio) { controller.setAudio(state.audio) }
     LaunchedEffect(state.extraAudios) { controller.setExtraAudios(state.extraAudios) }
     LaunchedEffect(state.voice) { controller.setVoice(state.voice) }
-    LaunchedEffect(state.filterIndex, state.filterIntensity, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation) {
-        controller.setEffects(projectVideoEffects(state))
+    LaunchedEffect(
+        state.filterIndex, state.filterIntensity, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
+        state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, state.clips,
+        controller.blendVersion, controller.blendPreviewOn
+    ) {
+        controller.syncBlend(state.overlays, state.images)
+        controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources()))
     }
+    // moving / resizing a blended layer only updates its source (the effect list stays)
+    LaunchedEffect(state.overlays, state.images) { controller.syncBlend(state.overlays, state.images) }
     LaunchedEffect(state.overlays) { controller.setOverlays(state.overlays) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -168,6 +204,7 @@ fun ProEditorScreen(
     }
 
     // ---- pickers (Photo Picker API: no storage permission needed)
+    val lutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { u -> vm.setLut(u) } }
     val gifPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { u -> vm.addGif(u, controller.positionMs) } }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importAudio) }
     val extractPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::extractAudio) }
@@ -183,6 +220,9 @@ fun ProEditorScreen(
     var audioVolumeDialog by remember { mutableStateOf(false) }
     var audioFadeDialog by remember { mutableStateOf(false) }
     var coverSheet by remember { mutableStateOf(false) }
+    var gifSearchOpen by remember { mutableStateOf(false) }
+    var clipKfId by remember { mutableStateOf<Long?>(null) }
+    var blendTarget by remember { mutableStateOf<Pair<Boolean, Long>?>(null) }
     var clipFxId by remember { mutableStateOf<Long?>(null) }
     var beatDialog by remember { mutableStateOf(false) }
     var freezeDialog by remember { mutableStateOf(false) }
@@ -261,6 +301,8 @@ fun ProEditorScreen(
         object : EditorActions {
             override fun split() = vm.split(controller.positionMs)
             override fun trim() = withTarget { dialog = EditorDialog.Trim(it.id) }
+            override fun importLut() = lutPicker.launch(arrayOf("*/*"))
+            override fun removeLut() = vm.setLut(null)
             override fun clipFx() = withTarget { clipFxId = it.id }
             override fun beatSync() { tab = null; beatDialog = true }
             override fun speed() = withTarget { dialog = EditorDialog.Speed(it.id) }
@@ -303,6 +345,7 @@ fun ProEditorScreen(
             override fun backgroundRemove() { if (!locked()) vm.toast("Background Remove is coming soon") }
             override fun addSticker(emoji: String) { vm.addText(emoji, TextKind.STICKER, controller.positionMs) }
             override fun addAnimatedSticker(emoji: String, loop: Int) { vm.addAnimatedEmoji(emoji, loop, controller.positionMs) }
+            override fun gifSearch() { tab = null; gifSearchOpen = true }
             override fun gifSticker() = gifPicker.launch(arrayOf("image/gif"))
             override fun photoOverlay() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             override fun videoOverlay() {
@@ -434,7 +477,8 @@ fun ProEditorScreen(
                     },
                     onDuplicate = { vm.duplicateImage(selImage.id) },
                     onReset = { vm.resetImage(selImage.id) },
-                    onDelete = { vm.removeImage(selImage.id) }
+                    onDelete = { vm.removeImage(selImage.id) },
+                    onBlend = { blendTarget = true to selImage.id }
                 ),
                 onDone = { vm.selectImage(null) }
             )
@@ -458,7 +502,8 @@ fun ProEditorScreen(
                     onDuplicate = { vm.duplicateOverlay(selOverlay.id) },
                     onReset = { vm.resetOverlayLook(selOverlay.id) },
                     onDelete = { vm.removeOverlay(selOverlay.id) },
-                    onExtractAudio = { vm.extractOverlayAudio(selOverlay.id) }
+                    onExtractAudio = { vm.extractOverlayAudio(selOverlay.id) },
+                    onBlend = { blendTarget = false to selOverlay.id }
                 ),
                 onDone = { vm.selectClip(null) }
             )
@@ -500,9 +545,39 @@ fun ProEditorScreen(
                 onDenoise = { vm.toggleDenoise(id) },
                 onCurve = { curve -> vm.applySpeedCurve(id, curve); clipFxId = null },
                 onMotion = { vm.setMotion(id, it) },
+                onFx = { vm.setClipFx(id, it) },
+                onEq = { vm.setClipEq(id, it) },
+                onKeyframes = { clipKfId = id; clipFxId = null },
                 onDismiss = { clipFxId = null }
             )
         } ?: run { clipFxId = null }
+    }
+    blendTarget?.let { (isImage, id) ->
+        val cur = if (isImage) state.images.firstOrNull { it.id == id }?.blend else state.overlays.firstOrNull { it.id == id }?.blend
+        if (cur == null) blendTarget = null
+        else BlendDialog(
+            current = cur,
+            onPick = { if (isImage) vm.setImageBlend(id, it) else vm.setOverlayBlend(id, it) },
+            onDismiss = { blendTarget = null }
+        )
+    }
+    clipKfId?.let { id ->
+        state.clips.firstOrNull { it.id == id }?.let { c ->
+            val start = state.clips.takeWhile { it.id != id }.sumOf { it.timelineMs }
+            val rawRel = controller.positionMs - start
+            val inside = rawRel in 0L..c.timelineMs
+            val rel = rawRel.coerceIn(0L, maxOf(0L, c.timelineMs))
+            ClipKeyframeDialog(
+                clip = c, relMs = rel, inside = inside,
+                onSet = { s, x, y -> vm.setClipKeyframe(id, rel, s, x, y) },
+                onRemove = { vm.removeClipKeyframe(id, rel) },
+                onClear = { vm.clearClipKeyframes(id) },
+                onDismiss = { clipKfId = null }
+            )
+        } ?: run { clipKfId = null }
+    }
+    if (gifSearchOpen) {
+        GifSearchDialog(onPick = { g -> vm.addGifFromUrl(g.gif, controller.positionMs); gifSearchOpen = false }, onDismiss = { gifSearchOpen = false })
     }
     if (beatDialog) {
         BeatSyncDialog(onApply = { vm.beatSync(it); beatDialog = false }, onDismiss = { beatDialog = false })
@@ -577,7 +652,7 @@ fun ProEditorScreen(
             )
         }
     }
-    if (cropSheet) CropSheet(state.crop, onPick = { vm.setCrop(it); cropSheet = false }, onDismiss = { cropSheet = false })
+    if (cropSheet) CropSheet(state.crop, onPick = { vm.setCrop(it) }, onDismiss = { cropSheet = false }, fit = state.fitMode, onFit = vm::setFitMode)
     if (templatesSheet) {
         TemplatesSheet(
             onPick = { vm.applyTemplate(it, controller.positionMs); templatesSheet = false },
@@ -609,6 +684,7 @@ fun ProEditorScreen(
             onPost = {
                 exportedFile = null
                 val cm = vm.state.value.let { it.coverMs.coerceIn(0L, it.totalMs) }
+                vm.clearDraft()
                 onPost(f, if (cm > 0L) cm else -1L)
             },
             onSave = {

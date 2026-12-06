@@ -53,6 +53,53 @@ class PreviewController(context: Context) {
     /** true after the phone could not run the main video and a video layer together: the layer is then not shown in the preview (the export still has it) */
     var overlayPreviewOff by mutableStateOf(false); private set
 
+    // ---- blend modes in the preview: blended layers are mixed in by the GPU (see PreviewBlend.kt)
+    var blendPreviewOn by mutableStateOf(true); private set
+    var blendVersion by mutableIntStateOf(0); private set
+    private val blendSrc = LinkedHashMap<Long, BlendSource>()
+    private var lastOverlays: List<OverlayClip> = emptyList()
+    private var lastImages: List<ImageLayer> = emptyList()
+
+    fun blendSources(): List<BlendSource> = if (blendPreviewOn) blendSrc.values.toList() else emptyList()
+
+    /** Keeps one source per blended layer (created / updated / dropped). Cheap: safe to call on every change. */
+    fun syncBlend(overlays: List<OverlayClip>, images: List<ImageLayer>) {
+        lastOverlays = overlays; lastImages = images
+        var changed = false
+        val want = LinkedHashSet<Long>()
+        if (blendPreviewOn) {
+            for (o in overlays) if (o.blend != 0) {
+                want += o.id
+                val cur = blendSrc[o.id]
+                if (cur is PreviewVideoBlend) cur.clip = o
+                else {
+                    val slot = overlaySlots[o.id] ?: continue                 // the player is not there yet: setOverlays() calls this again
+                    blendSrc[o.id] = PreviewVideoBlend(o, { positionMs }, slot.player, appContext); changed = true
+                }
+            }
+            for (l in images) if (l.blend != 0) {
+                want += l.id
+                val cur = blendSrc[l.id]
+                if (cur is PreviewImageBlend) cur.layer = l else { blendSrc[l.id] = PreviewImageBlend(l) { positionMs }; changed = true }
+            }
+        }
+        for (id in blendSrc.keys.filter { it !in want }) { (blendSrc.remove(id) as? PreviewVideoBlend)?.release(); changed = true }
+        if (changed) blendVersion++
+        // a paused frame is drawn again so the move / change is seen at once
+        if (blendSrc.isNotEmpty() && !player.isPlaying && player.playbackState == Player.STATE_READY) {
+            player.seekTo(player.currentMediaItemIndex, player.currentPosition)
+        }
+    }
+
+    /** The phone could not run the blend pipeline: the layers are shown normally again in the preview (the export still blends). */
+    private fun disableBlendPreview() {
+        if (!blendPreviewOn) return
+        blendPreviewOn = false
+        blendSrc.values.forEach { (it as? PreviewVideoBlend)?.release() }
+        blendSrc.clear()
+        blendVersion++
+    }
+
     /** A light player for a video layer: software-decoder fallback and at most 720p, so it does not starve the main video. */
     private fun newOverlayPlayer(): ExoPlayer =
         ExoPlayer.Builder(appContext, androidx.media3.exoplayer.DefaultRenderersFactory(appContext).setEnableDecoderFallback(true)).build().apply {
@@ -89,6 +136,7 @@ class PreviewController(context: Context) {
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (blendSrc.isNotEmpty() && blendPreviewOn) disableBlendPreview()     // first suspect: the blend shader / surface
                 if (clips.isEmpty() || errorRetries >= 3) return
                 errorRetries++
                 // two video decoders at once can be too much for some phones: give the main video the decoder back
@@ -202,7 +250,7 @@ class PreviewController(context: Context) {
 
     fun setOverlays(list: List<OverlayClip>) {
         val ids = list.map { it.id }.toSet()
-        overlaySlots.keys.filter { it !in ids }.forEach { overlaySlots.remove(it)?.player?.release() }
+        overlaySlots.keys.filter { it !in ids }.forEach { id -> (blendSrc.remove(id) as? PreviewVideoBlend)?.release(); overlaySlots.remove(id)?.player?.release() }
         var added = false
         for (o in list) {
             if (overlayPreviewOff) continue
@@ -230,6 +278,7 @@ class PreviewController(context: Context) {
             }
         }
         if (added) overlayVersion++
+        if (list.any { it.blend != 0 }) syncBlend(list, lastImages)
         syncAudio(force = true)
     }
 

@@ -28,9 +28,9 @@ private val Accent = Color(0xFF7C5CFF)
 private val Muted = Color(0xFF9A9AAE)
 
 /** Crop shape of the finished video. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun CropSheet(current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun CropSheet(current: String, onPick: (String) -> Unit, onDismiss: () -> Unit, fit: Int = 0, onFit: (Int) -> Unit = {}) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel, contentColor = Color.White) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Crop", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -44,7 +44,20 @@ fun CropSheet(current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) 
                     )
                 }
             }
-            Text("The picture is cut from the centre.", color = Muted, fontSize = 12.sp)
+            if (current != "orig") {
+                Text("Picture inside the frame", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    fitNames.forEachIndexed { i, label ->
+                        Text(
+                            label, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clip(RoundedCornerShape(50))
+                                .background(if (i == fit) Accent else Color(0xFF26263A))
+                                .clickable { onFit(i) }.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+            Text(if (fit == 0) "The picture is cut from the centre." else "The whole picture is shown; the rest of the frame gets the background.", color = Muted, fontSize = 12.sp)
         }
     }
 }

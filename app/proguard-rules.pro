@@ -7,3 +7,16 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Pro editor draft (Gson reads / writes these classes by their field names)
+-keep class com.clipverse.app.feature.proeditor.EditorState { *; }
+-keep class com.clipverse.app.feature.proeditor.Clip { *; }
+-keep class com.clipverse.app.feature.proeditor.ClipKf { *; }
+-keep class com.clipverse.app.feature.proeditor.AudioItem { *; }
+-keep class com.clipverse.app.feature.proeditor.TextItem { *; }
+-keep class com.clipverse.app.feature.proeditor.TextKind { *; }
+-keep class com.clipverse.app.feature.proeditor.ImageLayer { *; }
+-keep class com.clipverse.app.feature.proeditor.OverlayClip { *; }
+-keep class com.clipverse.app.feature.proeditor.OverlayKeyframe { *; }
+-keep class com.clipverse.app.feature.proeditor.ProDraft$Wrapper { *; }
+-dontwarn com.google.gson.**

@@ -72,6 +72,7 @@ fun OverlayPreview(
 
     val start = overlay.timelineStartMs
     val end = overlay.timelineEndMs
+    val ghost = overlay.blend != 0 && controller.blendPreviewOn     // drawn by the GPU blend effect, not by this view
     val visible by remember(start, end) { derivedStateOf { controller.positionMs in start until end } }
     val overlayNow by rememberUpdatedState(overlay)
 
@@ -132,7 +133,7 @@ fun OverlayPreview(
                         useController = false
                     }
                 },
-                update = { it.player = if (controller.overlayVersion >= 0) controller.overlayPlayerFor(overlay.id) else null },
+                update = { it.player = if (!ghost && controller.overlayVersion >= 0) controller.overlayPlayerFor(overlay.id) else null },
                 onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = if (overlay.flipH) -1f else 1f }
             )
