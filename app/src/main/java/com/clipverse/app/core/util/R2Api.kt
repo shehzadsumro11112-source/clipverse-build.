@@ -89,8 +89,10 @@ object R2Api {
                     val req = Request.Builder().url(t.uploadUrl).put(ProgressBody(file, onProgress)).build()
                     client.newCall(req).execute().use { r ->
                         if (r.code !in 200..299) {
-                            val code = Regex("<Code>([^<]+)</Code>").find(r.body?.string().orEmpty().take(2000))?.groupValues?.get(1).orEmpty()
-                            throw IOException("HTTP ${r.code} $code".trim())
+                            val r2body = r.body?.string().orEmpty().take(3000)
+                            val code = Regex("<Code>([^<]+)</Code>").find(r2body)?.groupValues?.get(1).orEmpty()
+                            val why = Regex("<Message>([^<]+)</Message>").find(r2body)?.groupValues?.get(1).orEmpty()
+                            throw IOException("HTTP ${r.code} $code $why".trim())
                         }
                     }
                     onProgress(100)
@@ -99,7 +101,7 @@ object R2Api {
                     throw e
                 } catch (e: Exception) {
                     tries++
-                    val lastWhy = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(110)
+                    val lastWhy = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(200)
                     if (tries > 4) throw UploadException("Upload failed. Please check your internet and try again. ($lastWhy)")
                     onMessage("Weak connection. Retrying $tries/4... ($lastWhy)")
                     onProgress(0)
