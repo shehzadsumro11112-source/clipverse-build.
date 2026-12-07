@@ -83,6 +83,21 @@ object VideoPrep {
         }
     }
 
+    /** true when the video track is H.264, which every phone and browser can play. */
+    fun isH264(file: File): Boolean {
+        val ex = android.media.MediaExtractor()
+        return try {
+            ex.setDataSource(file.absolutePath)
+            (0 until ex.trackCount).any {
+                ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME) == MimeTypes.VIDEO_H264
+            }
+        } catch (e: Exception) {
+            false
+        } finally {
+            ex.release()
+        }
+    }
+
     suspend fun copyToCache(ctx: Context, uri: Uri): File = withContext(Dispatchers.IO) {
         val out = File(ctx.cacheDir, "upload_${System.currentTimeMillis()}.mp4")
         val input = ctx.contentResolver.openInputStream(uri) ?: throw UploadException("Could not open the video.")

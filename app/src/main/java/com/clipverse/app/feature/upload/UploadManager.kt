@@ -3,7 +3,7 @@ package com.clipverse.app.feature.upload
 import android.content.Context
 import android.net.Uri
 import com.clipverse.app.core.di.ServiceLocator
-import com.clipverse.app.core.util.MuxApi
+import com.clipverse.app.core.util.R2Api
 import com.clipverse.app.core.util.UploadException
 import com.clipverse.app.feature.editor.EditProject
 import com.clipverse.app.feature.editor.EditorExporter
@@ -13,7 +13,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -31,7 +30,7 @@ sealed interface UploadState {
 
 /**
  * Runs the whole upload in its own scope, so it keeps going while the person moves between the app's tabs.
- * Steps: make the video ready (trim / lighter) -> upload to Mux -> wait until Mux has converted it -> save in Firestore (same `videos` collection
+ * Steps: make the video ready (trim / lighter) -> upload to R2 -> save in Firestore (same `videos` collection
  * as the website) -> tell the Shorts feed to refresh.
  */
 object UploadManager {
@@ -79,7 +78,8 @@ object UploadManager {
                     val uri = Uri.fromFile(src)
                     val seg = p.segments.first()
                     val info = VideoInfo(p.durationMs, p.srcWidth, p.srcHeight, src.length())
-                    if (VideoPrep.needsTranscode(info, seg.startMs, seg.endMs)) {
+                    // R2 does not convert videos, so anything that is not H.264 is converted on the phone
+                    if (VideoPrep.needsTranscode(info, seg.startMs, seg.endMs) || !VideoPrep.isH264(src)) {
                         VideoPrep.transcode(app, uri, info, seg.startMs, seg.endMs) {
                             _state.value = UploadState.Working("Preparing video", it)
                         }
@@ -90,16 +90,16 @@ object UploadManager {
                     EditorExporter.export(app, p) { _state.value = UploadState.Working("Preparing video", it) }
                 }
 
-                // 2) upload to Mux
+                // 2) upload to R2
                 val token = auth.getIdToken() ?: throw UploadException("Please log in again.")
                 val caption = p.caption.trim().ifBlank { "My new ClipVerse video 🔥" }
                 val title = p.title.trim().take(90)
-                val muxTitle = title.ifBlank { caption.take(90) }
                 _state.value = UploadState.Working("Uploading", 0)
-                val ticket = MuxApi.createTicket(token, muxTitle)
+                val ready0 = checkNotNull(file)
+                val ticket = R2Api.createTicket(token, ready0.length())
                 var pct = 0
-                MuxApi.upload(
-                    file = checkNotNull(file),
+                R2Api.upload(
+                    file = ready0,
                     t = ticket,
                     onProgress = { v ->
                         pct = v
@@ -108,29 +108,13 @@ object UploadManager {
                     onMessage = { m -> _state.value = UploadState.Working("Uploading", pct, m) }
                 )
 
-                // 3) wait until Mux has converted it (about a minute for a Short); we need its playback id for the link
-                var playbackId = ""
-                var waited = 0
-                while (playbackId.isBlank() && waited < 75) {
-                    _state.value = UploadState.Working("Processing on the server", 100)
-                    val st = MuxApi.status(ticket.uploadId)
-                    if (st.done && st.playbackId.isNotBlank()) {
-                        playbackId = st.playbackId
-                    } else {
-                        delay(4000)
-                        waited++
-                    }
-                }
-                if (playbackId.isBlank()) throw UploadException("The video is taking too long to process. Please try again in a few minutes.")
-
-                // 4) save the post (same `videos` collection as the website)
+                // 3) save the post (same `videos` collection as the website)
                 _state.value = UploadState.Working("Saving", 100)
                 val seconds = (p.outDurationMs / 1000).toInt()
                 val name = ServiceLocator.videos.loadProfileName(me.uid).ifBlank { me.name }.ifBlank { "User" }
-                val url = "https://stream.mux.com/$playbackId/highest.mp4"
                 val thumbSec = (p.outPosition(p.coverMs) / 1000).toInt().coerceAtLeast(0)
                 val id = ServiceLocator.videos.createVideo(
-                    url = url,
+                    url = ticket.publicUrl,
                     caption = caption,
                     title = title,
                     user = name,

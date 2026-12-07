@@ -1,0 +1,99 @@
+package com.clipverse.app.core.util
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.source
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * Uploads to Cloudflare R2. The R2 keys stay on our server (/api/r2-upload):
+ * 1) createTicket -> server returns a one-time upload link and the public link of the video,
+ * 2) upload -> the app sends the mp4 straight to R2 (retried a few times).
+ */
+object R2Api {
+    private const val SERVER = "https://clipverse.click/api/r2-upload"
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
+        .build()
+
+    class Ticket(val uploadUrl: String, val publicUrl: String)
+
+    suspend fun createTicket(idToken: String, size: Long): Ticket = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("idToken", idToken).put("size", size).toString()
+            .toRequestBody("application/json".toMediaType())
+        val req = Request.Builder().url(SERVER).post(body).build()
+        val (code, text) = try {
+            client.newCall(req).execute().use { it.code to it.body?.string().orEmpty() }
+        } catch (e: IOException) {
+            throw UploadException("Could not reach the ClipVerse server. Please check your internet and try again.")
+        }
+        val json = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
+        val up = json.optString("uploadUrl")
+        val pub = json.optString("publicUrl")
+        if (code !in 200..299 || up.isBlank() || pub.isBlank()) {
+            val m = json.optString("message").ifBlank { "no answer from the server" }
+            throw UploadException("Video server problem ($code): $m")
+        }
+        Ticket(up, pub)
+    }
+
+    private class ProgressBody(val file: File, val onProgress: (Int) -> Unit) : RequestBody() {
+        override fun contentType() = "video/mp4".toMediaType()
+        override fun contentLength() = file.length()
+        override fun writeTo(sink: BufferedSink) {
+            val total = file.length().coerceAtLeast(1)
+            var sent = 0L
+            file.source().use { src ->
+                val buf = okio.Buffer()
+                while (true) {
+                    val n = src.read(buf, 256 * 1024L)
+                    if (n <= 0) break
+                    sink.write(buf, n)
+                    sent += n
+                    onProgress(minOf(99, (sent * 100 / total).toInt()))
+                }
+            }
+        }
+    }
+
+    suspend fun upload(file: File, t: Ticket, onProgress: (Int) -> Unit, onMessage: (String) -> Unit) =
+        withContext(Dispatchers.IO) {
+            if (file.length() <= 0) throw UploadException("The video file is empty.")
+            var tries = 0
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    val req = Request.Builder().url(t.uploadUrl).put(ProgressBody(file, onProgress)).build()
+                    client.newCall(req).execute().use { r ->
+                        if (r.code !in 200..299) throw IOException("HTTP ${r.code}")
+                    }
+                    onProgress(100)
+                    return@withContext
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    tries++
+                    if (tries > 4) throw UploadException("Upload failed. Please check your internet and try again.")
+                    onMessage("Weak connection. Retrying...")
+                    onProgress(0)
+                    delay(3000L * tries)
+                }
+            }
+        }
+}
