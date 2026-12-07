@@ -37,12 +37,19 @@ object R2Api {
     suspend fun createTicket(idToken: String, size: Long): Ticket = withContext(Dispatchers.IO) {
         val body = JSONObject().put("idToken", idToken).put("size", size).toString()
             .toRequestBody("application/json".toMediaType())
-        val req = Request.Builder().url(SERVER).post(body).build()
-        val (code, text) = try {
-            client.newCall(req).execute().use { it.code to it.body?.string().orEmpty() }
-        } catch (e: IOException) {
-            throw UploadException("Could not reach the ClipVerse server. Please check your internet and try again.")
+        // clipverse.click is sometimes unreachable on some mobile networks; the same server also answers on its vercel.app name
+        var answer: Pair<Int, String>? = null
+        for (server in listOf(SERVER, "https://clipverse-pwa-v7.vercel.app/api/r2-upload")) {
+            try {
+                val req = Request.Builder().url(server).post(body).build()
+                answer = client.newCall(req).execute().use { it.code to it.body?.string().orEmpty() }
+                break
+            } catch (e: IOException) {
+                // try the next address
+            }
         }
+        val (code, text) = answer
+            ?: throw UploadException("Could not reach the ClipVerse server. Please check your internet and try again.")
         val json = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
         val up = json.optString("uploadUrl")
         val pub = json.optString("publicUrl")
