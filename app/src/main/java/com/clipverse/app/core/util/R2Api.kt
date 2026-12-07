@@ -35,8 +35,8 @@ object R2Api {
 
     class Ticket(val uploadUrl: String, val publicUrl: String)
 
-    suspend fun createTicket(idToken: String): Ticket = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("idToken", idToken).toString().toRequestBody("application/json".toMediaType())
+    suspend fun createTicket(idToken: String, size: Long = 0L): Ticket = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("idToken", idToken).put("size", size).toString().toRequestBody("application/json".toMediaType())
         // clipverse.click is sometimes unreachable on some mobile networks; the same server also answers on its vercel.app name
         var answer: Pair<Int, String>? = null
         for (server in listOf(SERVER, "https://clipverse-pwa-v7.vercel.app/api/r2-upload")) {

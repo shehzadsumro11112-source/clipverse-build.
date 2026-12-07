@@ -95,7 +95,7 @@ object UploadManager {
                 val caption = p.caption.trim().ifBlank { "My new ClipVerse video 🔥" }
                 val title = p.title.trim().take(90)
                 _state.value = UploadState.Working("Uploading", 0)
-                val ticket = R2Api.createTicket(token)
+                val ticket = R2Api.createTicket(token, checkNotNull(file).length())
                 var pct = 0
                 R2Api.upload(
                     file = checkNotNull(file),
