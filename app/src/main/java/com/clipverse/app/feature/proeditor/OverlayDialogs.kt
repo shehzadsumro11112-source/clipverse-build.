@@ -15,6 +15,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -229,8 +233,8 @@ fun ChromaPickerLayer(
 
     Box(
         Modifier.fillMaxSize().pointerInput(Unit) {
-            androidx.compose.foundation.gestures.awaitEachGesture {
-                val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false)
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
                 startNow()
                 pos = down.position; pickAt(down.position); down.consume()
                 do {
