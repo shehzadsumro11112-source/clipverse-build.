@@ -245,6 +245,11 @@ fun ChromaPickerLayer(
             }
         }
     ) {
+        // small status line (which path keys the preview, frames, timing): so the result can be reported from the phone alone
+        Text(
+            controller.chromaStatus(overlay.id), fontSize = 9.sp, color = Color(0xCCFFFFFF),
+            modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(Color(0x66000000))
+        )
         val ring = 22.dp
         Column(
             Modifier

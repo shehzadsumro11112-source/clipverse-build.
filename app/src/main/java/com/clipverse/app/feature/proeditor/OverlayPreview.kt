@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
@@ -72,7 +73,9 @@ fun OverlayPreview(
 
     val start = overlay.timelineStartMs
     val end = overlay.timelineEndMs
-    val ghost = (overlay.blend != 0 || overlay.chroma) && controller.blendPreviewOn     // drawn by the GPU blend effect, not by this view
+    val ghost = overlay.blend != 0 && controller.blendPreviewOn     // drawn by the GPU blend effect, not by this view
+    // Version 22.1: a keyed layer (Normal blend) is keyed on the CPU and drawn right here, so the removed colour is really transparent
+    val keyedView = overlay.chroma && !ghost
     val visible by remember(start, end) { derivedStateOf { controller.positionMs in start until end } }
     val overlayNow by rememberUpdatedState(overlay)
 
@@ -127,16 +130,20 @@ fun OverlayPreview(
             .then(if (selected && visible) Modifier.border(2.dp, Color.White) else Modifier)
     ) {
         Box(Modifier.fillMaxSize().clip(maskShape(overlay.mask))) {
-            AndroidView(
-                factory = { ctx ->
-                    (android.view.LayoutInflater.from(ctx).inflate(com.clipverse.app.R.layout.editor_player, null) as PlayerView).apply {
-                        useController = false
-                    }
-                },
-                update = { it.player = if (!ghost && controller.overlayVersion >= 0) controller.overlayPlayerFor(overlay.id) else null },
-                onRelease = { it.player = null },
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = if (overlay.flipH) -1f else 1f }
-            )
+            if (keyedView) {
+                KeyedLayerView(controller, overlay)
+            } else {
+                AndroidView(
+                    factory = { ctx ->
+                        (android.view.LayoutInflater.from(ctx).inflate(com.clipverse.app.R.layout.editor_player, null) as PlayerView).apply {
+                            useController = false
+                        }
+                    },
+                    update = { it.player = if (!ghost && controller.overlayVersion >= 0) controller.overlayPlayerFor(overlay.id) else null },
+                    onRelease = { it.player = null },
+                    modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = if (overlay.flipH) -1f else 1f }
+                )
+            }
         }
         if (selected && visible) {
             Box(
@@ -155,5 +162,34 @@ fun OverlayPreview(
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Filled.OpenInFull, "Resize", tint = Color.Black, modifier = Modifier.size(14.dp)) }
         }
+    }
+}
+
+/**
+ * Version 22.1: a green-screen layer in the preview.
+ *  - paused (or scrubbing): one exact frame of the layer is decoded once and keyed on the CPU; every slider move only re-keys that
+ *    frame, so the picture changes within a few frames of the finger and the removed colour is transparent (colour 0, no green leak)
+ *  - playing: the newest frame of the layer's own player, keyed the same way
+ * Flip is already inside the picture, so no extra mirror here.
+ */
+@Composable
+private fun KeyedLayerView(controller: PreviewController, overlay: OverlayClip) {
+    // -1 while playing; while paused it changes every 40 ms of playhead movement (scrubbing)
+    val pausedBucket by remember { derivedStateOf { if (controller.isPlaying) -1L else controller.positionMs / 40L } }
+    val fingerprint = "${overlay.uri}|${overlay.startMs}|${overlay.endMs}|${overlay.speed}|${overlay.timelineStartMs}|${overlay.flipH}|" +
+        "${overlay.chromaKey}|${overlay.chromaSim}|${overlay.chromaSmooth}|${overlay.chromaC1}|${overlay.chromaC2}|${overlay.chromaC3}|" +
+        "${overlay.chromaShadow}|${overlay.chromaClean}"
+    androidx.compose.runtime.LaunchedEffect(fingerprint, pausedBucket) {
+        val t = controller.positionMs
+        if (pausedBucket >= 0L && t >= overlay.timelineStartMs && t < overlay.timelineEndMs) controller.requestKeyedStill(overlay, t)
+    }
+    val bmp = controller.keyedBitmapFor(overlay.id)
+    if (bmp != null && !bmp.isRecycled) {
+        androidx.compose.foundation.Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }

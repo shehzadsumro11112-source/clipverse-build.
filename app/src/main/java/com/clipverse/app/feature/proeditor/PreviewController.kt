@@ -60,45 +60,101 @@ class PreviewController(context: Context) {
     private var lastOverlays: List<OverlayClip> = emptyList()
     private var lastImages: List<ImageLayer> = emptyList()
 
-    fun blendSources(): List<BlendSource> = if (blendPreviewOn) blendSrc.values.toList() else emptyList()
+    /** Only layers with a real blend mode go to the GPU blend effect. A keyed layer with mode Normal is drawn from its CPU-keyed picture (see keyedBitmapFor). */
+    fun blendSources(): List<BlendSource> = if (blendPreviewOn) blendSrc.values.filter { it.mode != 0 } else emptyList()
 
-    /** Keeps one source per blended layer (created / updated / dropped). Cheap: safe to call on every change. */
+    // ---- Version 22.1: green screen in the preview = CPU key (ChromaCpu), shown by Compose; independent of the GPU effect chain
+    /** changes whenever a keyed picture changed: the keyed layer view reads it, so it redraws */
+    var keyedTick by mutableIntStateOf(0); private set
+    private val stills = LinkedHashMap<Long, KeyedStill>()
+    private val keyedMain = android.os.Handler(android.os.Looper.getMainLooper())
+    private val keyedPosted = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** why the GPU blend preview was switched off (shown on the preview while the Chroma key panel is open) */
+    var blendError: String = ""; private set
+
+    private fun keyedFrameArrived() {
+        if (keyedPosted.compareAndSet(false, true)) keyedMain.post { keyedPosted.set(false); keyedTick++ }
+    }
+
+    /** The keyed picture of a layer now: the newest playing frame while playing, else the paused still. Reads keyedTick, so callers redraw. */
+    fun keyedBitmapFor(id: Long): android.graphics.Bitmap? {
+        val tick = keyedTick
+        if (tick < 0) return null
+        if (isPlaying) {
+            val live = blendSrc[id] as? PreviewVideoBlend
+            if (live != null && android.os.SystemClock.uptimeMillis() - live.lastFrameAt < 500L) live.liveFrame()?.let { return it }
+        }
+        return stills[id]?.bitmap
+    }
+
+    /** Paused: decode the layer's frame at [timelineMs] once and key it. Called again on every slider move (re-keys the cached frame only). */
+    fun requestKeyedStill(o: OverlayClip, timelineMs: Long) {
+        val rel = ((timelineMs - o.timelineStartMs) * o.speed).toLong().coerceIn(0L, (o.endMs - o.startMs - 1L).coerceAtLeast(0L))
+        stills.getOrPut(o.id) { KeyedStill(appContext) }.request(o, o.startMs + rel) { keyedTick++ }
+    }
+
+    /** One short line for the preview: which path draws the keyed layer and how it is doing (so a phone-only test can be reported). */
+    fun chromaStatus(id: Long): String {
+        if (keyedTick < 0) return ""                     // reads the state, so the text refreshes with every keyed picture
+        val live = blendSrc[id] as? PreviewVideoBlend
+        val st = stills[id]
+        val liveTxt = if (live == null) "live: no source" else "live frames: ${live.frameCount}"
+        val stillTxt = when {
+            st == null -> "still: -"
+            st.error != null -> "still ERROR ${st.error}"
+            st.bitmap != null -> "still ${st.w}x${st.h} key ${st.keyMs}ms"
+            else -> "still: loading"
+        }
+        val gpu = if (blendPreviewOn) "gpu blend on" else "gpu blend off (${blendError.ifEmpty { "-" }})"
+        return "CPU key | $liveTxt | $stillTxt | $gpu"
+    }
+
+    /** Keeps one source per blended / keyed layer (created / updated / dropped). Cheap: safe to call on every change. */
     fun syncBlend(overlays: List<OverlayClip>, images: List<ImageLayer>) {
         lastOverlays = overlays; lastImages = images
         var changed = false
         val want = LinkedHashSet<Long>()
-        if (blendPreviewOn) {
-            for (o in overlays) if (o.blend != 0 || o.chroma) {          // Version 22: a keyed layer is mixed in by the GPU too
-                want += o.id
-                val cur = blendSrc[o.id]
-                if (cur is PreviewVideoBlend) cur.clip = o
-                else {
-                    val slot = overlaySlots[o.id] ?: continue                 // the player is not there yet: setOverlays() calls this again
-                    blendSrc[o.id] = PreviewVideoBlend(o, { positionMs }, slot.player, appContext); changed = true
-                }
-            }
-            for (l in images) if (l.blend != 0) {
-                want += l.id
-                val cur = blendSrc[l.id]
-                if (cur is PreviewImageBlend) cur.layer = l else { blendSrc[l.id] = PreviewImageBlend(l) { positionMs }; changed = true }
+        // a keyed layer always gets a source (it supplies the playing frames), whatever the GPU blend state is
+        for (o in overlays) if ((blendPreviewOn && o.blend != 0) || o.chroma) {
+            want += o.id
+            val cur = blendSrc[o.id]
+            if (cur is PreviewVideoBlend) {
+                val wasGpu = cur.mode != 0
+                cur.clip = o
+                if (wasGpu != (o.blend != 0)) changed = true         // went to / from a real blend mode: the effect list changes
+            } else {
+                val slot = overlaySlots[o.id] ?: continue                 // the player is not there yet: setOverlays() calls this again
+                val src = PreviewVideoBlend(o, { positionMs }, slot.player, appContext)
+                src.onFrame = { keyedFrameArrived() }
+                blendSrc[o.id] = src
+                if (o.blend != 0) changed = true
             }
         }
-        for (id in blendSrc.keys.filter { it !in want }) { (blendSrc.remove(id) as? PreviewVideoBlend)?.release(); changed = true }
+        if (blendPreviewOn) for (l in images) if (l.blend != 0) {
+            want += l.id
+            val cur = blendSrc[l.id]
+            if (cur is PreviewImageBlend) cur.layer = l else { blendSrc[l.id] = PreviewImageBlend(l) { positionMs }; changed = true }
+        }
+        for (id in blendSrc.keys.filter { it !in want }) {
+            val gone = blendSrc.remove(id)
+            (gone as? PreviewVideoBlend)?.release()
+            if (gone != null && gone.mode != 0) changed = true
+        }
         if (changed) blendVersion++
-        // a paused frame is drawn again so the move / change is seen at once
-        if (blendSrc.isNotEmpty() && !player.isPlaying && player.playbackState == Player.STATE_READY) {
+        // a paused frame is drawn again so the move / change is seen at once (only a real GPU blend needs it)
+        if (blendSources().isNotEmpty() && !player.isPlaying && player.playbackState == Player.STATE_READY) {
             player.seekTo(player.currentMediaItemIndex, player.currentPosition)
         }
     }
 
-    /** The phone could not run the blend pipeline: the layers are shown normally again in the preview (the export still blends). */
-    private fun disableBlendPreview() {
+    /** The phone could not run the blend pipeline: blended layers are shown normally again in the preview (the export still blends). Keyed layers are not affected: they do not use the GPU. */
+    private fun disableBlendPreview(reason: String) {
         if (!blendPreviewOn) return
         blendPreviewOn = false
-        blendSrc.values.forEach { (it as? PreviewVideoBlend)?.release() }
-        blendSrc.clear()
+        blendError = reason
+        for (id in blendSrc.filter { it.value.mode != 0 }.keys.toList()) (blendSrc.remove(id) as? PreviewVideoBlend)?.release()
         blendVersion++
-        applyOverlays(lastOverlays)          // keyed layers go back to their own player + key effect
+        applyOverlays(lastOverlays)
     }
 
     /** A light player for a video layer: software-decoder fallback and at most 720p, so it does not starve the main video. */
@@ -137,7 +193,7 @@ class PreviewController(context: Context) {
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                if (blendSrc.isNotEmpty() && blendPreviewOn) disableBlendPreview()     // first suspect: the blend shader / surface
+                if (blendSources().isNotEmpty()) disableBlendPreview(error.errorCodeName)     // first suspect: the blend shader / surface
                 if (clips.isEmpty() || errorRetries >= 3) return
                 errorRetries++
                 // two video decoders at once can be too much for some phones: give the main video the decoder back
@@ -313,7 +369,7 @@ class PreviewController(context: Context) {
 
     private fun applyOverlays(list: List<OverlayClip>) {
         val ids = list.map { it.id }.toSet()
-        overlaySlots.keys.filter { it !in ids }.forEach { id -> (blendSrc.remove(id) as? PreviewVideoBlend)?.release(); headSrc.remove(id)?.release(); overlaySlots.remove(id)?.player?.release() }
+        overlaySlots.keys.filter { it !in ids }.forEach { id -> (blendSrc.remove(id) as? PreviewVideoBlend)?.release(); headSrc.remove(id)?.release(); stills.remove(id)?.release(); overlaySlots.remove(id)?.player?.release() }
         var added = false
         for (o in list) {
             if (overlayPreviewOff) continue
@@ -322,14 +378,11 @@ class PreviewController(context: Context) {
             slot.speed = o.speed
             slot.player.volume = o.volume.coerceIn(0f, 1f)
             slot.player.setPlaybackSpeed(o.speed)
-            // green screen in the preview: the same GPU effect as the export (the mask is a plain Compose clip here)
-            // a keyed / blended layer is drawn by the main video's GPU pass (blend path): its player then gets NO effect
-            val viaBlend = blendPreviewOn && (o.blend != 0 || o.chroma)
-            val fx = if (viaBlend) null else overlayFxFor(o, withMask = false, premul = true)
-            val fxKey = if (fx == null) "" else "${o.chromaKey}:${o.chromaSim}:${o.chromaSmooth}:${o.chromaC1}:${o.chromaC2}:${o.chromaC3}:${o.chromaShadow}:${o.chromaClean}"
-            if (fxKey != slot.fxKey) {
-                slot.fxKey = fxKey
-                try { slot.player.setVideoEffects(if (fx == null) emptyList() else listOf<Effect>(fx)) } catch (_: Throwable) {}
+            // Version 22.1: no GPU effect on the layer's own player any more. A keyed layer is keyed on the CPU (ChromaCpu) and a
+            // blended layer is mixed in by the main video's GPU pass, so the player just plays.
+            if (slot.fxKey != "") {
+                slot.fxKey = ""
+                try { slot.player.setVideoEffects(emptyList()) } catch (_: Throwable) {}
             }
             val key = "${o.uri}:${o.startMs}:${o.endMs}"
             if (key != slot.key) {            // new video or new trim: reload. A plain move / resize only re-aligns.
@@ -422,6 +475,7 @@ class PreviewController(context: Context) {
             p.stop()
             p.clearMediaItems()
         }
+        stills.values.forEach { it.release() }; stills.clear()
         audioKeyNow = ""
         extraSlots.values.forEach { it.key = "" }
         overlaySlots.values.forEach { it.key = "" }     // so setOverlays() reloads them when the preview comes back
@@ -432,6 +486,7 @@ class PreviewController(context: Context) {
         player.release(); audioPlayer.release(); voicePlayer.release()
         extraSlots.values.forEach { it.player.release() }; extraSlots.clear()
         headSrc.values.forEach { it.release() }; headSrc.clear()
+        stills.values.forEach { it.release() }; stills.clear()
         overlaySlots.values.forEach { it.player.release() }; overlaySlots.clear()
     }
 

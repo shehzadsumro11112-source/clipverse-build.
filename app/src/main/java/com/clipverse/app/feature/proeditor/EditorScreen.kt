@@ -125,6 +125,8 @@ fun ProEditorScreen(
     var showPaywall by remember { mutableStateOf(false) }
     var exportedFile by remember { mutableStateOf<File?>(null) }
     var exportProgress by remember { mutableIntStateOf(0) }
+    var exportReport by remember { mutableStateOf<ExportReport?>(null) }
+    var lastExportQuality by remember { mutableStateOf<ExportQuality?>(null) }
     var exportJob by remember { mutableStateOf<Job?>(null) }
 
     var draftAsk by remember { mutableStateOf(false) }
@@ -282,6 +284,8 @@ fun ProEditorScreen(
         if (q.isPro && locked()) { dialog = null; return }
         controller.pause()
         controller.suspendForExport()
+        lastExportQuality = q
+        exportReport = null
         exportProgress = 0
         dialog = EditorDialog.Exporting
         exportJob = scope.launch {
@@ -289,13 +293,14 @@ fun ProEditorScreen(
                 val out = EditorFiles.newFile(context, "video", "mp4")
                 vm.exporter.exportToFile(vm.state.value, q, watermark = !proNow, out = out) { exportProgress = it }
                 exportedFile = out
-                vm.exporter.note?.let { vm.toast(it) }
+                exportReport = vm.exporter.report      // Version 22.1: shown after EVERY export (mode, reason, layers in the file)
             } catch (e: CancellationException) {
                 vm.toast("Export cancelled"); throw e
             } catch (e: Exception) {
                 android.util.Log.e("ClipVerseExport", "export failed", e)
                 val why = (e as? androidx.media3.transformer.ExportException)?.errorCodeName ?: e.javaClass.simpleName
                 vm.toast("Export failed (" + why + "). Please try again.")
+                exportReport = vm.exporter.report
             } finally {
                 dialog = null
                 // bring the preview back
@@ -740,7 +745,18 @@ fun ProEditorScreen(
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
         ) { com.clipverse.app.feature.pro.PaywallScreen(onClose = { showPaywall = false }) }
     }
-    exportedFile?.let { f ->
+    exportReport?.let { rep ->
+        ExportReportDialog(
+            report = rep,
+            onRetrySoftware = {
+                val q = lastExportQuality
+                exportReport = null
+                if (q != null) { exportedFile = null; vm.exporter.forceCompat = true; startExport(q) }
+            },
+            onContinue = { exportReport = null }
+        )
+    }
+    exportedFile?.takeIf { exportReport == null }?.let { f ->
         ExportDoneDialog(
             isPro = proNow,
             onPost = {

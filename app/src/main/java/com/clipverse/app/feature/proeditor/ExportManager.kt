@@ -88,7 +88,14 @@ class ExportManager(context: Context) {
     /** A short message for the person after an export that had to leave something out (null = all fine). */
     var note: String? = null
 
-    /** Renders the project (watermark for free users) into [out]. */
+    /** Version 22.1: what really happened in the last export (mode, every try with its reason, counters). Shown in the app after EVERY export. */
+    var report: ExportReport? = null
+        private set
+    /** Set by the "Re-export (software)" button: skip the GPU compositor, draw the video layers frame by frame (slower, uses one video decoder). */
+    var forceCompat: Boolean = false
+    @Volatile private var pipSettings: PipCompositorSettings? = null
+
+    /** Renders the project (watermark for free users) into [out]. Never drops a layer silently: see [report]. */
     suspend fun exportToFile(
         state: EditorState,
         quality: ExportQuality,
@@ -97,25 +104,51 @@ class ExportManager(context: Context) {
         onProgress: (Int) -> Unit
     ): File {
         note = null
+        report = null
+        val compat = forceCompat
+        forceCompat = false
+        ExportProbe.reset()
         videoBitrate = if (highQuality) minOf(50_000_000, (quality.shortSide * quality.shortSide * 16 / 9 * 30 * 0.35).toInt()) else 0
-        // Video layers are the riskiest part for the phone's encoder, so try them in up to 3 ways:
-        // 0 = a transparent picture fills the wait before a layer starts, 1 = a Media3 "gap" does, 2 = export without video layers.
-        // 3 = last resort: only the main video (plus the watermark); music, voice, texts and pictures are left out.
-        // (2, frames = true) = compatibility mode: the video layers are read frame by frame and drawn like pictures,
-        // so only ONE video decoder is needed. Slower, but it works on phones where two video layers cannot run together.
-        val modes: List<Pair<Int, Boolean>> =
-            if (state.overlays.none { it.blend == 0 }) listOf(2 to false, 3 to false)
-            else listOf(0 to false, 1 to false, 2 to true, 2 to false, 3 to false)
+        val layers = state.overlays.take(TimelineLayout.MaxOverlays)
+        val expected = layers.size
+        val blendOnly = layers.count { it.blend != 0 }
+        // Video layers are the riskiest part for the phone's encoder, so try them in up to 5 ways:
+        // 0 = a transparent picture fills the wait before a layer starts, 1 = a Media3 "gap" does,
+        // (2, frames = true) = SOFTWARE compositing: the video layers are read frame by frame and drawn like pictures, so only ONE
+        //   video decoder is needed. Slower, but it KEEPS every layer on phones where two video layers cannot run together.
+        // (2, false) = export without separate video layers (blend layers still go through the blend effect). 3 = main video only.
+        // The last two LEAVE LAYERS OUT: the report then says so in red.
+        val modes: List<Pair<Int, Boolean>> = when {
+            state.overlays.none { it.blend == 0 } -> listOf(2 to false, 3 to false)
+            compat -> listOf(2 to true, 2 to false, 3 to false)
+            else -> listOf(0 to false, 1 to false, 2 to true, 2 to false, 3 to false)
+        }
+        val attempts = ArrayList<ExportAttempt>()
+        val probe = ArrayList<String>()
+        if (compat) probe += "Software compositing was chosen by the person (Re-export button)."
+        // how much of its picture each green-screen key keeps: a key that removes everything makes the layer vanish in preview AND export
+        withContext(Dispatchers.IO) {
+            layers.forEachIndexed { i, o -> if (o.chroma) probe += keyCheckLine(i, o) }
+        }
         var lastError: Exception? = null
         headFrames?.close()
         headFrames = ExportHeadFrames(context)
         for ((mode, frames) in modes) {
+            val label = modeLabel(mode, frames)
             try {
+                pipSettings = null
+                ExportProbe.reset()
                 val composition = withContext(Dispatchers.IO) { buildComposition(state, quality, watermark, mode, frames) }
                 withContext(Dispatchers.Main) { runTransformer(composition, out.absolutePath, onProgress) }
-                if (mode == 2 && frames) note = "Your video layers were exported in compatibility mode (green screen is not applied)."
-                else if (mode == 3) note = "Some parts (video layers, music, texts or pictures) could not be exported on this phone. Only the main video was exported."
-                else if (mode == 2 && state.overlays.isNotEmpty()) note = "The video layers could not be exported on this phone. Everything else was exported."
+                // The export "succeeded". Make sure the compositor really asked for every video layer: a layer it never saw is NOT in the file.
+                val ps = pipSettings
+                ps?.problem(state.totalMs)?.let { throw IllegalStateException(it) }
+                attempts += ExportAttempt(label, true, "done")
+                if (ps != null) probe += ps.summary()
+                if (layers.any { it.chroma }) probe += "green-screen shader frames drawn by the export: ${ExportProbe.fxFrames.get()}"
+                val r = makeReport(mode, frames, expected, blendOnly, attempts, probe)
+                report = r
+                note = if (r.mode == "FULL") null else r.headline
                 headFrames?.close()
                 return out
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -123,12 +156,75 @@ class ExportManager(context: Context) {
                 throw e
             } catch (e: Exception) {
                 lastError = e
+                attempts += ExportAttempt(label, false, describe(e))
                 android.util.Log.e("ClipVerseExport", "export mode $mode (frames=$frames) failed", e)
                 runCatching { out.delete() }
             }
         }
         headFrames?.close()
+        report = ExportReport(
+            mode = "FAILED", ok = false,
+            headline = "RED: the export failed in every mode. Nothing was saved.",
+            expected = expected, kept = 0, attempts = attempts, probe = probe
+        )
         throw lastError ?: IllegalStateException("Export failed")
+    }
+
+    private fun modeLabel(mode: Int, frames: Boolean): String = when {
+        mode == 0 -> "GPU compositor (transparent pad)"
+        mode == 1 -> "GPU compositor (gap)"
+        mode == 2 && frames -> "software compositing"
+        mode == 2 -> "without separate video layers"
+        else -> "main video only"
+    }
+
+    private fun describe(e: Throwable): String {
+        val code = (e as? ExportException)?.errorCodeName
+        val msg = (e.message ?: "").replace('\n', ' ').take(140)
+        return (if (code != null) "$code " else "") + e.javaClass.simpleName + (if (msg.isEmpty()) "" else ": $msg")
+    }
+
+    private fun makeReport(mode: Int, frames: Boolean, expected: Int, blendOnly: Int, attempts: List<ExportAttempt>, probe: List<String>): ExportReport {
+        // how many of the project's video layers are really inside the file for the mode that finished
+        val kept = when {
+            mode <= 1 -> expected
+            mode == 2 && frames -> expected
+            mode == 2 -> blendOnly
+            else -> 0
+        }
+        val firstFail = attempts.firstOrNull { !it.ok }
+        val why = if (firstFail == null) "" else " Reason: ${firstFail.label} failed - ${firstFail.detail}."
+        val t = when {
+            mode == 3 -> Triple("MAIN_ONLY", false, "RED: only the main video was exported. Overlays, texts, pictures and music are NOT in the file.$why")
+            kept < expected -> Triple(if (kept == 0) "NO_OVERLAY" else "PARTIAL", false, "RED: only $kept of $expected overlay layers are in the file.$why")
+            firstFail != null -> Triple("FALLBACK", true, "All $expected overlay layers are in the file (software compositing).$why")
+            expected == 0 -> Triple("FULL", true, "No video layers in this project.")
+            else -> Triple("FULL", true, "All $expected overlay layers are in the file.")
+        }
+        return ExportReport(t.first, t.second, t.third, expected, kept, attempts.toList(), probe.toList())
+    }
+
+    /** "layer 1: key keeps 12.4% of the picture" - from the middle frame of the layer, using the same key maths as the shader. */
+    private fun keyCheckLine(i: Int, o: OverlayClip): String {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(context, o.uri)
+            val mid = (o.startMs + (o.endMs - o.startMs) / 2L) * 1000L
+            val full = r.getFrameAtTime(mid, MediaMetadataRetriever.OPTION_CLOSEST) ?: return "layer ${i + 1}: key check - no frame"
+            val w = minOf(full.width, 360)
+            val h = maxOf(1, full.height * w / full.width)
+            val bmp = if (w != full.width) Bitmap.createScaledBitmap(full, w, h, true) else full
+            val px = IntArray(w * h)
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+            val fx = overlayFxFor(o, withMask = false) ?: return "layer ${i + 1}: key check - no key"
+            val pct = ChromaCpu.keptPercent(px, w, h, fx)
+            val warn = if (pct < 0.5f) "  <-- this key removes (almost) the whole picture: pick the background colour only" else ""
+            return "layer ${i + 1}: green-screen key keeps ${"%.1f".format(pct)}% of the picture$warn"
+        } catch (e: Exception) {
+            return "layer ${i + 1}: key check failed (${e.javaClass.simpleName})"
+        } finally {
+            runCatching { r.release() }
+        }
     }
 
     /**
@@ -424,7 +520,11 @@ class ExportManager(context: Context) {
         if (overlays.isNotEmpty()) effects += OverlayEffect(ImmutableList.copyOf(overlays))
 
         val builder = Composition.Builder(sequences).setEffects(Effects(emptyList(), effects))
-        if (pips.isNotEmpty()) builder.setVideoCompositorSettings(PipCompositorSettings(layersTopFirst))
+        if (pips.isNotEmpty()) {
+            val ps = PipCompositorSettings(layersTopFirst)
+            pipSettings = ps
+            builder.setVideoCompositorSettings(ps)
+        }
         return builder.build()
     }
 
@@ -436,6 +536,9 @@ class ExportManager(context: Context) {
     private class PipCompositorSettings(private val layers: List<OverlayClip>) : VideoCompositorSettings {
         private var bg = Size(1, 1)
         private var sizes: List<Size> = emptyList()
+        // Version 22.1: how often the compositor asked for each input. A layer that was never asked for is NOT in the exported file.
+        private val calls = HashMap<Int, Int>()
+        private val visibleCalls = HashMap<Int, Int>()
 
         // the main video is the last video input (layers are inputs 0..n-1, drawn above it)
         override fun getOutputSize(inputSizes: List<Size>): Size {
@@ -445,8 +548,13 @@ class ExportManager(context: Context) {
         }
 
         override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-            val o = layers.getOrNull(inputId) ?: return StaticOverlaySettings.Builder().build()   // the main video: fills the frame
-            val visible = presentationTimeUs >= o.timelineStartMs * 1000L && presentationTimeUs < o.timelineEndMs * 1000L
+            val o = layers.getOrNull(inputId)
+            val visible = o != null && presentationTimeUs >= o.timelineStartMs * 1000L && presentationTimeUs < o.timelineEndMs * 1000L
+            synchronized(this) {
+                calls[inputId] = (calls[inputId] ?: 0) + 1
+                if (visible) visibleCalls[inputId] = (visibleCalls[inputId] ?: 0) + 1
+            }
+            if (o == null) return StaticOverlaySettings.Builder().build()   // the main video: fills the frame
             val sz = sizes.getOrNull(inputId)
             val fgW = (sz?.width ?: 0).takeIf { it > 16 } ?: o.width.coerceAtLeast(1)
             val fgH = (sz?.height ?: 0).takeIf { it > 16 } ?: o.height.coerceAtLeast(1)
@@ -463,6 +571,20 @@ class ExportManager(context: Context) {
                 .setAlphaScale(if (visible) l.opacity else 0f)
                 .build()
         }
+
+        /** null = every layer that should be on screen was asked for and drawn at its time; else the reason it is missing from the file. */
+        fun problem(totalMs: Long): String? {
+            synchronized(this) {
+                for ((i, o) in layers.withIndex()) {
+                    if (o.timelineStartMs >= totalMs - 300L) continue          // starts at the very end: nothing to see
+                    if ((calls[i] ?: 0) == 0) return "video layer ${i + 1} never reached the GPU compositor (asked inputs: $calls)"
+                    if ((visibleCalls[i] ?: 0) == 0) return "video layer ${i + 1} was never drawn at its time (asked: ${calls[i]}, drawn: 0)"
+                }
+            }
+            return null
+        }
+
+        fun summary(): String = synchronized(this) { "compositor: input sizes=${sizes.map { "${it.width}x${it.height}" }} asked=$calls drawn=$visibleCalls" }
     }
 
     /** A sound that begins [startMs] into the video: silence (a gap) first, then the sound. */

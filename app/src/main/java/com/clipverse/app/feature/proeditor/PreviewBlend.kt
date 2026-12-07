@@ -104,15 +104,13 @@ class PreviewVideoBlend(
 ) : BlendSource {
     override val mode: Int get() = clip.blend
 
-    // Version 22: the green-screen key of this layer (rebuilt only when the clip object changes)
-    private var fxFor: OverlayClip? = null
-    private var fxCache: OverlayFx? = null
-    override val chroma: OverlayFx?
-        get() {
-            val c = clip
-            if (c !== fxFor) { fxFor = c; fxCache = if (c.chroma) overlayFxFor(c, withMask = false) else null }
-            return fxCache
-        }
+    // Version 22.1: the green-screen key of this layer is done on the CPU in convert() (ChromaCpu), so the GPU blend only
+    // sees a normal picture with alpha. (The BlendSource.chroma shader path stays for the export.)
+    /** called (any thread) when a new picture of this layer is ready */
+    @Volatile var onFrame: (() -> Unit)? = null
+    @Volatile var lastFrameAt: Long = 0L
+    @Volatile var frameCount: Int = 0
+    fun liveFrame(): Bitmap? = latest
 
     @Volatile private var latest: Bitmap? = null
     private var reader: ImageReader? = null
@@ -149,7 +147,12 @@ class PreviewVideoBlend(
         r.setOnImageAvailableListener({ rd ->
             val img = try { rd.acquireLatestImage() } catch (_: Exception) { null }
             if (img != null) {
-                try { latest = convert(img) } catch (_: Exception) {} finally { img.close() }
+                try {
+                    latest = convert(img)
+                    lastFrameAt = android.os.SystemClock.uptimeMillis()
+                    frameCount++
+                    onFrame?.invoke()
+                } catch (_: Exception) {} finally { img.close() }
             }
         }, handler)
         reader = r; readerW = w; readerH = h
@@ -176,7 +179,7 @@ class PreviewVideoBlend(
         val rot = if (sw != sh && srcPortrait != wantPortrait) (if (fileRotation == 270) 270 else 90) else 0
         val upW = if (rot == 90 || rot == 270) sh else sw
         val upH = if (rot == 90 || rot == 270) sw else sh
-        val step = max(1, upW / (if (o.chroma) 540 else 360))        // a keyed layer gets a finer picture, so hair stays sharp
+        val step = if (o.chroma) max(1, kotlin.math.ceil(upW / 480.0).toInt()) else max(1, upW / 360)   // a keyed layer gets a finer picture, so hair stays sharp
         val ow = max(1, upW / step); val oh = max(1, upH / step)
         val yP = img.planes[0]; val uP = img.planes[1]; val vP = img.planes[2]
         val yB = yP.buffer; val uB = uP.buffer; val vB = vP.buffer
@@ -213,12 +216,17 @@ class PreviewVideoBlend(
                 px[oy * ow + ox] = (a shl 24) or (r shl 16) or (g shl 8) or b
             }
         }
+        if (o.chroma) {                                           // green screen: the removed colour becomes transparent (colour 0)
+            val fx = overlayFxFor(o, withMask = false)
+            if (fx != null) ChromaCpu.keyInPlace(px, ow, oh, fx)
+        }
         val bmp = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888)
         bmp.setPixels(px, 0, ow, 0, 0, ow, oh)
         return bmp
     }
 
     fun release() {
+        onFrame = null
         runCatching { player.removeListener(listener) }
         reader?.let { runCatching { player.clearVideoSurface(it.surface) }; runCatching { it.close() } }
         reader = null

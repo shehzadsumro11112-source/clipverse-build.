@@ -105,3 +105,10 @@ Never rename existing public classes. Add dependencies in gradle/libs.versions.t
 - AppNavigation: bottom bar hidden while EditorUi.fullScreen; Done screen opens Home for Long, Shorts for Short.
 - Manifest: RECORD_AUDIO. versionCode 13.
 - Risk: Media3 effect/transformer API names (EditedMediaItemSequence.Builder, ChannelMixingAudioProcessor, SpeedChangeEffect, Crop) not compile-checked.
+
+## Version 22.1 (versionCode 55) - silent export drop + live chroma preview
+- Export: every export now ends with an in-app ExportReport dialog (mode FULL / FALLBACK / PARTIAL / NO_OVERLAY / MAIN_ONLY / FAILED, every try with its reason, compositor + shader counters, "key keeps X% of picture"). Copy button + "Re-export (software)" button (forces frame-by-frame compositing that keeps overlays).
+- Export: PipCompositorSettings counts which inputs the compositor asked for; a layer it never composited makes that mode fail so the ladder moves on (software compositing keeps overlays) instead of finishing silently without them.
+- Preview: green screen is keyed on the CPU (ChromaCpu.kt, same maths as CHROMA_GLSL) and drawn by Compose (OverlayPreview.KeyedLayerView). Paused = exact frame decoded once (KeyedStill) and re-keyed on every slider move; playing = ImageReader frames keyed in PreviewVideoBlend.convert. GPU blend now only handles real blend modes.
+- Chroma picker shows a small status line (path, frames, key ms) on the preview.
+- NOT compiled / NOT run in the authoring environment (no Android SDK): build and test on a phone.

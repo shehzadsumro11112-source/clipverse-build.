@@ -268,6 +268,7 @@ private class OverlayFxProgram(private val fx: OverlayFx, useHdr: Boolean) : Bas
 
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         try {
+            if (fx.chroma && !fx.premul) ExportProbe.fxFrames.incrementAndGet()
             program.use()
             program.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
             program.setFloatsUniform("uSize", floatArrayOf(width, height))
