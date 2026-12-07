@@ -37,7 +37,7 @@ data class ExportReport(
     val probe: List<String>
 ) {
     fun asText(): String = buildString {
-        append("ClipVerse build 22.1 (55)\n")
+        append("ClipVerse build 22.2 (56)\n")
         append("Export mode: ").append(mode).append('\n')
         append(headline).append('\n')
         append("Overlay layers in the file: ").append(kept).append(" of ").append(expected).append('\n')

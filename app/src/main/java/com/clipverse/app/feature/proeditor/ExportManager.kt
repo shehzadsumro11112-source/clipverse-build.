@@ -592,6 +592,9 @@ class ExportManager(context: Context) {
         val b = EditedMediaItemSequence.Builder()
         // a sequence that begins with a gap would otherwise be treated as audio-only and its video dropped
         if (forceVideo) b.experimentalSetForceVideoTrack(true)
+        // Version 22.1: an audio-only sequence that begins with a gap needs the audio track forced, or Media3 refuses it
+        // ("If the first item in the sequence is a Gap, then forceAudioTrack or forceVideoTrack flag must be set")
+        else if (startMs > 0) b.experimentalSetForceAudioTrack(true)
         if (startMs > 0) b.addGap(startMs * 1000L)
         b.addItem(item)
         return b.build()

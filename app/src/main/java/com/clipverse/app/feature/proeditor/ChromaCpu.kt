@@ -108,6 +108,16 @@ object ChromaCpu {
                 if (a0 == 0) continue
                 val m0 = matte[i]
                 var m = m0
+                // a pixel that is plainly background (no kept pixel within the feather / clean-up reach, no shadow wanted) is just removed
+                if (m0 <= 0.001f && shadow <= 0.001f) {
+                    var near = false
+                    if (feather > 0.001f || clean > 0.001f) {
+                        val rr0 = max(if (feather > 0.001f) rFeather else 0, if (clean > 0.001f) rClean else 0)
+                        ring(matte, w, h, x, y, rr0, max(1, (rr0 * 0.7071f).roundToInt()), ringOut)
+                        near = ringOut[1] > 0.001f
+                    }
+                    if (!near) { px[i] = 0; continue }
+                }
 
                 // 2) edge clean-up: erosion pulls the fringe in, a little dilation gives thin hair back
                 if (clean > 0.001f) {
@@ -220,7 +230,7 @@ internal class KeyedStill(private val context: Context) {
                         }
                         val full = retriever!!.getFrameAtTime(srcMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
                             ?: throw IllegalStateException("no frame at ${srcMs}ms")
-                        val bmp = if (full.width > 540) Bitmap.createScaledBitmap(full, 540, max(1, full.height * 540 / full.width), true) else full
+                        val bmp = if (full.width > 400) Bitmap.createScaledBitmap(full, 400, max(1, full.height * 400 / full.width), true) else full
                         val bw = bmp.width
                         val bh = bmp.height
                         val px = IntArray(bw * bh)

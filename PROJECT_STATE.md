@@ -112,3 +112,7 @@ Never rename existing public classes. Add dependencies in gradle/libs.versions.t
 - Preview: green screen is keyed on the CPU (ChromaCpu.kt, same maths as CHROMA_GLSL) and drawn by Compose (OverlayPreview.KeyedLayerView). Paused = exact frame decoded once (KeyedStill) and re-keyed on every slider move; playing = ImageReader frames keyed in PreviewVideoBlend.convert. GPU blend now only handles real blend modes.
 - Chroma picker shows a small status line (path, frames, key ms) on the preview.
 - NOT compiled / NOT run in the authoring environment (no Android SDK): build and test on a phone.
+
+## Version 22.2 (versionCode 56)
+- Export: audio-only sequences (music / voice / overlay sound) that begin after 0 s now force the audio track (fixes "If the first item in the sequence is a Gap ... forceAudioTrack" which sent the export to MAIN_ONLY).
+- Preview key speed: paused frame max 400 px wide; plain-background pixels skip the spill / shadow work. (Measured on phone before: 347 ms at 540x960.) Not compiled here.
