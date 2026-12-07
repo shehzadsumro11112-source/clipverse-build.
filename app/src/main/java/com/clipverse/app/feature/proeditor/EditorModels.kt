@@ -122,7 +122,7 @@ data class OverlayClip(
     val blend: Int = 0,               // blend mode, see blendNames (export)
     val chroma: Boolean = false,      // remove a plain background colour (green screen)
     val chromaKey: Int = 0,           // 0 green, 1 blue, 2 red
-    val chromaSim: Float = 0.30f,     // how close to the key colour is removed
+    val chromaSim: Float = 0.50f,     // how close to the key colour is removed
     val chromaSmooth: Float = 0.10f,  // feather edge
     val chromaC1: Int = 0,            // colours picked on the picture (ARGB, 0 = none); with no pick the preset above is used
     val chromaC2: Int = 0,

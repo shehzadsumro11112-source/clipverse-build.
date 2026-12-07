@@ -408,7 +408,7 @@ class ExportManager(context: Context) {
                 val w = (o.scale * frameW).roundToInt().coerceIn(16, 2048)
                 val h = (w * o.height / o.width.coerceAtLeast(1).toFloat()).roundToInt().coerceIn(16, 2048)
                 val layer = VideoFrameOverlay(context, clamped, w, h)
-                if (o.blend != 0) blendEffects += BlendEffect(layer) else overlays += layer
+                if (o.blend != 0 || o.chroma) blendEffects += BlendEffect(layer) else overlays += layer      // a keyed layer needs the blend shader
             }
         }
         if (mode < 3) state.images.forEach { l ->
@@ -800,6 +800,7 @@ internal class VideoFrameOverlay(
     private val h: Int
 ) : BitmapOverlay(), BlendSource {
     override val mode: Int get() = o.blend
+    override val chroma: OverlayFx? = if (o.chroma) overlayFxFor(o, withMask = false) else null
     override fun frame(presentationTimeUs: Long): android.graphics.Bitmap? = getBitmap(presentationTimeUs)
     override fun place(presentationTimeUs: Long): BlendPlace? {
         if (presentationTimeUs < startUs || presentationTimeUs >= endUs) return null

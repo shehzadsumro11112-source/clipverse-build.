@@ -68,7 +68,7 @@ class PreviewController(context: Context) {
         var changed = false
         val want = LinkedHashSet<Long>()
         if (blendPreviewOn) {
-            for (o in overlays) if (o.blend != 0) {
+            for (o in overlays) if (o.blend != 0 || o.chroma) {          // Version 22: a keyed layer is mixed in by the GPU too
                 want += o.id
                 val cur = blendSrc[o.id]
                 if (cur is PreviewVideoBlend) cur.clip = o
@@ -98,6 +98,7 @@ class PreviewController(context: Context) {
         blendSrc.values.forEach { (it as? PreviewVideoBlend)?.release() }
         blendSrc.clear()
         blendVersion++
+        applyOverlays(lastOverlays)          // keyed layers go back to their own player + key effect
     }
 
     /** A light player for a video layer: software-decoder fallback and at most 720p, so it does not starve the main video. */
@@ -322,7 +323,9 @@ class PreviewController(context: Context) {
             slot.player.volume = o.volume.coerceIn(0f, 1f)
             slot.player.setPlaybackSpeed(o.speed)
             // green screen in the preview: the same GPU effect as the export (the mask is a plain Compose clip here)
-            val fx = overlayFxFor(o, withMask = false, premul = true)
+            // a keyed / blended layer is drawn by the main video's GPU pass (blend path): its player then gets NO effect
+            val viaBlend = blendPreviewOn && (o.blend != 0 || o.chroma)
+            val fx = if (viaBlend) null else overlayFxFor(o, withMask = false, premul = true)
             val fxKey = if (fx == null) "" else "${o.chromaKey}:${o.chromaSim}:${o.chromaSmooth}:${o.chromaC1}:${o.chromaC2}:${o.chromaC3}:${o.chromaShadow}:${o.chromaClean}"
             if (fxKey != slot.fxKey) {
                 slot.fxKey = fxKey
@@ -340,7 +343,7 @@ class PreviewController(context: Context) {
             }
         }
         if (added) overlayVersion++
-        if (list.any { it.blend != 0 }) syncBlend(list, lastImages)
+        if (list.any { it.blend != 0 || it.chroma }) syncBlend(list, lastImages)
         syncHeadSources()
         syncAudio(force = true)
     }

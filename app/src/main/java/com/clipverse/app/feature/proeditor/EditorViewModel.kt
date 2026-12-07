@@ -1020,6 +1020,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             else -> o.copy(chroma = true, chromaC1 = o.chromaC2, chromaC2 = o.chromaC3, chromaC3 = argb)
         }
     }
+    /** Version 22: the picker circle is dragged on the preview: this colour becomes THE key colour at once (chroma goes on). */
+    fun setOverlayChromaPick(id: Long, argb: Int) = mutate("ckpick$id") { s ->
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chroma = true, chromaC1 = argb, chromaC2 = 0, chromaC3 = 0) else it })
+    }
     fun clearOverlayChromaPicks(id: Long) = updateOverlay(id) { it.copy(chromaC1 = 0, chromaC2 = 0, chromaC3 = 0) }
     fun setOverlayChromaShadow(id: Long, v: Float) = mutate("ckshadow$id") { s ->
         s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaShadow = v.coerceIn(0f, 1f)) else it })
@@ -1028,7 +1032,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(overlays = s.overlays.map { if (it.id == id) it.copy(chromaClean = v.coerceIn(0f, 1f)) else it })
     }
     fun resetOverlayChroma(id: Long) = updateOverlay(id) {
-        it.copy(chromaKey = 0, chromaSim = 0.30f, chromaSmooth = 0.10f, chromaC1 = 0, chromaC2 = 0, chromaC3 = 0, chromaShadow = 0f, chromaClean = 0f)
+        it.copy(chroma = false, chromaKey = 0, chromaSim = 0.50f, chromaSmooth = 0.10f, chromaC1 = 0, chromaC2 = 0, chromaC3 = 0, chromaShadow = 0f, chromaClean = 0f)
     }
 
     fun setOverlayAnim(id: Long, animIn: Int?, animOut: Int?) = updateOverlay(id) {

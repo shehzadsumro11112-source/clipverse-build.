@@ -390,6 +390,8 @@ fun ProEditorScreen(
         )
 
         PreviewCard(
+            chromaOverlay = overlayTool?.takeIf { it.second == 3 }?.let { (cid, _) -> state.overlays.firstOrNull { it.id == cid } },
+            onChromaPick = { id, argb -> vm.setOverlayChromaPick(id, argb) },
             controller = controller, state = state,
             onSelectOverlay = vm::selectOverlay,
             onOverlayGestureStart = vm::beginGesture,
@@ -408,7 +410,7 @@ fun ProEditorScreen(
             onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo
         )
 
-        TimelineView(
+        if (overlayTool?.second != 3) TimelineView(      // Version 22: the timeline is hidden while the Chroma key panel is open (more room for the preview)
             clips = state.clips, selectedClipId = state.selectedClipId,
             positionMs = positionProvider, totalMs = state.totalMs,
             onScrubStart = { controller.pause(); controller.beginScrub() },
@@ -467,7 +469,17 @@ fun ProEditorScreen(
         val selOverlay = state.overlays.firstOrNull { it.id == state.selectedOverlayId }
         val selImage = state.images.firstOrNull { it.id == state.selectedImageId }
         val selAudio = state.selectedAudio && state.selectedTrack != null
+        val chromaOv = overlayTool?.takeIf { it.second == 3 }?.let { (cid, _) -> state.overlays.firstOrNull { it.id == cid } }
         when {
+            chromaOv != null -> ChromaKeyPanel(
+                overlay = chromaOv,
+                onReset = { vm.resetOverlayChroma(chromaOv.id) },
+                onDone = { overlayTool = null },
+                onSim = { vm.setOverlayChromaSim(chromaOv.id, it) },
+                onShadow = { vm.setOverlayChromaShadow(chromaOv.id, it) },
+                onSmooth = { vm.setOverlayChromaSmooth(chromaOv.id, it) },
+                onClean = { vm.setOverlayChromaClean(chromaOv.id, it) }
+            )
             selAudio -> ContextToolbar(
                 audioToolbarItems(
                     onVolume = { audioVolumeDialog = true },
@@ -680,26 +692,7 @@ fun ProEditorScreen(
             when (tool) {
                 1 -> OverlaySpeedDialog(o, onSpeed = { vm.setOverlaySpeed(id, it) }, onDismiss = close)
                 2 -> OverlayMaskDialog(o, onMask = { vm.setOverlayMask(id, it) }, onDismiss = close)
-                3 -> {
-                    // a frame of the overlay video at the playhead, to pick the colour from
-                    val ckFrame by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, id) {
-                        val rel = ((controller.positionMs - o.timelineStartMs) * o.speed).toLong().coerceIn(0L, (o.endMs - o.startMs).coerceAtLeast(0L))
-                        value = ThumbnailStore.frame(context, o.uri, o.startMs + rel)
-                    }
-                    OverlayChromaDialog(
-                        o, ckFrame,
-                        onOn = { vm.setOverlayChroma(id, it) },
-                        onKey = { vm.setOverlayChromaKey(id, it) },
-                        onPick = { vm.pickOverlayChroma(id, it) },
-                        onClearPicks = { vm.clearOverlayChromaPicks(id) },
-                        onSim = { vm.setOverlayChromaSim(id, it) },
-                        onSmooth = { vm.setOverlayChromaSmooth(id, it) },
-                        onShadow = { vm.setOverlayChromaShadow(id, it) },
-                        onClean = { vm.setOverlayChromaClean(id, it) },
-                        onReset = { vm.resetOverlayChroma(id) },
-                        onDismiss = close
-                    )
-                }
+                3 -> Unit      // Version 22: Chroma key is now a bottom panel + a picker on the preview (see below), not a dialog
                 4 -> OverlayAnimDialog(
                     o,
                     onIn = { vm.setOverlayAnim(id, it, null) },
@@ -864,6 +857,7 @@ private fun TopBar(onBack: () -> Unit, onExport: () -> Unit) {
 @Composable
 private fun PreviewCard(
     controller: PreviewController, state: EditorState, modifier: Modifier,
+    chromaOverlay: OverlayClip?, onChromaPick: (Long, Int) -> Unit,
     onSelectOverlay: (Long) -> Unit, onOverlayGestureStart: () -> Unit,
     onOverlayTransform: (Long, Float, Float, Float, Float, Long) -> Unit, onOverlayResize: (Long, Float, Long) -> Unit,
     onSelectImage: (Long) -> Unit,
@@ -948,6 +942,16 @@ private fun PreviewCard(
                         onSelect = { onSelectOverlay(o.id) }, onGestureStart = onOverlayGestureStart,
                         onTransform = { dx, dy, z, t -> onOverlayTransform(o.id, dx, dy, z, t, controller.positionMs) },
                         onResizeScale = { onOverlayResize(o.id, it, controller.positionMs) }
+                    )
+                }
+            }
+            // Chroma key open: the round picker + "Drag to select color" on top of everything; drag anywhere to pick
+            chromaOverlay?.let { co ->
+                key("chroma${co.id}") {
+                    ChromaPickerLayer(
+                        controller = controller, overlay = co, areaW = maxWidth, areaH = maxHeight,
+                        onGestureStart = onOverlayGestureStart,
+                        onPick = { argb -> onChromaPick(co.id, argb) }
                     )
                 }
             }

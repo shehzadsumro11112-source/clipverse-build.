@@ -98,6 +98,8 @@ data class BlendPlace(
 /** A layer that is blended into the video. [frame] is its picture now, [place] says where (null = not visible now). */
 interface BlendSource {
     val mode: Int
+    /** Version 22: green-screen key applied to this layer inside the blend shader (null = none) */
+    val chroma: OverlayFx? get() = null
     fun frame(presentationTimeUs: Long): Bitmap?
     fun place(presentationTimeUs: Long): BlendPlace?
 }
@@ -117,6 +119,8 @@ uniform float uRot;
 uniform float uOpacity;
 uniform float uMode;
 uniform float uOn;
+uniform float uChroma;
+""" + CHROMA_GLSL + """
 
 float softLight(float b, float s) {
   return s < 0.5 ? b - (1.0 - 2.0 * s) * b * (1.0 - b)
@@ -124,6 +128,7 @@ float softLight(float b, float s) {
 }
 
 vec3 blendFn(vec3 b, vec3 s) {
+  if (uMode < 0.5) return s;                                                   // normal (used by a keyed layer)
   if (uMode < 1.5) return 1.0 - (1.0 - b) * (1.0 - s);                         // screen
   if (uMode < 2.5) return b * s;                                               // multiply
   if (uMode < 3.5) {                                                           // overlay
@@ -136,6 +141,13 @@ vec3 blendFn(vec3 b, vec3 s) {
   if (uMode < 6.5) return max(b, s);                                           // lighten
   if (uMode < 7.5) return vec3(softLight(b.r, s.r), softLight(b.g, s.g), softLight(b.b, s.b));
   return abs(b - s);                                                           // difference
+}
+
+// the layer picture, straight colour + alpha (the texture holds premultiplied colour); y up like the layer coordinates
+vec4 ckTex(vec2 uv) {
+  vec2 u = clamp(uv, 0.0, 1.0);
+  vec4 t = texture2D(uLayer, vec2(u.x, 1.0 - u.y));
+  return vec4(t.a > 0.001 ? t.rgb / t.a : vec3(0.0), t.a);
 }
 
 void main() {
@@ -151,6 +163,11 @@ void main() {
   vec4 lay = texture2D(uLayer, vec2(l.x, 1.0 - l.y));
   float a = lay.a * uOpacity;
   vec3 sc = lay.a > 0.001 ? lay.rgb / lay.a : vec3(0.0);
+  if (uChroma > 0.5 && lay.a > 0.001) {            // green screen: the key is applied to the layer, the main video shows through
+    vec4 k = chromaKey(l, sc);
+    sc = k.rgb;
+    a *= k.a;
+  }
   vec3 res = mix(base.rgb, blendFn(base.rgb, sc), a);
   gl_FragColor = vec4(res, base.a);
 }
@@ -194,6 +211,18 @@ private class BlendProgram(private val source: BlendSource, useHdr: Boolean) : S
         val on = pl != null && tex != 0
         program.setSamplerTexIdUniform("uLayer", tex, 1)
         program.setFloatUniform("uOn", if (on) 1f else 0f)
+        val fx = source.chroma
+        val keyed = on && fx != null && fx.chroma
+        program.setFloatUniform("uChroma", if (keyed) 1f else 0f)
+        if (keyed && fx != null) {
+            val k = fx.keys
+            program.setFloatsUniform("uK0", floatArrayOf(k[0], k[1], k[2]))
+            program.setFloatsUniform("uK1", floatArrayOf(k[3], k[4], k[5]))
+            program.setFloatsUniform("uK2", floatArrayOf(k[6], k[7], k[8]))
+            program.setFloatUniform("uKeyN", fx.keyCount.toFloat())
+            program.setFloatsUniform("uP", floatArrayOf(fx.similarity, fx.smooth, fx.shadow, fx.clean))
+            program.setFloatsUniform("uCkPx", floatArrayOf(bmpW.toFloat(), bmpH.toFloat()))
+        }
         if (pl == null || tex == 0) return
         val frameH = inH.toFloat()
         program.setFloatsUniform("uCenter", floatArrayOf(pl.x, 1f - pl.y))

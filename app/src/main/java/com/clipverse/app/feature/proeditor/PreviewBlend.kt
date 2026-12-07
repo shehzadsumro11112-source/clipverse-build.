@@ -104,6 +104,16 @@ class PreviewVideoBlend(
 ) : BlendSource {
     override val mode: Int get() = clip.blend
 
+    // Version 22: the green-screen key of this layer (rebuilt only when the clip object changes)
+    private var fxFor: OverlayClip? = null
+    private var fxCache: OverlayFx? = null
+    override val chroma: OverlayFx?
+        get() {
+            val c = clip
+            if (c !== fxFor) { fxFor = c; fxCache = if (c.chroma) overlayFxFor(c, withMask = false) else null }
+            return fxCache
+        }
+
     @Volatile private var latest: Bitmap? = null
     private var reader: ImageReader? = null
     private var readerW = 0
@@ -166,7 +176,7 @@ class PreviewVideoBlend(
         val rot = if (sw != sh && srcPortrait != wantPortrait) (if (fileRotation == 270) 270 else 90) else 0
         val upW = if (rot == 90 || rot == 270) sh else sw
         val upH = if (rot == 90 || rot == 270) sw else sh
-        val step = max(1, upW / 360)
+        val step = max(1, upW / (if (o.chroma) 540 else 360))        // a keyed layer gets a finer picture, so hair stays sharp
         val ow = max(1, upW / step); val oh = max(1, upH / step)
         val yP = img.planes[0]; val uP = img.planes[1]; val vP = img.planes[2]
         val yB = yP.buffer; val uB = uP.buffer; val vB = vP.buffer
