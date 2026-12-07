@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -110,6 +111,20 @@ fun VideoTrack(
                     x += clip.timelineMs * pxPerMs
                     if (i < clips.lastIndex) {
                         val atPx = x
+                        // Version 20: the real overlap = a white band as wide as the transition (it follows the duration slider)
+                        val nx = clips[i + 1]
+                        if (nx.ovSrcMs > 0L) {
+                            val bandPx = (nx.ovSrcMs / nx.speed) * pxPerMs
+                            Box(
+                                Modifier
+                                    .offset { IntOffset((atPx - bandPx).roundToInt(), 0) }
+                                    .width(with(density) { bandPx.toDp() })
+                                    .height(StripHeight)
+                                    .background(Color.White.copy(alpha = 0.78f), RoundedCornerShape(3.dp))
+                                    .border(1.dp, Color.White, RoundedCornerShape(3.dp))
+                                    .clickable { onCutClick(clip.id) }
+                            )
+                        }
                         CutMarker(
                             transition = clip.transition,
                             onClick = { onCutClick(clip.id) },

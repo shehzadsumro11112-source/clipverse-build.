@@ -80,6 +80,8 @@ class ExportManager(context: Context) {
     var fps: Int = 0
     var highQuality: Boolean = false
     private var videoBitrate: Int = 0
+    /** Version 20: picture 2 of the overlap transitions (read from the files while exporting) */
+    private var headFrames: ExportHeadFrames? = null
 
     private val context = context.applicationContext
 
@@ -105,6 +107,8 @@ class ExportManager(context: Context) {
             if (state.overlays.none { it.blend == 0 }) listOf(2 to false, 3 to false)
             else listOf(0 to false, 1 to false, 2 to true, 2 to false, 3 to false)
         var lastError: Exception? = null
+        headFrames?.close()
+        headFrames = ExportHeadFrames(context)
         for ((mode, frames) in modes) {
             try {
                 val composition = withContext(Dispatchers.IO) { buildComposition(state, quality, watermark, mode, frames) }
@@ -112,8 +116,10 @@ class ExportManager(context: Context) {
                 if (mode == 2 && frames) note = "Your video layers were exported in compatibility mode (green screen is not applied)."
                 else if (mode == 3) note = "Some parts (video layers, music, texts or pictures) could not be exported on this phone. Only the main video was exported."
                 else if (mode == 2 && state.overlays.isNotEmpty()) note = "The video layers could not be exported on this phone. Everything else was exported."
+                headFrames?.close()
                 return out
             } catch (e: kotlinx.coroutines.CancellationException) {
+                headFrames?.close()
                 throw e
             } catch (e: Exception) {
                 lastError = e
@@ -121,6 +127,7 @@ class ExportManager(context: Context) {
                 runCatching { out.delete() }
             }
         }
+        headFrames?.close()
         throw lastError ?: IllegalStateException("Export failed")
     }
 
@@ -236,7 +243,9 @@ class ExportManager(context: Context) {
         val pip = pips.firstOrNull()
 
         // --- video sequence: one EditedMediaItem per clip (trim + speed + volume)
-        val videoItems = state.clips.map { c ->
+        // Version 20: real overlap. The clips in state already overlap (hidden heads), so the sequence below has no gap and no black frame.
+        val overlapCuts = overlapCutsOf(state.clips)
+        val videoItems = state.clips.mapIndexed { ci, c ->
             val audioFx = mutableListOf<AudioProcessor>()
             val videoFx = mutableListOf<Effect>()
             if (c.denoise) audioFx += NoiseReduceProcessor()
@@ -244,6 +253,14 @@ class ExportManager(context: Context) {
             val pitch = voiceFxPitchOf(c.voiceFx)
             if (c.speed != 1f || pitch != 1f) audioFx += SonicAudioProcessor().apply { setSpeed(c.speed); setPitch(pitch) }
             if (c.speed != 1f) videoFx += SpeedChangeEffect(c.speed)
+            // the transition into the NEXT clip is drawn on THIS main clip only (item level), so overlays / texts / pictures are never touched
+            state.clips.getOrNull(ci + 1)?.let { nx ->
+                val mine = overlapCuts.filter { it.nextId == nx.id }
+                if (mine.isNotEmpty()) {
+                    val clipStart = state.clips.take(ci).sumOf { it.timelineMs }
+                    videoFx += OverlapTransitionEffect(mine, { us -> us / 1000L }, headFrames, clipStart)
+                }
+            }
             // zoom / move keyframes: without a video layer they run for the whole video below; with one they run on this clip
             if (pip != null && c.keyframes.isNotEmpty()) {
                 val start = state.clips.takeWhile { it.id != c.id }.sumOf { it.timelineMs }
@@ -319,6 +336,24 @@ class ExportManager(context: Context) {
             sequences += delayedSequence(item, a.startMs)
         }
 
+        // --- Version 20: the sound of the head of every overlapped clip, playing under the end of the clip before it
+        if (mode < 3) overlapCuts.forEach { oc ->
+            val n = state.clips.firstOrNull { it.id == oc.nextId } ?: return@forEach
+            if (n.volume <= 0f) return@forEach
+            val fx = mutableListOf<AudioProcessor>()
+            if (n.denoise) fx += NoiseReduceProcessor()
+            if (n.eq != 0) eqGains[n.eq.coerceIn(0, eqGains.lastIndex)].let { (bass, treble) -> fx += EqProcessor(bass, treble) }
+            val pitch = voiceFxPitchOf(n.voiceFx)
+            if (n.speed != 1f || pitch != 1f) fx += SonicAudioProcessor().apply { setSpeed(n.speed); setPitch(pitch) }
+            if (n.volume != 1f) fx += volumeProcessor(n.volume)
+            val item = EditedMediaItem.Builder(
+                MediaItem.Builder().setUri(n.uri).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(n.startMs - n.ovSrcMs).setEndPositionMs(n.startMs).build()
+                ).build()
+            ).setRemoveVideo(true).setEffects(Effects(fx, emptyList())).build()
+            sequences += delayedSequence(item, oc.startMs)
+        }
+
         // --- compatibility mode: the sound of each video layer as its own audio sequence
         state.overlays.take(TimelineLayout.MaxOverlays).filter { mode < 3 && (frames || it.blend != 0) }.forEach { o ->
             if (o.volume <= 0f || o.timelineStartMs >= state.totalMs) return@forEach
@@ -359,8 +394,6 @@ class ExportManager(context: Context) {
         }
         effects += Presentation.createForShortSide(short)
         fxRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += FxEffect(it) { us -> us / 1000L } }
-        // Version 19: transitions at the cuts (same effect and same timeline clock as the preview)
-        transitionCutsOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += TransitionEffect(it) { us -> us / 1000L } }
         if (fps in 10..59) effects += androidx.media3.effect.FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat())
 
         val overlays = mutableListOf<TextureOverlay>()

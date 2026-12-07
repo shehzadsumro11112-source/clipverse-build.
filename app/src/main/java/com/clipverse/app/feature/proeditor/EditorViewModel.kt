@@ -64,7 +64,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         while (_state.value.clips.isEmpty() && waited < 20) { kotlinx.coroutines.delay(100); waited++ }   // the video of this edit is still loading
         ids.set(maxOf(ids.get(), ProDraft.maxId(saved) + 1))
         undoStack.clear(); redoStack.clear(); syncHistoryFlags()
-        _state.value = saved
+        _state.value = saved.let { n -> val c = normalizeOverlaps(n.clips); if (c === n.clips) n else n.copy(clips = c) }
         return true
     }
 
@@ -95,7 +95,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val now = android.os.SystemClock.uptimeMillis()
         if (key == null || key != lastKey || now - lastKeyTime > 1000) pushUndo()
         lastKey = key; lastKeyTime = now
-        _state.update(f)
+        _state.update { st -> f(st).let { n -> val c = normalizeOverlaps(n.clips); if (c === n.clips) n else n.copy(clips = c) } }
     }
 
     /** Call once when a drag starts, so the whole drag is one undo step. */
@@ -189,7 +189,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         val cut = c.startMs + inClip
         val first = c.copy(endMs = cut, transition = 0)      // the new cut starts without a transition; the old one stays at the end of the second half
-        val second = c.copy(id = ids.getAndIncrement(), startMs = cut)
+        val second = c.copy(id = ids.getAndIncrement(), startMs = cut, ovSrcMs = 0L)
         mutate {
             it.copy(clips = it.clips.toMutableList().apply { set(idx, first); add(idx + 1, second) }, selectedClipId = second.id)
         }
@@ -245,7 +245,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val p = before + ((cut - c.startMs) / c.speed).toLong()       // timeline time of the freeze
         val first = c.copy(endMs = cut, transition = 0)
         val still = Clip(ids.getAndIncrement(), file.toUri(), durMs, 0L, durMs, w, h, speed = 1f, volume = 0f)
-        val second = c.copy(id = ids.getAndIncrement(), startMs = cut)
+        val second = c.copy(id = ids.getAndIncrement(), startMs = cut, ovSrcMs = 0L)
         mutate { s ->
             val i = s.clips.indexOfFirst { it.id == clipId }
             if (i < 0) return@mutate s
@@ -348,7 +348,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     val inClip = ((t - acc) * c.speed).toLong()
                     if (inClip >= 300 && (c.endMs - c.startMs) - inClip >= 300) {
                         val cut = c.startMs + inClip
-                        out += c.copy(endMs = cut, transition = 0); out += c.copy(id = ids.getAndIncrement(), startMs = cut); done = true
+                        out += c.copy(endMs = cut, transition = 0); out += c.copy(id = ids.getAndIncrement(), startMs = cut, ovSrcMs = 0L); done = true
                         acc += c.timelineMs; continue
                     }
                 }

@@ -248,9 +248,71 @@ class PreviewController(context: Context) {
         syncAudio(force = true)
     }
 
+    private var userOverlays: List<OverlayClip> = emptyList()
+
     fun setOverlays(list: List<OverlayClip>) {
+        userOverlays = list
+        applyOverlays(list + activeHeads)
+    }
+
+    // ---- Version 20: real overlap. The head of the clip after a cut plays in a helper player (like a video layer, but hidden); its picture
+    // goes to the transition shader. Only the cuts nearest to the playhead keep a player, so many cuts do not open many decoders.
+    private var headAll: List<OverlayClip> = emptyList()
+    private var activeHeads: List<OverlayClip> = emptyList()
+    private var headBucket = Long.MIN_VALUE
+    private val headSrc = LinkedHashMap<Long, PreviewVideoBlend>()
+    var headVersion by mutableIntStateOf(0); private set
+
+    /** Picture 2 of every overlap for the effect (null when the phone cannot run the helper pipeline: the cut then simply cuts). */
+    fun overlapFrames(): OverlapFrames? = if (blendPreviewOn && !overlayPreviewOff) object : OverlapFrames {
+        override fun headFrame(cut: OverlapCut, timelineMs: Long): android.graphics.Bitmap? = headSrc[-cut.nextId]?.frame(0L)
+    } else null
+
+    /** Call after the clips changed. */
+    fun setHeads(all: List<Clip>) {
+        headAll = overlapCutsOf(all).map { c ->
+            OverlayClip(
+                id = -c.nextId, uri = c.uri, sourceDurationMs = 0L, startMs = c.nextRawMs,
+                endMs = c.nextRawMs + (c.lenMs * c.speed).toLong(), width = c.width, height = c.height,
+                timelineStartMs = c.startMs, volume = all.firstOrNull { it.id == c.nextId }?.volume ?: 1f, speed = c.speed
+            )
+        }
+        headBucket = Long.MIN_VALUE
+        refreshHeads(force = true)
+    }
+
+    private fun refreshHeads(force: Boolean = false) {
+        val bucket = positionMs / 400L
+        if (!force && bucket == headBucket) return
+        headBucket = bucket
+        val pos = positionMs
+        val want = headAll
+            .filter { it.timelineEndMs >= pos - 1500L && it.timelineStartMs <= pos + 8000L }
+            .sortedBy { if (pos < it.timelineStartMs) it.timelineStartMs - pos else if (pos > it.timelineEndMs) pos - it.timelineEndMs else 0L }
+            .take(2)
+        if (!force && want.map { it.id } == activeHeads.map { it.id } && want == activeHeads) return
+        activeHeads = want
+        applyOverlays(userOverlays + activeHeads)
+    }
+
+    private fun syncHeadSources() {
+        var changed = false
+        val want = activeHeads.map { it.id }.toSet()
+        for (id in headSrc.keys.filter { it !in want }) { headSrc.remove(id)?.release(); changed = true }
+        if (blendPreviewOn && !overlayPreviewOff) {
+            for (o in activeHeads) {
+                val cur = headSrc[o.id]
+                if (cur != null) { cur.clip = o; continue }
+                val slot = overlaySlots[o.id] ?: continue
+                headSrc[o.id] = PreviewVideoBlend(o, { positionMs }, slot.player, appContext); changed = true
+            }
+        }
+        if (changed) headVersion++
+    }
+
+    private fun applyOverlays(list: List<OverlayClip>) {
         val ids = list.map { it.id }.toSet()
-        overlaySlots.keys.filter { it !in ids }.forEach { id -> (blendSrc.remove(id) as? PreviewVideoBlend)?.release(); overlaySlots.remove(id)?.player?.release() }
+        overlaySlots.keys.filter { it !in ids }.forEach { id -> (blendSrc.remove(id) as? PreviewVideoBlend)?.release(); headSrc.remove(id)?.release(); overlaySlots.remove(id)?.player?.release() }
         var added = false
         for (o in list) {
             if (overlayPreviewOff) continue
@@ -260,7 +322,7 @@ class PreviewController(context: Context) {
             slot.player.volume = o.volume.coerceIn(0f, 1f)
             slot.player.setPlaybackSpeed(o.speed)
             // green screen in the preview: the same GPU effect as the export (the mask is a plain Compose clip here)
-            val fx = overlayFxFor(o, withMask = false)
+            val fx = overlayFxFor(o, withMask = false, premul = true)
             val fxKey = if (fx == null) "" else "${o.chromaKey}:${o.chromaSim}:${o.chromaSmooth}:${o.chromaC1}:${o.chromaC2}:${o.chromaC3}:${o.chromaShadow}:${o.chromaClean}"
             if (fxKey != slot.fxKey) {
                 slot.fxKey = fxKey
@@ -279,6 +341,7 @@ class PreviewController(context: Context) {
         }
         if (added) overlayVersion++
         if (list.any { it.blend != 0 }) syncBlend(list, lastImages)
+        syncHeadSources()
         syncAudio(force = true)
     }
 
@@ -329,6 +392,7 @@ class PreviewController(context: Context) {
                 player.seekTo(i, within)
                 applyClipParams(i)
                 positionMs = target
+                if (headAll.isNotEmpty()) refreshHeads()
                 applyFadeVolumes()
                 if (!scrubbing) syncAudio(force = true, at = target)
                 return
@@ -343,6 +407,7 @@ class PreviewController(context: Context) {
         val p = globalPosition()
         positionMs = p
         applyFadeVolumes(onlyFaded = true)
+        if (headAll.isNotEmpty()) refreshHeads()
         if (isPlaying) syncAudio(force = false)
     }
 
@@ -363,6 +428,7 @@ class PreviewController(context: Context) {
         ThumbnailStore.release()
         player.release(); audioPlayer.release(); voicePlayer.release()
         extraSlots.values.forEach { it.player.release() }; extraSlots.clear()
+        headSrc.values.forEach { it.release() }; headSrc.clear()
         overlaySlots.values.forEach { it.player.release() }; overlaySlots.clear()
     }
 

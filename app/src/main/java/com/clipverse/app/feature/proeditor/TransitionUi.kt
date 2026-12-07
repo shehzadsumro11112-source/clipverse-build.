@@ -151,7 +151,15 @@ fun TransitionSheet(
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var matchOpen by remember { mutableStateOf(false) }
-    val saved = remember { mutableStateListOf<Int>() }              // kept while the editor is open
+    // Version 20: the Saved tab is kept for good (SharedPreferences), not only while the editor is open
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("clipverse_transitions", android.content.Context.MODE_PRIVATE)
+    val saved = remember {
+        mutableStateListOf<Int>().apply {
+            runCatching { prefs.getString("saved", "").orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..transitionNames.lastIndex }.distinct() }
+                .getOrDefault(emptyList()).let { addAll(it) }
+        }
+    }
+    val persistSaved = { runCatching { prefs.edit().putString("saved", saved.joinToString(",")).apply() }; Unit }
     val startMs = if (leftClip.transitionMs > 0L) leftClip.transitionMs else TRANSITION_DEFAULT_MS
     var dur by remember(leftClip.id) { mutableFloatStateOf(startMs / 1000f) }
 
@@ -170,15 +178,10 @@ fun TransitionSheet(
         containerColor = SheetBg, contentColor = Color.White, scrimColor = Color.Transparent
     ) {
         Column(Modifier.fillMaxWidth().height(sheetHeight).navigationBarsPadding()) {
-            // ---- tabs: search, AI transition, saved, Trending, New Year, tick
+            // ---- tabs: search, saved, Trending, New Year, tick
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(26.dp).clickable { searchOpen = !searchOpen; if (!searchOpen) query = "" })
-                    Row(Modifier.clickable { onToast("AI transition is coming soon") }, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.AutoAwesome, null, tint = Muted, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("AI transition", color = Muted, fontSize = 17.sp, maxLines = 1, softWrap = false)
-                    }
                     Icon(if (tab == 2) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, "Saved", tint = if (tab == 2) Color.White else Muted,
                         modifier = Modifier.size(24.dp).clickable { tab = 2; searchOpen = false; query = "" })
                     TabText("Trending", tab == 0) { tab = 0; searchOpen = false; query = "" }
@@ -235,7 +238,7 @@ fun TransitionSheet(
                                         onClick = { onPick(kind) },
                                         onLongClick = {
                                             if (kind != 0) {
-                                                if (saved.contains(kind)) { saved.remove(kind); onToast("Removed from Saved") } else { saved.add(kind); onToast("Saved") }
+                                                if (saved.contains(kind)) { saved.remove(kind); persistSaved(); onToast("Removed from Saved") } else { saved.add(kind); persistSaved(); onToast("Saved") }
                                             }
                                         }
                                     )

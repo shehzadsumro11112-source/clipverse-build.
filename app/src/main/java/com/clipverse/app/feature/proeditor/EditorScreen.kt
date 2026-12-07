@@ -179,7 +179,7 @@ fun ProEditorScreen(
         }
     }
     LaunchedEffect(Unit) { vm.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
-    LaunchedEffect(state.clips) { controller.setClips(state.clips) }
+    LaunchedEffect(state.clips) { controller.setClips(state.clips); controller.setHeads(state.clips) }
     // a template picked on the Templates page
     LaunchedEffect(state.clips.isNotEmpty()) {
         val t = com.clipverse.app.core.pro.PendingTemplate.template
@@ -194,10 +194,10 @@ fun ProEditorScreen(
     LaunchedEffect(
         state.filterIndex, state.filterIntensity, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
         state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, state.clips,
-        controller.blendVersion, controller.blendPreviewOn
+        controller.blendVersion, controller.blendPreviewOn, controller.headVersion
     ) {
         controller.syncBlend(state.overlays, state.images)
-        controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources()))
+        controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames()))
     }
     // moving / resizing a blended layer only updates its source (the effect list stays)
     LaunchedEffect(state.overlays, state.images) { controller.syncBlend(state.overlays, state.images) }
@@ -300,7 +300,7 @@ fun ProEditorScreen(
                 dialog = null
                 // bring the preview back
                 val st = vm.state.value
-                controller.setClips(st.clips); controller.setAudio(st.audio); controller.setExtraAudios(st.extraAudios); controller.setVoice(st.voice); controller.setOverlays(st.overlays)
+                controller.setClips(st.clips); controller.setHeads(st.clips); controller.setAudio(st.audio); controller.setExtraAudios(st.extraAudios); controller.setVoice(st.voice); controller.setOverlays(st.overlays)
             }
         }
     }
@@ -552,10 +552,10 @@ fun ProEditorScreen(
                 if (lc.transition == 0) return@LaunchedEffect
                 delay(300)
                 val cutMs = state.clips.take(idx + 1).sumOf { it.timelineMs }
-                val cut = transitionCutsOf(state.clips).firstOrNull { it.atMs == cutMs } ?: return@LaunchedEffect
-                controller.seekToGlobal((cut.atMs - cut.halfMs - 500L).coerceAtLeast(0L))
+                val ov = overlapCutsOf(state.clips).firstOrNull { it.endMs == cutMs && it.nextId == state.clips[idx + 1].id } ?: return@LaunchedEffect
+                controller.seekToGlobal((ov.startMs - 700L).coerceAtLeast(0L))
                 if (!controller.isPlaying) controller.togglePlay()
-                delay(cut.halfMs * 2 + 1000L)
+                delay(ov.lenMs + 1400L)
                 controller.pause()
             }
             TransitionSheet(

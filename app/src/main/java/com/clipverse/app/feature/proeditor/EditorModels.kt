@@ -48,7 +48,13 @@ data class Clip(
     val eq: Int = 0,              // equalizer preset of the clip sound (export), see eqNames
     val keyframes: List<ClipKf> = emptyList(),  // zoom / move keyframes (time = ms from the start of the clip)
     val transition: Int = 0,      // Version 19: transition at the cut AFTER this clip, see transitionNames (0 = none)
-    val transitionMs: Long = 600L // how long that transition lasts (100 .. 1200 ms)
+    val transitionMs: Long = 600L, // how long that transition lasts (100 .. 1200 ms)
+    /**
+     * Version 20 (real overlap): the part of THIS clip (in source ms) that lies under the end of the clip before it.
+     * startMs is already moved past it, so [timelineMs] stays the visible length and every sum (project length, split, seek ...)
+     * is Clip1 + Clip2 - overlap. The hidden head = [startMs - ovSrcMs, startMs). 0 = no overlap.
+     */
+    val ovSrcMs: Long = 0L
 ) {
     /** Length of this clip on the timeline (speed changes it). */
     val timelineMs: Long get() = ((endMs - startMs) / speed).toLong()

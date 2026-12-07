@@ -587,3 +587,312 @@ private class TransitionProgram(private val cuts: List<CutTransition>, private v
         }
     }
 }
+
+
+// =====================================================================================================
+// Transitions (Version 20): REAL overlap.
+// The clip after the cut starts [lenMs] BEFORE the cut ends (Clip.ovSrcMs, see normalizeOverlaps). During that window the end of
+// clip 1 (the main picture) and the head of clip 2 (a second picture) are drawn together and blended by ONE shader.
+// Project length = clip 1 + clip 2 - overlap. The effect only ever sees the main video, so overlays stay untouched on top.
+// =====================================================================================================
+
+/** The overlap that clip [clipId]'s head makes with the clip before it. Times are timeline ms. */
+data class OverlapCut(
+    val startMs: Long, val lenMs: Long, val kind: Int,
+    val nextId: Long, val uri: android.net.Uri, val nextRawMs: Long, val speed: Float, val width: Int, val height: Int
+) { val endMs: Long get() = startMs + lenMs }
+
+/** How long clip [prev]'s transition wants to overlap, or 0 for none. */
+fun overlapWantedMs(prev: Clip): Long =
+    if (prev.transition in 1..transitionNames.lastIndex)
+        (if (prev.transitionMs > 0L) prev.transitionMs else TRANSITION_DEFAULT_MS).coerceIn(TRANSITION_MIN_MS, TRANSITION_MAX_MS)
+    else 0L
+
+/**
+ * Makes every clip's hidden head match its transition: with a transition the clip starts [overlap] earlier than its visible start,
+ * with None the head is given back. Safe to call again and again (returns the same list when nothing changes).
+ * The overlap is never longer than half of either clip.
+ */
+fun normalizeOverlaps(clips: List<Clip>): List<Clip> {
+    var changed = false
+    val out = ArrayList<Clip>(clips.size)
+    for (i in clips.indices) {
+        val c = clips[i]
+        val raw = (c.startMs - c.ovSrcMs).coerceAtLeast(0L)
+        var t = 0L
+        val want = if (i == 0) 0L else overlapWantedMs(out[i - 1])
+        if (want > 0L) {
+            val prevLen = out[i - 1].timelineMs
+            val ownLen = ((c.endMs - raw) / c.speed).toLong()
+            t = minOf(want, (prevLen * 0.5f).toLong(), (ownLen * 0.5f).toLong())
+            if (t < 60L) t = 0L
+        }
+        val src = (t * c.speed).toLong()
+        val ns = raw + src
+        if (ns == c.startMs && src == c.ovSrcMs) out += c
+        else { out += c.copy(startMs = ns, ovSrcMs = src); changed = true }
+    }
+    return if (changed) out else clips
+}
+
+/** Every overlap of the project, in timeline time (clips must be normalized). */
+fun overlapCutsOf(clips: List<Clip>): List<OverlapCut> {
+    var acc = 0L
+    val out = ArrayList<OverlapCut>()
+    for (i in 0 until clips.size - 1) {
+        val c = clips[i]
+        acc += c.timelineMs
+        val n = clips[i + 1]
+        if (n.ovSrcMs > 0L && c.transition in 1..transitionNames.lastIndex) {
+            val len = (n.ovSrcMs / n.speed).toLong()
+            if (len > 0L) out += OverlapCut(acc - len, len, c.transition, n.id, n.uri, n.startMs - n.ovSrcMs, n.speed, n.width, n.height)
+        }
+    }
+    return out
+}
+
+/** Where the second picture (the head of the next clip) comes from. */
+interface OverlapFrames {
+    /** the next clip's picture for this cut at timeline time [timelineMs] (upright), or null while it is not ready */
+    fun headFrame(cut: OverlapCut, timelineMs: Long): Bitmap?
+}
+
+/**
+ * [itemStartMs] >= 0: the effect sits on ONE clip's item (export). Whether the item's frame times are counted from the item start or from the
+ * project start is decided from its first frame, so it works either way. -1 = the clock is already the project timeline (preview).
+ */
+class OverlapTransitionEffect(
+    private val cuts: List<OverlapCut>, private val clock: TimelineClock, private val frames: OverlapFrames?, private val itemStartMs: Long = -1L
+) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = OverlapProgram(cuts, clock, frames, itemStartMs, useHdr)
+}
+
+private const val OVERLAP_FRAGMENT = GL_PRECISION + """
+uniform sampler2D uTexSampler;   // clip 1 (the end of it)
+uniform sampler2D uNext;         // clip 2 (the head of it)
+varying vec2 vTexSamplingCoord;
+uniform vec2 uCover;             // cover-fit of picture 2 into the frame
+uniform float uKind;
+uniform float uP;                // 0..1 through the overlap
+uniform float uOn;
+
+const float PI = 3.14159265;
+float rnd(vec2 v) { return fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453); }
+vec2 mir(vec2 u) { return 1.0 - abs(1.0 - mod(u, 2.0)); }
+vec3 A(vec2 uv) { return texture2D(uTexSampler, mir(uv)).rgb; }
+vec3 B(vec2 uv) {
+  vec2 q = (mir(uv) - 0.5) * uCover + 0.5;
+  return texture2D(uNext, vec2(q.x, 1.0 - q.y)).rgb;
+}
+// zoom with a trail (radial blur)
+vec3 radA(vec2 uv, float zoom, float blur) {
+  vec3 s = vec3(0.0);
+  for (int i = 0; i < 8; i++) { float f = float(i) / 7.0; float z = max(zoom - blur * f, 0.3); s += A((uv - 0.5) / z + 0.5); }
+  return s / 8.0;
+}
+vec3 radB(vec2 uv, float zoom, float blur) {
+  vec3 s = vec3(0.0);
+  for (int i = 0; i < 8; i++) { float f = float(i) / 7.0; float z = max(zoom + blur * f, 0.3); s += B((uv - 0.5) / z + 0.5); }
+  return s / 8.0;
+}
+// picture 1 slides out (up / down), picture 2 slides in behind it
+vec3 slideV(vec2 uv, float l, float dir) {
+  vec2 ua = uv - vec2(0.0, dir * l);
+  if (ua.y >= 0.0 && ua.y <= 1.0) return A(ua);
+  return B(uv + vec2(0.0, dir * (1.0 - l)));
+}
+
+void main() {
+  vec2 uv = vTexSamplingCoord;
+  float p = clamp(uP, 0.0, 1.0);
+  float e = p * p * (3.0 - 2.0 * p);
+  float k = sin(p * PI);
+  vec3 c;
+  if (uOn < 0.5) {
+    c = A(uv);
+  } else if (uKind < 1.5) {                                    // Slam Merge: picture 2 slams in and pushes picture 1
+    float s = 1.0 - pow(1.0 - p, 3.0);
+    float edge = 1.0 - s;
+    float bl = (1.0 - s) * 0.07;
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 5; i++) {
+      float f = float(i) / 4.0 - 0.5;
+      vec2 u = uv + vec2(f * bl, 0.0);
+      float d = u.x - edge;
+      acc += d >= 0.0 ? B(vec2(d, u.y)) : A(u + vec2(s * 0.35, 0.0));
+    }
+    c = acc / 5.0;
+    float d0 = uv.x - edge;
+    c *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.12, abs(d0))) * (1.0 - s * 0.5);
+  } else if (uKind < 2.5) {                                    // Zoom Swipe: picture 1 zooms out, picture 2 zooms in
+    vec3 a = radA(uv + vec2(-e * 0.12, 0.0), 1.0 - 0.45 * e, 0.25 * e);
+    vec3 b = radB(uv + vec2((1.0 - e) * 0.12, 0.0), 1.0 + 0.8 * (1.0 - e), 0.3 * (1.0 - e));
+    c = mix(a, b, smoothstep(0.25, 0.75, p));
+  } else if (uKind < 3.5) {                                    // Hi-tech Panel: vertical panels slide
+    float col = floor(uv.x * 8.0);
+    float r = rnd(vec2(col, 3.0));
+    float l = clamp((p - r * 0.45) / 0.55, 0.0, 1.0);
+    l = l * l * (3.0 - 2.0 * l);
+    float dir = mod(col, 2.0) * 2.0 - 1.0;
+    c = slideV(uv, l, dir);
+    c += step(fract(uv.x * 8.0), 0.015) * 0.5 * k;
+  } else if (uKind < 4.5) {                                    // Swipe Flip: picture 1 flips away, picture 2 flips in
+    float side = p < 0.5 ? 0.0 : 1.0;
+    float kk = side < 0.5 ? 1.0 - p * 2.0 : (p - 0.5) * 2.0;     // 1 = face on, 0 = edge on
+    float sx = max(kk * kk * (3.0 - 2.0 * kk), 0.03);
+    vec2 u2 = vec2((uv.x - 0.5) / sx + 0.5, (uv.y - 0.5) / (0.72 + 0.28 * sx) + 0.5);
+    float inside = step(0.0, u2.x) * step(u2.x, 1.0) * step(0.0, u2.y) * step(u2.y, 1.0);
+    vec3 face = side < 0.5 ? A(u2) : B(u2);
+    c = face * inside * (0.35 + 0.65 * sx);
+  } else if (uKind < 5.5) {                                    // Black Fade: both go through black
+    c = p < 0.5 ? A(uv) * (1.0 - smoothstep(0.0, 0.5, p)) : B(uv) * smoothstep(0.5, 1.0, p);
+  } else if (uKind < 6.5) {                                    // Overlapping: 50-50, then the second becomes full
+    float w = p < 0.4 ? 0.5 * smoothstep(0.0, 0.4, p) : (p < 0.6 ? 0.5 : 0.5 + 0.5 * smoothstep(0.6, 1.0, p));
+    c = mix(A(uv), B(uv), w);
+  } else if (uKind < 7.5) {                                    // Light Fade: both go through white
+    vec3 w = vec3(1.0);
+    c = p < 0.5 ? mix(A(uv), w, smoothstep(0.0, 0.5, p)) : mix(w, B(uv), smoothstep(0.5, 1.0, p));
+  } else if (uKind < 8.5) {                                    // Heat Flicks: heat wave on both, warm tint
+    vec2 w = vec2(sin(uv.y * 38.0 + p * 25.0) * 0.035 * k, cos(uv.x * 30.0 + p * 20.0) * 0.012 * k);
+    float m = smoothstep(0.3, 0.7, p);
+    vec3 a = vec3(A(uv + w + vec2(0.01 * k, 0.0)).r, A(uv + w).g, A(uv + w - vec2(0.01 * k, 0.0)).b);
+    vec3 b = vec3(B(uv + w + vec2(0.01 * k, 0.0)).r, B(uv + w).g, B(uv + w - vec2(0.01 * k, 0.0)).b);
+    c = mix(a, b, m) + vec3(0.25, 0.08, -0.05) * k;
+  } else if (uKind < 9.5) {                                    // Optic Zoom: picture 1 zooms in, picture 2 settles out of a zoom
+    c = mix(radA(uv, 1.0 + 0.6 * e, 0.45 * e), radB(uv, 1.0 + 0.5 * (1.0 - e), 0.4 * (1.0 - e)), smoothstep(0.35, 0.65, p)) + 0.12 * k;
+  } else if (uKind < 10.5) {                                   // Slice Zoom: diagonal slices slide, picture 2 comes in behind
+    float band = floor((uv.x + uv.y * 0.6) * 7.0);
+    float l = clamp((p - rnd(vec2(band, 1.0)) * 0.4) / 0.6, 0.0, 1.0);
+    l = l * l * (3.0 - 2.0 * l);
+    float d = mod(band, 2.0) * 2.0 - 1.0;
+    vec2 uz = (uv - 0.5) / (1.0 + 0.2 * sin(l * PI)) + 0.5;
+    c = slideV(uz, l, d);
+  } else if (uKind < 11.5) {                                   // Fake Zoom: dive into picture 1, come out of picture 2
+    c = mix(radA(uv, 1.0 + 1.2 * e, 0.25 * e), radB(uv, 1.0 + 0.8 * (1.0 - e), 0.25 * (1.0 - e)), smoothstep(0.4, 0.6, p));
+  } else if (uKind < 12.5) {                                   // Slanted Vision: a slanted line sweeps picture 2 in
+    float diag = uv.x - uv.y * 0.5;
+    float thr = mix(-0.55, 1.1, e);
+    c = diag < thr ? B(uv + vec2((thr - diag) * 0.05, 0.0)) : A(uv - vec2(0.06 * e, 0.0));
+    c += (1.0 - smoothstep(0.0, 0.03, abs(diag - thr))) * 0.8;
+  } else if (uKind < 13.5) {                                   // Flash Zoom: zoom + a white flash in the middle
+    c = mix(radA(uv, 1.0 + 0.6 * e, 0.3 * e), radB(uv, 1.0 + 0.5 * (1.0 - e), 0.3 * (1.0 - e)), smoothstep(0.42, 0.58, p)) + vec3(k * k * 0.9);
+  } else if (uKind < 14.5) {                                   // Slanted Shaft: slanted bars slide, light on their edges
+    float bpos = (uv.x + uv.y * 0.5) * 5.0;
+    float bi = floor(bpos);
+    float l = clamp((p - rnd(vec2(bi, 5.0)) * 0.4) / 0.6, 0.0, 1.0);
+    l = l * l * (3.0 - 2.0 * l);
+    c = slideV(uv, l, mod(bi, 2.0) * 2.0 - 1.0);
+    c += step(0.92, fract(bpos)) * k * 0.8;
+  } else {                                                     // Shards Fusion: tiles of picture 1 fly apart, tiles of picture 2 come together
+    vec2 g = floor(uv * vec2(6.0, 10.0));
+    vec2 r = vec2(rnd(g), rnd(g + 7.3)) - 0.5;
+    float l = clamp((p - rnd(g + 1.7) * 0.4) / 0.6, 0.0, 1.0);
+    if (l < 0.5) c = A(uv + r * (l * 2.0) * 0.5);
+    else c = B(uv + r * ((1.0 - l) * 2.0) * 0.5);
+    vec2 fr = fract(uv * vec2(6.0, 10.0));
+    c += step(min(fr.x, fr.y), 0.04) * sin(l * PI) * 0.5;
+  }
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+"""
+
+private class OverlapProgram(
+    private val cuts: List<OverlapCut>, private val clock: TimelineClock, private val frames: OverlapFrames?, private val itemStartMs: Long, useHdr: Boolean
+) : SimpleGlProgram(useHdr, OVERLAP_FRAGMENT) {
+    private var tex = 0
+    private var uploaded: Bitmap? = null
+    private var bmpW = 1
+    private var bmpH = 1
+    private var cut: OverlapCut? = null
+    private var p = 0f
+    private var haveB = false
+    private var off = Long.MIN_VALUE
+
+    override fun beforeDraw(presentationTimeUs: Long) {
+        if (tex == 0) {
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            tex = ids[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            val blank = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, blank, 0)
+            blank.recycle()
+        }
+        var t = clock(presentationTimeUs)
+        if (itemStartMs > 0L) {
+            if (off == Long.MIN_VALUE) off = if (t < itemStartMs / 2) itemStartMs else 0L
+            t += off
+        }
+        val c = cuts.firstOrNull { t >= it.startMs && t < it.endMs }
+        cut = c
+        haveB = false
+        if (c == null) return
+        p = ((t - c.startMs).toFloat() / c.lenMs.toFloat()).coerceIn(0f, 1f)
+        val bmp = frames?.headFrame(c, t) ?: return
+        if (bmp.isRecycled) return
+        if (uploaded !== bmp) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+            uploaded = bmp; bmpW = bmp.width; bmpH = bmp.height
+        }
+        haveB = uploaded != null
+    }
+
+    override fun setUniforms(presentationTimeUs: Long) {
+        program.setSamplerTexIdUniform("uNext", tex, 1)
+        val on = cut != null && haveB && tex != 0
+        program.setFloatUniform("uOn", if (on) 1f else 0f)
+        program.setFloatUniform("uKind", (cut?.kind ?: 0).toFloat())
+        program.setFloatUniform("uP", p)
+        val fa = inW.toFloat() / inH.toFloat().coerceAtLeast(1f)
+        val ba = bmpW.toFloat() / bmpH.toFloat().coerceAtLeast(1f)
+        program.setFloatsUniform("uCover", if (ba > fa) floatArrayOf(fa / ba, 1f) else floatArrayOf(1f, ba / fa))
+    }
+}
+
+/**
+ * Export: picture 2 of every overlap is read from the file (MediaMetadataRetriever), about 30 pictures per second, only inside
+ * the overlap windows. Call [close] when the export is done.
+ */
+class ExportHeadFrames(private val context: Context) : OverlapFrames, java.io.Closeable {
+    private val retrievers = HashMap<Long, android.media.MediaMetadataRetriever>()
+    private val dims = HashMap<Long, IntArray>()
+    private var lastKey = ""
+    private var last: Bitmap? = null
+
+    override fun headFrame(cut: OverlapCut, timelineMs: Long): Bitmap? {
+        val srcMs = cut.nextRawMs + ((timelineMs - cut.startMs).coerceAtLeast(0L) * cut.speed).toLong()
+        val key = "${cut.nextId}:${srcMs / 33L}"
+        if (key == lastKey) return last
+        val r = retrievers.getOrPut(cut.nextId) {
+            android.media.MediaMetadataRetriever().also { runCatching { it.setDataSource(context, cut.uri) } }
+        }
+        val d = dims.getOrPut(cut.nextId) {
+            val w = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: cut.width
+            val h = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: cut.height
+            val rot = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            var dw = if (rot == 90 || rot == 270) h else w
+            var dh = if (rot == 90 || rot == 270) w else h
+            val big = maxOf(dw, dh)
+            if (big > 1080) { val f = 1080f / big; dw = (dw * f).toInt(); dh = (dh * f).toInt() }
+            intArrayOf(dw.coerceAtLeast(16), dh.coerceAtLeast(16))
+        }
+        val bmp = runCatching {
+            val us = srcMs * 1000L
+            if (android.os.Build.VERSION.SDK_INT >= 27)
+                r.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST, d[0], d[1])
+            else r.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+        }.getOrNull()
+        if (bmp != null) { lastKey = key; last = bmp }
+        return bmp ?: last
+    }
+
+    override fun close() {
+        retrievers.values.forEach { runCatching { it.release() } }
+        retrievers.clear(); last = null; lastKey = ""
+    }
+}

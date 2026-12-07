@@ -28,7 +28,9 @@ data class OverlayFx(
     val similarity: Float,        // Intensity 0..1
     val smooth: Float,            // Feather edge 0..1 (blur of the matte)
     val shadow: Float,            // Shadow 0..1
-    val clean: Float              // Clean up edge 0..1 (erosion / dilation + choke)
+    val clean: Float,             // Clean up edge 0..1 (erosion / dilation + choke)
+    /** true in the PREVIEW: a TextureView blends premultiplied pictures, so the colour of a removed pixel must be 0 (else the green stays visible) */
+    val premul: Boolean = false
 ) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = OverlayFxProgram(this, useHdr)
 }
@@ -41,7 +43,7 @@ private fun rgbToHsv(r: Float, g: Float, b: Float): Triple<Float, Float, Float> 
 }
 
 /** The effect for an overlay, or null when it needs none. [withMask] = false leaves the mask to the caller (the preview). */
-fun overlayFxFor(o: OverlayClip, withMask: Boolean): OverlayFx? {
+fun overlayFxFor(o: OverlayClip, withMask: Boolean, premul: Boolean = false): OverlayFx? {
     val mask = if (withMask) o.mask else 0
     if (mask == 0 && !o.chroma) return null
     // key colours: the points picked on the picture, or the Green / Blue / Red preset when nothing was picked
@@ -60,7 +62,7 @@ fun overlayFxFor(o: OverlayClip, withMask: Boolean): OverlayFx? {
         val (h, s, v) = rgbToHsv(r, g, b)
         keys += h; keys += s; keys += v
     }
-    return OverlayFx(mask, o.chroma, keys, rgbs.size.coerceIn(1, 3), o.chromaSim, o.chromaSmooth, o.chromaShadow, o.chromaClean)
+    return OverlayFx(mask, o.chroma, keys, rgbs.size.coerceIn(1, 3), o.chromaSim, o.chromaSmooth, o.chromaShadow, o.chromaClean, premul)
 }
 
 private const val VERTEX = """
@@ -91,6 +93,7 @@ uniform vec3 uK1;
 uniform vec3 uK2;
 uniform float uKeyN;    // number of keys really used
 uniform vec4 uP;        // intensity, feather, shadow, clean
+uniform float uPremul;  // 1 = write premultiplied colour (preview)
 
 vec3 rgb2hsv(vec3 c) {
   vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -217,6 +220,7 @@ void main() {
     float sh = uP.z * hueW * clamp(1.0 - hsv.z / max(kb.z, 0.05), 0.0, 1.0) * 0.9;
     if (sh > m) { rgb = vec3(0.0); a *= sh; } else { a *= m; }
   }
+  if (uPremul > 0.5) rgb *= a;
   gl_FragColor = vec4(rgb, a);
 }
 """
@@ -254,6 +258,7 @@ private class OverlayFxProgram(private val fx: OverlayFx, useHdr: Boolean) : Bas
             program.setFloatsUniform("uK2", floatArrayOf(k[6], k[7], k[8]))
             program.setFloatUniform("uKeyN", fx.keyCount.toFloat())
             program.setFloatsUniform("uP", floatArrayOf(fx.similarity, fx.smooth, fx.shadow, fx.clean))
+            program.setFloatUniform("uPremul", if (fx.premul) 1f else 0f)
             program.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         } catch (e: Exception) {

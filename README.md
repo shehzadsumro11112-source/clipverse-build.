@@ -412,3 +412,20 @@ Everything of Version 11 stays (overlay play/export fixes, Clip FX, beat sync, e
 - New Clip fields: transition, transitionMs (old drafts load as "none"). Splitting a clip puts no transition on the new cut.
 - Effect: TransitionEffect in GlEffects.kt, used by the preview (previewEffects) and by the export (ExportManager) on the same timeline clock. It works on the frames that exist around the cut (no overlap of the two clips, project length unchanged, no black frame inserted; only Black Fade dips to black on purpose).
 - Files: TransitionUi.kt (new), GlEffects.kt, EditorModels.kt, EditorViewModel.kt, ClipFxModels.kt, ExportManager.kt, VideoTrack.kt, TimelineView.kt, EditorScreen.kt.
+
+## Version 20 - REAL overlap transitions
+- The clip after a cut now really starts BEFORE the cut ends. With a 0.5 s transition clip 2 starts 0.5 s before clip 1 ends. Project length = clip 1 + clip 2 - overlap (no extra length, no gap, no black frame).
+- Model: Clip.ovSrcMs = hidden head of the clip (source ms) that lies under the clip before it. startMs is moved past it, so timelineMs and every sum (length, split, seek) stay correct. normalizeOverlaps() (GlEffects.kt) runs inside mutate() and when a draft is restored; it limits the overlap to half of either clip. None gives the head back. Splitting: the new cut has no transition and no overlap.
+- Timeline: a white band over the overlap, as wide as the duration (follows the 0.1 - 1.2 s slider). Tap it = the transition sheet. The white pill stays.
+- Shader: OverlapTransitionEffect (GlEffects.kt) draws the end of clip 1 and the head of clip 2 together in ONE shader for all 16 transitions (Slam Merge: 2 slams in and pushes 1; Zoom Swipe: 1 zooms out, 2 zooms in; Black Fade: both through black; Swipe Flip: 1 flips away, 2 flips in; Overlapping: 50-50 then 2 full; and the rest).
+- Preview: the head of clip 2 plays in a hidden helper player (only the 2 cuts nearest to the playhead) and its picture goes to the shader (PreviewController.setHeads, same ImageReader pipeline as blended layers). If the phone cannot run it, the cut simply cuts.
+- Export: the transition is an ITEM effect on the main clip only, so overlays / stickers / texts stay on top, untouched. Picture 2 is read from the file (ExportHeadFrames, ~30 fps, only inside the overlap). The sound of the head of clip 2 is an audio-only sequence starting at the overlap start.
+- Saved tab (long-press a transition) is now stored permanently (SharedPreferences "clipverse_transitions").
+- Draft: transition, transitionMs and ovSrcMs are saved with the draft (old drafts = no overlap).
+- versionCode 52. Files: GlEffects.kt, EditorModels.kt, EditorViewModel.kt, ClipFxModels.kt, PreviewController.kt, ExportManager.kt, VideoTrack.kt, TransitionUi.kt, EditorScreen.kt.
+
+## Version 21 - Chroma key preview fix + verified transitions
+- FIX (chroma key, preview): the preview draws the overlay in a TextureView, which blends PREMULTIPLIED colours. The key shader wrote the colour of a removed pixel with alpha 0, so the green still showed in the preview (the export was right). OverlayFx now has `premul`; the preview uses it (uPremul = 1 -> rgb * alpha), the export does not. Files: OverlayShaders.kt, PreviewController.kt.
+- Removed the fake "AI transition (coming soon)" tab from the transition sheet (TransitionUi.kt).
+- The real shader sources (OverlayShaders.kt FRAGMENT and GlEffects.kt OVERLAP_FRAGMENT) and the real overlap code (normalizeOverlaps / overlapCutsOf) were run in a test harness (WebGL + the Kotlin compiler) before this build: green removal, slider effects, 15 transitions (start = clip 1, end = clip 2, both visible in between), picture orientation, overlap / length / slider / None / split / delete / speed maths. See the chat message for the results.
+- versionCode 53.
