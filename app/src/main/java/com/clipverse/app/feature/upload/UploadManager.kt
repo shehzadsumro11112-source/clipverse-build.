@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -30,7 +31,7 @@ sealed interface UploadState {
 
 /**
  * Runs the whole upload in its own scope, so it keeps going while the person moves between the app's tabs.
- * Steps: make the video ready (trim / lighter) -> upload to R2 -> save in Firestore (same `videos` collection
+ * Steps: make the video ready (trim / lighter) -> upload to Cloudflare R2 -> save in Firestore (same `videos` collection
  * as the website) -> tell the Shorts feed to refresh.
  */
 object UploadManager {
@@ -78,8 +79,7 @@ object UploadManager {
                     val uri = Uri.fromFile(src)
                     val seg = p.segments.first()
                     val info = VideoInfo(p.durationMs, p.srcWidth, p.srcHeight, src.length())
-                    // R2 does not convert videos, so anything that is not H.264 is converted on the phone
-                    if (VideoPrep.needsTranscode(info, seg.startMs, seg.endMs) || !VideoPrep.isH264(src)) {
+                    if (VideoPrep.needsTranscode(info, seg.startMs, seg.endMs)) {
                         VideoPrep.transcode(app, uri, info, seg.startMs, seg.endMs) {
                             _state.value = UploadState.Working("Preparing video", it)
                         }
@@ -90,16 +90,15 @@ object UploadManager {
                     EditorExporter.export(app, p) { _state.value = UploadState.Working("Preparing video", it) }
                 }
 
-                // 2) upload to R2
+                // 2) upload straight to Cloudflare R2 (no conversion step: the video is ready when the upload ends)
                 val token = auth.getIdToken() ?: throw UploadException("Please log in again.")
                 val caption = p.caption.trim().ifBlank { "My new ClipVerse video 🔥" }
                 val title = p.title.trim().take(90)
                 _state.value = UploadState.Working("Uploading", 0)
-                val ready0 = checkNotNull(file)
-                val ticket = R2Api.createTicket(token, ready0.length())
+                val ticket = R2Api.createTicket(token)
                 var pct = 0
                 R2Api.upload(
-                    file = ready0,
+                    file = checkNotNull(file),
                     t = ticket,
                     onProgress = { v ->
                         pct = v
@@ -108,13 +107,14 @@ object UploadManager {
                     onMessage = { m -> _state.value = UploadState.Working("Uploading", pct, m) }
                 )
 
-                // 3) save the post (same `videos` collection as the website)
+                // 4) save the post (same `videos` collection as the website)
                 _state.value = UploadState.Working("Saving", 100)
                 val seconds = (p.outDurationMs / 1000).toInt()
                 val name = ServiceLocator.videos.loadProfileName(me.uid).ifBlank { me.name }.ifBlank { "User" }
+                val url = ticket.publicUrl
                 val thumbSec = (p.outPosition(p.coverMs) / 1000).toInt().coerceAtLeast(0)
                 val id = ServiceLocator.videos.createVideo(
-                    url = ticket.publicUrl,
+                    url = url,
                     caption = caption,
                     title = title,
                     user = name,

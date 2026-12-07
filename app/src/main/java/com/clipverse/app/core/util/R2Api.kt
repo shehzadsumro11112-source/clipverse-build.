@@ -19,9 +19,10 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Uploads to Cloudflare R2. The R2 keys stay on our server (/api/r2-upload):
- * 1) createTicket -> server returns a one-time upload link and the public link of the video,
- * 2) upload -> the app sends the mp4 straight to R2 (retried a few times).
+ * Uploads to Cloudflare R2. The R2 keys stay on our server (Vercel, /api/r2-upload); the app only gets a one-time upload link:
+ * 1) createTicket -> server checks the login and returns a 15-minute upload link + the public link of the file,
+ * 2) upload -> the app sends the file straight to R2 (retried a few times).
+ * R2 does not convert videos, so there is no waiting step: the video is ready as soon as the upload ends.
  */
 object R2Api {
     private const val SERVER = "https://clipverse.click/api/r2-upload"
@@ -34,9 +35,8 @@ object R2Api {
 
     class Ticket(val uploadUrl: String, val publicUrl: String)
 
-    suspend fun createTicket(idToken: String, size: Long): Ticket = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("idToken", idToken).put("size", size).toString()
-            .toRequestBody("application/json".toMediaType())
+    suspend fun createTicket(idToken: String): Ticket = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("idToken", idToken).toString().toRequestBody("application/json".toMediaType())
         // clipverse.click is sometimes unreachable on some mobile networks; the same server also answers on its vercel.app name
         var answer: Pair<Int, String>? = null
         for (server in listOf(SERVER, "https://clipverse-pwa-v7.vercel.app/api/r2-upload")) {

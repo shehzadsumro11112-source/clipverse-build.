@@ -116,7 +116,3 @@ Never rename existing public classes. Add dependencies in gradle/libs.versions.t
 ## Version 22.2 (versionCode 56)
 - Export: audio-only sequences (music / voice / overlay sound) that begin after 0 s now force the audio track (fixes "If the first item in the sequence is a Gap ... forceAudioTrack" which sent the export to MAIN_ONLY).
 - Preview key speed: paused frame max 400 px wide; plain-background pixels skip the spill / shadow work. (Measured on phone before: 347 ms at 540x960.) Not compiled here.
-
-## Version 22.3 (versionCode 57) - R2 upload
-- App uploads go to Cloudflare R2: core/util/R2Api.kt + server-add/api/r2-upload.js (presigned PUT). MuxApi.kt kept, unused. Non-H.264 plain videos are transcoded on the phone.
-- Website upload (index.html) unchanged. Not compiled / not tested against real R2.
