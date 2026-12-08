@@ -181,6 +181,7 @@ fun ProEditorScreen(
         }
     }
     LaunchedEffect(Unit) { vm.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+    LaunchedEffect(Unit) { com.clipverse.app.core.ads.ExportAd.preload(context) }      // Version 24: the export ad is loaded in advance
     LaunchedEffect(state.clips) { controller.setClips(state.clips); controller.setHeads(state.clips) }
     // a template picked on the Templates page
     LaunchedEffect(state.clips.isNotEmpty()) {
@@ -280,8 +281,8 @@ fun ProEditorScreen(
         if (ok) beginRecording() else vm.toast("Microphone permission is needed for a voice-over.")
     }
 
-    fun startExport(q: ExportQuality) {
-        if (q.isPro && locked()) { dialog = null; return }
+    // Version 24: ONE ad per export (Export -> ad -> ad closed -> export). If the ad cannot load, the export just starts.
+    fun runExport(q: ExportQuality) {
         controller.pause()
         controller.suspendForExport()
         lastExportQuality = q
@@ -308,6 +309,14 @@ fun ProEditorScreen(
                 controller.setClips(st.clips); controller.setHeads(st.clips); controller.setAudio(st.audio); controller.setExtraAudios(st.extraAudios); controller.setVoice(st.voice); controller.setOverlays(st.overlays)
             }
         }
+    }
+
+    fun startExport(q: ExportQuality) {
+        if (q.isPro && locked()) { dialog = null; return }
+        if (com.clipverse.app.core.ads.ExportAd.isShowing) return
+        controller.pause()
+        dialog = null
+        com.clipverse.app.core.ads.ExportAd.showThen(activityOf(context)) { runExport(q) }
     }
 
     val actions = remember {
@@ -751,7 +760,7 @@ fun ProEditorScreen(
             onRetrySoftware = {
                 val q = lastExportQuality
                 exportReport = null
-                if (q != null) { exportedFile = null; vm.exporter.forceCompat = true; startExport(q) }
+                if (q != null) { exportedFile = null; vm.exporter.forceCompat = true; runExport(q) }   // same export again: no second ad
             },
             onContinue = { exportReport = null }
         )
@@ -974,4 +983,11 @@ private fun PreviewCard(
         }
 
     }
+}
+
+/** The Activity behind a Compose context (needed to show the export ad). */
+private fun activityOf(c: android.content.Context): android.app.Activity? {
+    var x: android.content.Context? = c
+    while (x is android.content.ContextWrapper) { if (x is android.app.Activity) return x; x = x.baseContext }
+    return null
 }

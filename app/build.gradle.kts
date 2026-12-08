@@ -18,8 +18,15 @@ android {
         minSdk = 24
         targetSdk = 36
         // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 57
-        versionName = "4.0"
+        versionCode = 58
+        versionName = "4.1"
+
+        // AdMob. By default the Google TEST ids are used (safe: never counts as a real ad click).
+        // For the real ads set ADMOB_APP_ID and ADMOB_INTERSTITIAL_ID in gradle.properties (or as environment variables / GitHub secrets).
+        fun adId(name: String, test: String): String =
+            (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() } ?: System.getenv(name)?.takeIf { it.isNotBlank() } ?: test
+        manifestPlaceholders["admobAppId"] = adId("ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713")
+        buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"" + adId("ADMOB_INTERSTITIAL_ID", "ca-app-pub-3940256099942544/1033173712") + "\"")
     }
 
     // Release signing: put your keystore details in keystore.properties (see keystore.properties.example).
@@ -64,6 +71,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {
@@ -120,4 +128,5 @@ dependencies {
 
     // Hybrid: the web app (other pages) opens full screen through this (Trusted Web Activity).
     implementation(libs.google.androidbrowserhelper)
+    implementation(libs.google.play.services.ads)
 }

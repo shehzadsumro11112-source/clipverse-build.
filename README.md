@@ -438,3 +438,6 @@ Everything of Version 11 stays (overlay play/export fixes, Clip FX, beat sync, e
 - Intensity default 50 (new overlays), Reset also switches the key off. Hue window at Intensity 100 made a bit narrower (skin was touched).
 - Tested: the real shader sources (FRAGMENT + BLEND_FRAGMENT) were run in headless Chromium / WebGL on a synthetic green-screen picture (green background, skin disc, hair-mix ring, dark shadow patch).
 - versionCode 54. Files: OverlayShaders.kt, GlEffects.kt, PreviewBlend.kt, PreviewController.kt, OverlayPreview.kt, OverlayDialogs.kt, EditorScreen.kt, EditorViewModel.kt, EditorModels.kt, ExportManager.kt.
+
+## Version 24 - one AdMob interstitial per export
+Export -> ad -> ad closed -> export. Ad failure never blocks the export (4 s wait, then export starts). Test ids until you set your own. See ADS-SETUP.txt. versionCode 58 / 4.1.

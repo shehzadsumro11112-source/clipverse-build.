@@ -13,6 +13,7 @@ class ClipVerseApp : Application(), ImageLoaderFactory {
         com.clipverse.app.core.util.CrashReport.install(this)
         ServiceLocator.init(this)
         com.clipverse.app.core.push.PushChannel.ensure(this)
+        com.clipverse.app.core.ads.ExportAd.init(this)
     }
 
     /** Pictures saved by the website (data URLs) must show in the app too. */

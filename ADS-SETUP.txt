@@ -1,0 +1,28 @@
+ClipVerse Version 24 - ONE AdMob ad on every export
+====================================================
+Flow: Export tapped -> ad -> ad closed -> export starts. If the ad cannot load (no internet / no fill / slower than 4 seconds) the export starts anyway.
+Only ONE ad per export. "Export again (software mode)" after a problem does NOT show a second ad.
+
+THE APP IS SET TO GOOGLE TEST ADS (safe). Do not click real ads yourself - that can ban the AdMob account.
+
+When everything works, switch to your real ids (no code change):
+1. AdMob > Apps > Add app (Android, com.clipverse.app) > copy the APP ID:       ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX
+2. AdMob > Ad units > Add ad unit > Interstitial > copy the AD UNIT ID:        ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX
+3. Put both in gradle.properties (project folder):
+      ADMOB_APP_ID=ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX
+      ADMOB_INTERSTITIAL_ID=ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX
+   On GitHub Actions: add the same two names as repository SECRETS and pass them as env: in the build step
+      env:
+        ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+        ADMOB_INTERSTITIAL_ID: ${{ secrets.ADMOB_INTERSTITIAL_ID }}
+   (the build reads gradle.properties first, then the environment, then falls back to the test ids)
+
+Play Console (required, otherwise the update can be rejected):
+- App content > Ads: "Yes, my app contains ads".
+- Data safety: add "Device or other IDs" (advertising ID) shared for advertising.
+- App content > Advertising ID: declare that the app uses it for advertising.
+- Privacy policy must say: "This app contains ads by Google AdMob."
+- Users in the EEA / UK need a consent message (Google UMP). It is NOT in this version (you asked for the export ad only). Tell me if you want it.
+
+Files: core/ads/ExportAd.kt (new), proeditor/EditorScreen.kt (startExport / runExport), ClipVerseApp.kt (init), AndroidManifest.xml (APPLICATION_ID), app/build.gradle.kts + gradle/libs.versions.toml (play-services-ads 25.4.0, ids). versionCode 58 / 4.1.
+Note: an interstitial's length (and when it can be skipped) is decided by AdMob/the advertiser, not by the app.

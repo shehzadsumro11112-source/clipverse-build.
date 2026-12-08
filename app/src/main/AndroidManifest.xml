@@ -34,6 +34,11 @@
             android:name="asset_statements"
             android:resource="@string/asset_statements" />
 
+        <!-- AdMob app id (test id unless ADMOB_APP_ID is set, see ADS-SETUP.txt) -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
+
         <!-- NATIVE app: this is the launcher screen. -->
         <activity
             android:name=".MainActivity"
