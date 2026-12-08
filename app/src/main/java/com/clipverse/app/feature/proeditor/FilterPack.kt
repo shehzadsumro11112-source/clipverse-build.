@@ -109,8 +109,17 @@ val gradeLooks: List<GradeLook> = listOf(
     GradeLook("Mono", "B&W", 0f, 0.2f, 0f, 0f, 0f, 0f, 0.03f, 0f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
     GradeLook("Hard B&W", "B&W", 0f, 0.55f, 0f, 0f, 0f, 0.25f, 0.06f, 0f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
     GradeLook("Soft B&W", "B&W", 0.05f, -0.1f, 0f, 0f, 0.08f, 0f, 0.02f, 0f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
-    GradeLook("Silver", "B&W", 0.08f, 0.15f, 0.08f, 0f, 0.03f, 0.15f, 0.03f, -0.3f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0.01f,0.03f))
-
+    GradeLook("Silver", "B&W", 0.08f, 0.15f, 0.08f, 0f, 0.03f, 0.15f, 0.03f, -0.3f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0.01f,0.03f)),
+    GradeLook("Honey", "Warm", 0f, 0.1f, 1.1f, 0f, 0f, 0f, 0f, 0.6f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Ice", "Mood", 0f, 0.15f, 0.9f, 0f, 0f, 0f, 0f, -0.6f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Candy", "Mood", 0f, 0.05f, 1.35f, 0f, 0f, 0f, 0f, 0f, 0.35f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Forest", "Mood", 0f, 0.2f, 1.05f, 0f, 0f, 0f, 0f, -0.1f, -0.45f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Noir Warm", "B&W", 0f, 0.35f, 0f, 0f, 0f, 0f, 0f, 0.3f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Bright Day", "Fresh", 0.12f, 0.1f, 1.15f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Soft Skin", "Fresh", 0.08f, -0.08f, 1f, 0f, 0.03f, 0f, 0f, 0.12f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Cinema Dark", "Cinematic", -0.08f, 0.3f, 0.9f, 0f, 0f, 0.3f, 0f, 0f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Old Photo", "Film", 0f, -0.05f, 0.6f, 0f, 0.1f, 0.3f, 0f, 0.35f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Evening", "Warm", -0.05f, 0.15f, 1.1f, 0f, 0f, 0.2f, 0f, 0.45f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f))
 )
 
 val filterCategories = listOf("All", "Classic", "Cinematic", "Fresh", "Warm", "Film", "Mood", "B&W")

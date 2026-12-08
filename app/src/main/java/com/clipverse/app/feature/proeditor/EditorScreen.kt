@@ -234,6 +234,7 @@ fun ProEditorScreen(
     var clipFxId by remember { mutableStateOf<Long?>(null) }
     var beatDialog by remember { mutableStateOf(false) }
     var freezeDialog by remember { mutableStateOf(false) }
+    var sfxDialog by remember { mutableStateOf(false) }
     var replaceOverlayId by remember { mutableStateOf<Long?>(null) }
     var transitionClipId by remember { mutableStateOf<Long?>(null) }     // Version 19: the cut (clip before it) whose picker is open
     var transitionApplyAll by remember { mutableStateOf(false) }
@@ -332,7 +333,7 @@ fun ProEditorScreen(
             override fun toggleMute() = withTarget { vm.toggleMute(it.id) }
             override fun delete() = withTarget { vm.deleteClip(it.id) }
             override fun duplicate() = withTarget { vm.duplicateClip(it.id) }
-            override fun reverse() = vm.toast("Reverse is coming soon")
+            override fun reverse() = withTarget { controller.pause(); vm.reverseClip(it.id) }
             override fun rotate() = vm.rotate()
             override fun crop() { tab = null; cropSheet = true }
             override fun freeze() {
@@ -347,7 +348,7 @@ fun ProEditorScreen(
             override fun musicLibrary() { tab = null; musicReplace = false; musicSheet = true }
             override fun extractAudio() { if (!locked()) pickVideoForExtract() }
             override fun voiceover() { tab = null; voiceDialog = true }
-            override fun soundEffects() = vm.toast("Sound effects are coming soon")
+            override fun soundEffects() { controller.pause(); tab = null; sfxDialog = true }
             override fun textToSpeech() { dialog = EditorDialog.Tts }
 
             override fun addText(kind: TextKind) { dialog = EditorDialog.Text(null, kind) }
@@ -664,6 +665,9 @@ fun ProEditorScreen(
     }
     if (beatDialog) {
         BeatSyncDialog(onApply = { vm.beatSync(it); beatDialog = false }, onDismiss = { beatDialog = false })
+    }
+    if (sfxDialog) {
+        SoundFxDialog(onPick = { sfxDialog = false; vm.addSoundFx(it, controller.positionMs) }, onDismiss = { sfxDialog = false })
     }
     if (freezeDialog) {
         FreezeDialog(

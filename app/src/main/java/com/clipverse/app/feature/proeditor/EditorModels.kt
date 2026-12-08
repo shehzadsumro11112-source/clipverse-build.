@@ -18,7 +18,7 @@ import java.util.Locale
 /** One zoom / move keyframe of a clip: scale (1 = normal), x / y = move as a share of the frame (-0.5..0.5). */
 data class ClipKf(val tMs: Long, val scale: Float = 1f, val x: Float = 0f, val y: Float = 0f)
 
-/** The zoom / move of a clip [relMs] after its start (linear between keyframes, held before the first and after the last). */
+/** The zoom / move of a clip [relMs] after its start (smooth ease in / out between keyframes, held before the first and after the last). */
 fun clipKfLook(kfs: List<ClipKf>, relMs: Long): ClipKf {
     if (kfs.isEmpty()) return ClipKf(relMs)
     val s = kfs.sortedBy { it.tMs }
@@ -26,7 +26,8 @@ fun clipKfLook(kfs: List<ClipKf>, relMs: Long): ClipKf {
     if (relMs >= s.last().tMs) return s.last().copy(tMs = relMs)
     val i = s.indexOfLast { it.tMs <= relMs }
     val a = s[i]; val b = s[i + 1]
-    val f = (relMs - a.tMs).toFloat() / (b.tMs - a.tMs).coerceAtLeast(1L)
+    val lin = (relMs - a.tMs).toFloat() / (b.tMs - a.tMs).coerceAtLeast(1L)
+    val f = lin * lin * (3f - 2f * lin)   // smoothstep: starts and stops gently
     return ClipKf(relMs, a.scale + (b.scale - a.scale) * f, a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)
 }
 
@@ -304,7 +305,14 @@ val textStyles = listOf(
     TextStyleSpec("Purple Box", Color.White, bg = Color(0xFF7C3AED), bold = true),
     TextStyleSpec("Italic", Color.White, italic = true),
     TextStyleSpec("Red", Color(0xFFFF4D4D), bold = true),
-    TextStyleSpec("Cyan", Color(0xFF4DE1FF), bold = true, italic = true)
+    TextStyleSpec("Cyan", Color(0xFF4DE1FF), bold = true, italic = true),
+    TextStyleSpec("Lime", Color(0xFFB6FF3D), bold = true),
+    TextStyleSpec("Orange", Color(0xFFFF8A3D), bold = true),
+    TextStyleSpec("Green Box", Color.White, bg = Color(0xFF1B8A4C)),
+    TextStyleSpec("Pink", Color(0xFFFF4D8D), bold = true),
+    TextStyleSpec("Sky", Color(0xFF4DC3FF), bold = true),
+    TextStyleSpec("Red Box", Color.White, bg = Color(0xFFD62828)),
+    TextStyleSpec("Yellow Box", Color.Black, bg = Color(0xFFFFE14D))
 )
 
 /** 10 Caption Styles: heavy font + real outline / shadow / glow / boxes (drawn by CaptionRenderer) */
@@ -342,7 +350,7 @@ val textColors = listOf(
 
 /** Emoji that keep moving: loop 1 = pulse, 2 = shake, 3 = float. */
 val animatedStickers = listOf("❤️" to 1, "🔥" to 3, "😂" to 2, "⭐" to 1, "🎉" to 2, "👏" to 2, "😍" to 1, "🚀" to 3, "💥" to 1, "👍" to 2)
-val stickerEmojis = listOf("😀", "😍", "🔥", "❤️", "⭐", "🎉", "👍", "😎", "💯", "🇵🇰")
+val stickerEmojis = listOf("😀", "😍", "🔥", "❤️", "⭐", "🎉", "👍", "😎", "💯", "🇵🇰", "😂", "🥳", "🤩", "😭", "🙏", "👏", "✨", "💥", "🌙", "🌹", "🎵", "✅", "🤣", "😘", "🤔", "😱", "💪", "👌", "🎂", "🎁", "🏆", "⚽", "🏏", "🕌", "🌟", "💖", "😴", "🤗", "🚀", "🍕", "☕", "📸")
 
 // ---------------------------------------------------------------- filters
 

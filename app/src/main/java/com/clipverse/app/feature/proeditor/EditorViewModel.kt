@@ -236,6 +236,43 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var reverseBusy = false
+
+    /** Replaces the clip with a reversed (silent) copy made on the phone. One undo step. */
+    fun reverseClip(clipId: Long) {
+        if (reverseBusy) { toast("Reverse is still working"); return }
+        val c = _state.value.clips.firstOrNull { it.id == clipId } ?: return
+        val len = c.endMs - c.startMs
+        if (len > 30_000) { toast("Reverse works on clips up to 30 seconds. Split or trim first."); return }
+        reverseBusy = true
+        toast("Reversing...")
+        viewModelScope.launch {
+            try {
+                // filesDir (not cache) so a saved draft keeps working
+                val dir = File(getApplication<Application>().filesDir, "reverse").apply { mkdirs() }
+                val out = File(dir, "reverse_${System.currentTimeMillis()}.mp4")
+                val hasSound = ReverseVideo.make(getApplication(), c.uri, c.startMs, c.endMs, out)
+                val now = _state.value.clips.firstOrNull { it.id == clipId }
+                if (now == null || now.startMs != c.startMs || now.endMs != c.endMs) {
+                    out.delete(); toast("The clip changed. Please try again."); return@launch
+                }
+                mutate { s ->
+                    s.copy(clips = s.clips.map {
+                        if (it.id != clipId) it
+                        else it.copy(uri = out.toUri(), sourceDurationMs = len, startMs = 0L, endMs = len, volume = if (hasSound) it.volume else 0f, ovSrcMs = 0L)
+                    })
+                }
+                toast(if (hasSound) "Clip reversed" else "Clip reversed (without sound)")
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast("Reverse failed: ${e.message}")
+            } finally {
+                reverseBusy = false
+            }
+        }
+    }
+
     private fun applyFreeze(clipId: Long, cut: Long, file: File, durMs: Long, w: Int, h: Int) {
         val now = _state.value
         val idx = now.clips.indexOfFirst { it.id == clipId }
@@ -1375,6 +1412,28 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 if (st.audio == null) st.copy(audio = item, overlays = muted) else st.copy(extraAudios = st.extraAudios + item, overlays = muted)
             }
             toast("Audio extracted: it is now a music track")
+        }
+    }
+
+    /** Adds a built-in sound effect as an audio track at the playhead. */
+    fun addSoundFx(index: Int, positionMs: Long) {
+        val s = _state.value
+        if (s.clips.isEmpty()) { toast("Add a video first"); return }
+        if (s.audio != null && (!com.clipverse.app.core.pro.ProAccess.isPaidPro || s.extraAudios.size + 1 >= MAX_TRACKS)) {
+            toast("No free audio track. Remove one first."); return
+        }
+        viewModelScope.launch {
+            val file = try {
+                withContext(Dispatchers.IO) {
+                    val dir = File(getApplication<Application>().filesDir, "sfx").apply { mkdirs() }
+                    File(dir, "sfx_$index.wav").also { SoundFx.write(index, it) }
+                }
+            } catch (e: java.io.IOException) { toast("Could not create the sound"); return@launch }
+            mutate { st ->
+                val item = AudioItem(ids.getAndIncrement(), file.toUri(), SoundFx.names[index],
+                    durationMs = SoundFx.durationMs(index), startMs = positionMs.coerceAtLeast(0L))
+                if (st.audio == null) st.copy(audio = item) else st.copy(extraAudios = st.extraAudios + item)
+            }
         }
     }
 

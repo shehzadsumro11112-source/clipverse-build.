@@ -1,8 +1,8 @@
 package com.clipverse.app.feature.proeditor
 
 /** Voice effects: a pitch change that keeps the speed. Index 0 = off. Same list for video sound and voice-over. */
-val voiceFxNames = listOf("None", "Chipmunk", "Squirrel", "Deep", "Monster", "Young")
-val voiceFxPitch = listOf(1f, 1.45f, 1.8f, 0.78f, 0.6f, 1.2f)
+val voiceFxNames = listOf("None", "Chipmunk", "Squirrel", "Deep", "Monster", "Young", "Giant", "Tiny", "Calm", "Bright")
+val voiceFxPitch = listOf(1f, 1.45f, 1.8f, 0.78f, 0.6f, 1.2f, 0.5f, 2f, 0.9f, 1.1f)
 fun voiceFxPitchOf(i: Int): Float = voiceFxPitch.getOrElse(i) { 1f }
 
 /** Camera motion over one clip (export only): 0 none. */
@@ -17,14 +17,19 @@ val speedCurves = listOf(
     SpeedCurve("Montage", listOf(0.2f to 2f, 0.2f to 1f, 0.2f to 2f, 0.2f to 1f, 0.2f to 2f)),
     SpeedCurve("Ramp up", listOf(0.3f to 0.5f, 0.3f to 1f, 0.4f to 2f)),
     SpeedCurve("Ramp down", listOf(0.4f to 2f, 0.3f to 1f, 0.3f to 0.5f)),
-    SpeedCurve("Jump cut", listOf(0.3f to 1f, 0.2f to 3f, 0.3f to 1f, 0.2f to 3f))
+    SpeedCurve("Jump cut", listOf(0.3f to 1f, 0.2f to 3f, 0.3f to 1f, 0.2f to 3f)),
+    SpeedCurve("Pulse", listOf(0.25f to 2f, 0.25f to 0.5f, 0.25f to 2f, 0.25f to 0.5f)),
+    SpeedCurve("Slow end", listOf(0.7f to 1f, 0.3f to 0.4f)),
+    SpeedCurve("Flash in", listOf(0.2f to 3f, 0.8f to 1f)),
+    SpeedCurve("Flash out", listOf(0.8f to 1f, 0.2f to 3f)),
+    SpeedCurve("Slow middle", listOf(0.3f to 2f, 0.4f to 0.5f, 0.3f to 2f))
 )
 
 // ---------------------------------------------------------------- keyframes, equalizer, LUT
 
 /** Equalizer presets for a clip's sound (export): (bass dB, treble dB). Index 0 = flat. */
-val eqNames = listOf("Flat", "Bass boost", "Treble boost", "Vocal", "Soft")
-val eqGains = listOf(0f to 0f, 8f to 0f, 0f to 7f, -4f to 3f, 2f to -5f)
+val eqNames = listOf("Flat", "Bass boost", "Treble boost", "Vocal", "Soft", "Party", "Clear voice", "Warm")
+val eqGains = listOf(0f to 0f, 8f to 0f, 0f to 7f, -4f to 3f, 2f to -5f, 6f to 5f, -6f to 5f, 5f to -3f)
 
 /** Zoom / move of the main video from the clips' keyframes. [clock] turns the GPU time into timeline ms. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
