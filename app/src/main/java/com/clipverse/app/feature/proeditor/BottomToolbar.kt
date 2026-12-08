@@ -352,6 +352,17 @@ private fun CaptionOptions(state: EditorState, isPro: Boolean, actions: EditorAc
             )
         }
     }
+    // Remove filler words (um, uh, hmm) from the auto captions; the choice is remembered
+    val fillCtx = androidx.compose.ui.platform.LocalContext.current
+    val fillPrefs = remember { fillCtx.getSharedPreferences("caption_usage", android.content.Context.MODE_PRIVATE) }
+    var noFill by remember { mutableStateOf(fillPrefs.getBoolean("nofill", false)) }
+    Text(
+        (if (noFill) "✓ " else "") + "Remove filler words (um, uh)", fontSize = 14.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(50))
+            .background(if (noFill) Accent else Color(0xFF26263A))
+            .clickable { noFill = !noFill; fillPrefs.edit().putBoolean("nofill", noFill).apply() }
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+    )
     ActionGrid(
         listOf(
             Act("Auto Captions", Icons.Filled.AutoAwesome) { actions.autoCaptions(lang) },

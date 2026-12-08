@@ -519,6 +519,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private val capPrefs = app.getSharedPreferences("caption_usage", android.content.Context.MODE_PRIVATE)
     private fun today() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
+    private val fillerWords = setOf("um", "umm", "uh", "uhh", "erm", "hmm", "hmmm", "mmm", "ah", "er", "uhm")
+
+    /** Removes filler words (um, uh, hmm...) from a caption text. A line made only of fillers becomes empty. */
+    private fun stripFillers(text: String): String =
+        text.split(Regex("\\s+")).filter { w -> w.lowercase().trim(',', '.', '!', '?', ';', ':', '-') !in fillerWords }.joinToString(" ")
+
     /** Free plan: 1 auto caption per day. Pro: unlimited. */
     fun autoCaptions(lang: CaptionLang) {
         val clips = _state.value.clips
@@ -530,7 +536,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             toast("${lang.label} captions are being created... this can take a minute")
             try {
-                val lines = captions.transcribe(clips, lang)
+                val lines = captions.transcribe(clips, lang).let { all ->
+                    if (!capPrefs.getBoolean("nofill", false)) all
+                    else all.mapNotNull { l -> stripFillers(l.text).takeIf { it.isNotBlank() }?.let { l.copy(text = it) } }
+                }
                 if (lines.isEmpty()) { toast("No speech was found in the video"); return@launch }
                 mutate { s ->
                     val oldStyle = s.texts.firstOrNull { it.kind == TextKind.CAPTION }
