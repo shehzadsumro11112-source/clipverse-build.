@@ -1,10 +1,8 @@
 package com.clipverse.app
 
-import android.graphics.PixelFormat
-import android.media.ImageReader
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
-import android.os.HandlerThread
-import android.os.Handler
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,9 +28,10 @@ class FilterPreviewTest {
     private val ctx = inst.targetContext
     @Volatile private var mean = floatArrayOf(-1f, -1f, -1f)
     @Volatile private var frames = 0
-    private lateinit var thread: HandlerThread
-    private lateinit var reader: ImageReader
     private var player: ExoPlayer? = null
+    private var host: TestHostActivity? = null
+    @Volatile private var running = true
+    private lateinit var sampler: Thread
     private val noir = gradeLooks.first { it.name == "Noir Flash" }
 
     private fun videoUri(): Uri {
@@ -42,40 +41,42 @@ class FilterPreviewTest {
     }
 
     private fun setup(playing: Boolean, withEffects: Boolean, live: LiveGrade) {
-        thread = HandlerThread("img").also { it.start() }
-        reader = ImageReader.newInstance(320, 240, PixelFormat.RGBA_8888, 4)
-        reader.setOnImageAvailableListener({ r ->
-            val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
-            try {
-                val p = img.planes[0]
-                val b = p.buffer
-                var sr = 0L; var sg = 0L; var sb = 0L; var n = 0
-                var y = 20
-                while (y < img.height - 20) {
-                    var x = 20
-                    while (x < img.width - 20) {
-                        val o = y * p.rowStride + x * p.pixelStride
-                        sr += b.get(o).toInt() and 255; sg += b.get(o + 1).toInt() and 255; sb += b.get(o + 2).toInt() and 255; n++
-                        x += 8
-                    }
-                    y += 8
-                }
-                if (n > 0) { mean = floatArrayOf(sr / n / 255f, sg / n / 255f, sb / n / 255f); frames++ }
-            } finally { img.close() }
-        }, Handler(thread.looper))
+        val it0 = Intent().setClassName(inst.context.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        host = inst.startActivitySync(it0) as TestHostActivity
         inst.runOnMainSync {
             val pl = ExoPlayer.Builder(ctx).build()
             if (withEffects) pl.setVideoEffects(listOf(LiveGradeEffect(live)))
-            pl.setVideoSurface(reader.surface)
+            pl.setVideoTextureView(host!!.tv)
             pl.repeatMode = ExoPlayer.REPEAT_MODE_ALL
             pl.setMediaItem(MediaItem.fromUri(videoUri()))
             pl.playWhenReady = playing
             pl.prepare()
             player = pl
         }
+        running = true
+        sampler = Thread {
+            while (running) {
+                var bmp: Bitmap? = null
+                inst.runOnMainSync { bmp = host?.tv?.getBitmap(64, 48) }
+                val b = bmp
+                if (b != null) {
+                    var sr = 0L; var sg = 0L; var sb = 0L; var n = 0; var nz = 0
+                    for (y in 4 until 44 step 4) for (x in 4 until 60 step 4) {
+                        val c = b.getPixel(x, y)
+                        val r = (c shr 16) and 255; val g = (c shr 8) and 255; val bl = c and 255
+                        sr += r; sg += g; sb += bl; n++; if (r + g + bl > 12) nz++
+                    }
+                    if (nz > n / 2) { mean = floatArrayOf(sr / n / 255f, sg / n / 255f, sb / n / 255f); frames++ }
+                }
+                Thread.sleep(80)
+            }
+        }.also { it.start() }
     }
 
-    private fun teardown() { inst.runOnMainSync { player?.release() }; reader.close(); thread.quitSafely() }
+    private fun teardown() {
+        running = false; runCatching { sampler.join(2000) }
+        inst.runOnMainSync { player?.release(); host?.finish() }
+    }
 
     private fun colour() = abs(mean[0] - mean[1]) + abs(mean[1] - mean[2])
 
