@@ -209,9 +209,19 @@ fun MediaPickerSheet(
                 }
             }
             // bottom: the picked clips as a small strip (the order = the order they are added in), then "n selected" + Add (n)
-            Column(Modifier.fillMaxWidth().background(Color(0xFF14141A)).navigationBarsPadding().padding(bottom = 6.dp)) {
+            // the Add button is the FIRST thing in this bar, so it can never be hidden behind the phone's navigation bar
+            Column(Modifier.fillMaxWidth().background(Color(0xFF14141A)).navigationBarsPadding().padding(bottom = 44.dp)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (picked.isEmpty()) "Select videos and photos" else "${picked.size} selected",
+                        color = Color(0xFFB0B0BA), fontSize = 15.sp, modifier = Modifier.weight(1f)
+                    )
+                    Button(onClick = { onPicked(picked.toList()) }, enabled = picked.isNotEmpty()) {
+                        Text(if (picked.isEmpty()) "Add" else "Add (${picked.size})")
+                    }
+                }
                 if (picked.isNotEmpty()) LazyRow(
-                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -232,15 +242,6 @@ fun MediaPickerSheet(
                                 contentAlignment = Alignment.Center
                             ) { Text("\u2212", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
                         }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (picked.isEmpty()) "Select videos and photos" else "${picked.size} selected",
-                        color = Color(0xFFB0B0BA), fontSize = 15.sp, modifier = Modifier.weight(1f)
-                    )
-                    Button(onClick = { onPicked(picked.toList()) }, enabled = picked.isNotEmpty()) {
-                        Text(if (picked.isEmpty()) "Add" else "Add (${picked.size})")
                     }
                 }
             }
