@@ -18,7 +18,7 @@ android {
         minSdk = 24
         targetSdk = 36
         // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 66
+        versionCode = 67
         versionName = "4.1"
 
         // AdMob. By default the Google TEST ids are used (safe: never counts as a real ad click).
