@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as rowItems
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -132,6 +136,7 @@ fun MediaPickerSheet(
     var photos by remember { mutableStateOf<List<PickItem>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
     val picked = remember { mutableStateListOf<Uri>() }
+    val byUri = remember(videos, photos) { (videos + photos).associateBy { it.uri } }
     // video thumbnails need the video frame decoder
     val loader = remember { ImageLoader.Builder(ctx).components { add(VideoFrameDecoder.Factory()) }.build() }
 
@@ -203,16 +208,41 @@ fun MediaPickerSheet(
                     }
                 }
             }
-            // bottom bar
-            Row(
-                Modifier.fillMaxWidth().background(Color(0xFF14141A)).navigationBarsPadding().padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (picked.isEmpty()) "Select videos and photos" else "${picked.size} selected",
-                    color = Color(0xFFB0B0BA), fontSize = 15.sp, modifier = Modifier.weight(1f)
-                )
-                Button(onClick = { onPicked(picked.toList()) }, enabled = picked.isNotEmpty()) { Text("Add") }
+            // bottom: the picked clips as a small strip (the order = the order they are added in), then "n selected" + Add (n)
+            Column(Modifier.fillMaxWidth().background(Color(0xFF14141A)).navigationBarsPadding()) {
+                if (picked.isNotEmpty()) LazyRow(
+                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowItems(picked.toList(), key = { it.toString() }) { u ->
+                        Box(Modifier.size(64.dp)) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(ctx).data(u).size(200).build(),
+                                imageLoader = loader, contentDescription = null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Color(0xFF1B1B22))
+                            )
+                            byUri[u]?.durationMs?.takeIf { it > 0L }?.let { d ->
+                                Text(clock(d), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp))
+                            }
+                            Box(
+                                Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(Color(0xCC000000))
+                                    .clickable { picked.remove(u) },
+                                contentAlignment = Alignment.Center
+                            ) { Text("\u2212", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (picked.isEmpty()) "Select videos and photos" else "${picked.size} selected",
+                        color = Color(0xFFB0B0BA), fontSize = 15.sp, modifier = Modifier.weight(1f)
+                    )
+                    Button(onClick = { onPicked(picked.toList()) }, enabled = picked.isNotEmpty()) {
+                        Text(if (picked.isEmpty()) "Add" else "Add (${picked.size})")
+                    }
+                }
             }
         }
     }

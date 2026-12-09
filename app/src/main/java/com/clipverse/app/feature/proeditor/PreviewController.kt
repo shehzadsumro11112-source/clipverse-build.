@@ -419,9 +419,10 @@ class PreviewController(context: Context) {
     private val redrawHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var redrawQueued = false
 
-    fun setLiveFilter(look: GradeLook?, amount: Float) {
-        liveGrade.look = look
-        liveGrade.amount = if (amount <= 0.01f) 0f else amount
+    /** Version 33: every clip has its own filter. The shader picks the one of the clip under the frame (timeline clock = the playhead). */
+    fun setGradeRanges(ranges: List<GradeRange>) {
+        liveGrade.clock = { _ -> positionMs }
+        liveGrade.ranges = ranges
         redrawPaused()
     }
 

@@ -802,8 +802,17 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setFilter(i: Int) = mutate { it.copy(filterIndex = i) }
-    fun setFilterIntensity(v: Float) = mutate("intensity") { it.copy(filterIntensity = v) }
+    /** Version 33: the filter goes on ONE clip: the selected one, or the clip under the playhead. */
+    fun setFilter(i: Int, positionMs: Long) {
+        val id = targetClip(positionMs)?.id ?: return
+        mutate { s -> s.copy(clips = s.clips.map { if (it.id == id) it.copy(filter = if (i <= 0) -1 else i, filterAmt = 1f) else it }, selectedClipId = id) }
+    }
+    fun setFilterIntensity(v: Float, positionMs: Long) {
+        val id = targetClip(positionMs)?.id ?: return
+        mutate("intensity") { s -> s.copy(clips = s.clips.map { c ->
+            if (c.id != id) c else if (c.filter == 0) c.copy(filter = if (s.filterIndex > 0) s.filterIndex else -1, filterAmt = v) else c.copy(filterAmt = v)
+        }) }
+    }
     fun toggleMirror() = mutate { it.copy(mirror = !it.mirror) }
 
     // ------------------------------------------------------------ picture overlays (photos on top of the video)

@@ -364,7 +364,7 @@ class ExportManager(context: Context) {
             }
             // With an overlay, crop / rotate / mirror / filter must act on the main video only (so the overlay is
             // placed on the finished frame, like in the preview). Without an overlay they stay project-wide below.
-            if (pip != null) videoFx += projectVideoEffects(state)
+            if (pip != null) { videoFx += projectVideoEffects(state); clipGradeEffect(state, c)?.let { videoFx += it } }   // the filter of THIS clip
             if (c.volume != 1f && c.volume > 0f) audioFx += volumeProcessor(c.volume)
             EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
@@ -487,6 +487,7 @@ class ExportManager(context: Context) {
         if (pip == null) {
             if (state.clips.any { it.keyframes.isNotEmpty() }) effects += clipMotionEffect(state.clips) { us -> us / 1000L }
             effects += projectVideoEffects(state)
+            gradeRangesOf(state).let { if (it.isNotEmpty()) effects += gradeRangesEffect(it) { us -> us / 1000L } }   // per-clip filters, same shader as the preview
         }
         effects += Presentation.createForShortSide(short)
         fxRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += FxEffect(it) { us -> us / 1000L } }

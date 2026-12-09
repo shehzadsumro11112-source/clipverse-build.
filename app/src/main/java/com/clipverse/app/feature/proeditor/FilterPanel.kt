@@ -137,7 +137,7 @@ private fun rememberThumb(frame: Bitmap?, frameKey: String, index: Int, def: Fil
 fun FilterPanel(state: EditorState, actions: EditorActions, startOnAdjust: Boolean, onDone: () -> Unit) {
     val ctx = LocalContext.current
     var adjustTab by remember { mutableStateOf(startOnAdjust) }
-    var cat by remember { mutableStateOf("All") }
+    var cat by remember { mutableStateOf("Featured") }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
 
@@ -147,6 +147,10 @@ fun FilterPanel(state: EditorState, actions: EditorActions, startOnAdjust: Boole
         value = first?.let { ThumbnailStore.frame(ctx, it.uri, it.startMs) }
     }
     val frameKey = "${first?.uri}@${first?.startMs}"
+    // Version 33: the filter belongs to ONE clip (the one under the playhead); the panel shows that clip's filter and strength
+    val cur = state.clips.firstOrNull { it.id == state.selectedClipId } ?: state.clips.firstOrNull()
+    val curIdx = cur?.let { effFilterIndex(state, it) } ?: 0
+    val curAmt = cur?.let { effFilterAmount(state, it) } ?: 1f
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).background(PanelBg).navigationBarsPadding()
@@ -193,7 +197,9 @@ fun FilterPanel(state: EditorState, actions: EditorActions, startOnAdjust: Boole
                 }
             }
             val q = query.trim()
-            val shown = filterDefs.withIndex().filter { (i, f) ->
+            val shown = if (q.isEmpty() && cat == "Featured") {
+                featuredFilterNames.mapNotNull { n -> filterDefs.withIndex().firstOrNull { it.index != 0 && it.value.name == n } }
+            } else filterDefs.withIndex().filter { (i, f) ->
                 i != 0 && (if (q.isNotEmpty()) f.name.contains(q, ignoreCase = true) else (cat == "All" || f.cat == cat))
             }
             LazyVerticalGrid(
@@ -203,20 +209,20 @@ fun FilterPanel(state: EditorState, actions: EditorActions, startOnAdjust: Boole
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item(key = "none") { NoFilterTile(state.filterIndex == 0) { actions.setFilter(0) } }
+                item(key = "none") { NoFilterTile(curIdx == 0) { actions.setFilter(0) } }
                 items(shown, key = { it.index }) { iv ->
-                    FilterTile(iv.value, iv.index, state.filterIndex == iv.index, frame, frameKey) { actions.setFilter(iv.index) }
+                    FilterTile(iv.value, iv.index, curIdx == iv.index, frame, frameKey) { actions.setFilter(iv.index) }
                 }
             }
             // strength slider (a fixed height, so the panel does not jump when a filter is picked)
             Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (state.filterIndex != 0) {
+                if (curIdx != 0) {
                     Slider(
-                        value = state.filterIntensity, onValueChange = actions::setFilterIntensity,
+                        value = curAmt, onValueChange = actions::setFilterIntensity,
                         modifier = Modifier.weight(1f),
                         colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = FpCyan, inactiveTrackColor = Color(0x44FFFFFF))
                     )
-                    Text("${(state.filterIntensity * 100).toInt()}", color = Color.White, fontSize = 13.sp, modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
+                    Text("${(curAmt * 100).toInt()}", color = Color.White, fontSize = 13.sp, modifier = Modifier.width(36.dp), textAlign = TextAlign.End)
                 } else {
                     Text("Pick a filter", color = FpDim, fontSize = 13.sp)
                 }

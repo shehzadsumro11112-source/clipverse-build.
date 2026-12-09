@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -193,6 +196,14 @@ private fun ClipStrip(
                     drawLine(Color(0xAA000000), Offset(0f, size.height - 3.dp.toPx()), Offset(size.width, size.height - 3.dp.toPx()), sw, pathEffect = dash)
                 }
         )
+        // Version 33: the name of this clip's filter, written on the clip (like CapCut's filter bar)
+        if (clip.filter > 0) filterDefs.getOrNull(clip.filter)?.let { fd ->
+            Text(
+                fd.name, color = Color.White, fontSize = 10.sp, maxLines = 1,
+                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
+                    .background(Color(0xCCD14FB5), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
+            )
+        }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = Color(0xFF22222E)) {
             ClipAction.values().forEach { a ->
                 DropdownMenuItem(

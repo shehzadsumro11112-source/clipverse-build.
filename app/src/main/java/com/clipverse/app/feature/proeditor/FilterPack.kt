@@ -119,7 +119,15 @@ val gradeLooks: List<GradeLook> = listOf(
     GradeLook("Soft Skin", "Fresh", 0.08f, -0.08f, 1f, 0f, 0.03f, 0f, 0f, 0.12f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
     GradeLook("Cinema Dark", "Cinematic", -0.08f, 0.3f, 0.9f, 0f, 0f, 0.3f, 0f, 0f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
     GradeLook("Old Photo", "Film", 0f, -0.05f, 0.6f, 0f, 0.1f, 0.3f, 0f, 0.35f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
-    GradeLook("Evening", "Warm", -0.05f, 0.15f, 1.1f, 0f, 0f, 0.2f, 0f, 0.45f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f))
+    GradeLook("Evening", "Warm", -0.05f, 0.15f, 1.1f, 0f, 0f, 0.2f, 0f, 0.45f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    // Version 33: the "Featured" looks (own values, built for this app)
+    GradeLook("Crystal Touch", "Featured", 0.1f, 0.15f, 1.12f, 0.3f, 0f, 0f, 0f, -0.1f, 0f, 1.05f, floatArrayOf(0f,0.01f,0.03f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Apricot Harvest", "Featured", 0.03f, 0.18f, 1.15f, 0.15f, 0.02f, 0.12f, 0f, 0.6f, -0.05f, 1f, floatArrayOf(0.02f,0f,-0.01f), floatArrayOf(0.05f,0.025f,-0.03f)),
+    GradeLook("4K", "Featured", 0f, 0.3f, 1.15f, 0.25f, 0f, 0.05f, 0f, 0f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Bokeh", "Featured", 0.1f, -0.08f, 1f, 0.1f, 0.05f, 0.2f, 0f, 0.15f, 0.05f, 1.05f, floatArrayOf(0f,0f,0f), floatArrayOf(0.03f,0.015f,0.02f)),
+    GradeLook("Physique", "Featured", -0.03f, 0.4f, 0.75f, 0f, 0f, 0.25f, 0.02f, 0.1f, 0f, 1f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Vlog", "Featured", 0.08f, 0.12f, 1.1f, 0.25f, 0.01f, 0f, 0f, 0.12f, -0.05f, 1.02f, floatArrayOf(0f,0f,0f), floatArrayOf(0f,0f,0f)),
+    GradeLook("Retro", "Featured", 0f, -0.02f, 0.85f, 0f, 0.08f, 0.3f, 0.05f, 0.4f, 0.1f, 1f, floatArrayOf(0.02f,0f,0.03f), floatArrayOf(0.05f,0.03f,-0.04f))
 )
 
-val filterCategories = listOf("All", "Classic", "Cinematic", "Fresh", "Warm", "Film", "Mood", "B&W")
+val filterCategories = listOf("Featured", "All", "Classic", "Cinematic", "Fresh", "Warm", "Film", "Mood", "B&W")

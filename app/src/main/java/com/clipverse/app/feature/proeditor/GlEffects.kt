@@ -472,9 +472,18 @@ private class GradeProgram(private val look: GradeLook, private val amount: Floa
  * shader (that is what made filters feel slow). Same shader + same maths as GradeEffect, which the export still uses.
  */
 class LiveGrade {
-    @Volatile var look: GradeLook? = null
-    @Volatile var amount: Float = 0f
+    /** Version 33: one entry per clip that has a filter (timeline times). */
+    @Volatile var ranges: List<GradeRange> = emptyList()
+    /** Frame time -> timeline ms (preview: the playhead, export: presentation time). */
+    @Volatile var clock: TimelineClock = { 0L }
 }
+
+/** The look of one clip on the timeline: [startMs, endMs). */
+class GradeRange(val startMs: Long, val endMs: Long, val look: GradeLook, val amount: Float)
+
+/** The per-clip filters as one effect (export: clock = presentation time in ms). Same shader as the preview. */
+fun gradeRangesEffect(ranges: List<GradeRange>, clock: TimelineClock): GlEffect =
+    LiveGradeEffect(LiveGrade().also { it.ranges = ranges; it.clock = clock })
 
 class LiveGradeEffect(private val live: LiveGrade) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = LiveGradeProgram(live, useHdr)
@@ -482,8 +491,10 @@ class LiveGradeEffect(private val live: LiveGrade) : GlEffect {
 
 private class LiveGradeProgram(private val live: LiveGrade, useHdr: Boolean) : SimpleGlProgram(useHdr, GRADE_FRAGMENT) {
     override fun setUniforms(presentationTimeUs: Long) {
-        val l = live.look                                  // null = no look: strength 0 passes the picture through unchanged
-        val amt = if (l == null) 0f else live.amount
+        val t = live.clock(presentationTimeUs)
+        val r = live.ranges.firstOrNull { t >= it.startMs && t < it.endMs }   // the clip being drawn
+        val l = r?.look                                    // null = no look: strength 0 passes the picture through unchanged
+        val amt = if (r == null) 0f else r.amount
         program.setFloatsUniform("uA", if (l != null) floatArrayOf(l.exposure, l.contrast, l.sat, l.vibrance) else floatArrayOf(0f, 0f, 1f, 0f))
         program.setFloatsUniform("uB", if (l != null) floatArrayOf(l.fade, l.vignette, l.grain, amt) else floatArrayOf(0f, 0f, 0f, 0f))
         program.setFloatsUniform("uSlope", l?.slope ?: floatArrayOf(1f, 1f, 1f))

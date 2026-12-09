@@ -198,12 +198,23 @@ fun ProEditorScreen(
     // Version 32.1: filters are LIVE. A colour look is one shared effect whose settings change in place (no rebuild of the video
     // effect chain, no new shader), so a tap or a slider move shows on the very next frame; a paused picture is redrawn at once.
     val filterPanelOpen = tab == ToolTab.FILTERS || tab == ToolTab.ADJUST
-    val gradeNow = filterDefs[state.filterIndex.coerceIn(0, filterDefs.lastIndex)].look
-    val liveFilter = gradeNow != null || filterPanelOpen
-    LaunchedEffect(state.filterIndex, state.filterIntensity) { controller.setLiveFilter(gradeNow, state.filterIntensity) }
+    // Version 33: every clip has its OWN filter. Changing a filter / strength only changes the data the shader reads (gradeRanges);
+    // the video effect chain is rebuilt only for other changes, so the video keeps playing from the same frame.
+    val gradeRanges = remember(state.clips, state.filterIndex, state.filterIntensity) { gradeRangesOf(state) }
+    val clipsNoFilter = remember(state.clips) { state.clips.map { it.copy(filter = 0, filterAmt = 1f) } }
+    val liveFilter = gradeRanges.isNotEmpty() || filterPanelOpen
+    LaunchedEffect(gradeRanges) { controller.setGradeRanges(gradeRanges) }
+    // while the Filters panel is open, the clip under the playhead is the one that gets the filter
+    val playClipId = run {
+        var acc = 0L
+        var found: Long? = null
+        for (c in state.clips) { if (controller.positionMs < acc + c.timelineMs) { found = c.id; break }; acc += c.timelineMs }
+        found ?: state.clips.lastOrNull()?.id
+    }
+    LaunchedEffect(tab, playClipId) { if (tab == ToolTab.FILTERS && playClipId != null) vm.selectClip(playClipId) }
     LaunchedEffect(
-        if (gradeNow != null) 0 else state.filterIndex, if (gradeNow != null) 0f else state.filterIntensity, liveFilter, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
-        state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, state.clips,
+        liveFilter, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
+        state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, clipsNoFilter,
         controller.blendVersion, controller.blendPreviewOn, controller.headVersion
     ) {
         controller.syncBlend(state.overlays, state.images)
@@ -394,8 +405,8 @@ fun ProEditorScreen(
             override fun setAdjust(kind: Int, v: Float) = vm.setAdjust(kind, v)
             override fun resetAdjust() = vm.resetAdjust()
 
-            override fun setFilter(i: Int) = vm.setFilter(i)
-            override fun setFilterIntensity(v: Float) = vm.setFilterIntensity(v)
+            override fun setFilter(i: Int) = vm.setFilter(i, controller.positionMs)
+            override fun setFilterIntensity(v: Float) = vm.setFilterIntensity(v, controller.positionMs)
         }
     }
 

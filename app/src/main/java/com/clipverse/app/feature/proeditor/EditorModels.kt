@@ -55,7 +55,13 @@ data class Clip(
      * startMs is already moved past it, so [timelineMs] stays the visible length and every sum (project length, split, seek ...)
      * is Clip1 + Clip2 - overlap. The hidden head = [startMs - ovSrcMs, startMs). 0 = no overlap.
      */
-    val ovSrcMs: Long = 0L
+    val ovSrcMs: Long = 0L,
+    /**
+     * Version 33: the filter of THIS clip only. 0 = follow the project filter (old projects), -1 = no filter, n > 0 = filterDefs[n].
+     * [filterAmt] = strength 0..1. (0 / 0f are also what an old saved draft reads back as, so old drafts keep working.)
+     */
+    val filter: Int = 0,
+    val filterAmt: Float = 1f
 ) {
     /** Length of this clip on the timeline (speed changes it). */
     val timelineMs: Long get() = ((endMs - startMs) / speed).toLong()
@@ -362,19 +368,23 @@ private fun sat(v: Float): Effect = HslAdjustment.Builder().adjustSaturation(v).
 /** A filter = a function from intensity (0..1) to Media3 effects. Same effects drive preview AND export. */
 class FilterDef(val name: String, val swatch: Color, val look: GradeLook? = null, val cat: String = "Classic", val build: (Float) -> List<Effect>)
 
+private val NO_TINT = floatArrayOf(0f, 0f, 0f)
+private fun classicLook(name: String, exposure: Float, contrast: Float, sat: Float, warm: Float, fade: Float = 0f) =
+    GradeLook(name, "Classic", exposure, contrast, sat, 0f, fade, 0f, 0f, warm, 0f, 1f, NO_TINT, NO_TINT)
+
 /** 10 Filters */
 val filterDefs = listOf(
     FilterDef("Original", Color(0xFF9CA3AF)) { emptyList() },
-    FilterDef("Vintage", Color(0xFFB08968)) { i -> listOf(rgb(1f + .12f * i, 1f, 1f - .25f * i), Contrast(-.1f * i), sat(-20f * i)) },
-    FilterDef("Cinematic", Color(0xFF1F4E5F)) { i -> listOf(rgb(1f - .06f * i, 1f, 1f + .08f * i), Contrast(.25f * i)) },
-    FilterDef("Bright", Color(0xFFFFE9A8)) { i -> listOf(Brightness(.2f * i), sat(15f * i)) },
-    FilterDef("Dark Mood", Color(0xFF2B2B3A)) { i -> listOf(Brightness(-.2f * i), Contrast(.25f * i), sat(-15f * i)) },
-    FilterDef("Desi Vibes", Color(0xFFE8892B)) { i -> listOf(rgb(1f + .1f * i, 1f + .03f * i, 1f - .1f * i), sat(45f * i), Contrast(.1f * i)) },
-    FilterDef("Black & White", Color(0xFF6B7280)) { i -> listOf(sat(-100f * i)) },
-    FilterDef("Warm", Color(0xFFFF9F68)) { i -> listOf(rgb(1f + .2f * i, 1f, 1f - .2f * i)) },
-    FilterDef("Cool", Color(0xFF68B7FF)) { i -> listOf(rgb(1f - .2f * i, 1f, 1f + .2f * i)) },
+    FilterDef("Vintage", Color(0xFFB08968), classicLook("Vintage", 0f, -0.1f, 0.8f, 1.4f, 0.04f)) { i -> listOf(rgb(1f + .12f * i, 1f, 1f - .25f * i), Contrast(-.1f * i), sat(-20f * i)) },
+    FilterDef("Cinematic", Color(0xFF1F4E5F), classicLook("Cinematic", 0f, 0.25f, 1f, -0.6f)) { i -> listOf(rgb(1f - .06f * i, 1f, 1f + .08f * i), Contrast(.25f * i)) },
+    FilterDef("Bright", Color(0xFFFFE9A8), classicLook("Bright", 0.25f, 0f, 1.15f, 0f)) { i -> listOf(Brightness(.2f * i), sat(15f * i)) },
+    FilterDef("Dark Mood", Color(0xFF2B2B3A), classicLook("Dark Mood", -0.3f, 0.25f, 0.85f, 0f)) { i -> listOf(Brightness(-.2f * i), Contrast(.25f * i), sat(-15f * i)) },
+    FilterDef("Desi Vibes", Color(0xFFE8892B), classicLook("Desi Vibes", 0f, 0.1f, 1.45f, 0.9f)) { i -> listOf(rgb(1f + .1f * i, 1f + .03f * i, 1f - .1f * i), sat(45f * i), Contrast(.1f * i)) },
+    FilterDef("Black & White", Color(0xFF6B7280), classicLook("Black & White", 0f, 0f, 0f, 0f)) { i -> listOf(sat(-100f * i)) },
+    FilterDef("Warm", Color(0xFFFF9F68), classicLook("Warm", 0f, 0f, 1f, 1.6f)) { i -> listOf(rgb(1f + .2f * i, 1f, 1f - .2f * i)) },
+    FilterDef("Cool", Color(0xFF68B7FF), classicLook("Cool", 0f, 0f, 1f, -1.6f)) { i -> listOf(rgb(1f - .2f * i, 1f, 1f + .2f * i)) },
     // No real face-smoothing in Media3: this is a soft, bright, low-contrast look.
-    FilterDef("Beauty", Color(0xFFFFC2D1)) { i -> listOf(Brightness(.08f * i), Contrast(-.12f * i), sat(10f * i)) }
+    FilterDef("Beauty", Color(0xFFFFC2D1), classicLook("Beauty", 0.1f, -0.12f, 1.1f, 0f, 0.02f)) { i -> listOf(Brightness(.08f * i), Contrast(-.12f * i), sat(10f * i)) }
 ) +
     gradeLooks.map { lk -> FilterDef(lk.name, lk.swatch(), lk, lk.cat) { i -> if (i <= 0.01f) emptyList() else listOf<Effect>(GradeEffect(lk, i)) } }
 
@@ -387,11 +397,9 @@ fun projectVideoEffects(state: EditorState, live: LiveGrade? = null): List<Effec
         if (state.fitMode != 0) add(FitBackgroundEffect(it, state.fitMode))
         else add(Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
     }
-    val filterDef = filterDefs[state.filterIndex.coerceIn(0, filterDefs.lastIndex)]
-    if (live != null) {           // preview: the colour looks are one live effect (settings change in place); classic filters still rebuild
-        add(LiveGradeEffect(live))
-        if (filterDef.look == null) addAll(filterDef.build(state.filterIntensity))
-    } else addAll(filterDef.build(state.filterIntensity))
+    // Version 33: filters are per clip. The preview draws them with one live shader (LiveGrade, see gradeRangesOf), the export with the
+    // same shader on the timeline clock, so a filter is applied to its clip only and preview = export.
+    if (live != null) add(LiveGradeEffect(live))
     state.lutPath?.let { p -> LutLoader.load(p)?.let { cube -> add(androidx.media3.effect.SingleColorLut.createFromCube(cube)) } }
     if (state.adjWarmth != 0f) add(rgb(1f + .25f * state.adjWarmth, 1f, 1f - .25f * state.adjWarmth))
     if (state.adjTint != 0f) add(rgb(1f + .08f * state.adjTint, 1f - .2f * state.adjTint, 1f + .08f * state.adjTint))
@@ -400,6 +408,36 @@ fun projectVideoEffects(state: EditorState, live: LiveGrade? = null): List<Effec
     if (state.adjContrast != 0f) add(Contrast(state.adjContrast))
     if (state.adjSaturation != 0f) add(sat(state.adjSaturation * 100f))
 }
+
+/** Version 33: which filter / strength a clip really has (its own, or the project one for old projects). */
+fun effFilterIndex(s: EditorState, c: Clip): Int = when { c.filter > 0 -> c.filter; c.filter < 0 -> 0; else -> s.filterIndex }
+fun effFilterAmount(s: EditorState, c: Clip): Float = if (c.filter != 0) c.filterAmt else s.filterIntensity
+
+/** One entry per clip that has a filter: the timeline time it covers and its look. The last clip runs to the very end. */
+fun gradeRangesOf(s: EditorState): List<GradeRange> {
+    val out = ArrayList<GradeRange>()
+    var acc = 0L
+    s.clips.forEachIndexed { i, c ->
+        val idx = effFilterIndex(s, c).coerceIn(0, filterDefs.lastIndex)
+        val look = filterDefs[idx].look
+        val amt = effFilterAmount(s, c).coerceIn(0f, 1f)
+        val end = if (i == s.clips.lastIndex) Long.MAX_VALUE else acc + c.timelineMs
+        if (idx > 0 && look != null && amt > 0.01f) out += GradeRange(acc, end, look, amt)
+        acc += c.timelineMs
+    }
+    return out
+}
+
+/** The filter of ONE clip as an effect (used when a clip is exported on its own, e.g. under a video layer). */
+fun clipGradeEffect(s: EditorState, c: Clip): Effect? {
+    val idx = effFilterIndex(s, c).coerceIn(0, filterDefs.lastIndex)
+    val look = filterDefs[idx].look ?: return null
+    val amt = effFilterAmount(s, c).coerceIn(0f, 1f)
+    return if (idx > 0 && amt > 0.01f) GradeEffect(look, amt) else null
+}
+
+/** Names of the "Featured" tab, in this order (the same names exist in filterDefs). */
+val featuredFilterNames = listOf("Crystal Touch", "Cinematic", "Apricot Harvest", "Green Lake", "4K", "Bokeh", "Physique", "Vlog", "Retro")
 
 fun formatTime(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
