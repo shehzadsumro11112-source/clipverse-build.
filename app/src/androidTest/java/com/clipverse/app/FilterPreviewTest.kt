@@ -180,4 +180,33 @@ class FilterPreviewTest {
         inst.runOnMainSync { player!!.playWhenReady = true }; Thread.sleep(250)
         inst.runOnMainSync { player!!.playWhenReady = false; player!!.seekTo(1000) }
     }
+
+    // ---- chain installed LATER on a paused video (what happens when the Filters panel opens) ----
+    private fun laterStrategy(name: String, activate: () -> Unit) {
+        val live = LiveGrade().also { it.clock = { 1000L } }
+        setup(playing = false, withEffects = false, live = live)
+        try {
+            assertTrue("$name: no first frame", waitFor(20000) { frames > 0 })
+            inst.runOnMainSync { player!!.seekTo(1000) }
+            Thread.sleep(1500)
+            assertTrue("$name: colourful before " + report("before"), colour() > 0.04f)
+            inst.runOnMainSync { player!!.setVideoEffects(listOf(LiveGradeEffect(live))) }
+            activate()
+            Thread.sleep(800)
+            live.ranges = listOf(GradeRange(0, Long.MAX_VALUE, noir, 1f))
+            redraw()
+            assertTrue("LATER-STRATEGY $name FAILED " + report("after"), waitFor(6000) { colour() < 0.02f })
+        } finally { teardown() }
+    }
+    @Test fun l1_nothing_extra() = laterStrategy("l1_nothing_extra") { }
+    @Test fun l2_seek_plus1_twice() = laterStrategy("l2_seek_plus1_twice") { redraw(); Thread.sleep(500); redraw() }
+    @Test fun l3_seek_away_and_back() = laterStrategy("l3_seek_away_and_back") {
+        inst.runOnMainSync { player!!.seekTo(1500) }; Thread.sleep(600); inst.runOnMainSync { player!!.seekTo(1000) }
+    }
+    @Test fun l4_play_briefly() = laterStrategy("l4_play_briefly") {
+        inst.runOnMainSync { player!!.playWhenReady = true }; Thread.sleep(300); inst.runOnMainSync { player!!.playWhenReady = false; player!!.seekTo(1000) }
+    }
+    @Test fun l5_stop_prepare() = laterStrategy("l5_stop_prepare") {
+        inst.runOnMainSync { val p = player!!; val pos = p.currentPosition; p.stop(); p.seekTo(pos); p.prepare() }
+    }
 }
