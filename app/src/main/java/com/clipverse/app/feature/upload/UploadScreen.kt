@@ -177,7 +177,7 @@ private fun PickView(vm: EditorViewModel) {
     val ctx = LocalContext.current
     var camUri by remember { mutableStateOf<Uri?>(null) }
 
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { list ->
+    val onPickedList: (List<Uri>) -> Unit = { list ->
         val u = list.firstOrNull()
         if (u != null) {
             if (SoundHub.duet != null) vm.startDuet(u)
@@ -188,6 +188,14 @@ private fun PickView(vm: EditorViewModel) {
             }
         }
     }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { list -> onPickedList(list) }
+    // Version 34: ClipVerse's own picker (separate Videos / Photos tabs); the phone's picker is only the fallback when access is refused
+    var showPicker by remember { mutableStateOf(false) }
+    if (showPicker) com.clipverse.app.feature.proeditor.MediaPickerSheet(
+        onPicked = { showPicker = false; onPickedList(it) },
+        onDismiss = { showPicker = false },
+        onSystemPicker = { showPicker = false; gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+    )
     // a video made in AI Lab goes straight into the editor
     LaunchedEffect(Unit) {
         com.clipverse.app.core.pro.PendingVideo.uri?.let { com.clipverse.app.core.pro.PendingVideo.uri = null; vm.pick(it) }
@@ -281,9 +289,7 @@ private fun PickView(vm: EditorViewModel) {
         BigChoice(
             title = "Choose from gallery",
             sub = "Pick videos or photos from your phone",
-            onClick = {
-                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-            }
+            onClick = { showPicker = true }
         )
         if (vm.busy) {
             Spacer(Modifier.height(16.dp))

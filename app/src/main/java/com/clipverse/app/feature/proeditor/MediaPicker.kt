@@ -74,7 +74,7 @@ import kotlinx.coroutines.withContext
  * an album menu ("Recent"), a numbered circle on every picked item (the number is the order the clips are added in),
  * and the picks stay when you switch tab. Needs photo / video access; if the person says no, "Use the phone's picker" still works.
  */
-private class PickItem(val uri: Uri, val durationMs: Long, val album: String)
+internal class PickItem(val uri: Uri, val durationMs: Long, val album: String)
 
 private val PickCyan = Color(0xFF19D3E6)
 
@@ -93,7 +93,7 @@ private fun hasAccess(ctx: Context): Boolean {
     }
 }
 
-private fun queryMedia(ctx: Context, video: Boolean): List<PickItem> {
+internal fun queryMedia(ctx: Context, video: Boolean): List<PickItem> {
     val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val idCol = MediaStore.MediaColumns._ID
     val bucketCol = if (video) MediaStore.Video.Media.BUCKET_DISPLAY_NAME else MediaStore.Images.Media.BUCKET_DISPLAY_NAME
