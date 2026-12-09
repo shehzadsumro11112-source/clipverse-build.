@@ -152,4 +152,35 @@ class FilterPreviewTest {
             assertTrue("full strength: " + report("full"), waitFor(5000) { colour() < 0.02f })
         } finally { teardown() }
     }
+
+    // ---- ways to make a PAUSED picture draw again with the new filter (found by trying them on the emulator) ----
+    private fun pausedStrategy(name: String, act: (LiveGrade) -> Unit) {
+        val live = LiveGrade().also { it.clock = { 1000L } }
+        setup(playing = false, withEffects = true, live = live)
+        try {
+            assertTrue("$name: no first frame", waitFor(20000) { frames > 0 })
+            inst.runOnMainSync { player!!.seekTo(1000) }
+            Thread.sleep(1500)
+            assertTrue("$name: colourful before " + report("before"), colour() > 0.04f)
+            live.ranges = listOf(GradeRange(0, Long.MAX_VALUE, noir, 1f))
+            act(live)
+            val ok = waitFor(6000) { colour() < 0.02f }
+            assertTrue("STRATEGY $name FAILED " + report("after"), ok)
+        } finally { teardown() }
+    }
+    @Test fun s1_seek_same() = pausedStrategy("s1_seek_same") { redraw() }
+    @Test fun s2_seek_plus1() = pausedStrategy("s2_seek_plus1") { inst.runOnMainSync { player!!.seekTo(player!!.currentPosition + 1) } }
+    @Test fun s3_seek_away_and_back() = pausedStrategy("s3_seek_away_and_back") {
+        inst.runOnMainSync { player!!.seekTo(1400) }; Thread.sleep(500); inst.runOnMainSync { player!!.seekTo(1000) }
+    }
+    @Test fun s4_play_briefly() = pausedStrategy("s4_play_briefly") {
+        inst.runOnMainSync { player!!.playWhenReady = true }; Thread.sleep(250); inst.runOnMainSync { player!!.playWhenReady = false }
+    }
+    @Test fun s5_play_briefly_then_seek_back() = pausedStrategy("s5_play_then_back") {
+        inst.runOnMainSync { player!!.playWhenReady = true }; Thread.sleep(250)
+        inst.runOnMainSync { player!!.playWhenReady = false; player!!.seekTo(1000) }
+    }
+    @Test fun s6_reinstall_effects_and_seek() = pausedStrategy("s6_reinstall") { live ->
+        inst.runOnMainSync { player!!.setVideoEffects(listOf(LiveGradeEffect(live))); player!!.seekTo(player!!.currentPosition) }
+    }
 }
