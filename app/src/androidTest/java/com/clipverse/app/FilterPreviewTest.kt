@@ -41,7 +41,7 @@ class FilterPreviewTest {
     }
 
     private fun setup(playing: Boolean, withEffects: Boolean, live: LiveGrade) {
-        val it0 = Intent().setClassName(inst.context.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val it0 = Intent().setClassName(ctx.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         host = inst.startActivitySync(it0) as TestHostActivity
         inst.runOnMainSync {
             val pl = ExoPlayer.Builder(ctx).build()
