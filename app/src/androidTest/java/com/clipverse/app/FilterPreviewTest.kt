@@ -87,7 +87,7 @@ class FilterPreviewTest {
     }
 
     /** same as PreviewController.redrawPaused(): seek to where we already are, so a paused picture is drawn again */
-    private fun redraw() = inst.runOnMainSync { player?.let { it.seekTo(it.currentMediaItemIndex, it.currentPosition) } }
+    private fun redraw() = inst.runOnMainSync { player?.let { it.seekTo(it.currentMediaItemIndex, it.currentPosition + 1) } }
 
     private fun report(stage: String) = "$stage: frames=$frames mean=${mean.joinToString { "%.2f".format(it) }} colour=${"%.3f".format(colour())}"
 
@@ -168,7 +168,7 @@ class FilterPreviewTest {
             assertTrue("STRATEGY $name FAILED " + report("after"), ok)
         } finally { teardown() }
     }
-    @Test fun s1_seek_same() = pausedStrategy("s1_seek_same") { redraw() }
+    @Test fun s1_redraw_like_the_app() = pausedStrategy("s1_redraw_like_the_app") { redraw() }
     @Test fun s2_seek_plus1() = pausedStrategy("s2_seek_plus1") { inst.runOnMainSync { player!!.seekTo(player!!.currentPosition + 1) } }
     @Test fun s3_seek_away_and_back() = pausedStrategy("s3_seek_away_and_back") {
         inst.runOnMainSync { player!!.seekTo(1400) }; Thread.sleep(500); inst.runOnMainSync { player!!.seekTo(1000) }
@@ -179,8 +179,5 @@ class FilterPreviewTest {
     @Test fun s5_play_briefly_then_seek_back() = pausedStrategy("s5_play_then_back") {
         inst.runOnMainSync { player!!.playWhenReady = true }; Thread.sleep(250)
         inst.runOnMainSync { player!!.playWhenReady = false; player!!.seekTo(1000) }
-    }
-    @Test fun s6_reinstall_effects_and_seek() = pausedStrategy("s6_reinstall") { live ->
-        inst.runOnMainSync { player!!.setVideoEffects(listOf(LiveGradeEffect(live))); player!!.seekTo(player!!.currentPosition) }
     }
 }

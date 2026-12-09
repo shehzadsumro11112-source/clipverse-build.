@@ -433,7 +433,12 @@ class PreviewController(context: Context) {
         redrawHandler.postDelayed({
             redrawQueued = false
             if (!player.isPlaying && player.playbackState == Player.STATE_READY && clips.isNotEmpty()) {
-                player.seekTo(player.currentMediaItemIndex, player.currentPosition)
+                // Seeking to the SAME position is ignored by the player (tested on an emulator: the picture stays old);
+                // moving by 1 ms draws the frame again through the filter shader.
+                val pos = player.currentPosition
+                val dur = player.duration
+                val target = if (dur != C.TIME_UNSET && pos + 1 >= dur) maxOf(0L, pos - 1) else pos + 1
+                player.seekTo(player.currentMediaItemIndex, target)
             }
         }, 25L)
     }
