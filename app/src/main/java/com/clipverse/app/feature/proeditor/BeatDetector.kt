@@ -56,7 +56,7 @@ object BeatDetector {
     }.getOrDefault(emptyList())
 
     /** Loudness (RMS) per hop of about 12 ms; returns the values and the hop length in ms. */
-    private fun loudness(context: Context, uri: Uri, fromMs: Long, maxMs: Long): Pair<FloatArray, Float>? {
+    internal fun loudness(context: Context, uri: Uri, fromMs: Long, maxMs: Long): Pair<FloatArray, Float>? {
         val ex = MediaExtractor()
         var codec: MediaCodec? = null
         try {

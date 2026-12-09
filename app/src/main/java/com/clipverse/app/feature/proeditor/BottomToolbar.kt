@@ -144,11 +144,11 @@ interface EditorActions {
     // Effects / Overlay
     fun openFilters(); fun toggleMirror(); fun transitions()
     fun templates(); fun autoReframe(); fun backgroundRemove(); fun clipFx(); fun beatSync()
-    fun addSticker(emoji: String); fun addAnimatedSticker(emoji: String, loop: Int); fun gifSticker(); fun gifSearch(); fun photoOverlay(); fun videoOverlay()
+    fun addSticker(emoji: String); fun addAnimatedSticker(emoji: String, loop: Int); fun gifSticker(); fun gifSearch(); fun stockMedia(); fun photoOverlay(); fun videoOverlay()
     // Filters
     fun setFilter(i: Int); fun setFilterIntensity(v: Float); fun importLut(); fun removeLut()
     // Adjust / AI
-    fun setAdjust(kind: Int, v: Float); fun resetAdjust(); fun generateMedia(); fun aiAvatar()
+    fun setAdjust(kind: Int, v: Float); fun resetAdjust(); fun autoEnhance(); fun generateMedia(); fun aiAvatar()
 }
 
 private class Act(val label: String, val icon: ImageVector, val pro: Boolean = false, val onClick: () -> Unit)
@@ -205,7 +205,8 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                         Act(if (state.mirror) "Mirror ON" else "Mirror", Icons.Filled.Flip, onClick = actions::toggleMirror),
                         Act("Templates", Icons.Filled.AutoAwesomeMosaic, pro = true, onClick = actions::templates),
                         Act("BG Remove", Icons.Filled.PersonOff, pro = true, onClick = actions::backgroundRemove),
-                        Act("Transitions", Icons.Filled.SwapHoriz, onClick = actions::transitions)
+                        Act("Transitions", Icons.Filled.SwapHoriz, onClick = actions::transitions),
+                        Act("Stock", Icons.Filled.VideoLibrary, onClick = actions::stockMedia)
                     ),
                     isPro
                 )
@@ -413,7 +414,10 @@ fun AdjustOptions(state: EditorState, actions: EditorActions) {
             Text("${(v * 100).toInt()}", color = Color.White, fontSize = 12.sp, modifier = Modifier.width(34.dp))
         }
     }
-    Text("Reset", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { actions.resetAdjust() }.padding(6.dp))
+    Row {
+        Text("Auto", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { actions.autoEnhance() }.padding(6.dp))
+        Text("Reset", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { actions.resetAdjust() }.padding(6.dp))
+    }
 }
 
 @Composable

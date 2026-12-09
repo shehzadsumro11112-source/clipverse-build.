@@ -75,10 +75,10 @@ private class HubTool(
 
 // the 8 tools of the design, in the same order
 private val HOME_TOOLS = listOf(
-    HubTool(Icons.Filled.ContentCut, "AutoCut", true, soon = true),
+    HubTool(Icons.Filled.ContentCut, "AutoCut", true),
     HubTool(Icons.Filled.AutoFixHigh, "Retouch", true, studio = StudioMode.RETOUCH),
     HubTool(Icons.Filled.AutoAwesome, "AI generator", false, ailab = true),
-    HubTool(Icons.Filled.ClosedCaption, "Auto captions (Urdu)", true, soon = true, sub = "خودکار کیپشن"),
+    HubTool(Icons.Filled.ClosedCaption, "Auto captions (Urdu)", true, sub = "خودکار کیپشن"),
     HubTool(Icons.Filled.Image, "Photo editor", false, studio = StudioMode.PHOTO),
     HubTool(Icons.Filled.Crop, "Cover maker", false, studio = StudioMode.COVER),
     HubTool(Icons.Filled.GraphicEq, "Extract Audio", true)
@@ -92,7 +92,7 @@ private val MORE_TOOLS = listOf(
     HubTool(Icons.Filled.Edit, "Filters & Text", false),
     HubTool(Icons.Filled.AutoAwesome, "Trending Templates", true),
     HubTool(Icons.Filled.Crop, "Auto Reframe 9:16", true),
-    HubTool(Icons.Filled.Image, "Background Remove", true, soon = true),
+    HubTool(Icons.Filled.Image, "Background Remove", true),
     HubTool(Icons.Filled.PlayArrow, "1080p / 4K Export", true),
     HubTool(Icons.Filled.Layers, "No Watermark", true),
     HubTool(Icons.Filled.Videocam, "LIVE", false, live = true)
@@ -118,6 +118,9 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
             t.ailab -> aiLab = true
             t.label == "Trending Templates" && pro -> templates = true
             t.pro && !pro -> needPro()
+            t.label.startsWith("Auto captions") -> { com.clipverse.app.core.pro.PendingAuto.action = "captions"; onNewVideo() }
+            t.label == "AutoCut" -> { com.clipverse.app.core.pro.PendingAuto.action = "autocut"; onNewVideo() }
+            t.label == "Background Remove" -> { com.clipverse.app.core.pro.PendingAuto.action = "bgremove"; onNewVideo() }
             t.soon -> soon(t.label)
             t.studio != null -> studio = t.studio
             else -> onNewVideo()

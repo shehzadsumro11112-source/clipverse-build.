@@ -128,3 +128,11 @@ Never rename existing public classes. Add dependencies in gradle/libs.versions.t
 - Filters / Adjust no longer open a modal sheet: FilterPanel.kt replaces the timeline + toolbar (preview and play / undo stay visible). Tabs Filters | Adjust | tick, search, categories, 5-column tile grid with real frame thumbnails (cached), white frame on the chosen tile, strength slider, LUT import.
 - EditorScreen: filterPanelOpen hides the timeline; LaunchedEffect keys use effective filter keys so switching between looks does not rebuild the chain.
 - NOT compiled / NOT run in the authoring environment: build and test on a phone. Adjust sliders are not live yet (they still rebuild effects).
+
+## Version 35 - real Background Remove, AutoCut, Home "Auto captions"
+- Background Remove (BackgroundRemover.kt + BgRemoveDialog.kt): ML Kit selfie segmentation (bundled model, no server) per frame, background -> Blur / Black / White / Green; new H.264 clip, original sound copied. Clips up to 20 s. Dep: com.google.mlkit:segmentation-selfie:16.0.0-beta6. EditorViewModel.removeBackground(). The editor's "BG Remove" / "Background" buttons and the Home "Background Remove" tile open it.
+- AutoCut (AutoCut.kt + EditorViewModel.autoCut()): decodes the clip sound (BeatDetector.loudness, now internal), cuts silent gaps > 0.6 s (0.15 s kept on each side). Opened from the Home "AutoCut" tile. Do AutoCut BEFORE adding captions/text (they are not moved).
+- Home tiles "Auto captions (Urdu)", "AutoCut", "Background Remove" no longer say "Soon": core/pro/PendingAuto.kt hands the action to the editor, which runs it when the clip is loaded.
+- NOT compiled / NOT run in the authoring environment: build and test on a phone.
+- Version 35 also: Auto Enhance (AutoEnhance.kt): "Auto" next to "Reset" in Adjust; measures ~6 frames (brightness, contrast, colourfulness, cast) and sets the Adjust sliders. Licensed music is planned for the END (needs a Jamendo/Pixabay key).
+- Version 35 also: Stock photos & videos (Pixabay): Edit tab > "Stock" (StockDialog.kt, StockApi.kt, EditorViewModel.addStock). Server: server-add/api/stock.js -> put in website repo as api/stock.js and set Vercel env PIXABAY_API_KEY (never in the app). Pixabay rules: 24 h cache (s-maxage=86400), "Photos and videos from Pixabay" shown, files downloaded into the app. Pixabay API has NO music.

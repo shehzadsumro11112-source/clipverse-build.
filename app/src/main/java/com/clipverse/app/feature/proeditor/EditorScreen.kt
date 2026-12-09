@@ -118,6 +118,7 @@ fun ProEditorScreen(
     var tab by remember { mutableStateOf<ToolTab?>(null) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
     var musicSheet by remember { mutableStateOf(false) }
+    var bgDialog by remember { mutableStateOf(false) }
     var cropSheet by remember { mutableStateOf(false) }
     var templatesSheet by remember { mutableStateOf(false) }
     var voiceDialog by remember { mutableStateOf(false) }
@@ -192,6 +193,18 @@ fun ProEditorScreen(
             vm.applyTemplate(t, 0L)
         }
     }
+    // a tool tapped on the Edit home (Auto captions / AutoCut / Background Remove): run it once the video is loaded
+    LaunchedEffect(state.clips.isNotEmpty(), draftReady) {
+        val a = com.clipverse.app.core.pro.PendingAuto.action
+        if (a != null && state.clips.isNotEmpty() && draftReady) {
+            com.clipverse.app.core.pro.PendingAuto.action = null
+            when (a) {
+                "captions" -> { tab = ToolTab.CAPTIONS; vm.autoCaptions(CaptionLang.URDU) }
+                "autocut" -> vm.autoCut()
+                "bgremove" -> bgDialog = true
+            }
+        }
+    }
     LaunchedEffect(state.audio) { controller.setAudio(state.audio) }
     LaunchedEffect(state.extraAudios) { controller.setExtraAudios(state.extraAudios) }
     LaunchedEffect(state.voice) { controller.setVoice(state.voice) }
@@ -247,6 +260,7 @@ fun ProEditorScreen(
     var audioFadeDialog by remember { mutableStateOf(false) }
     var coverSheet by remember { mutableStateOf(false) }
     var gifSearchOpen by remember { mutableStateOf(false) }
+    var stockOpen by remember { mutableStateOf(false) }
     var clipKfId by remember { mutableStateOf<Long?>(null) }
     var blendTarget by remember { mutableStateOf<Pair<Boolean, Long>?>(null) }
     var clipFxId by remember { mutableStateOf<Long?>(null) }
@@ -387,10 +401,11 @@ fun ProEditorScreen(
             }
             override fun templates() { if (!locked()) { tab = null; templatesSheet = true } }
             override fun autoReframe() { if (!locked()) { vm.autoReframe(); vm.toast("Reframed to 9:16") } }
-            override fun backgroundRemove() { if (!locked()) vm.toast("Background Remove is coming soon") }
+            override fun backgroundRemove() { if (!locked()) { if (state.selectedClipId ?: playClipId == null) vm.toast("Add a clip first") else bgDialog = true } }
             override fun addSticker(emoji: String) { vm.addText(emoji, TextKind.STICKER, controller.positionMs) }
             override fun addAnimatedSticker(emoji: String, loop: Int) { vm.addAnimatedEmoji(emoji, loop, controller.positionMs) }
             override fun gifSearch() { tab = null; gifSearchOpen = true }
+            override fun stockMedia() { tab = null; stockOpen = true }
             override fun gifSticker() = gifPicker.launch(arrayOf("image/gif"))
             override fun photoOverlay() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             override fun videoOverlay() {
@@ -404,6 +419,7 @@ fun ProEditorScreen(
             override fun aiAvatar() = vm.toast("AI avatar is coming soon")
             override fun setAdjust(kind: Int, v: Float) = vm.setAdjust(kind, v)
             override fun resetAdjust() = vm.resetAdjust()
+            override fun autoEnhance() = vm.autoEnhance()
 
             override fun setFilter(i: Int) = vm.setFilter(i, controller.positionMs)
             override fun setFilterIntensity(v: Float) = vm.setFilterIntensity(v, controller.positionMs)
@@ -637,6 +653,12 @@ fun ProEditorScreen(
             onUse = { if (musicReplace) vm.replaceSelectedTrack(it) else vm.useTrack(it); musicReplace = false; musicSheet = false }
         )
     }
+    if (bgDialog) {
+        BgRemoveDialog(
+            onPick = { mode -> bgDialog = false; (state.selectedClipId ?: playClipId)?.let { vm.removeBackground(it, mode) } },
+            onDismiss = { bgDialog = false }
+        )
+    }
     if (audioVolumeDialog) {
         state.selectedTrack?.let { a -> AudioVolumeDialog(a.volume, onApply = { vm.setAudioVolume(it); audioVolumeDialog = false }, onDismiss = { audioVolumeDialog = false }) }
     }
@@ -678,6 +700,9 @@ fun ProEditorScreen(
                 onDismiss = { clipKfId = null }
             )
         } ?: run { clipKfId = null }
+    }
+    if (stockOpen) {
+        StockDialog(onPick = { g, isVideo -> vm.addStock(g.url, isVideo); stockOpen = false }, onDismiss = { stockOpen = false })
     }
     if (gifSearchOpen) {
         GifSearchDialog(onPick = { g -> vm.addGifFromUrl(g.gif, controller.positionMs); gifSearchOpen = false }, onDismiss = { gifSearchOpen = false })

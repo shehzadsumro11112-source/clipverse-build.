@@ -273,6 +273,99 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------ Background Remove (ML Kit, on the phone)
+    private var bgBusy = false
+
+    /** Replaces clip [clipId] by a new clip where everything except the person is [mode] (see BackgroundRemover.modeNames). */
+    fun removeBackground(clipId: Long, mode: Int) {
+        if (bgBusy) { toast("Background Remove is still working"); return }
+        val c = _state.value.clips.firstOrNull { it.id == clipId } ?: run { toast("Select a clip first"); return }
+        val len = c.endMs - c.startMs
+        if (len > BackgroundRemover.MAX_SEC * 1000L) { toast("Background Remove works on clips up to ${BackgroundRemover.MAX_SEC} seconds. Split or trim first."); return }
+        bgBusy = true
+        toast("Removing the background... this takes a while, please keep the app open")
+        viewModelScope.launch {
+            var out: File? = null
+            try {
+                val dir = File(getApplication<Application>().filesDir, "bgremove").apply { mkdirs() }
+                val file = File(dir, "bg_${System.currentTimeMillis()}.mp4")
+                out = file
+                var lastShown = 0
+                val hasSound = BackgroundRemover.make(getApplication(), c.uri, c.startMs, c.endMs, mode, file) { p ->
+                    if (p >= lastShown + 25) { lastShown = p - p % 25; toast("Background Remove $lastShown%") }
+                }
+                val now = _state.value.clips.firstOrNull { it.id == clipId }
+                if (now == null || now.startMs != c.startMs || now.endMs != c.endMs) {
+                    file.delete(); toast("The clip changed. Please try again."); return@launch
+                }
+                mutate { s ->
+                    s.copy(clips = s.clips.map {
+                        if (it.id != clipId) it
+                        else it.copy(uri = file.toUri(), sourceDurationMs = len, startMs = 0L, endMs = len, volume = if (hasSound) it.volume else 0f, ovSrcMs = 0L)
+                    })
+                }
+                toast("Background removed")
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                out?.delete()
+                throw e
+            } catch (e: Throwable) {
+                out?.delete()
+                toast("Background Remove failed: ${e.message ?: "unknown error"}")
+            } finally {
+                bgBusy = false
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ AutoCut: cuts the silent gaps out of the clips
+    private var autoCutBusy = false
+
+    fun autoCut() {
+        if (autoCutBusy) { toast("AutoCut is still working"); return }
+        val clips = _state.value.clips
+        if (clips.isEmpty()) return
+        autoCutBusy = true
+        toast("AutoCut: listening for silent parts...")
+        viewModelScope.launch {
+            try {
+                val app = getApplication<Application>()
+                val plans: Map<Long, Triple<Long, Long, List<Pair<Long, Long>>>> = withContext(Dispatchers.IO) {
+                    val m = HashMap<Long, Triple<Long, Long, List<Pair<Long, Long>>>>()
+                    for (c in clips) {
+                        if (c.volume == 0f) continue
+                        val parts = runCatching { AutoCut.keepParts(app, c.uri, c.startMs, c.endMs) }.getOrNull() ?: continue
+                        m[c.id] = Triple(c.startMs, c.endMs, parts)
+                    }
+                    m
+                }
+                if (plans.isEmpty()) { toast("No silent parts found to cut"); return@launch }
+                var removedMs = 0L
+                for ((_, p) in plans) removedMs += (p.second - p.first) - p.third.sumOf { it.second - it.first }
+                mutate { s ->
+                    s.copy(clips = s.clips.flatMap { c ->
+                        val p = plans[c.id]
+                        if (p == null || p.first != c.startMs || p.second != c.endMs) listOf(c)
+                        else p.third.mapIndexed { i, (a, b) ->
+                            c.copy(
+                                id = if (i == 0) c.id else ids.getAndIncrement(),
+                                startMs = a, endMs = b,
+                                transition = if (i == p.third.lastIndex) c.transition else 0,
+                                ovSrcMs = if (i == 0 && a == c.startMs) c.ovSrcMs else 0L
+                            )
+                        }
+                    })
+                }
+                toast("AutoCut: ${removedMs / 100 / 10.0} s of silence removed")
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toast("AutoCut failed: ${e.message ?: "unknown error"}")
+            } finally {
+                autoCutBusy = false
+            }
+        }
+    }
+
     private fun applyFreeze(clipId: Long, cut: Long, file: File, durMs: Long, w: Int, h: Int) {
         val now = _state.value
         val idx = now.clips.indexOfFirst { it.id == clipId }
@@ -690,6 +783,19 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             else -> it.copy(adjHue = v.coerceIn(-1f, 1f))
         }
     }
+    /** Auto Enhance: measures a few frames and sets Brightness / Contrast / Saturation / Warmth (still editable). */
+    fun autoEnhance() {
+        val clips = _state.value.clips
+        if (clips.isEmpty()) { toast("Add a clip first"); return }
+        toast("Auto Enhance...")
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { AutoEnhance.analyze(getApplication(), clips) }.getOrNull() }
+            if (r == null) { toast("Could not read the picture"); return@launch }
+            mutate { it.copy(adjBrightness = r[0], adjContrast = r[1], adjSaturation = r[2], adjWarmth = r[3]) }
+            toast("Auto Enhance applied. Fine-tune with the sliders.")
+        }
+    }
+
     fun resetAdjust() = mutate { it.copy(adjBrightness = 0f, adjContrast = 0f, adjSaturation = 0f, adjWarmth = 0f, adjTint = 0f, adjHue = 0f) }
 
     fun setFitMode(mode: Int) = mutate { it.copy(fitMode = mode.coerceIn(0, fitNames.lastIndex)) }
@@ -772,6 +878,22 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             val clips = loadMedia(uris)
             if (clips.isEmpty()) { toast("The video could not be loaded"); return@launch }
             mutate { s -> s.copy(clips = s.clips + clips, selectedClipId = clips.last().id, selectedTextId = null, selectedImageId = null, selectedOverlayId = null) }
+        }
+    }
+
+    /** A stock photo (5 s clip) or video from Pixabay: downloaded into the app, then added to the end of the main timeline. */
+    fun addStock(url: String, isVideo: Boolean) {
+        viewModelScope.launch {
+            toast(if (isVideo) "Downloading the video..." else "Downloading the photo...")
+            val ctx = getApplication<Application>()
+            val tmp = File(ctx.cacheDir, "stock_${System.currentTimeMillis()}.${if (isVideo) "mp4" else "jpg"}")
+            if (!GifApi.download(url, tmp)) { tmp.delete(); toast("The download failed. Check your internet."); return@launch }
+            val src = if (isVideo) Uri.fromFile(tmp) else ImageToVideo.make(ctx, Uri.fromFile(tmp))
+            val c = src?.let { withContext(Dispatchers.IO) { readClip(it) } }
+            if (c == null) { toast("This item could not be loaded"); return@launch }
+            val clip = if (isVideo) c else c.copy(endMs = minOf(ImageToVideo.DEFAULT_MS, c.sourceDurationMs))
+            mutate { s -> s.copy(clips = s.clips + clip, selectedClipId = clip.id, selectedTextId = null, selectedImageId = null, selectedOverlayId = null) }
+            toast("Added")
         }
     }
 

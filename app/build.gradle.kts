@@ -128,6 +128,8 @@ dependencies {
     implementation(libs.okhttp)
     // Pro editor drafts (the edit is saved as JSON)
     implementation("com.google.code.gson:gson:2.11.0")
+    // Background Remove: on-device person segmentation (the model is bundled, no download, no server)
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
 
     // Hybrid: the web app (other pages) opens full screen through this (Trusted Web Activity).
     implementation(libs.google.androidbrowserhelper)
