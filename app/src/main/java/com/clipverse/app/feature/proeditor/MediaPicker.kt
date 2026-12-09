@@ -152,7 +152,7 @@ fun MediaPickerSheet(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
         Column(Modifier.fillMaxSize().background(Color(0xFF0B0B0F))) {
             // top bar: close + album menu
@@ -209,7 +209,7 @@ fun MediaPickerSheet(
                 }
             }
             // bottom: the picked clips as a small strip (the order = the order they are added in), then "n selected" + Add (n)
-            Column(Modifier.fillMaxWidth().background(Color(0xFF14141A)).navigationBarsPadding()) {
+            Column(Modifier.fillMaxWidth().background(Color(0xFF14141A)).navigationBarsPadding().padding(bottom = 6.dp)) {
                 if (picked.isNotEmpty()) LazyRow(
                     Modifier.fillMaxWidth().padding(top = 10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp),
