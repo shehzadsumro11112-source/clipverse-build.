@@ -446,8 +446,18 @@ class PreviewController(context: Context) {
     fun setEffects(effects: List<Effect>) {
         // the effect pipeline (OpenGL) makes preview heavier and can delay the first frame: use it only when an effect is on
         if (effects.isEmpty() && !effectsOn) return
+        val wasOn = effectsOn
         effectsOn = effects.isNotEmpty()
         player.setVideoEffects(effects)
+        // Tested on an emulator: an effect chain set on a player that is ALREADY prepared (decoder drawing straight to the screen)
+        // is not used until the player is prepared again. So when the chain appears or disappears, prepare again at the same spot.
+        if (wasOn != effectsOn && clips.isNotEmpty() && player.playbackState != Player.STATE_IDLE) {
+            val idx = player.currentMediaItemIndex
+            val pos = player.currentPosition
+            player.stop()
+            player.seekTo(idx, pos)
+            player.prepare()
+        }
     }
 
     fun togglePlay() {

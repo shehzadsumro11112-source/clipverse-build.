@@ -99,8 +99,8 @@ class FilterPreviewTest {
             assertTrue("no first frame", waitFor(20000) { frames > 0 })
             val before = colour()
             assertTrue("test video must be colourful, " + report("before"), before > 0.04f)
-            inst.runOnMainSync { player!!.setVideoEffects(listOf(LiveGradeEffect(live))) }   // panel opened
-            redraw(); Thread.sleep(1500)
+            inst.runOnMainSync { val p = player!!; val pos = p.currentPosition; p.setVideoEffects(listOf(LiveGradeEffect(live))); p.stop(); p.seekTo(pos); p.prepare() }   // panel opened (same as PreviewController.setEffects)
+            Thread.sleep(1500)
             live.ranges = listOf(GradeRange(0, Long.MAX_VALUE, noir, 1f))                    // filter tapped
             redraw()
             val ok = waitFor(8000) { colour() < 0.02f }
