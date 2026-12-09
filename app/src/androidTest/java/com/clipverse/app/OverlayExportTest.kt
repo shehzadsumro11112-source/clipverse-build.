@@ -1,0 +1,50 @@
+package com.clipverse.app
+
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.clipverse.app.feature.proeditor.Clip
+import com.clipverse.app.feature.proeditor.EditorState
+import com.clipverse.app.feature.proeditor.ExportManager
+import com.clipverse.app.feature.proeditor.ExportQuality
+import com.clipverse.app.feature.proeditor.OverlayClip
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Real export on the emulator: a main video + ONE green-screen video layer. The test prints the app's own export report. */
+@RunWith(AndroidJUnit4::class)
+class OverlayExportTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val ctx = inst.targetContext
+
+    private fun asset(name: String): Uri {
+        val f = File(ctx.cacheDir, name)
+        inst.context.assets.open(name).use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+        return Uri.fromFile(f)
+    }
+
+    private fun run(overlayAsset: String, chroma: Boolean, w: Int, h: Int, label: String) {
+        val main = Clip(id = 1, uri = asset("test.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 6000, width = 320, height = 240)
+        val ov = OverlayClip(id = 2, uri = asset(overlayAsset), sourceDurationMs = 6000, startMs = 0, endMs = 6000, width = w, height = h,
+            timelineStartMs = 0, chroma = chroma, chromaKey = 0)
+        val state = EditorState(clips = listOf(main), overlays = listOf(ov))
+        val em = ExportManager(ctx)
+        val out = File(ctx.cacheDir, "out_$label.mp4"); out.delete()
+        var err: Throwable? = null
+        try { runBlocking { em.exportToFile(state, ExportQuality.P720, false, out) { } } } catch (t: Throwable) { err = t }
+        val r = em.report
+        val text = "EXPORTREPORT[$label] mode=${r?.mode} ok=${r?.ok} size=${out.length()} err=${err?.javaClass?.simpleName}:${err?.message?.take(100)}\n" +
+            (r?.attempts?.joinToString("\n") { "  - ${it.label}: ${if (it.ok) "OK" else "FAILED"} ${it.detail}" } ?: "") + "\n" +
+            (r?.probe?.joinToString("\n") { "  * $it" } ?: "")
+        println(text)
+        android.util.Log.e("EXPORTREPORT", text)
+        assertTrue("EXPORT [$label] did not keep the overlay:\n$text", err == null && r != null && r.mode == "FULL" && out.length() > 1000)
+    }
+
+    @Test fun e1_greenscreen_layer_keyed() = run("greenscreen.mp4", true, 480, 270, "keyed")
+    @Test fun e2_plain_layer_no_key() = run("greenscreen.mp4", false, 480, 270, "plain")
+    @Test fun e3_all_green_layer_keyed() = run("allgreen.mp4", true, 480, 270, "allgreen")
+}
