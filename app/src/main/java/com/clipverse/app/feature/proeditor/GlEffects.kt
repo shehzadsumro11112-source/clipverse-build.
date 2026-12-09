@@ -466,6 +466,35 @@ private class GradeProgram(private val look: GradeLook, private val amount: Floa
     }
 }
 
+/**
+ * Version 32.1: the PREVIEW's colour look. One shared object whose look / strength change in place, read by the shader on every
+ * frame: picking another filter or moving the strength slider does NOT rebuild the video effect chain and does NOT compile a new
+ * shader (that is what made filters feel slow). Same shader + same maths as GradeEffect, which the export still uses.
+ */
+class LiveGrade {
+    @Volatile var look: GradeLook? = null
+    @Volatile var amount: Float = 0f
+}
+
+class LiveGradeEffect(private val live: LiveGrade) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = LiveGradeProgram(live, useHdr)
+}
+
+private class LiveGradeProgram(private val live: LiveGrade, useHdr: Boolean) : SimpleGlProgram(useHdr, GRADE_FRAGMENT) {
+    override fun setUniforms(presentationTimeUs: Long) {
+        val l = live.look                                  // null = no look: strength 0 passes the picture through unchanged
+        val amt = if (l == null) 0f else live.amount
+        program.setFloatsUniform("uA", if (l != null) floatArrayOf(l.exposure, l.contrast, l.sat, l.vibrance) else floatArrayOf(0f, 0f, 1f, 0f))
+        program.setFloatsUniform("uB", if (l != null) floatArrayOf(l.fade, l.vignette, l.grain, amt) else floatArrayOf(0f, 0f, 0f, 0f))
+        program.setFloatsUniform("uSlope", l?.slope ?: floatArrayOf(1f, 1f, 1f))
+        val ig = if (l != null) 1f / l.gamma else 1f
+        program.setFloatsUniform("uInvGamma", floatArrayOf(ig, ig, ig))
+        program.setFloatsUniform("uSh", l?.shadowTint ?: floatArrayOf(0f, 0f, 0f))
+        program.setFloatsUniform("uHi", l?.highlightTint ?: floatArrayOf(0f, 0f, 0f))
+        program.setFloatUniform("uTime", presentationTimeUs / 1_000_000f)
+    }
+}
+
 
 // =====================================================================================================
 // Transitions (Version 19): an effect around every cut between two main clips.

@@ -400,7 +400,7 @@ private fun CaptionOptions(state: EditorState, isPro: Boolean, actions: EditorAc
 
 /** Filters tab: 10 filters + intensity slider (Light <-> Strong). */
 @Composable
-private fun AdjustOptions(state: EditorState, actions: EditorActions) {
+fun AdjustOptions(state: EditorState, actions: EditorActions) {
     listOf("Brightness" to state.adjBrightness, "Contrast" to state.adjContrast, "Saturation" to state.adjSaturation,
         "Warmth" to state.adjWarmth, "Tint" to state.adjTint, "Hue" to state.adjHue).forEachIndexed { i, (name, v) ->
         Row(verticalAlignment = Alignment.CenterVertically) {

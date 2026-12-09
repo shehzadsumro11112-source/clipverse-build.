@@ -414,6 +414,29 @@ class PreviewController(context: Context) {
         seekToGlobal(positionMs)
     }
 
+    /** Version 32.1: the preview's live colour look (see LiveGrade). */
+    val liveGrade = LiveGrade()
+    private val redrawHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var redrawQueued = false
+
+    fun setLiveFilter(look: GradeLook?, amount: Float) {
+        liveGrade.look = look
+        liveGrade.amount = if (amount <= 0.01f) 0f else amount
+        redrawPaused()
+    }
+
+    /** A paused picture is drawn again so a filter / strength change shows at once (a playing video shows it on the next frame). */
+    fun redrawPaused() {
+        if (redrawQueued) return
+        redrawQueued = true
+        redrawHandler.postDelayed({
+            redrawQueued = false
+            if (!player.isPlaying && player.playbackState == Player.STATE_READY && clips.isNotEmpty()) {
+                player.seekTo(player.currentMediaItemIndex, player.currentPosition)
+            }
+        }, 25L)
+    }
+
     fun setEffects(effects: List<Effect>) {
         // the effect pipeline (OpenGL) makes preview heavier and can delay the first frame: use it only when an effect is on
         if (effects.isEmpty() && !effectsOn) return

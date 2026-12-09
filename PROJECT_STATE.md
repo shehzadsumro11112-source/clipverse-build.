@@ -116,3 +116,15 @@ Never rename existing public classes. Add dependencies in gradle/libs.versions.t
 ## Version 22.2 (versionCode 56)
 - Export: audio-only sequences (music / voice / overlay sound) that begin after 0 s now force the audio track (fixes "If the first item in the sequence is a Gap ... forceAudioTrack" which sent the export to MAIN_ONLY).
 - Preview key speed: paused frame max 400 px wide; plain-background pixels skip the spill / shadow work. (Measured on phone before: 347 ms at 540x960.) Not compiled here.
+
+## Version 32.1 (versionCode 67) - CapCut-style media picker
+- New MediaPicker.kt: "Add clip" opens ClipVerse's own picker: Videos and Photos are separate tabs, album menu ("Recent"), numbered select circles (= order of adding), picks kept across tabs, "Add (n)" bar. Uses MediaStore + Coil video frames.
+- Manifest: READ_MEDIA_IMAGES / READ_MEDIA_VIDEO / READ_MEDIA_VISUAL_USER_SELECTED / READ_EXTERNAL_STORAGE (<=32). If access is denied the sheet offers "Use the phone's picker" (the old system picker).
+- Google Play: READ_MEDIA_IMAGES/VIDEO need the "Photo and video permissions" declaration in Play Console (a video editor normally qualifies).
+- Only "Add clip" uses it so far (overlay / photo sticker / extract audio still use the system picker). NOT compiled in the authoring environment: build and test on a phone.
+
+## Version 32.2 (versionCode 68) - live filters + CapCut-style Filters panel
+- Live preview: colour-grade filters (the 36 GradeLooks) use ONE shared LiveGradeEffect (GlEffects.kt, class LiveGrade). Picking a filter or moving the strength slider changes its settings in place: no setVideoEffects rebuild, no new shader. A paused picture is redrawn by PreviewController.redrawPaused(). Export still uses GradeEffect (same shader + maths). The 10 classic filters still rebuild the effect list (slower).
+- Filters / Adjust no longer open a modal sheet: FilterPanel.kt replaces the timeline + toolbar (preview and play / undo stay visible). Tabs Filters | Adjust | tick, search, categories, 5-column tile grid with real frame thumbnails (cached), white frame on the chosen tile, strength slider, LUT import.
+- EditorScreen: filterPanelOpen hides the timeline; LaunchedEffect keys use effective filter keys so switching between looks does not rebuild the chain.
+- NOT compiled / NOT run in the authoring environment: build and test on a phone. Adjust sliders are not live yet (they still rebuild effects).

@@ -123,6 +123,7 @@ fun ProEditorScreen(
     var voiceDialog by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
     var showPaywall by remember { mutableStateOf(false) }
+    var showMediaPicker by remember { mutableStateOf(false) }      // Version 32.1: ClipVerse's own picker (Videos / Photos tabs)
     var exportedFile by remember { mutableStateOf<File?>(null) }
     var exportProgress by remember { mutableIntStateOf(0) }
     var exportReport by remember { mutableStateOf<ExportReport?>(null) }
@@ -194,13 +195,19 @@ fun ProEditorScreen(
     LaunchedEffect(state.audio) { controller.setAudio(state.audio) }
     LaunchedEffect(state.extraAudios) { controller.setExtraAudios(state.extraAudios) }
     LaunchedEffect(state.voice) { controller.setVoice(state.voice) }
+    // Version 32.1: filters are LIVE. A colour look is one shared effect whose settings change in place (no rebuild of the video
+    // effect chain, no new shader), so a tap or a slider move shows on the very next frame; a paused picture is redrawn at once.
+    val filterPanelOpen = tab == ToolTab.FILTERS || tab == ToolTab.ADJUST
+    val gradeNow = filterDefs[state.filterIndex.coerceIn(0, filterDefs.lastIndex)].look
+    val liveFilter = gradeNow != null || filterPanelOpen
+    LaunchedEffect(state.filterIndex, state.filterIntensity) { controller.setLiveFilter(gradeNow, state.filterIntensity) }
     LaunchedEffect(
-        state.filterIndex, state.filterIntensity, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
+        if (gradeNow != null) 0 else state.filterIndex, if (gradeNow != null) 0f else state.filterIntensity, liveFilter, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
         state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, state.clips,
         controller.blendVersion, controller.blendPreviewOn, controller.headVersion
     ) {
         controller.syncBlend(state.overlays, state.images)
-        controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames()))
+        controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames(), if (liveFilter) controller.liveGrade else null))
     }
     // moving / resizing a blended layer only updates its source (the effect list stays)
     LaunchedEffect(state.overlays, state.images) { controller.syncBlend(state.overlays, state.images) }
@@ -381,7 +388,7 @@ fun ProEditorScreen(
                 overlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
             }
 
-            override fun addClip() { tab = null; clipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+            override fun addClip() { tab = null; showMediaPicker = true }
             override fun generateMedia() = vm.toast("Open AI Lab on the home screen to make a video from a photo, then add it here with Add clip or Overlay > Video")
             override fun aiAvatar() = vm.toast("AI avatar is coming soon")
             override fun setAdjust(kind: Int, v: Float) = vm.setAdjust(kind, v)
@@ -425,7 +432,7 @@ fun ProEditorScreen(
             onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo
         )
 
-        if (overlayTool?.second != 3) TimelineView(      // Version 22: the timeline is hidden while the Chroma key panel is open (more room for the preview)
+        if (overlayTool?.second != 3 && !filterPanelOpen) TimelineView(      // Version 22: the timeline is hidden while the Chroma key panel is open (more room for the preview)
             clips = state.clips, selectedClipId = state.selectedClipId,
             positionMs = positionProvider, totalMs = state.totalMs,
             onScrubStart = { controller.pause(); controller.beginScrub() },
@@ -486,6 +493,7 @@ fun ProEditorScreen(
         val selAudio = state.selectedAudio && state.selectedTrack != null
         val chromaOv = overlayTool?.takeIf { it.second == 3 }?.let { (cid, _) -> state.overlays.firstOrNull { it.id == cid } }
         when {
+            filterPanelOpen -> FilterPanel(state = state, actions = actions, startOnAdjust = tab == ToolTab.ADJUST, onDone = { tab = null })
             chromaOv != null -> ChromaKeyPanel(
                 overlay = chromaOv,
                 onReset = { vm.resetOverlayChroma(chromaOv.id) },
@@ -567,7 +575,7 @@ fun ProEditorScreen(
     }
 
     // ================================================================ sheets + dialogs
-    tab?.let { t -> ToolSheet(t, state, isPro, actions, onDismiss = { tab = null }) }
+    tab?.takeIf { it != ToolTab.FILTERS && it != ToolTab.ADJUST }?.let { t -> ToolSheet(t, state, isPro, actions, onDismiss = { tab = null }) }
 
     // ---- Version 19: transition picker for a cut
     transitionClipId?.let { tid ->
@@ -757,6 +765,13 @@ fun ProEditorScreen(
             onDismissRequest = { showPaywall = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
         ) { com.clipverse.app.feature.pro.PaywallScreen(onClose = { showPaywall = false }) }
+    }
+    if (showMediaPicker) {
+        MediaPickerSheet(
+            onPicked = { showMediaPicker = false; vm.addMedia(it) },
+            onDismiss = { showMediaPicker = false },
+            onSystemPicker = { showMediaPicker = false; clipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+        )
     }
     exportReport?.let { rep ->
         ExportReportDialog(

@@ -64,11 +64,11 @@ fun motionKeyframes(kind: Int, durMs: Long): List<ClipKf> = when (kind) {
 
 /** Effects the preview shows: zoom / move keyframes, project look (filter, crop, fit, colour) and clip effects. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSource> = emptyList(), overlap: OverlapFrames? = null): List<androidx.media3.common.Effect> = buildList {
+fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSource> = emptyList(), overlap: OverlapFrames? = null, live: LiveGrade? = null): List<androidx.media3.common.Effect> = buildList {
     // Version 20: the real overlap blend works on the plain main pictures, so it comes first (filters / crop apply to the blended result)
     overlapCutsOf(state.clips).let { if (it.isNotEmpty() && overlap != null) add(OverlapTransitionEffect(it, clock, overlap)) }
     if (state.clips.any { it.keyframes.isNotEmpty() }) add(clipMotionEffect(state.clips, clock))
-    addAll(projectVideoEffects(state))
+    addAll(projectVideoEffects(state, live))
     val fx = fxRangesOf(state.clips)
     if (fx.isNotEmpty()) add(FxEffect(fx, clock))
     blend.forEach { add(BlendEffect(it)) }

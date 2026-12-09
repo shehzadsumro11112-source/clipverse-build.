@@ -379,7 +379,7 @@ val filterDefs = listOf(
     gradeLooks.map { lk -> FilterDef(lk.name, lk.swatch(), lk, lk.cat) { i -> if (i <= 0.01f) emptyList() else listOf<Effect>(GradeEffect(lk, i)) } }
 
 /** Project-wide video effects (filter + mirror). Used by the preview player and by the exporter. */
-fun projectVideoEffects(state: EditorState): List<Effect> = buildList {
+fun projectVideoEffects(state: EditorState, live: LiveGrade? = null): List<Effect> = buildList {
     if (state.mirror) add(ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build())
     // ScaleAndRotateTransformation turns counter-clockwise, so a clockwise turn is a negative angle
     if (state.rotation % 360 != 0) add(ScaleAndRotateTransformation.Builder().setRotationDegrees(-state.rotation.toFloat()).build())
@@ -387,7 +387,11 @@ fun projectVideoEffects(state: EditorState): List<Effect> = buildList {
         if (state.fitMode != 0) add(FitBackgroundEffect(it, state.fitMode))
         else add(Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
     }
-    addAll(filterDefs[state.filterIndex.coerceIn(0, filterDefs.lastIndex)].build(state.filterIntensity))
+    val filterDef = filterDefs[state.filterIndex.coerceIn(0, filterDefs.lastIndex)]
+    if (live != null) {           // preview: the colour looks are one live effect (settings change in place); classic filters still rebuild
+        add(LiveGradeEffect(live))
+        if (filterDef.look == null) addAll(filterDef.build(state.filterIntensity))
+    } else addAll(filterDef.build(state.filterIntensity))
     state.lutPath?.let { p -> LutLoader.load(p)?.let { cube -> add(androidx.media3.effect.SingleColorLut.createFromCube(cube)) } }
     if (state.adjWarmth != 0f) add(rgb(1f + .25f * state.adjWarmth, 1f, 1f - .25f * state.adjWarmth))
     if (state.adjTint != 0f) add(rgb(1f + .08f * state.adjTint, 1f - .2f * state.adjTint, 1f + .08f * state.adjTint))
