@@ -51,6 +51,17 @@ jobs:
           if [ -z "$ADMOB_APP_ID" ] || [ -z "$ADMOB_INTERSTITIAL_ID" ]; then echo "::warning::ADMOB secrets missing - this build uses Google TEST ads"; fi
           gradle bundleRelease assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
+      - name: Check which AdMob ids are inside the release APK (TEST or REAL)
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          appid=$("$AAPT" dump xmltree --file AndroidManifest.xml "$apk" | grep -A2 "com.google.android.gms.ads.APPLICATION_ID" | grep -o 'ca-app-pub-[0-9]*~[0-9]*' | head -1)
+          if [ -z "$appid" ]; then appres="NOT FOUND"; elif [ "${appid#ca-app-pub-3940256099942544}" != "$appid" ]; then appres="GOOGLE TEST ID"; else appres="REAL id (publisher ${appid%%~*})"; fi
+          unit=$(unzip -p "$apk" 'classes*.dex' | grep -a -c 'ca-app-pub-3940256099942544/1033173712' || true)
+          if [ "$unit" -gt 0 ]; then unitres="GOOGLE TEST unit"; else unitres="REAL unit (test unit id not found)"; fi
+          echo "ADMOB CHECK -> app id: $appres | interstitial: $unitres"
+          echo "ADMOB CHECK -> app id: $appres | interstitial: $unitres" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Show errors (only on failure)
         if: failure()
         run: |
