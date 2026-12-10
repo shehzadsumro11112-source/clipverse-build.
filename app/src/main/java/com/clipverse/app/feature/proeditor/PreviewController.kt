@@ -222,6 +222,9 @@ class PreviewController(context: Context) {
     }
 
     /** Rebuilds the playlist after any edit (split, trim, delete...). Keeps the playhead where it was. */
+    /** true after [suspendForExport] emptied the player: the next setClips must load the playlist again even when the clips are the same. */
+    private var playlistEmptied = false
+
     fun setClips(newClips: List<Clip>) {
         val resume = positionMs
         val sameMedia = newClips.size == clips.size && newClips.indices.all {
@@ -230,7 +233,7 @@ class PreviewController(context: Context) {
         }
         clips = newClips
         totalMs = newClips.sumOf { it.timelineMs }
-        if (sameMedia && newClips.isNotEmpty()) {       // only speed / volume changed: no need to rebuild the playlist
+        if (sameMedia && newClips.isNotEmpty() && !playlistEmptied) {       // only speed / volume changed: no need to rebuild the playlist
             applyClipParams()
             return
         }
@@ -244,6 +247,7 @@ class PreviewController(context: Context) {
             ).build()
         })
         hasFrame = false
+        playlistEmptied = false
         player.playWhenReady = false
         player.prepare()
         seekToGlobal(resume.coerceAtMost((totalMs - 1).coerceAtLeast(0)))
@@ -508,6 +512,7 @@ class PreviewController(context: Context) {
 
     /** Frees the preview players' memory while exporting: 4 players + their buffers can fill the app heap and crash the export. */
     fun suspendForExport() {
+        playlistEmptied = true
         ThumbnailStore.release()
         for (p in listOf(player, audioPlayer, voicePlayer) + overlaySlots.values.map { it.player } + extraSlots.values.map { it.player }) {
             p.playWhenReady = false
