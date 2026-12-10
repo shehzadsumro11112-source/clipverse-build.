@@ -6,6 +6,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
@@ -128,7 +130,10 @@ class ExportManager(context: Context) {
         if (compat) probe += "Software compositing was chosen by the person (Re-export button)."
         // how much of its picture each green-screen key keeps: a key that removes everything makes the layer vanish in preview AND export
         withContext(Dispatchers.IO) {
-            layers.forEachIndexed { i, o -> if (o.chroma) probe += keyCheckLine(i, o) }
+            layers.forEachIndexed { i, o ->
+                probe += mediaInfoLine(i, o)
+                if (o.chroma) probe += keyCheckLine(i, o)
+            }
         }
         var lastError: Exception? = null
         headFrames?.close()
@@ -202,6 +207,30 @@ class ExportManager(context: Context) {
             else -> Triple("FULL", true, "All $expected overlay layers are in the file.")
         }
         return ExportReport(t.first, t.second, t.third, expected, kept, attempts.toList(), probe.toList())
+    }
+
+    /** "layer 1 file: video/avc 1080x1920 30fps 8.0Mbps rot0 | audio/mp4a-latm" - what the phone has to decode for this layer (helps to find why a layer fails). */
+    private fun mediaInfoLine(i: Int, o: OverlayClip): String {
+        val ex = MediaExtractor()
+        return try {
+            ex.setDataSource(context, o.uri, null)
+            val parts = (0 until ex.trackCount).map { t ->
+                val f = ex.getTrackFormat(t)
+                val mime = f.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/")) {
+                    fun num(k: String) = if (f.containsKey(k)) f.getInteger(k) else -1
+                    val fr = if (f.containsKey(MediaFormat.KEY_FRAME_RATE)) runCatching { f.getInteger(MediaFormat.KEY_FRAME_RATE) }.getOrElse { runCatching { f.getFloat(MediaFormat.KEY_FRAME_RATE).toInt() }.getOrDefault(-1) } else -1
+                    val br = num(MediaFormat.KEY_BIT_RATE)
+                    mime + " " + num(MediaFormat.KEY_WIDTH) + "x" + num(MediaFormat.KEY_HEIGHT) + " " + fr + "fps " +
+                        (if (br > 0) "%.1fMbps".format(br / 1_000_000f) else "?Mbps") + " rot" + num(MediaFormat.KEY_ROTATION)
+                } else mime
+            }
+            "layer ${i + 1} file: " + parts.joinToString(" | ") + " | used " + (o.endMs - o.startMs) + " ms at x" + o.speed
+        } catch (e: Exception) {
+            "layer ${i + 1} file: info failed (${e.javaClass.simpleName})"
+        } finally {
+            runCatching { ex.release() }
+        }
     }
 
     /** "layer 1: key keeps 12.4% of the picture" - from the middle frame of the layer, using the same key maths as the shader. */
@@ -751,6 +780,8 @@ class ExportManager(context: Context) {
         try {
             suspendCancellableCoroutine<Unit> { cont ->
                 val builder = Transformer.Builder(context)
+                // default is 10 s without a new sample; two video decoders + a shader can start slower than that on some phones
+                builder.setMaxDelayBetweenMuxerSamplesMs(45_000L)
                 if (audioOnly) builder.setAudioMimeType(MimeTypes.AUDIO_AAC)
                 else {
                     builder.setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
