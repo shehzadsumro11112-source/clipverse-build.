@@ -25,6 +25,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,15 +62,28 @@ private fun InfoHeader(title: String, onBack: () -> Unit) {
     }
 }
 
-/** Earnings page (same text as the website: the program starts when ClipVerse launches ads). */
+/** Earnings page: Creator Earning Program (coming soon), eligibility, points. Same dark design as before. */
 @Composable
 fun EarningsScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val me by com.clipverse.app.core.di.ServiceLocator.auth.user.collectAsState()
+    val vm: com.clipverse.app.feature.profile.ProfileViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "earnings_stats")
+    val myUid = me?.uid.orEmpty()
+    LaunchedEffect(myUid) { if (myUid.isNotBlank()) vm.load(myUid) }
+    val verscribers = if (myUid.isBlank()) 0L else vm.followers
+    val views = if (myUid.isBlank()) 0L else vm.videos.sumOf { it.views }
+    val points = views / 1000L * 100L
+    val okSubs = verscribers >= 500L
+    val okViews = views >= 5000L
+    val canApply = myUid.isNotBlank() && okSubs && okViews
+
     Column(Modifier.fillMaxSize().background(CvColors.Background)) {
         InfoHeader("Earnings", onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // 1. Green card
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF14432A))
-                    .border(1.dp, Color(0xFF1F7A45), RoundedCornerShape(20.dp)).padding(vertical = 26.dp),
+                    .border(1.dp, Color(0xFF1F7A45), RoundedCornerShape(20.dp)).padding(vertical = 26.dp, horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("💰", fontSize = 48.sp)
@@ -77,15 +91,72 @@ fun EarningsScreen(onBack: () -> Unit) {
                 Text("Creator Earning Program", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Coming soon", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                    "Coming Soon", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp,
                     modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF22C55E)).padding(horizontal = 18.dp, vertical = 8.dp)
                 )
+                Spacer(Modifier.height(16.dp))
+                Text("55% Creator ko, 45% ClipVerse ko", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(4.dp))
+                Text("Jo Ad se aayega wohi bantega", color = Color(0xFFBFE8CF), fontSize = 14.sp, textAlign = TextAlign.Center)
             }
+
+            // 2. Eligibility
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CvColors.Surface)
+                    .border(1.dp, CvColors.Outline, RoundedCornerShape(16.dp)).padding(18.dp)
+            ) {
+                Text("Eligibility", color = CvColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Spacer(Modifier.height(12.dp))
+                EligRow(okSubs, "500 Verscribers", if (myUid.isBlank()) null else "$verscribers / 500")
+                Spacer(Modifier.height(10.dp))
+                EligRow(okViews, "5000 Views", if (myUid.isBlank()) null else "$views / 5000")
+                Spacer(Modifier.height(10.dp))
+                EligRow(null, "Original Content", "checked by ClipVerse")
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Apply",
+                    color = if (canApply) Color.Black else CvColors.TextSecondary,
+                    fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                        .background(if (canApply) Color(0xFF22C55E) else CvColors.SurfaceHigh)
+                        .then(if (canApply) Modifier.clickable {
+                            android.widget.Toast.makeText(ctx, "Thank you! We will contact you when the program starts.", android.widget.Toast.LENGTH_LONG).show()
+                        } else Modifier)
+                        .padding(vertical = 12.dp)
+                )
+                if (!canApply) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (myUid.isBlank()) "Log in to see your progress." else "Apply turns ON when you reach 500 Verscribers and 5000 Views.",
+                        color = CvColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // 3. Points
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CvColors.Surface)
+                    .border(1.dp, CvColors.Outline, RoundedCornerShape(16.dp)).padding(18.dp)
+            ) {
+                Text("⭐ Points", color = CvColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Spacer(Modifier.height(10.dp))
+                Text("Abhi paise nahi, Points milenge", color = CvColors.TextPrimary, fontSize = 15.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("1000 Views = 100 Points", color = Color(0xFF22C55E), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text("Points ko baad me paise me badalenge", color = CvColors.TextSecondary, fontSize = 15.sp)
+                if (myUid.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Your points: $points", color = CvColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+            }
+
             Text(
                 "Earnings will start when ClipVerse launches ads. We will inform every creator when the program begins.",
                 color = CvColors.TextPrimary, fontSize = 15.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CvColors.Surface).padding(18.dp)
             )
+            // 4. What you can do now (unchanged)
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CvColors.Surface)
                     .border(1.dp, CvColors.Outline, RoundedCornerShape(16.dp)).padding(18.dp)
@@ -101,6 +172,17 @@ fun EarningsScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** One eligibility line: done = true / false, or null = checked later by ClipVerse. */
+@Composable
+private fun EligRow(done: Boolean?, label: String, progress: String?) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (done == true) "✅" else if (done == false) "⬜" else "🔎", fontSize = 18.sp)
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = CvColors.TextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (progress != null) Text(progress, color = CvColors.TextSecondary, fontSize = 13.sp)
     }
 }
 
