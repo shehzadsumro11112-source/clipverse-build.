@@ -55,6 +55,10 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
     var isAdmin by mutableStateOf(false)
         private set
 
+    /** Creator Earning Program: true only after ClipVerse approved this creator (own profile only). */
+    var monetizationApproved by mutableStateOf(false)
+        private set
+
     val unread: Int get() = notifs.count { !it.read }
 
     val isMe: Boolean get() = uid.isNotBlank() && uid == auth.user.value?.uid
@@ -92,12 +96,14 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
             loadTabIfNeeded()
             loadNotifs()
             val meNow = auth.user.value
+            monetizationApproved = if (meNow != null && meNow.uid == target) com.clipverse.app.feature.library.CreatorProgram.status(target) == "approved" else false
             isAdmin = if (meNow != null && meNow.uid == target) com.clipverse.app.feature.admin.AdminRepository().isAdmin(target) else false
         }
     }
 
     /** Monetization toggle under a video (shown on your own profile). Updates the screen at once, undoes it when saving fails. */
     fun setMonetized(videoId: String, on: Boolean) {
+        if (!monetizationApproved) { message = "Monetization is locked until you reach 500 Verscribers + 5000 Views and ClipVerse approves your application."; return }
         videos = videos.map { if (it.id == videoId) it.copy(monetized = on) else it }
         viewModelScope.launch {
             videosRepo.setMonetized(videoId, on).onFailure {

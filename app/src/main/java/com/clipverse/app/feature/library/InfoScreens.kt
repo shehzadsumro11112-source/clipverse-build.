@@ -72,7 +72,8 @@ fun EarningsScreen(onBack: () -> Unit) {
     LaunchedEffect(myUid) { if (myUid.isNotBlank()) vm.load(myUid) }
     val verscribers = if (myUid.isBlank()) 0L else vm.followers
     val views = if (myUid.isBlank()) 0L else vm.videos.sumOf { it.views }                       // all videos (for eligibility)
-    val earnViews = if (myUid.isBlank()) 0L else vm.videos.filter { it.monetized }.sumOf { it.views }   // only videos with Monetization ON
+    val approved = myUid.isNotBlank() && vm.monetizationApproved
+    val earnViews = if (!approved) 0L else vm.videos.filter { it.monetized }.sumOf { it.views }   // only approved creators, only videos with Monetization ON
     val points = earnViews / 1000L * 100L
     val okSubs = verscribers >= 500L
     val okViews = views >= 5000L
@@ -91,12 +92,7 @@ fun EarningsScreen(onBack: () -> Unit) {
     // application (saved in Firestore creator_applications/{uid})
     var applied by remember { mutableStateOf(false) }
     var showForm by remember { mutableStateOf(false) }
-    LaunchedEffect(myUid) {
-        if (myUid.isNotBlank()) {
-            try { applied = FirebaseFirestore.getInstance().collection("creator_applications").document(myUid).get().await().exists() }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { }
-        }
-    }
+    LaunchedEffect(myUid) { if (myUid.isNotBlank()) applied = CreatorProgram.status(myUid) != null }
     val canApply = eligible && !applied
     if (showForm) ApplyFormDialog(
         uid = myUid, verscribers = verscribers, views = views,
@@ -134,7 +130,8 @@ fun EarningsScreen(onBack: () -> Unit) {
                 EarnStat("Total Paisa", "Rs 0", Modifier.weight(1f))
             }
             Text(
-                "Paisa abhi 0 Rs hai kyunki Ad abhi shuru nahi hua. Abhi sirf Points jama ho rahe hain (Monetization ON wali videos ke views se).",
+                if (approved) "Paisa abhi 0 Rs hai kyunki Ad abhi shuru nahi hua. Points sirf Monetization ON wali videos ke views se jama hote hain."
+                else "Monetization Locked. Points tab shuru honge jab aap 500 Verscribers + 5000 Views poore karke Apply karein aur ClipVerse approve kar de. Paisa abhi 0 Rs hai kyunki Ad abhi shuru nahi hua.",
                 color = CvColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
 
@@ -152,7 +149,7 @@ fun EarningsScreen(onBack: () -> Unit) {
                 EligRow(null, "Original Content", "checked by ClipVerse")
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    if (applied) "Applied ✅" else "Apply",
+                    if (approved) "Approved ✅" else if (applied) "Applied ✅ (waiting for approval)" else "Apply",
                     color = if (canApply) Color.Black else CvColors.TextSecondary,
                     fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
@@ -160,7 +157,7 @@ fun EarningsScreen(onBack: () -> Unit) {
                         .then(if (canApply) Modifier.clickable { showForm = true } else Modifier)
                         .padding(vertical = 12.dp)
                 )
-                if (!canApply && !applied) {
+                if (!canApply && !applied && !approved) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         if (myUid.isBlank()) "Log in to see your progress." else "Apply turns ON when you reach 500 Verscribers and 5000 Views.",

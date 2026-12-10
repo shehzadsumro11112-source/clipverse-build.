@@ -382,7 +382,7 @@ private fun ProfileBody(
             items(list, key = { it.id }) { v ->
                 Column {
                     VideoTile(v) { if (v.type == "long") onOpenWatch(v.id) else viewing = v }
-                    if (isMe) MonetizeToggle(v.monetized) { vm.setMonetized(v.id, it) }
+                    if (isMe) MonetizeToggle(vm.monetizationApproved, v.monetized) { vm.setMonetized(v.id, it) }
                 }
             }
         }
@@ -450,21 +450,33 @@ private fun ActionPill(text: String, filled: Boolean, modifier: Modifier, onClic
     }
 }
 
-/** Monetization switch under one of your videos: green $ = ON, grey $ = OFF. */
+/**
+ * Monetization under one of your videos.
+ * Not approved yet: grey "Monetization Locked" (no $ badge). Approved: green $ = ON, grey $ = OFF (OFF is the default).
+ */
 @Composable
-private fun MonetizeToggle(on: Boolean, onChange: (Boolean) -> Unit) {
+private fun MonetizeToggle(approved: Boolean, on: Boolean, onChange: (Boolean) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(horizontal = 6.dp, vertical = 5.dp),
+        Modifier.fillMaxWidth().clickable {
+            if (approved) onChange(!on)
+            else android.widget.Toast.makeText(ctx, "Monetization Locked: reach 500 Verscribers + 5000 Views, apply in Earnings and wait for approval.", android.widget.Toast.LENGTH_LONG).show()
+        }.padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(22.dp).clip(CircleShape).background(if (on) Color(0xFF22C55E) else Color(0xFF4B4B55)),
-            contentAlignment = Alignment.Center
-        ) { Text("$", color = if (on) Color.Black else Color(0xFFB5B5BD), fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-        Spacer(Modifier.width(6.dp))
+        if (!approved) {
+            Text("🔒", fontSize = 14.sp)
+        } else {
+            Box(
+                Modifier.size(20.dp).clip(CircleShape).background(if (on) Color(0xFF22C55E) else Color(0xFF4B4B55)),
+                contentAlignment = Alignment.Center
+            ) { Text("$", color = if (on) Color.Black else Color(0xFFB5B5BD), fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+        }
+        Spacer(Modifier.width(5.dp))
         Text(
-            if (on) "Monetization ON" else "Monetization OFF",
-            color = if (on) Color(0xFF22C55E) else CvColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+            if (!approved) "Monetization\nLocked" else if (on) "Monetization\nON" else "Monetization\nOFF",
+            color = if (approved && on) Color(0xFF22C55E) else CvColors.TextSecondary,
+            fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2
         )
     }
 }
