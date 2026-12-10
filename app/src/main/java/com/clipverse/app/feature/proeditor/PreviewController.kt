@@ -464,20 +464,49 @@ class PreviewController(context: Context) {
         }
     }
 
-    fun togglePlay() {
-        if (player.isPlaying) player.pause()
-        else {
-            if (player.playbackState == Player.STATE_IDLE || player.playerError != null) {
-                errorRetries = 0
-                player.prepare()
-            }
-            if (positionMs >= totalMs - 50) seekToGlobal(0)
-            player.playWhenReady = true
-            player.play()
-        }
+    /** The main player's playlist again from [clips] (used when the player lost it or got stuck), playhead kept. */
+    private fun rebuildMainPlayer(at: Long) {
+        if (clips.isEmpty()) return
+        player.setMediaItems(clips.map { c ->
+            MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
+            ).build()
+        })
+        player.prepare()
+        seekToGlobal(at.coerceIn(0L, (totalMs - 1).coerceAtLeast(0L)))
     }
 
-    fun pause() = player.pause()
+    private var playWatch = 0
+
+    fun togglePlay() {
+        if (player.isPlaying) { player.pause(); return }
+        errorRetries = 0
+        // The play button must never be dead: if the player lost its playlist or is in an error, load it again first.
+        if (clips.isNotEmpty() && (player.mediaItemCount != clips.size || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
+            rebuildMainPlayer(positionMs)
+        }
+        if (positionMs >= totalMs - 50) seekToGlobal(0)
+        player.playWhenReady = true
+        player.play()
+        // Watchdog: after a transition / overlap the second decoder can keep the main video from starting.
+        // If nothing is playing after 2.5 s, give the main video the decoder (second preview off) and start again, once.
+        val my = ++playWatch
+        redrawHandler.postDelayed({
+            if (my != playWatch || player.isPlaying || !player.playWhenReady || clips.isEmpty()) return@postDelayed
+            val stuck = player.playerError != null || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING
+            if (!stuck) return@postDelayed
+            if (!overlayPreviewOff) {
+                overlayPreviewOff = true
+                overlaySlots.values.forEach { it.player.stop(); it.player.clearMediaItems(); it.key = "" }
+            }
+            errorRetries = 0
+            rebuildMainPlayer(positionMs)
+            player.playWhenReady = true
+            player.play()
+        }, 2500L)
+    }
+
+    fun pause() { playWatch++; player.pause() }
 
     /** Move the playhead to a timeline position. */
     fun seekToGlobal(ms: Long) {
