@@ -171,6 +171,10 @@ class FirestoreVideoRepository(
         }
     }
 
+    override suspend fun setMonetized(videoId: String, on: Boolean): Result<Unit> = safe {
+        db.collection("videos").document(videoId).update("monetized", on).await()
+    }
+
     override suspend fun deleteVideo(videoId: String): Result<Unit> = safe {
         db.collection("videos").document(videoId).delete().await()
     }

@@ -36,7 +36,9 @@ data class ShortVideo(
     /** Posted by a Go Pro person (shows the Go Pro badge). */
     val pro: Boolean = false,
     /** Second of the video chosen as the cover (0 = none chosen). */
-    val thumbAt: Int = 0
+    val thumbAt: Int = 0,
+    /** Monetization switch of the creator for this video (a missing field = ON). */
+    val monetized: Boolean = true
 ) {
     /** Text shown as the video title: the optional title, else the caption. */
     val headline: String get() = title.ifBlank { caption }

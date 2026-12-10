@@ -96,6 +96,17 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Monetization toggle under a video (shown on your own profile). Updates the screen at once, undoes it when saving fails. */
+    fun setMonetized(videoId: String, on: Boolean) {
+        videos = videos.map { if (it.id == videoId) it.copy(monetized = on) else it }
+        viewModelScope.launch {
+            videosRepo.setMonetized(videoId, on).onFailure {
+                videos = videos.map { v -> if (v.id == videoId) v.copy(monetized = !on) else v }
+                message = "Could not change monetization. Check your internet and try again."
+            }
+        }
+    }
+
     fun loadNotifs() {
         val me = auth.user.value ?: return
         if (!isMe) return

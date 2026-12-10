@@ -58,6 +58,8 @@ interface VideoRepository {
 
     /** Deletes my own video (the website does the same: removes the `videos` document). */
     suspend fun deleteVideo(videoId: String): Result<Unit>
+    /** Creator Earning Program: monetization switch of one video. */
+    suspend fun setMonetized(videoId: String, on: Boolean): Result<Unit>
 
     /** Report a video (same `reports/{uid_videoId}` document as the website). */
     suspend fun reportVideo(videoId: String, owner: String, by: String, reason: String): Result<Unit>

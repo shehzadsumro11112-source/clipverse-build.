@@ -380,7 +380,10 @@ private fun ProfileBody(
             }
         } else {
             items(list, key = { it.id }) { v ->
-                VideoTile(v) { if (v.type == "long") onOpenWatch(v.id) else viewing = v }
+                Column {
+                    VideoTile(v) { if (v.type == "long") onOpenWatch(v.id) else viewing = v }
+                    if (isMe) MonetizeToggle(v.monetized) { vm.setMonetized(v.id, it) }
+                }
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(24.dp).navigationBarsPadding()) }
@@ -444,6 +447,25 @@ private fun ActionPill(text: String, filled: Boolean, modifier: Modifier, onClic
         contentAlignment = Alignment.Center
     ) {
         Text(text, color = CvColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+    }
+}
+
+/** Monetization switch under one of your videos: green $ = ON, grey $ = OFF. */
+@Composable
+private fun MonetizeToggle(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(horizontal = 6.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(22.dp).clip(CircleShape).background(if (on) Color(0xFF22C55E) else Color(0xFF4B4B55)),
+            contentAlignment = Alignment.Center
+        ) { Text("$", color = if (on) Color.Black else Color(0xFFB5B5BD), fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (on) "Monetization ON" else "Monetization OFF",
+            color = if (on) Color(0xFF22C55E) else CvColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
