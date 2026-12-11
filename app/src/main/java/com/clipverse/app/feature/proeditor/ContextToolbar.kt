@@ -142,12 +142,14 @@ fun textToolbarItems(onEdit: () -> Unit, onStyle: () -> Unit, onDuplicate: () ->
 fun PlaybackRow(
     positionMs: () -> Long, totalMs: Long, isPlaying: Boolean, canUndo: Boolean, canRedo: Boolean,
     onPlay: () -> Unit, onUndo: () -> Unit, onRedo: () -> Unit, modifier: Modifier = Modifier,
-    onPrev: (() -> Unit)? = null, onNext: (() -> Unit)? = null
+    onPrev: (() -> Unit)? = null, onNext: (() -> Unit)? = null,
+    compact: Boolean = false      // landscape: time on the left, "100%" on the right (undo / redo are in the top bar)
 ) {
     // the text only changes once a second, so the row does not recompose on every video frame
     val label by remember(totalMs) { derivedStateOf { "${formatTime(positionMs())} / ${formatTime(totalMs)}" } }
-    Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (compact) Text(label, color = Color(0xFFE0E0EE), fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
+        else Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.AutoMirrored.Filled.Undo, "Undo", tint = Color(0xFFCFCFE2),
                 modifier = Modifier.size(34.dp).alpha(if (canUndo) 1f else 0.3f).clickable(enabled = canUndo, onClick = onUndo).padding(5.dp)
@@ -166,7 +168,7 @@ fun PlaybackRow(
             Spacer(Modifier.width(8.dp))
         }
         Box(
-            Modifier.size(48.dp).clip(CircleShape)
+            Modifier.size(if (compact) 40.dp else 48.dp).clip(CircleShape)
                 .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFF4F7CFF))))
                 .clickable(onClick = onPlay),
             contentAlignment = Alignment.Center
@@ -181,7 +183,7 @@ fun PlaybackRow(
             )
         }
         Text(
-            label, color = Color(0xFFE0E0EE), fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            if (compact) "100%" else label, color = Color(0xFFE0E0EE), fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
             textAlign = androidx.compose.ui.text.style.TextAlign.End,
             modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
         )

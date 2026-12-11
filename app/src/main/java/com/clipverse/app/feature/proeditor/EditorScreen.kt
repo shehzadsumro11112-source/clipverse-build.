@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
@@ -431,29 +434,110 @@ fun ProEditorScreen(
     }
 
     // ================================================================ UI
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0B0B14), Color(0xFF12121D))))
-            .statusBarsPadding()
-    ) {
-        TopBar(
-            onBack = onBack,
-            onExport = { if (state.clips.isEmpty()) vm.toast("Add a video first") else dialog = EditorDialog.ExportOptions }
-        )
-        EditorMenuRow(
-            onProject = { tab = null; cropSheet = true },
-            onMedia = { actions.addClip() },
-            onEffects = { tab = if (tab == ToolTab.EFFECTS) null else ToolTab.EFFECTS },
-            onAudio = { actions.musicLibrary() },
-            onText = { actions.addText(TextKind.TEXT) },
-            onStickers = { tab = if (tab == ToolTab.OVERLAY) null else ToolTab.OVERLAY },
-            onExport = { if (state.clips.isEmpty()) vm.toast("Add a video first") else dialog = EditorDialog.ExportOptions }
-        )
-        PreviewInfoPill(outputAspect(state), positionProvider, state.totalMs)
+    // The editor opens in landscape (Media | Preview | Properties + timeline, like the design); the rest of the app stays portrait.
+    DisposableEffect(Unit) {
+        val act = activityOf(context)
+        val before = act?.requestedOrientation ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        act?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val bars = act?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, w.decorView) }
+        bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            act?.requestedOrientation = before
+        }
+    }
+    val land = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
+    val selClip = state.clips.firstOrNull { it.id == state.selectedClipId }
+    val selText = state.texts.firstOrNull { it.id == state.selectedTextId }
+    val selOverlay = state.overlays.firstOrNull { it.id == state.selectedOverlayId }
+    val selImage = state.images.firstOrNull { it.id == state.selectedImageId }
+    val selAudio = state.selectedAudio && state.selectedTrack != null
+    val chromaOv = overlayTool?.takeIf { it.second == 3 }?.let { (cid, _) -> state.overlays.firstOrNull { it.id == cid } }
+    // the buttons for what is selected (bottom bar in portrait, Properties panel in landscape) + its "Done"
+    val ctx: Triple<String, List<CtxItem>, () -> Unit>? = when {
+        selAudio -> Triple("Music", audioToolbarItems(
+            onVolume = { audioVolumeDialog = true },
+            onFade = { audioFadeDialog = true },
+            onCutStart = { vm.cutAudio(controller.positionMs, keepAfter = true) },
+            onCutEnd = { vm.cutAudio(controller.positionMs, keepAfter = false) },
+            onReplace = { musicReplace = true; musicSheet = true },
+            onDelete = { vm.removeAudio() }
+        ), { vm.selectAudio(false) })
+        selImage != null -> Triple("Photo", imageToolbarItems(
+            onSplit = { vm.splitImage(selImage.id, controller.positionMs) },
+            onAdjust = { imageAdjustId = selImage.id },
+            onRotate = { vm.rotateImage90(selImage.id) },
+            onFlip = { vm.flipImage(selImage.id) },
+            onReplace = {
+                replaceImageId = selImage.id
+                imageReplacePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onDuplicate = { vm.duplicateImage(selImage.id) },
+            onReset = { vm.resetImage(selImage.id) },
+            onDelete = { vm.removeImage(selImage.id) },
+            onBlend = { blendTarget = true to selImage.id }
+        ), { vm.selectImage(null) })
+        selOverlay != null -> Triple("Overlay", overlayToolbarItems(
+            selOverlay,
+            onSplit = { vm.splitOverlay(selOverlay.id, controller.positionMs) },
+            onAdjust = { overlayAdjustId = selOverlay.id },
+            onSpeed = { overlayTool = selOverlay.id to 1 },
+            onMask = { overlayTool = selOverlay.id to 2 },
+            onChroma = { overlayTool = selOverlay.id to 3 },
+            onAnim = { overlayTool = selOverlay.id to 4 },
+            onKeyframe = { vm.toggleOverlayKeyframe(selOverlay.id, controller.positionMs) },
+            onRotate = { vm.rotateOverlay90(selOverlay.id) },
+            onFlip = { vm.flipOverlay(selOverlay.id) },
+            onMute = { vm.toggleOverlayMute(selOverlay.id) },
+            onReplace = {
+                replaceOverlayId = selOverlay.id
+                overlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            },
+            onDuplicate = { vm.duplicateOverlay(selOverlay.id) },
+            onReset = { vm.resetOverlayLook(selOverlay.id) },
+            onDelete = { vm.removeOverlay(selOverlay.id) },
+            onExtractAudio = { vm.extractOverlayAudio(selOverlay.id) },
+            onBlend = { blendTarget = false to selOverlay.id }
+        ), { vm.selectClip(null) })
+        selClip != null -> Triple("Clip", clipToolbarItems(selClip, actions), { vm.selectClip(null) })
+        selText != null -> Triple(if (selText.kind == TextKind.STICKER) "Sticker" else "Text", textToolbarItems(
+            onEdit = { dialog = if (selText.kind == TextKind.CAPTION && selText.groupId != 0L) EditorDialog.CaptionWords(selText.groupId) else EditorDialog.Text(selText.id, selText.kind) },
+            onStyle = { tab = ToolTab.TEXT },
+            onDuplicate = { vm.duplicateText(selText.id) },
+            onDelete = { vm.removeText(selText.id) },
+            onAnim = if (selText.kind != TextKind.CAPTION) ({ dialog = EditorDialog.TextAnim(selText.id) }) else null
+        ), { vm.selectText(null) })
+        else -> null
+    }
+    val onExportTap: () -> Unit = { if (state.clips.isEmpty()) vm.toast("Add a video first") else dialog = EditorDialog.ExportOptions }
+    val onTabTap: (ToolTab) -> Unit = { if (it == ToolTab.RATIO) { tab = null; cropSheet = true } else tab = if (tab == it) null else it }
+    fun menuItem(label: String, go: () -> Unit): Pair<String, () -> Unit> = Pair(label, go)
+    val menuItems: List<Pair<String, () -> Unit>> = listOf(
+        menuItem("Project") { tab = null; cropSheet = true },
+        menuItem("Media") { actions.addClip() },
+        menuItem("Effects") { tab = if (tab == ToolTab.EFFECTS) null else ToolTab.EFFECTS },
+        menuItem("Audio") { actions.musicLibrary() },
+        menuItem("Text") { actions.addText(TextKind.TEXT) },
+        menuItem("Stickers") { tab = if (tab == ToolTab.OVERLAY) null else ToolTab.OVERLAY },
+        menuItem("Export", onExportTap)
+    )
+    val onPrevClip: () -> Unit = {
+        val pos = controller.positionMs
+        var acc = 0L; var target = 0L
+        for (c in state.clips) { if (acc < pos - 300L) target = acc; acc += c.timelineMs }
+        controller.seekToGlobal(target)
+    }
+    val onNextClip: () -> Unit = {
+        val pos = controller.positionMs
+        var acc = 0L; var target = state.totalMs
+        for (c in state.clips) { acc += c.timelineMs; if (acc > pos + 50L) { target = acc; break } }
+        controller.seekToGlobal(target.coerceAtMost((state.totalMs - 1L).coerceAtLeast(0L)))
+    }
+    val previewView: @Composable (Modifier) -> Unit = { m ->
         PreviewCard(
-            chromaOverlay = overlayTool?.takeIf { it.second == 3 }?.let { (cid, _) -> state.overlays.firstOrNull { it.id == cid } },
+            chromaOverlay = chromaOv,
             onChromaPick = { id, argb -> vm.setOverlayChromaPick(id, argb) },
             controller = controller, state = state,
             onSelectOverlay = vm::selectOverlay,
@@ -465,27 +549,11 @@ fun ProEditorScreen(
             onImageResize = vm::scaleImage,
             onSelectText = vm::selectText,
             onTextTransform = vm::transformText,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 150.dp)
+            modifier = m
         )
-        PlaybackRow(
-            positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
-            canUndo = canUndo, canRedo = canRedo,
-            onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo,
-            onPrev = {
-                val pos = controller.positionMs
-                var acc = 0L; var target = 0L
-                for (c in state.clips) { if (acc < pos - 300L) target = acc; acc += c.timelineMs }
-                controller.seekToGlobal(target)
-            },
-            onNext = {
-                val pos = controller.positionMs
-                var acc = 0L; var target = state.totalMs
-                for (c in state.clips) { acc += c.timelineMs; if (acc > pos + 50L) { target = acc; break } }
-                controller.seekToGlobal(target.coerceAtMost((state.totalMs - 1L).coerceAtLeast(0L)))
-            }
-        )
-
-        if (overlayTool?.second != 3 && !filterPanelOpen) TimelineView(      // Version 22: the timeline is hidden while the Chroma key panel is open (more room for the preview)
+    }
+    val timelineView: @Composable (Modifier) -> Unit = { m ->
+        TimelineView(
             clips = state.clips, selectedClipId = state.selectedClipId,
             positionMs = positionProvider, totalMs = state.totalMs,
             onScrubStart = { controller.pause(); controller.beginScrub() },
@@ -502,7 +570,7 @@ fun ProEditorScreen(
                     ClipAction.SPEED -> dialog = EditorDialog.Speed(clip.id)
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = m,
             onAddClip = { actions.addClip() },
             onCutClick = { transitionClipId = it },
             overlays = state.overlays,
@@ -537,92 +605,106 @@ fun ProEditorScreen(
             onMoveText = vm::moveText,
             onResizeText = vm::resizeText
         )
-        Spacer(Modifier.height(14.dp))
+    }
+    val chromaPanel: @Composable () -> Unit = {
+        chromaOv?.let { co ->
+            ChromaKeyPanel(
+                overlay = co,
+                onReset = { vm.resetOverlayChroma(co.id) },
+                onDone = { overlayTool = null },
+                onSim = { vm.setOverlayChromaSim(co.id, it) },
+                onShadow = { vm.setOverlayChromaShadow(co.id, it) },
+                onSmooth = { vm.setOverlayChromaSmooth(co.id, it) },
+                onClean = { vm.setOverlayChromaClean(co.id, it) }
+            )
+        }
+    }
 
-        val selClip = state.clips.firstOrNull { it.id == state.selectedClipId }
-        val selText = state.texts.firstOrNull { it.id == state.selectedTextId }
-        val selOverlay = state.overlays.firstOrNull { it.id == state.selectedOverlayId }
-        val selImage = state.images.firstOrNull { it.id == state.selectedImageId }
-        val selAudio = state.selectedAudio && state.selectedTrack != null
-        val chromaOv = overlayTool?.takeIf { it.second == 3 }?.let { (cid, _) -> state.overlays.firstOrNull { it.id == cid } }
+    if (land) {
+        // ---------------------------------------------------------------- landscape: the design layout
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xFF0B0B14), Color(0xFF12121D))))
+                .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
+        ) {
+            LandTopBar(
+                onBack = onBack, canUndo = canUndo, canRedo = canRedo, onUndo = vm::undo, onRedo = vm::redo,
+                onExport = onExportTap, menu = menuItems
+            )
+            Row(Modifier.weight(1.25f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
+                MediaPanel(
+                    state = state,
+                    onImport = { actions.addClip() },
+                    onSelectClip = vm::selectClip, onSelectOverlay = vm::selectOverlay, onSelectImage = vm::selectImage,
+                    onSelectMusic = { vm.selectAudio(true) }, onSelectExtra = vm::selectExtraTrack,
+                    modifier = Modifier.width(190.dp).fillMaxHeight()
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f).fillMaxHeight().lPanel()) {
+                    PreviewInfoPill(outputAspect(state), positionProvider, state.totalMs)
+                    previewView(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp))
+                    PlaybackRow(
+                        positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
+                        canUndo = canUndo, canRedo = canRedo,
+                        onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo,
+                        onPrev = onPrevClip, onNext = onNextClip, compact = true
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.width(232.dp).fillMaxHeight().lPanel().verticalScroll(rememberScrollState()).padding(10.dp)) {
+                    when {
+                        filterPanelOpen -> FilterPanel(state = state, actions = actions, startOnAdjust = tab == ToolTab.ADJUST, onDone = { tab = null })
+                        chromaOv != null -> chromaPanel()
+                        else -> PropertiesContent(
+                            state = state, selClip = selClip, selText = selText, selTitle = ctx?.first,
+                            ctxItems = ctx?.second, onDone = ctx?.third,
+                            onEditText = {
+                                selText?.let { t -> dialog = if (t.kind == TextKind.CAPTION && t.groupId != 0L) EditorDialog.CaptionWords(t.groupId) else EditorDialog.Text(t.id, t.kind) }
+                            },
+                            onTextStyle = { tab = ToolTab.TEXT },
+                            onTextAnim = { selText?.let { t -> if (t.kind != TextKind.CAPTION) dialog = EditorDialog.TextAnim(t.id) } },
+                            onTab = onTabTap,
+                            onAddOverlay = { overlayPickerOpen = true },
+                            onRatio = { tab = null; cropSheet = true },
+                            onFilters = { tab = ToolTab.FILTERS }
+                        )
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp).lPanel()) {
+                Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    TrackLabels(state, Modifier.width(84.dp))
+                    timelineView(Modifier.weight(1f))
+                }
+            }
+        }
+    } else Column(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF0B0B14), Color(0xFF12121D))))
+            .statusBarsPadding()
+    ) {
+        // ---------------------------------------------------------------- portrait (only for a moment while the phone turns)
+        TopBar(onBack = onBack, onExport = onExportTap)
+        EditorMenuRow(menuItems)
+        PreviewInfoPill(outputAspect(state), positionProvider, state.totalMs)
+        previewView(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 150.dp))
+        PlaybackRow(
+            positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
+            canUndo = canUndo, canRedo = canRedo,
+            onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo,
+            onPrev = onPrevClip, onNext = onNextClip
+        )
+        if (overlayTool?.second != 3 && !filterPanelOpen) timelineView(Modifier.fillMaxWidth())   // hidden while Chroma key / Filters are open (more room)
+        Spacer(Modifier.height(14.dp))
         when {
             filterPanelOpen -> FilterPanel(state = state, actions = actions, startOnAdjust = tab == ToolTab.ADJUST, onDone = { tab = null })
-            chromaOv != null -> ChromaKeyPanel(
-                overlay = chromaOv,
-                onReset = { vm.resetOverlayChroma(chromaOv.id) },
-                onDone = { overlayTool = null },
-                onSim = { vm.setOverlayChromaSim(chromaOv.id, it) },
-                onShadow = { vm.setOverlayChromaShadow(chromaOv.id, it) },
-                onSmooth = { vm.setOverlayChromaSmooth(chromaOv.id, it) },
-                onClean = { vm.setOverlayChromaClean(chromaOv.id, it) }
-            )
-            selAudio -> ContextToolbar(
-                audioToolbarItems(
-                    onVolume = { audioVolumeDialog = true },
-                    onFade = { audioFadeDialog = true },
-                    onCutStart = { vm.cutAudio(controller.positionMs, keepAfter = true) },
-                    onCutEnd = { vm.cutAudio(controller.positionMs, keepAfter = false) },
-                    onReplace = { musicReplace = true; musicSheet = true },
-                    onDelete = { vm.removeAudio() }
-                ),
-                onDone = { vm.selectAudio(false) }
-            )
-            selImage != null -> ContextToolbar(
-                imageToolbarItems(
-                    onSplit = { vm.splitImage(selImage.id, controller.positionMs) },
-                    onAdjust = { imageAdjustId = selImage.id },
-                    onRotate = { vm.rotateImage90(selImage.id) },
-                    onFlip = { vm.flipImage(selImage.id) },
-                    onReplace = {
-                        replaceImageId = selImage.id
-                        imageReplacePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    onDuplicate = { vm.duplicateImage(selImage.id) },
-                    onReset = { vm.resetImage(selImage.id) },
-                    onDelete = { vm.removeImage(selImage.id) },
-                    onBlend = { blendTarget = true to selImage.id }
-                ),
-                onDone = { vm.selectImage(null) }
-            )
-            selOverlay != null -> ContextToolbar(
-                overlayToolbarItems(
-                    selOverlay,
-                    onSplit = { vm.splitOverlay(selOverlay.id, controller.positionMs) },
-                    onAdjust = { overlayAdjustId = selOverlay.id },
-                    onSpeed = { overlayTool = selOverlay.id to 1 },
-                    onMask = { overlayTool = selOverlay.id to 2 },
-                    onChroma = { overlayTool = selOverlay.id to 3 },
-                    onAnim = { overlayTool = selOverlay.id to 4 },
-                    onKeyframe = { vm.toggleOverlayKeyframe(selOverlay.id, controller.positionMs) },
-                    onRotate = { vm.rotateOverlay90(selOverlay.id) },
-                    onFlip = { vm.flipOverlay(selOverlay.id) },
-                    onMute = { vm.toggleOverlayMute(selOverlay.id) },
-                    onReplace = {
-                        replaceOverlayId = selOverlay.id
-                        overlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                    },
-                    onDuplicate = { vm.duplicateOverlay(selOverlay.id) },
-                    onReset = { vm.resetOverlayLook(selOverlay.id) },
-                    onDelete = { vm.removeOverlay(selOverlay.id) },
-                    onExtractAudio = { vm.extractOverlayAudio(selOverlay.id) },
-                    onBlend = { blendTarget = false to selOverlay.id }
-                ),
-                onDone = { vm.selectClip(null) }
-            )
-            selClip != null -> ContextToolbar(clipToolbarItems(selClip, actions), onDone = { vm.selectClip(null) })
-            selText != null -> ContextToolbar(
-                textToolbarItems(
-                    onEdit = { dialog = if (selText.kind == TextKind.CAPTION && selText.groupId != 0L) EditorDialog.CaptionWords(selText.groupId) else EditorDialog.Text(selText.id, selText.kind) },
-                    onStyle = { tab = ToolTab.TEXT },
-                    onDuplicate = { vm.duplicateText(selText.id) },
-                    onDelete = { vm.removeText(selText.id) },
-                    onAnim = if (selText.kind != TextKind.CAPTION) ({ dialog = EditorDialog.TextAnim(selText.id) }) else null
-                ),
-                onDone = { vm.selectText(null) }
-            )
+            chromaOv != null -> chromaPanel()
+            ctx != null -> ContextToolbar(ctx.second, onDone = ctx.third)
             else -> {
                 AddOverlayBar(onClick = { overlayPickerOpen = true })
-                EditorBottomToolbar(selected = tab ?: ToolTab.EDIT, onSelect = { if (it == ToolTab.RATIO) { tab = null; cropSheet = true } else tab = if (tab == it) null else it })
+                EditorBottomToolbar(selected = tab ?: ToolTab.EDIT, onSelect = onTabTap)
             }
         }
     }
@@ -976,11 +1058,7 @@ private fun ClipVerseLogo(modifier: Modifier) {
 
 /** Project | Media | Effects | Audio | Text | Stickers | Export (scrolls sideways on small phones). */
 @Composable
-private fun EditorMenuRow(
-    onProject: () -> Unit, onMedia: () -> Unit, onEffects: () -> Unit, onAudio: () -> Unit,
-    onText: () -> Unit, onStickers: () -> Unit, onExport: () -> Unit
-) {
-    val items = listOf("Project" to onProject, "Media" to onMedia, "Effects" to onEffects, "Audio" to onAudio, "Text" to onText, "Stickers" to onStickers, "Export" to onExport)
+private fun EditorMenuRow(items: List<Pair<String, () -> Unit>>) {
     Row(
         Modifier.fillMaxWidth().background(Color(0xFF0F0F1A))
             .horizontalScroll(rememberScrollState())
