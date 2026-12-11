@@ -1,5 +1,7 @@
 package com.clipverse.app.feature.proeditor
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,9 +93,9 @@ fun OverlayPickerSheet(
     onText: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF1B1B26), contentColor = Color.White) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Color(0xFF1B1B26), contentColor = Color.White) {
         Column(
-            Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp),
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text("Add overlay", fontSize = 20.sp, fontWeight = FontWeight.Bold)

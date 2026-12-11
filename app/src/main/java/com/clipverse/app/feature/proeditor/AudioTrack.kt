@@ -1,5 +1,6 @@
 package com.clipverse.app.feature.proeditor
 
+import androidx.compose.foundation.verticalScroll
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.background
@@ -170,8 +171,8 @@ fun MusicLibrarySheet(
     onExtractFromVideo: () -> Unit,
     onUse: (LibraryTrack) -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF1B1B27), contentColor = Color.White) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Color(0xFF1B1B27), contentColor = Color.White) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Music Library", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LibraryButton(Icons.Filled.UploadFile, "Phone se music", onPickFromDevice, Modifier.weight(1f))

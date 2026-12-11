@@ -1,5 +1,6 @@
 package com.clipverse.app.feature.proeditor
 
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -162,7 +163,7 @@ private class Act(val label: String, val icon: ImageVector, val pro: Boolean = f
 fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorActions, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel, contentColor = Color.White, scrimColor = Color.Transparent) {
         Column(
-            Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp),
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(tab.label, fontSize = 20.sp, fontWeight = FontWeight.Bold)

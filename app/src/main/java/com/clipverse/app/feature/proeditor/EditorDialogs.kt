@@ -225,8 +225,8 @@ fun TextInputDialog(
 fun ExportOptionsSheet(isPro: Boolean, onPick: (ExportQuality) -> Unit, onDismiss: () -> Unit, onSettings: (fps: Int, high: Boolean) -> Unit = { _, _ -> }) {
     var fps by remember { mutableStateOf(0) }
     var high by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel, contentColor = Color.White) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel, contentColor = Color.White) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Export", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text("Frame rate", color = Color(0xFF9A9AAE), fontSize = 13.sp)
             ChipRow(listOf("Original" to 0, "30 fps" to 30, "24 fps" to 24), fps) { fps = it; onSettings(fps, high) }

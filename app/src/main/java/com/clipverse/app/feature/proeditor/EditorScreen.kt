@@ -676,7 +676,12 @@ fun ProEditorScreen(
                 onBack = onBack, canUndo = canUndo, canRedo = canRedo, onUndo = vm::undo, onRedo = vm::redo,
                 onExport = onExportTap, menu = menuItems
             )
-            Row(Modifier.weight(if (bigPreview) 1f else 1.7f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
+            BoxWithConstraints(Modifier.weight(if (bigPreview) 1f else 1.7f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
+            // no black bars at the sides: the preview panel is only as wide as the video; the rest goes to Media / Properties
+            val videoH = (maxHeight - 46.dp).coerceAtLeast(60.dp)
+            val maxPreviewW = (maxWidth - 16.dp - 330.dp).coerceAtLeast(300.dp)
+            val fitW = (videoH * outputAspect(state) + 12.dp).coerceIn(300.dp, maxPreviewW)
+            Row(Modifier.fillMaxSize()) {
                 if (!bigPreview) MediaPanel(
                     entries = mediaEntries(vm.mediaBin, state),
                     onImport = { tab = null; pickForBin = true; showMediaPicker = true },
@@ -692,10 +697,10 @@ fun ProEditorScreen(
                         dragEntry = null
                     },
                     onDragCancel = { dragEntry = null },
-                    modifier = Modifier.width(180.dp).fillMaxHeight()
+                    modifier = Modifier.weight(0.45f).fillMaxHeight()
                 )
                 if (!bigPreview) Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f).fillMaxHeight().lPanel()) {
+                Column((if (bigPreview) Modifier.weight(1f) else Modifier.width(fitW)).fillMaxHeight().lPanel()) {
                     previewView(Modifier.weight(1f).fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp))
                     PlaybackRow(
                         positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
@@ -706,7 +711,7 @@ fun ProEditorScreen(
                     )
                 }
                 if (!bigPreview) Spacer(Modifier.width(8.dp))
-                if (!bigPreview) Column(Modifier.width(220.dp).fillMaxHeight().lPanel().verticalScroll(rememberScrollState()).padding(10.dp)) {
+                if (!bigPreview) Column(Modifier.weight(0.55f).fillMaxHeight().lPanel().verticalScroll(rememberScrollState()).padding(10.dp)) {
                     when {
                         filterPanelOpen -> FilterPanel(state = state, actions = actions, startOnAdjust = tab == ToolTab.ADJUST, onDone = { tab = null })
                         chromaOv != null -> chromaPanel()
@@ -725,6 +730,7 @@ fun ProEditorScreen(
                         )
                     }
                 }
+            }
             }
             if (!bigPreview) Box(
                 Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp).lPanel()
