@@ -47,6 +47,8 @@ import kotlin.math.roundToInt
 /** Width of one second on the timeline. */
 const val DP_PER_SECOND = 80f
 
+private val PlayheadRed = Color(0xFFFF3B5C)
+
 /**
  * Timeline card: time ruler on top, film strip below, white playhead fixed in the centre.
  *
@@ -118,7 +120,7 @@ fun TimelineView(
         modifier = modifier
             .height(TimelineLayout.cardHeight(laneCount, hasOverlay, hasVoice, imageLaneCount, extraCount))
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF15151F))
+            .background(Color(0xFF12121D))
             .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onSelectClip(null) }
             .pointerInput(totalMs) {
                 // one finger: scrub the timeline.  two fingers: pinch to zoom.
@@ -276,10 +278,10 @@ private fun Ruler(totalMs: Long, pxPerMs: Float, viewStart: Float, viewEnd: Floa
 private fun Playhead(xPx: () -> Float, modifier: Modifier) {
     Canvas(modifier) {
         val x = xPx()          // read while drawing: moving the playhead only redraws this one canvas
-        drawLine(Color.White, Offset(x, 6.dp.toPx()), Offset(x, size.height), 2.dp.toPx())
+        drawLine(PlayheadRed, Offset(x, 6.dp.toPx()), Offset(x, size.height), 2.dp.toPx())
         val tri = Path().apply {
             moveTo(x - 9.dp.toPx(), 0f); lineTo(x + 9.dp.toPx(), 0f); lineTo(x, 12.dp.toPx()); close()
         }
-        drawPath(tri, Color.White)
+        drawPath(tri, PlayheadRed)
     }
 }

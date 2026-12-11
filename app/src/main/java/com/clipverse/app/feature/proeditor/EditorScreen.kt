@@ -13,6 +13,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -80,6 +82,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private val Accent = Color(0xFF7C5CFF)
+private val GradA = Color(0xFF7C4DFF)
+private val GradB = Color(0xFF4F7CFF)
 
 /**
  * The ClipVerse Pro editor. Layout (top -> bottom): back + Export | preview | timeline | audio track | text track | 7-tab toolbar.
@@ -430,13 +434,23 @@ fun ProEditorScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0B0B12), Color(0xFF14141E))))
+            .background(Brush.verticalGradient(listOf(Color(0xFF0B0B14), Color(0xFF12121D))))
             .statusBarsPadding()
     ) {
         TopBar(
             onBack = onBack,
             onExport = { if (state.clips.isEmpty()) vm.toast("Add a video first") else dialog = EditorDialog.ExportOptions }
         )
+        EditorMenuRow(
+            onProject = { tab = null; cropSheet = true },
+            onMedia = { actions.addClip() },
+            onEffects = { tab = if (tab == ToolTab.EFFECTS) null else ToolTab.EFFECTS },
+            onAudio = { actions.musicLibrary() },
+            onText = { actions.addText(TextKind.TEXT) },
+            onStickers = { tab = if (tab == ToolTab.OVERLAY) null else ToolTab.OVERLAY },
+            onExport = { if (state.clips.isEmpty()) vm.toast("Add a video first") else dialog = EditorDialog.ExportOptions }
+        )
+        PreviewInfoPill(outputAspect(state), positionProvider, state.totalMs)
 
         PreviewCard(
             chromaOverlay = overlayTool?.takeIf { it.second == 3 }?.let { (cid, _) -> state.overlays.firstOrNull { it.id == cid } },
@@ -456,7 +470,19 @@ fun ProEditorScreen(
         PlaybackRow(
             positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
             canUndo = canUndo, canRedo = canRedo,
-            onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo
+            onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo,
+            onPrev = {
+                val pos = controller.positionMs
+                var acc = 0L; var target = 0L
+                for (c in state.clips) { if (acc < pos - 300L) target = acc; acc += c.timelineMs }
+                controller.seekToGlobal(target)
+            },
+            onNext = {
+                val pos = controller.positionMs
+                var acc = 0L; var target = state.totalMs
+                for (c in state.clips) { acc += c.timelineMs; if (acc > pos + 50L) { target = acc; break } }
+                controller.seekToGlobal(target.coerceAtMost((state.totalMs - 1L).coerceAtLeast(0L)))
+            }
         )
 
         if (overlayTool?.second != 3 && !filterPanelOpen) TimelineView(      // Version 22: the timeline is hidden while the Chroma key panel is open (more room for the preview)
@@ -900,30 +926,88 @@ fun ProEditorScreen(
 
 @Composable
 private fun TopBar(onBack: () -> Unit, onExport: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color(0xFF151526), Color(0xFF0F0F1A))))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Icon(
             Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White,
             modifier = Modifier.size(26.dp).clickable(onClick = onBack)
         )
         Spacer(Modifier.width(10.dp))
-        // logo: white ring + dot, small purple accent
-        Box(Modifier.size(30.dp)) {
-            Box(Modifier.fillMaxSize().border(4.dp, Color.White, CircleShape))
-            Box(Modifier.size(9.dp).align(Alignment.Center).background(Color.White, CircleShape))
-            Box(Modifier.size(8.dp).align(Alignment.TopEnd).background(Accent, CircleShape))
-        }
+        ClipVerseLogo(Modifier.size(30.dp))
         Spacer(Modifier.width(8.dp))
-        Text("ClipVerse", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
-        Icon(Icons.Filled.AutoAwesome, null, tint = Accent, modifier = Modifier.size(14.dp).padding(bottom = 2.dp))
-        Spacer(Modifier.weight(1f))
+        Text(
+            "ClipVerse Editor", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, softWrap = false, modifier = Modifier.weight(1f)
+        )
         Row(
-            Modifier.clip(RoundedCornerShape(50)).background(Accent).clickable(onClick = onExport).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.clip(RoundedCornerShape(12.dp))
+                .background(Brush.horizontalGradient(listOf(GradA, GradB)))
+                .clickable(onClick = onExport).padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Filled.IosShare, null, tint = Color.White, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
             Text("Export", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Filled.IosShare, null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
+    }
+}
+
+/** Purple-blue film strip + play triangle (the ClipVerse Editor logo). */
+@Composable
+private fun ClipVerseLogo(modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val brush = Brush.linearGradient(listOf(Color(0xFF8B5CFF), GradB), androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(w, h))
+        val sw = w * 0.22f
+        drawRoundRect(brush, androidx.compose.ui.geometry.Offset(w * 0.04f, h * 0.08f), androidx.compose.ui.geometry.Size(sw, h * 0.84f), androidx.compose.ui.geometry.CornerRadius(w * 0.06f))
+        for (i in 0 until 4) {
+            drawRect(Color(0xFF0F0F1A), androidx.compose.ui.geometry.Offset(w * 0.04f + sw * 0.28f, h * (0.17f + i * 0.18f)), androidx.compose.ui.geometry.Size(sw * 0.44f, h * 0.08f))
+        }
+        val tri = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.32f, h * 0.1f); lineTo(w * 0.96f, h * 0.5f); lineTo(w * 0.32f, h * 0.9f); close()
+        }
+        drawPath(tri, brush)
+    }
+}
+
+/** Project | Media | Effects | Audio | Text | Stickers | Export (scrolls sideways on small phones). */
+@Composable
+private fun EditorMenuRow(
+    onProject: () -> Unit, onMedia: () -> Unit, onEffects: () -> Unit, onAudio: () -> Unit,
+    onText: () -> Unit, onStickers: () -> Unit, onExport: () -> Unit
+) {
+    val items = listOf("Project" to onProject, "Media" to onMedia, "Effects" to onEffects, "Audio" to onAudio, "Text" to onText, "Stickers" to onStickers, "Export" to onExport)
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF0F0F1A))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEachIndexed { i, (label, go) ->
+            Text(
+                label, color = Color(0xFFC9C9DC), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = go).padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+            if (i < items.lastIndex) Box(Modifier.width(1.dp).height(14.dp).background(Color(0xFF3A3A52)))
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF26263A)))
+}
+
+/** "Preview • 1080×1920 • 00:12 / 01:24" chip above the video (the text changes once a second). */
+@Composable
+private fun PreviewInfoPill(aspect: Float, positionMs: () -> Long, totalMs: Long) {
+    val res = if (aspect >= 1f) "1920×${(1920f / aspect).roundToInt()}" else "1080×${(1080f / aspect).roundToInt()}"
+    val label by remember(totalMs, res) { derivedStateOf { "Preview • $res • ${formatTime(positionMs())} / ${formatTime(totalMs)}" } }
+    Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+        Text(
+            label, color = Color(0xFFD6D6E6), fontSize = 12.sp, maxLines = 1, softWrap = false,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1D1D2C)).padding(horizontal = 12.dp, vertical = 5.dp)
+        )
     }
 }
 
@@ -950,8 +1034,9 @@ private fun PreviewCard(
 
     Box(
         modifier
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(Color.Black)
+            .border(1.dp, Color(0xFF26263A), RoundedCornerShape(18.dp))
             .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { controller.togglePlay() },
         contentAlignment = Alignment.Center
     ) {

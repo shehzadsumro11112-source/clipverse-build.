@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RotateRight
@@ -139,32 +141,50 @@ fun textToolbarItems(onEdit: () -> Unit, onStyle: () -> Unit, onDuplicate: () ->
 @Composable
 fun PlaybackRow(
     positionMs: () -> Long, totalMs: Long, isPlaying: Boolean, canUndo: Boolean, canRedo: Boolean,
-    onPlay: () -> Unit, onUndo: () -> Unit, onRedo: () -> Unit, modifier: Modifier = Modifier
+    onPlay: () -> Unit, onUndo: () -> Unit, onRedo: () -> Unit, modifier: Modifier = Modifier,
+    onPrev: (() -> Unit)? = null, onNext: (() -> Unit)? = null
 ) {
     // the text only changes once a second, so the row does not recompose on every video frame
     val label by remember(totalMs) { derivedStateOf { "${formatTime(positionMs())} / ${formatTime(totalMs)}" } }
-    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            label, color = Color(0xFFB8B8C8), fontSize = 13.sp,
-            modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
-        )
-        Box(
-            Modifier.size(42.dp).clip(CircleShape).background(Color.White).clickable(onClick = onPlay),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (isPlaying) "Pause" else "Play", tint = Color.Black, modifier = Modifier.size(26.dp))
-        }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                Icons.AutoMirrored.Filled.Undo, "Undo", tint = Color.White,
+                Icons.AutoMirrored.Filled.Undo, "Undo", tint = Color(0xFFCFCFE2),
                 modifier = Modifier.size(34.dp).alpha(if (canUndo) 1f else 0.3f).clickable(enabled = canUndo, onClick = onUndo).padding(5.dp)
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
             Icon(
-                Icons.AutoMirrored.Filled.Redo, "Redo", tint = Color.White,
+                Icons.AutoMirrored.Filled.Redo, "Redo", tint = Color(0xFFCFCFE2),
                 modifier = Modifier.size(34.dp).alpha(if (canRedo) 1f else 0.3f).clickable(enabled = canRedo, onClick = onRedo).padding(5.dp)
             )
         }
+        if (onPrev != null) {
+            Icon(
+                Icons.Filled.SkipPrevious, "Previous clip", tint = Color(0xFFCFCFE2),
+                modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onPrev).padding(6.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        Box(
+            Modifier.size(48.dp).clip(CircleShape)
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFF4F7CFF))))
+                .clickable(onClick = onPlay),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(28.dp))
+        }
+        if (onNext != null) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                Icons.Filled.SkipNext, "Next clip", tint = Color(0xFFCFCFE2),
+                modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onNext).padding(6.dp)
+            )
+        }
+        Text(
+            label, color = Color(0xFFE0E0EE), fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
+        )
     }
 }
 

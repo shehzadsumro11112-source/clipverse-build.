@@ -47,14 +47,14 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private val AudioColor = Color(0xFF6D4AFF)
-private val VoiceColor = Color(0xFFE0692E)
-private val OverlayColor = Color(0xFF2E6BD6)
+private val AudioColor = Color(0xFF1F7A8C)
+private val VoiceColor = Color(0xFF2C47A8)
+private val OverlayColor = Color(0xFF2D4AA0)
 private val ImageColor = Color(0xFFB0409A)
 private val SelectedBorder = Color.White
 
 private fun textColor(kind: TextKind) = when (kind) {
-    TextKind.TEXT -> Color(0xFF2F8F83)
+    TextKind.TEXT -> Color(0xFF8B4DF5)
     TextKind.CAPTION -> Color(0xFF3B6FD4)
     TextKind.STICKER -> Color(0xFFC98A1B)
 }
