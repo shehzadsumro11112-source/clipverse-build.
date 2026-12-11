@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.PauseCircle
@@ -143,7 +145,8 @@ fun PlaybackRow(
     positionMs: () -> Long, totalMs: Long, isPlaying: Boolean, canUndo: Boolean, canRedo: Boolean,
     onPlay: () -> Unit, onUndo: () -> Unit, onRedo: () -> Unit, modifier: Modifier = Modifier,
     onPrev: (() -> Unit)? = null, onNext: (() -> Unit)? = null,
-    compact: Boolean = false      // landscape: time on the left, "100%" on the right (undo / redo are in the top bar)
+    compact: Boolean = false,     // landscape: time on the left, "100%" on the right (undo / redo are in the top bar)
+    fullscreen: Boolean = false, onFullscreen: (() -> Unit)? = null      // landscape: big preview on / off
 ) {
     // the text only changes once a second, so the row does not recompose on every video frame
     val label by remember(totalMs) { derivedStateOf { "${formatTime(positionMs())} / ${formatTime(totalMs)}" } }
@@ -168,7 +171,7 @@ fun PlaybackRow(
             Spacer(Modifier.width(8.dp))
         }
         Box(
-            Modifier.size(if (compact) 40.dp else 48.dp).clip(CircleShape)
+            Modifier.size(if (compact) 36.dp else 48.dp).clip(CircleShape)
                 .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFF4F7CFF))))
                 .clickable(onClick = onPlay),
             contentAlignment = Alignment.Center
@@ -182,8 +185,18 @@ fun PlaybackRow(
                 modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onNext).padding(6.dp)
             )
         }
-        Text(
-            if (compact) "100%" else label, color = Color(0xFFE0E0EE), fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+        if (compact) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Text("100%", color = Color(0xFFE0E0EE), fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            if (onFullscreen != null) {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, if (fullscreen) "Small preview" else "Big preview",
+                    tint = Color(0xFFCFCFE2),
+                    modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onFullscreen).padding(5.dp)
+                )
+            }
+        } else Text(
+            label, color = Color(0xFFE0E0EE), fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
             textAlign = androidx.compose.ui.text.style.TextAlign.End,
             modifier = Modifier.weight(1f), maxLines = 1, softWrap = false
         )

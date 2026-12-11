@@ -746,7 +746,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ filters / overlays
 
     fun rotate() = mutate { it.copy(rotation = (it.rotation + 90) % 360) }
-    fun setCrop(c: String) = mutate { it.copy(crop = c) }
+    /**
+     * New frame shape. If the video does not have that shape (a landscape video in 9:16, a portrait video in 16:9) and the picture
+     * would be cut (Fill), the whole picture is shown instead with a blurred background, so nothing of the video is lost.
+     * Fill can still be chosen in the Crop sheet.
+     */
+    fun setCrop(c: String) = mutate { s ->
+        val target = cropAspect(c)
+        val first = s.clips.firstOrNull()
+        val own = first?.let { val a = it.width.toFloat() / it.height.coerceAtLeast(1); if (s.rotation % 180 != 0) 1f / a else a }
+        val differs = target != null && own != null && kotlin.math.abs(target - own) > 0.05f
+        s.copy(crop = c, fitMode = if (differs && s.fitMode == 0) 1 else s.fitMode)
+    }
 
     /** Template = filter + title + sticker (+ optional crop) in one tap. */
     fun applyTemplate(t: EditorTemplate, positionMs: Long) {

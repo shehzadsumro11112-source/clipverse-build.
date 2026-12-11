@@ -528,8 +528,7 @@ fun ProEditorScreen(
         menuItem("Effects") { tab = if (tab == ToolTab.EFFECTS) null else ToolTab.EFFECTS },
         menuItem("Audio") { actions.musicLibrary() },
         menuItem("Text") { actions.addText(TextKind.TEXT) },
-        menuItem("Stickers") { tab = if (tab == ToolTab.OVERLAY) null else ToolTab.OVERLAY },
-        menuItem("Export", onExportTap)
+        menuItem("Stickers") { tab = if (tab == ToolTab.OVERLAY) null else ToolTab.OVERLAY }
     )
     val onPrevClip: () -> Unit = {
         val pos = controller.positionMs
@@ -662,6 +661,8 @@ fun ProEditorScreen(
         if (t != null && t.second == 3) { controller.restoreOverlayPreview(); vm.ensureChromaDefault(t.first) }
     }
 
+    var bigPreview by remember { mutableStateOf(false) }          // landscape: the preview fills the screen (panels + timeline hidden)
+    BackHandler(enabled = bigPreview && land) { bigPreview = false }
     if (land) {
         // ---------------------------------------------------------------- landscape: the design layout
         Box(Modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
@@ -675,8 +676,8 @@ fun ProEditorScreen(
                 onBack = onBack, canUndo = canUndo, canRedo = canRedo, onUndo = vm::undo, onRedo = vm::redo,
                 onExport = onExportTap, menu = menuItems
             )
-            Row(Modifier.weight(1.25f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
-                MediaPanel(
+            Row(Modifier.weight(if (bigPreview) 1f else 1.7f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
+                if (!bigPreview) MediaPanel(
                     entries = mediaEntries(vm.mediaBin, state),
                     onImport = { tab = null; pickForBin = true; showMediaPicker = true },
                     onTap = { e -> vm.insertMediaAt(e.uri, controller.positionMs) },        // tap = add at the playhead
@@ -691,20 +692,21 @@ fun ProEditorScreen(
                         dragEntry = null
                     },
                     onDragCancel = { dragEntry = null },
-                    modifier = Modifier.width(190.dp).fillMaxHeight()
+                    modifier = Modifier.width(180.dp).fillMaxHeight()
                 )
-                Spacer(Modifier.width(8.dp))
+                if (!bigPreview) Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f).fillMaxHeight().lPanel()) {
-                    previewView(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp))
+                    previewView(Modifier.weight(1f).fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp))
                     PlaybackRow(
                         positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
                         canUndo = canUndo, canRedo = canRedo,
                         onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo,
-                        onPrev = onPrevClip, onNext = onNextClip, compact = true
+                        onPrev = onPrevClip, onNext = onNextClip, compact = true,
+                        fullscreen = bigPreview, onFullscreen = { bigPreview = !bigPreview }
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.width(232.dp).fillMaxHeight().lPanel().verticalScroll(rememberScrollState()).padding(10.dp)) {
+                if (!bigPreview) Spacer(Modifier.width(8.dp))
+                if (!bigPreview) Column(Modifier.width(220.dp).fillMaxHeight().lPanel().verticalScroll(rememberScrollState()).padding(10.dp)) {
                     when {
                         filterPanelOpen -> FilterPanel(state = state, actions = actions, startOnAdjust = tab == ToolTab.ADJUST, onDone = { tab = null })
                         chromaOv != null -> chromaPanel()
@@ -724,7 +726,7 @@ fun ProEditorScreen(
                     }
                 }
             }
-            Box(
+            if (!bigPreview) Box(
                 Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp).lPanel()
                     .onGloballyPositioned { timelineBox = it.boundsInRoot() }
             ) {
