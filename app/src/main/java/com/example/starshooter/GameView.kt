@@ -81,7 +81,7 @@ class GameView(ctx: Context) : SurfaceView(ctx), Runnable {
             last = now
             update(dt)
             val c = holder.lockCanvas() ?: continue
-            try { draw(c) } finally { holder.unlockCanvasAndPost(c) }
+            try { drawGame(c) } finally { holder.unlockCanvasAndPost(c) }
             val spent = (System.nanoTime() - now) / 1_000_000
             if (spent < 16) Thread.sleep(16 - spent)
         }
@@ -215,7 +215,7 @@ class GameView(ctx: Context) : SurfaceView(ctx), Runnable {
         }
     }
 
-    private fun draw(c: Canvas) {
+    private fun drawGame(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
         c.drawColor(COL_BG)
