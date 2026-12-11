@@ -64,6 +64,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
@@ -132,7 +137,8 @@ fun ProEditorScreen(
     var voiceDialog by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
     var showPaywall by remember { mutableStateOf(false) }
-    var showMediaPicker by remember { mutableStateOf(false) }      // Version 32.1: ClipVerse's own picker (Videos / Photos tabs)
+    var showMediaPicker by remember { mutableStateOf(false) }
+    var pickForBin by remember { mutableStateOf(false) }          // landscape Media panel "Import": picked items go to the Media panel      // Version 32.1: ClipVerse's own picker (Videos / Photos tabs)
     var exportedFile by remember { mutableStateOf<File?>(null) }
     var exportProgress by remember { mutableIntStateOf(0) }
     var exportReport by remember { mutableStateOf<ExportReport?>(null) }
@@ -288,6 +294,7 @@ fun ProEditorScreen(
         replaceOverlayId = null
     }
     val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { vm.addMedia(it) }
+    val binPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { vm.addToBin(it) }
     fun pickVideoForExtract() = extractPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
 
     /** true = this tool is Pro and the person is not Pro: show the lock message and the Go Pro page. */
@@ -536,6 +543,34 @@ fun ProEditorScreen(
         for (c in state.clips) { acc += c.timelineMs; if (acc > pos + 50L) { target = acc; break } }
         controller.seekToGlobal(target.coerceAtMost((state.totalMs - 1L).coerceAtLeast(0L)))
     }
+    // ---- landscape drag & drop from the Media panel to the timeline (root coordinates)
+    var dragEntry by remember { mutableStateOf<MediaBinEntry?>(null) }
+    var dragPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var rootOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var timelineBox by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val dropMap = remember { TimelineDropMap() }
+    val tlScroll = rememberScrollState()
+    val density = LocalDensity.current
+    val labelW = 84.dp
+    val mainBottomPx = with(density) { 120.dp.toPx() }          // 6 + 34 ruler + 14 gap + 60 strip + a little
+    // 0 = not over the timeline, 1 = VIDEO 1 (main track), 2 = BROLL (overlay track)
+    fun dropTargetAt(p: androidx.compose.ui.geometry.Offset): Int {
+        val b = timelineBox ?: return 0
+        if (!b.contains(p)) return 0
+        val yIn = p.y - b.top + tlScroll.value
+        return if (yIn < mainBottomPx) 1 else 2
+    }
+    fun dropMsAt(p: androidx.compose.ui.geometry.Offset): Long {
+        val b = timelineBox ?: return controller.positionMs
+        return dropMap.xToMs(p.x - b.left - with(density) { labelW.toPx() })
+    }
+    fun dropEntry(e: MediaBinEntry, target: Int, atMs: Long) {
+        when (target) {
+            1 -> vm.insertMediaAt(e.uri, atMs)
+            2 -> if (e.isImage) vm.addImage(e.uri, atMs) else vm.addOverlay(e.uri, atMs)
+        }
+    }
+
     val previewView: @Composable (Modifier) -> Unit = { m ->
         PreviewCard(
             chromaOverlay = chromaOv,
@@ -572,6 +607,7 @@ fun ProEditorScreen(
                 }
             },
             modifier = m,
+            dropMap = dropMap,
             onAddClip = { actions.addClip() },
             onCutClick = { transitionClipId = it },
             overlays = state.overlays,
@@ -621,8 +657,14 @@ fun ProEditorScreen(
         }
     }
 
+    LaunchedEffect(overlayTool) {
+        val t = overlayTool
+        if (t != null && t.second == 3) { controller.restoreOverlayPreview(); vm.ensureChromaDefault(t.first) }
+    }
+
     if (land) {
         // ---------------------------------------------------------------- landscape: the design layout
+        Box(Modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -635,15 +677,24 @@ fun ProEditorScreen(
             )
             Row(Modifier.weight(1.25f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
                 MediaPanel(
-                    state = state,
-                    onImport = { actions.addClip() },
-                    onSelectClip = vm::selectClip, onSelectOverlay = vm::selectOverlay, onSelectImage = vm::selectImage,
-                    onSelectMusic = { vm.selectAudio(true) }, onSelectExtra = vm::selectExtraTrack,
+                    entries = mediaEntries(vm.mediaBin, state),
+                    onImport = { tab = null; pickForBin = true; showMediaPicker = true },
+                    onTap = { e -> vm.insertMediaAt(e.uri, controller.positionMs) },        // tap = add at the playhead
+                    onDragStart = { e, p -> controller.pause(); dragEntry = e; dragPos = p },
+                    onDrag = { d -> dragPos += d },
+                    onDragEnd = {
+                        val e = dragEntry
+                        if (e != null) {
+                            val t = dropTargetAt(dragPos)
+                            if (t != 0) dropEntry(e, t, dropMsAt(dragPos)) else vm.toast("Drop it on the timeline (VIDEO 1 or BROLL)")
+                        }
+                        dragEntry = null
+                    },
+                    onDragCancel = { dragEntry = null },
                     modifier = Modifier.width(190.dp).fillMaxHeight()
                 )
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f).fillMaxHeight().lPanel()) {
-                    PreviewInfoPill(outputAspect(state), positionProvider, state.totalMs)
                     previewView(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp))
                     PlaybackRow(
                         positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
@@ -673,12 +724,48 @@ fun ProEditorScreen(
                     }
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp).lPanel()) {
-                Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    TrackLabels(state, Modifier.width(84.dp))
+            Box(
+                Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp).lPanel()
+                    .onGloballyPositioned { timelineBox = it.boundsInRoot() }
+            ) {
+                Row(Modifier.fillMaxWidth().verticalScroll(tlScroll)) {
+                    TrackLabels(state, Modifier.width(labelW))
                     timelineView(Modifier.weight(1f))
                 }
+                // while dragging: the track that will get it lights up, and a line shows where it will go
+                val dragging = dragEntry
+                if (dragging != null) {
+                    val tgt = dropTargetAt(dragPos)
+                    val b = timelineBox
+                    if (tgt != 0 && b != null) {
+                        val bandTop = if (tgt == 1) 54.dp else 120.dp
+                        val bandH = if (tgt == 1) 62.dp else 44.dp
+                        val scrollDp = with(density) { tlScroll.value.toDp() }
+                        Box(
+                            Modifier.offset(y = bandTop - scrollDp).fillMaxWidth().height(bandH)
+                                .background(LGradA.copy(alpha = 0.22f)).border(2.dp, LGradA, RoundedCornerShape(6.dp))
+                        ) {
+                            Text(
+                                if (tgt == 1) "Drop on VIDEO 1  •  ${formatTime(dropMsAt(dragPos))}" else (if (dragging.isImage) "Drop as photo layer (BROLL)" else "Drop on BROLL  •  ${formatTime(dropMsAt(dragPos))}"),
+                                color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        val xDp = with(density) { (dragPos.x - b.left).toDp() }
+                        Box(Modifier.offset(x = xDp).width(2.dp).fillMaxHeight().background(Color.White))
+                    }
+                }
             }
+        }
+        // the tile under the finger while dragging
+        dragEntry?.let { e ->
+            val p = dragPos - rootOrigin
+            Box(
+                Modifier.offset { androidx.compose.ui.unit.IntOffset((p.x - with(density) { 45.dp.toPx() }).roundToInt(), (p.y - with(density) { 28.dp.toPx() }).roundToInt()) }
+                    .size(90.dp, 56.dp).clip(RoundedCornerShape(8.dp)).border(2.dp, Color.White, RoundedCornerShape(8.dp))
+                    .graphicsLayer { alpha = 0.85f }
+            ) { MediaThumb(e, Modifier.fillMaxSize()) }
+        }
         }
     } else Column(
         Modifier
@@ -689,7 +776,6 @@ fun ProEditorScreen(
         // ---------------------------------------------------------------- portrait (only for a moment while the phone turns)
         TopBar(onBack = onBack, onExport = onExportTap)
         EditorMenuRow(menuItems)
-        PreviewInfoPill(outputAspect(state), positionProvider, state.totalMs)
         previewView(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 150.dp))
         PlaybackRow(
             positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
@@ -913,9 +999,14 @@ fun ProEditorScreen(
     }
     if (showMediaPicker) {
         MediaPickerSheet(
-            onPicked = { showMediaPicker = false; vm.addMedia(it) },
-            onDismiss = { showMediaPicker = false },
-            onSystemPicker = { showMediaPicker = false; clipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+            onPicked = { showMediaPicker = false; if (pickForBin) vm.addToBin(it) else vm.addMedia(it); pickForBin = false },
+            onDismiss = { showMediaPicker = false; pickForBin = false },
+            onSystemPicker = {
+                showMediaPicker = false
+                val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                if (pickForBin) binPicker.launch(req) else clipPicker.launch(req)
+                pickForBin = false
+            }
         )
     }
     exportReport?.let { rep ->
@@ -1077,18 +1168,6 @@ private fun EditorMenuRow(items: List<Pair<String, () -> Unit>>) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF26263A)))
 }
 
-/** "Preview • 1080×1920 • 00:12 / 01:24" chip above the video (the text changes once a second). */
-@Composable
-private fun PreviewInfoPill(aspect: Float, positionMs: () -> Long, totalMs: Long) {
-    val res = if (aspect >= 1f) "1920×${(1920f / aspect).roundToInt()}" else "1080×${(1080f / aspect).roundToInt()}"
-    val label by remember(totalMs, res) { derivedStateOf { "Preview • $res • ${formatTime(positionMs())} / ${formatTime(totalMs)}" } }
-    Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
-        Text(
-            label, color = Color(0xFFD6D6E6), fontSize = 12.sp, maxLines = 1, softWrap = false,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF1D1D2C)).padding(horizontal = 12.dp, vertical = 5.dp)
-        )
-    }
-}
 
 // ==================================================================== preview
 

@@ -872,6 +872,41 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun addClip(uri: Uri) = addMedia(listOf(uri))
 
     /** Videos and photos (any number, in the order picked). A photo becomes a 5 s clip that can be dragged longer. */
+    // ---- Landscape Media panel: what was imported there (drag it onto the timeline or tap it to add it)
+    class BinItem(val uri: Uri, val isImage: Boolean)
+    val mediaBin = androidx.compose.runtime.mutableStateListOf<BinItem>()
+
+    fun addToBin(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            for (u in uris) {
+                if (mediaBin.any { it.uri == u }) continue
+                val img = withContext(Dispatchers.IO) { try { ImageToVideo.isImage(ctx, u) } catch (_: Exception) { false } }
+                mediaBin.add(BinItem(u, img))
+            }
+            toast("Added to Media: drag it to the timeline or tap it")
+        }
+    }
+
+    /** A video / photo goes onto the MAIN track at [atMs] (at the nearest cut), like dropping it there. */
+    fun insertMediaAt(uri: Uri, atMs: Long) {
+        viewModelScope.launch {
+            val clips = loadMedia(listOf(uri))
+            if (clips.isEmpty()) { toast("The video could not be loaded"); return@launch }
+            mutate { s ->
+                var acc = 0L
+                var idx = s.clips.size
+                for ((i, c) in s.clips.withIndex()) {
+                    if (atMs < acc + c.timelineMs / 2) { idx = i; break }
+                    acc += c.timelineMs
+                }
+                val list = s.clips.toMutableList().apply { addAll(idx, clips) }
+                s.copy(clips = list, selectedClipId = clips.last().id, selectedTextId = null, selectedImageId = null, selectedOverlayId = null)
+            }
+        }
+    }
+
     fun addMedia(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
@@ -1179,6 +1214,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setImageBlend(id: Long, mode: Int) = updateImage(id) { it.copy(blend = mode.coerceIn(0, blendNames.lastIndex)) }
     fun setOverlayMask(id: Long, mask: Int) = updateOverlay(id) { it.copy(mask = mask.coerceIn(0, 2)) }
 
+    /** Chroma key panel opened: if the key is off, switch it on with the default green (removed at once, sliders keep their values). */
+    fun ensureChromaDefault(id: Long) {
+        val o = _state.value.overlays.firstOrNull { it.id == id } ?: return
+        if (!o.chroma) updateOverlay(id) { it.copy(chroma = true, chromaKey = 0, chromaC1 = 0, chromaC2 = 0, chromaC3 = 0) }
+    }
     fun setOverlayChroma(id: Long, on: Boolean) = updateOverlay(id) { it.copy(chroma = on) }
     fun setOverlayChromaKey(id: Long, key: Int) = updateOverlay(id) { it.copy(chromaKey = key.coerceIn(0, 2)) }
     fun setOverlayChromaSim(id: Long, v: Float) = mutate("cksim$id") { s ->

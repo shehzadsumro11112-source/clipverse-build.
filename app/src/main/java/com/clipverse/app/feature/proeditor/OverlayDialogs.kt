@@ -194,10 +194,12 @@ fun ChromaPickerLayer(
     val overlayNow by androidx.compose.runtime.rememberUpdatedState(overlay)
     val pickNow by androidx.compose.runtime.rememberUpdatedState(onPick)
     val startNow by androidx.compose.runtime.rememberUpdatedState(onGestureStart)
-    val frame by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, overlay.id) {
+    val frame by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, overlay.id, overlay.uri, overlay.startMs, overlay.endMs) {
         val o = overlayNow
-        val rel = ((controller.positionMs - o.timelineStartMs) * o.speed).toLong().coerceIn(0L, (o.endMs - o.startMs).coerceAtLeast(0L))
-        value = ThumbnailStore.frame(ctx, o.uri, o.startMs + rel)
+        val rel = ((controller.positionMs - o.timelineStartMs) * o.speed).toLong().coerceIn(0L, (o.endMs - o.startMs - 1L).coerceAtLeast(0L))
+        var b = try { ThumbnailStore.frame(ctx, o.uri, o.startMs + rel) } catch (_: Exception) { null }
+        if (b == null) { kotlinx.coroutines.delay(300); b = try { ThumbnailStore.frame(ctx, o.uri, o.startMs) } catch (_: Exception) { null } }
+        value = b
     }
     val frameNow by androidx.compose.runtime.rememberUpdatedState(frame)
     var pos by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset(wPx / 2f, hPx / 2f)) }

@@ -47,6 +47,9 @@ import kotlin.math.roundToInt
 /** Width of one second on the timeline. */
 const val DP_PER_SECOND = 80f
 
+/** Filled in by the timeline: turns an x (pixels from the timeline's left edge) into a time, for drag & drop from the Media panel. */
+class TimelineDropMap { var xToMs: (Float) -> Long = { 0L } }
+
 private val PlayheadRed = Color(0xFFFF3B5C)
 
 /**
@@ -100,7 +103,8 @@ fun TimelineView(
     onMoveAudio: (Long) -> Unit = {},
     onMoveVoice: (Long) -> Unit = {},
     onMoveText: (Long, Long) -> Unit = { _, _ -> },
-    onResizeText: (Long, Long, Long) -> Unit = { _, _, _ -> }
+    onResizeText: (Long, Long, Long) -> Unit = { _, _, _ -> },
+    dropMap: TimelineDropMap? = null
 ) {
     val density = LocalDensity.current
     val laneCount = textLanes(texts).second
@@ -160,6 +164,7 @@ fun TimelineView(
         // What is visible only needs to be known roughly (it decides which thumbnails / ruler marks exist), so it is
         // computed from the position rounded to 0.5 s with a wide margin. That way the heavy parts recompose
         // twice a second instead of on every frame; the sliding itself happens in the layout / draw phase below.
+        dropMap?.xToMs = { x -> ((x - offsetFor(positionNow())) / ppmNow).toLong().coerceIn(0L, totalMs) }
         val seed by remember { derivedStateOf { positionMs() / 500L } }
         val qOffset = offsetFor(seed * 500L)
         val margin = 500f * pxPerMs + 200f

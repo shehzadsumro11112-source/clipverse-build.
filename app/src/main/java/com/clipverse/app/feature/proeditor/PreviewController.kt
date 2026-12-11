@@ -488,17 +488,12 @@ class PreviewController(context: Context) {
         if (positionMs >= totalMs - 50) seekToGlobal(0)
         player.playWhenReady = true
         player.play()
-        // Watchdog: after a transition / overlap the second decoder can keep the main video from starting.
-        // If nothing is playing after 2.5 s, give the main video the decoder (second preview off) and start again, once.
+        // Watchdog: if nothing is playing after 2.5 s, load the main playlist again and start, once (the layers stay on).
         val my = ++playWatch
         redrawHandler.postDelayed({
             if (my != playWatch || player.isPlaying || !player.playWhenReady || clips.isEmpty()) return@postDelayed
             val stuck = player.playerError != null || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING
             if (!stuck) return@postDelayed
-            if (!overlayPreviewOff) {
-                overlayPreviewOff = true
-                overlaySlots.values.forEach { it.player.stop(); it.player.clearMediaItems(); it.key = "" }
-            }
             errorRetries = 0
             rebuildMainPlayer(positionMs)
             player.playWhenReady = true
@@ -507,6 +502,13 @@ class PreviewController(context: Context) {
     }
 
     fun pause() { playWatch++; player.pause() }
+
+    /** The video layers' own preview players back on (green screen / overlays visible again), e.g. when the Chroma key panel opens. */
+    fun restoreOverlayPreview() {
+        if (!overlayPreviewOff) return
+        overlayPreviewOff = false
+        applyOverlays(userOverlays + activeHeads)
+    }
 
     /** Move the playhead to a timeline position. */
     fun seekToGlobal(ms: Long) {

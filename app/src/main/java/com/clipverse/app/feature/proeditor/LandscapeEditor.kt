@@ -42,6 +42,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -152,39 +160,41 @@ internal fun LandTopBar(
 
 // ------------------------------------------------------------------ Media panel
 
-private class MediaEntry(
-    val key: String, val name: String, val badge: String, val selected: Boolean,
-    val video: android.net.Uri? = null, val videoMs: Long = 0L, val image: android.net.Uri? = null, val isAudio: Boolean = false,
-    val onClick: () -> Unit
-)
+/** One video / photo in the Media panel. */
+class MediaBinEntry(val uri: android.net.Uri, val isImage: Boolean, val name: String)
 
 private fun nameOf(uri: android.net.Uri, fallback: String): String =
     uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() && it.length <= 40 } ?: fallback
 
-/** Media used in this edit (clips, overlays, photos, music, voice-over) + Import. Tap one to select it. */
+/** What the Media panel shows: everything imported there, then the videos / photos already used in the edit. */
+internal fun mediaEntries(bin: List<EditorViewModel.BinItem>, state: EditorState): List<MediaBinEntry> {
+    val out = ArrayList<MediaBinEntry>()
+    val seen = HashSet<android.net.Uri>()
+    bin.forEachIndexed { i, b -> if (seen.add(b.uri)) out += MediaBinEntry(b.uri, b.isImage, nameOf(b.uri, if (b.isImage) "Photo ${i + 1}" else "Video ${i + 1}")) }
+    state.clips.forEachIndexed { i, c -> if (seen.add(c.uri)) out += MediaBinEntry(c.uri, false, nameOf(c.uri, "Clip ${i + 1}")) }
+    state.overlays.forEachIndexed { i, o -> if (seen.add(o.uri)) out += MediaBinEntry(o.uri, false, nameOf(o.uri, "Overlay ${i + 1}")) }
+    state.images.forEachIndexed { i, l -> if (seen.add(l.uri)) out += MediaBinEntry(l.uri, true, nameOf(l.uri, "Photo ${i + 1}")) }
+    return out
+}
+
+/**
+ * Left panel: search + Import + the media tiles.
+ * Tap a tile = add it to the timeline at the playhead. Long-press and drag it = drop it on VIDEO 1 or the BROLL track.
+ * Positions are in root coordinates (positionInRoot).
+ */
 @Composable
 internal fun MediaPanel(
-    state: EditorState,
+    entries: List<MediaBinEntry>,
     onImport: () -> Unit,
-    onSelectClip: (Long) -> Unit, onSelectOverlay: (Long) -> Unit, onSelectImage: (Long) -> Unit,
-    onSelectMusic: () -> Unit, onSelectExtra: (Long) -> Unit,
+    onTap: (MediaBinEntry) -> Unit,
+    onDragStart: (MediaBinEntry, Offset) -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     modifier: Modifier
 ) {
     var query by remember { mutableStateOf("") }
-    val entries = buildList {
-        state.clips.forEachIndexed { i, c ->
-            add(MediaEntry("c${c.id}", nameOf(c.uri, "Clip ${i + 1}"), formatTime(c.timelineMs), state.selectedClipId == c.id, video = c.uri, videoMs = c.startMs) { onSelectClip(c.id) })
-        }
-        state.overlays.forEachIndexed { i, o ->
-            add(MediaEntry("o${o.id}", nameOf(o.uri, "Overlay ${i + 1}"), "Overlay", state.selectedOverlayId == o.id, video = o.uri) { onSelectOverlay(o.id) })
-        }
-        state.images.forEachIndexed { i, l ->
-            add(MediaEntry("i${l.id}", nameOf(l.uri, "Photo ${i + 1}"), "Photo", state.selectedImageId == l.id, image = l.uri) { onSelectImage(l.id) })
-        }
-        state.audio?.let { a -> add(MediaEntry("a${a.id}", a.name, formatTime(a.durationMs), state.selectedAudio && state.selectedExtraId == null, isAudio = true) { onSelectMusic() }) }
-        state.extraAudios.forEach { a -> add(MediaEntry("x${a.id}", a.name, formatTime(a.durationMs), state.selectedAudio && state.selectedExtraId == a.id, isAudio = true) { onSelectExtra(a.id) }) }
-        state.voice?.let { v -> add(MediaEntry("v${v.id}", "VOICEOVER", formatTime(v.durationMs), false, isAudio = true) {}) }
-    }.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
+    val shown = entries.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
 
     Column(modifier.lPanel().padding(10.dp)) {
         PanelTitle("Media")
@@ -217,36 +227,79 @@ internal fun MediaPanel(
         }
         Spacer(Modifier.height(8.dp))
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-            if (entries.isEmpty()) Text(if (query.isBlank()) "Tap Import to add videos or photos" else "Nothing found", color = LMuted, fontSize = 11.sp)
-            entries.chunked(2).forEach { row ->
+            if (shown.isEmpty()) Text(if (query.isBlank()) "Tap Import to add videos or photos" else "Nothing found", color = LMuted, fontSize = 11.sp)
+            shown.chunked(2).forEach { row ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { e -> MediaTile(e, Modifier.weight(1f)) }
+                    row.forEach { e -> MediaTile(e, onTap, onDragStart, onDrag, onDragEnd, onDragCancel, Modifier.weight(1f)) }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
+            if (shown.isNotEmpty()) Text("Tap = add  •  Hold & drag = drop on timeline", color = LMuted, fontSize = 9.sp)
+        }
+    }
+}
+
+/** Thumbnail of a video (frame at 0) or a photo. */
+@Composable
+internal fun MediaThumb(e: MediaBinEntry, modifier: Modifier) {
+    val ctx = LocalContext.current
+    Box(modifier.background(Color(0xFF1B1B2B))) {
+        if (e.isImage) {
+            AsyncImage(model = e.uri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else {
+            var bmp by remember(e.uri) { mutableStateOf<android.graphics.Bitmap?>(null) }
+            LaunchedEffect(e.uri) { bmp = try { ThumbnailStore.frame(ctx, e.uri, 0L) } catch (_: Exception) { null } }
+            bmp?.let { androidx.compose.foundation.Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         }
     }
 }
 
 @Composable
-private fun MediaTile(e: MediaEntry, modifier: Modifier) {
-    val ctx = LocalContext.current
-    Column(modifier.clickable(onClick = e.onClick)) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(7.dp)).background(Color(0xFF1B1B2B))
-                .border(if (e.selected) 2.dp else 0.dp, if (e.selected) LGradA else Color.Transparent, RoundedCornerShape(7.dp))
-        ) {
-            when {
-                e.video != null -> {
-                    var bmp by remember(e.video, e.videoMs) { mutableStateOf<android.graphics.Bitmap?>(null) }
-                    LaunchedEffect(e.video, e.videoMs) { bmp = try { ThumbnailStore.frame(ctx, e.video, e.videoMs) } catch (_: Exception) { null } }
-                    bmp?.let { androidx.compose.foundation.Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+private fun MediaTile(
+    e: MediaBinEntry,
+    onTap: (MediaBinEntry) -> Unit,
+    onDragStart: (MediaBinEntry, Offset) -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    modifier: Modifier
+) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val tapNow by rememberUpdatedState(onTap)
+    val startNow by rememberUpdatedState(onDragStart)
+    val dragNow by rememberUpdatedState(onDrag)
+    val endNow by rememberUpdatedState(onDragEnd)
+    val cancelNow by rememberUpdatedState(onDragCancel)
+    Column(
+        modifier
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .pointerInput(e.uri) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val lp = awaitLongPressOrCancellation(down.id)
+                    if (lp == null) {
+                        // a short tap (not a scroll of the list) adds it at the playhead
+                        val ch = currentEvent.changes.firstOrNull { it.id == down.id }
+                        if (ch != null && !ch.pressed && !ch.isConsumed && (ch.position - down.position).getDistance() < viewConfiguration.touchSlop) tapNow(e)
+                        return@awaitEachGesture
+                    }
+                    lp.consume()
+                    startNow(e, origin + lp.position)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id }
+                        if (ch == null) { cancelNow(); return@awaitEachGesture }
+                        if (!ch.pressed) { endNow(); return@awaitEachGesture }
+                        dragNow(ch.positionChange())
+                        ch.consume()
+                    }
                 }
-                e.image != null -> AsyncImage(model = e.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                e.isAudio -> Waveform(e.key.hashCode(), Color(0xFF9A9ACF), Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 10.dp))
             }
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(7.dp))) {
+            MediaThumb(e, Modifier.fillMaxSize())
             Text(
-                e.badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
+                if (e.isImage) "Photo" else "Video", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xA6000000)).padding(horizontal = 4.dp, vertical = 1.dp)
             )
         }
