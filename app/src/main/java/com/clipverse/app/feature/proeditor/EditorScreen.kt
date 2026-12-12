@@ -1269,10 +1269,11 @@ private fun PreviewCard(
                     (android.view.LayoutInflater.from(ctx).inflate(com.clipverse.app.R.layout.editor_player, null) as PlayerView).apply {
                         useController = false
                         player = controller.player
+                        controller.playerView = this
                     }
                 },
                 update = { pv -> if (pv.player !== controller.player) pv.player = controller.player },   // the player is replaced when effects change
-                onRelease = { it.player = null },
+                onRelease = { if (controller.playerView === it) controller.playerView = null; it.player = null },
                 modifier = Modifier.fillMaxSize()
             )
             // poster: first frame of the current clip until the player shows its own picture (no black preview)
