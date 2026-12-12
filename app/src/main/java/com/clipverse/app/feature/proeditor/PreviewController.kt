@@ -196,8 +196,14 @@ class PreviewController(context: Context) {
                 if (blendSources().isNotEmpty()) disableBlendPreview(error.errorCodeName)     // first suspect: the blend shader / surface
                 if (clips.isEmpty() || errorRetries >= 3) return
                 errorRetries++
-                // two video decoders at once can be too much for some phones: give the main video the decoder back
-                if (overlaySlots.isNotEmpty() && !overlayPreviewOff) {
+                val wasPlaying = player.playWhenReady
+                // first suspect: the transition helper decoder -> close it (the cut then simply cuts in the preview)
+                if (activeHeads.isNotEmpty() && !headsOff) {
+                    headsOff = true
+                    activeHeads = emptyList()
+                    applyOverlays(userOverlays)
+                } else if (overlaySlots.isNotEmpty() && !overlayPreviewOff) {
+                    // two video decoders at once can be too much for some phones: give the main video the decoder back
                     overlayPreviewOff = true
                     overlaySlots.values.forEach { it.player.stop(); it.player.clearMediaItems(); it.key = "" }
                 }
@@ -209,6 +215,7 @@ class PreviewController(context: Context) {
                 })
                 player.prepare()
                 seekToGlobal(at)
+                player.playWhenReady = wasPlaying                  // keep playing if it was playing (auto-recover)
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = applyClipParams()
@@ -319,6 +326,8 @@ class PreviewController(context: Context) {
     // ---- Version 20: real overlap. The head of the clip after a cut plays in a helper player (like a video layer, but hidden); its picture
     // goes to the transition shader. Only the cuts nearest to the playhead keep a player, so many cuts do not open many decoders.
     private var headAll: List<OverlayClip> = emptyList()
+    /** true after a decoder error with a transition helper open: transitions then simply cut in the preview (export is not affected). */
+    private var headsOff = false
     private var activeHeads: List<OverlayClip> = emptyList()
     private var headBucket = Long.MIN_VALUE
     private val headSrc = LinkedHashMap<Long, PreviewVideoBlend>()
@@ -339,6 +348,7 @@ class PreviewController(context: Context) {
             )
         }
         headBucket = Long.MIN_VALUE
+        errorRetries = 0
         refreshHeads(force = true)
     }
 
@@ -347,11 +357,13 @@ class PreviewController(context: Context) {
         if (!force && bucket == headBucket) return
         headBucket = bucket
         val pos = positionMs
-        val want = headAll
-            .filter { it.timelineEndMs >= pos - 1500L && it.timelineStartMs <= pos + 8000L }
+        // ONE helper decoder at most (the cut nearest to the playhead): with two transitions the old "take(2)" opened 3 video
+        // decoders at once (main + 2 heads), which many phones cannot do -> the main video never started again (dead Play button)
+        val want = if (headsOff) emptyList() else headAll
+            .filter { it.timelineEndMs >= pos - 1200L && it.timelineStartMs <= pos + 4000L }
             .sortedBy { if (pos < it.timelineStartMs) it.timelineStartMs - pos else if (pos > it.timelineEndMs) pos - it.timelineEndMs else 0L }
-            .take(2)
-        if (!force && want.map { it.id } == activeHeads.map { it.id } && want == activeHeads) return
+            .take(1)
+        if (!force && want.map { it.id } == activeHeads.map { it.id }) return
         activeHeads = want
         applyOverlays(userOverlays + activeHeads)
     }
@@ -452,16 +464,21 @@ class PreviewController(context: Context) {
         if (effects.isEmpty() && !effectsOn) return
         val wasOn = effectsOn
         effectsOn = effects.isNotEmpty()
+        val wasPlaying = player.playWhenReady
+        val keepIdx = player.currentMediaItemIndex
+        val keepPos = player.currentPosition
+        if (wasPlaying) player.pause()                      // pause -> new chain -> same spot -> play again
         player.setVideoEffects(effects)
         // Tested on an emulator: an effect chain set on a player that is ALREADY prepared (decoder drawing straight to the screen)
         // is not used until the player is prepared again. So when the chain appears or disappears, prepare again at the same spot.
         if (wasOn != effectsOn && clips.isNotEmpty() && player.playbackState != Player.STATE_IDLE) {
-            val idx = player.currentMediaItemIndex
-            val pos = player.currentPosition
             player.stop()
-            player.seekTo(idx, pos)
+            player.seekTo(keepIdx, keepPos)
             player.prepare()
+        } else if (clips.isNotEmpty() && player.playbackState != Player.STATE_IDLE && keepIdx < player.mediaItemCount) {
+            player.seekTo(keepIdx, keepPos)
         }
+        if (wasPlaying && clips.isNotEmpty()) player.play()
     }
 
     /** The main player's playlist again from [clips] (used when the player lost it or got stuck), playhead kept. */
