@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -99,7 +100,7 @@ private val MORE_TOOLS = listOf(
     HubTool(Icons.Filled.Videocam, "LIVE", false, live = true)
 )
 
-/** "Edit" home: New video, My World, Edit photo, the tools grid, projects and the Edit / Spotlight (Live) / Templates / AI Lab / Me bar. */
+/** "Edit" home: New video, Prime Live Beta (Live), Edit photo, the tools grid, projects and the Edit / My World / Templates / AI Lab / Me bar. */
 @Composable
 fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Unit, onLive: () -> Unit) {
     val ctx = LocalContext.current
@@ -166,25 +167,38 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
                         Text("Create from scratch", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, maxLines = 1)
                     }
                 }
-                // My World
+                // Prime Live Beta (opens Live)
                 Column(
-                    Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(24.dp)).background(Color(0xFF1B1830))
-                        .clickable(onClick = onMyWorld).padding(10.dp),
+                    Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(24.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xFF2A1748), Color(0xFF1B1830))))
+                        .clickable(onClick = onLive).padding(10.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF7B5BD6)))
-                            Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF3F6A9E)))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFF3B5C)).padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(Color.White))
+                            Spacer(Modifier.width(4.dp))
+                            Text("LIVE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFB98A5E)))
-                            Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFC9A04A)))
-                        }
+                        Box(
+                            Modifier.size(52.dp).clip(RoundedCornerShape(16.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFF8B5CFF), Color(0xFFE040A0)))),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Filled.Sensors, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
                     }
                     Column {
-                        Text("My World", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text("Short videos feed", color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1)
+                        Text("Prime Live", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "BETA", color = Color(0xFF1B1830), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFFFC83D)).padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text("Go live", color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1)
+                        }
                     }
                 }
                 // Edit photo
@@ -252,7 +266,7 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
                 .clip(RoundedCornerShape(30.dp)).background(Color.White).padding(6.dp)
         ) {
             NavItem(Icons.Filled.Edit, "Edit", true, Modifier.weight(1f)) {}
-            NavItem(Icons.Filled.Sensors, "Spotlight", false, Modifier.weight(1f)) { onLive() }   // Live, premium name
+            NavItem(Icons.Filled.Public, "My World", false, Modifier.weight(1f)) { onMyWorld() }
             NavItem(Icons.Filled.Layers, "Templates", false, Modifier.weight(1f)) { templates = true }
             NavItem(Icons.Filled.AutoAwesome, "AI Lab", false, Modifier.weight(1f)) { aiLab = true }
             NavItem(Icons.Filled.Person, "Me", false, Modifier.weight(1f)) { onBack() }
