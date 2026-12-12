@@ -279,9 +279,20 @@ fun TextToSpeechScreen(
     val previewer = remember { TtsPreviewer(context).also { it.onPlaying = { i -> playing = i } } }
     DisposableEffect(Unit) { onDispose { fetchJob[0]?.cancel(); previewer.release() } }
 
+    // the ElevenLabs key can be typed right here too (same place on the phone as Settings), so Dream / Adam / Liam never
+    // silently fall back to the phone voice
+    var hasKey by remember { mutableStateOf(ElevenLabsKey.get(context) != null) }
+    var keyBox by remember { mutableStateOf("") }
+    var editKey by remember { mutableStateOf(false) }
+    val needsKey = TtsVoices.getOrNull(selected)?.elevenId != null
     val canNext = text.isNotBlank() && !busy
     fun next() {
         if (!canNext) return
+        if (needsKey && !hasKey) {
+            Toast.makeText(context, "Dream, Adam and Liam are ElevenLabs voices: paste your ElevenLabs API key below first.", Toast.LENGTH_LONG).show()
+            editKey = true
+            return
+        }
         previewer.stop()
         onGenerate(text.trim(), TtsLanguages[lang].second, selected)
     }
@@ -430,8 +441,47 @@ fun TextToSpeechScreen(
                             )
                         }
                     }
+                    // ---- ElevenLabs key (only for the ElevenLabs cards)
+                    if (needsKey) {
+                        Column(
+                            Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(TtsCard).border(1.dp, if (!hasKey) TtsAccent else TtsCardLine, RoundedCornerShape(14.dp)).padding(12.dp)
+                        ) {
+                            Text("ElevenLabs API key", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            if (hasKey && !editKey) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val k = ElevenLabsKey.get(context).orEmpty()
+                                    Text("Saved …${k.takeLast(4)} ✓  (Dream / Adam / Liam use ElevenLabs)", color = Color(0xFF5CFF8A), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    Text("Change", color = TtsAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { keyBox = ""; editKey = true }.padding(6.dp))
+                                }
+                            } else {
+                                Text("Paste your own key (saved only on this phone).", color = TtsMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextField(
+                                        value = keyBox, onValueChange = { keyBox = it.trim() }, singleLine = true,
+                                        placeholder = { Text("sk_...", color = TtsMuted) },
+                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "Save", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (keyBox.length >= 10) TtsAccent else Color(0xFF34344A))
+                                            .clickable(enabled = keyBox.length >= 10) {
+                                                if (ElevenLabsKey.set(context, keyBox)) {
+                                                    hasKey = true; editKey = false; keyBox = ""
+                                                    Toast.makeText(context, "ElevenLabs key saved", Toast.LENGTH_SHORT).show()
+                                                } else Toast.makeText(context, "The key could not be saved", Toast.LENGTH_SHORT).show()
+                                            }.padding(horizontal = 16.dp, vertical = 12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Text(
-                        "Uses the voices installed on your phone. The voice is added as its own audio track.",
+                        if (needsKey) "Dream, Adam and Liam = ElevenLabs AI voices (internet). The other cards use the phone's voices. The voice is added as its own audio track."
+                        else "Uses the voices installed on your phone. The voice is added as its own audio track.",
                         color = TtsMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                     )
                 }
