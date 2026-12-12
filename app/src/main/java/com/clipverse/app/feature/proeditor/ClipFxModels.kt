@@ -33,14 +33,23 @@ val eqGains = listOf(0f to 0f, 8f to 0f, 0f to 7f, -4f to 3f, 2f to -5f, 6f to 5
 
 /** Zoom / move of the main video from the clips' keyframes. [clock] turns the GPU time into timeline ms. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-fun clipMotionEffect(clips: List<Clip>, clock: TimelineClock): androidx.media3.effect.MatrixTransformation =
+fun clipMotionEffect(clips: List<Clip>, clock: TimelineClock): androidx.media3.effect.MatrixTransformation = clipMotionEffect(clips, clock, null)
+
+/** Same, but while the Crop mode is open on a clip, that clip follows the fingers' live zoom / move ([live]). */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+fun clipMotionEffect(clips: List<Clip>, clock: TimelineClock, live: LiveCrop?): androidx.media3.effect.MatrixTransformation =
     object : androidx.media3.effect.MatrixTransformation {
         override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
             val t = clock(presentationTimeUs)
             var acc = 0L
             var look = ClipKf(0L)
             for ((i, c) in clips.withIndex()) {
-                if (t < acc + c.timelineMs || i == clips.lastIndex) { look = clipKfLook(c.keyframes, (t - acc).coerceAtLeast(0L)); break }
+                if (t < acc + c.timelineMs || i == clips.lastIndex) {
+                    // Crop mode open on this clip: the fingers' live zoom / move; otherwise the saved keyframes
+                    look = if (live != null && live.clipId == c.id) ClipKf(0L, live.scale, live.x, live.y)
+                    else clipKfLook(c.keyframes, (t - acc).coerceAtLeast(0L))
+                    break
+                }
                 acc += c.timelineMs
             }
             val s = look.scale.coerceIn(1f, 4f)
@@ -64,10 +73,10 @@ fun motionKeyframes(kind: Int, durMs: Long): List<ClipKf> = when (kind) {
 
 /** Effects the preview shows: zoom / move keyframes, project look (filter, crop, fit, colour) and clip effects. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSource> = emptyList(), overlap: OverlapFrames? = null, live: LiveGrade? = null): List<androidx.media3.common.Effect> = buildList {
+fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSource> = emptyList(), overlap: OverlapFrames? = null, live: LiveGrade? = null, liveCrop: LiveCrop? = null): List<androidx.media3.common.Effect> = buildList {
     // Version 20: the real overlap blend works on the plain main pictures, so it comes first (filters / crop apply to the blended result)
     overlapCutsOf(state.clips).let { if (it.isNotEmpty() && overlap != null) add(OverlapTransitionEffect(it, clock, overlap)) }
-    if (state.clips.any { it.keyframes.isNotEmpty() }) add(clipMotionEffect(state.clips, clock))
+    if (state.clips.any { it.keyframes.isNotEmpty() } || (liveCrop != null && liveCrop.clipId >= 0L)) add(clipMotionEffect(state.clips, clock, liveCrop))
     addAll(projectVideoEffects(state, live))
     val fx = fxRangesOf(state.clips)
     if (fx.isNotEmpty()) add(FxEffect(fx, clock))

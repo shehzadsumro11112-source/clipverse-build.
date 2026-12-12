@@ -131,6 +131,9 @@ fun ProEditorScreen(
     var tab by remember { mutableStateOf<ToolTab?>(null) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
     var ttsBusy by remember { mutableStateOf(false) }   // Text to Speech screen: "Generating voice..."
+    var cropClipId by remember { mutableStateOf<Long?>(null) }   // Crop mode: pinch the preview to zoom / move this clip
+    val liveCrop = remember { LiveCrop() }
+    val cropJob = remember { arrayOfNulls<Job>(1) }
     var musicSheet by remember { mutableStateOf(false) }
     var bgDialog by remember { mutableStateOf(false) }
     var cropSheet by remember { mutableStateOf(false) }
@@ -243,10 +246,10 @@ fun ProEditorScreen(
     LaunchedEffect(
         liveFilter, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
         state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, clipsNoFilter,
-        controller.blendVersion, controller.blendPreviewOn, controller.headVersion
+        controller.blendVersion, controller.blendPreviewOn, controller.headVersion, cropClipId
     ) {
         controller.syncBlend(state.overlays, state.images)
-        controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames(), if (liveFilter) controller.liveGrade else null))
+        controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames(), if (liveFilter) controller.liveGrade else null, liveCrop))
     }
     // moving / resizing a blended layer only updates its source (the effect list stays)
     LaunchedEffect(state.overlays, state.images) { controller.syncBlend(state.overlays, state.images) }
@@ -384,6 +387,18 @@ fun ProEditorScreen(
             override fun reverse() = withTarget { controller.pause(); vm.reverseClip(it.id) }
             override fun rotate() = vm.rotate()
             override fun crop() { tab = null; cropSheet = true }
+            override fun cropZoom() {
+                val s = vm.state.value
+                if (s.clips.isEmpty()) { vm.toast("Add a video first"); return }
+                // the selected clip, else the clip under the playhead
+                var acc = 0L
+                var under: Clip? = null
+                for (c in s.clips) { if (controller.positionMs < acc + c.timelineMs) { under = c; break }; acc += c.timelineMs }
+                val clip = s.clips.firstOrNull { it.id == s.selectedClipId } ?: under ?: s.clips.last()
+                controller.pause(); tab = null
+                liveCrop.start(clip)
+                cropClipId = clip.id
+            }
             override fun freeze() {
                 if (vm.state.value.clips.isEmpty()) { vm.toast("Add a video first"); return }
                 controller.pause(); tab = null; freezeDialog = true
@@ -571,8 +586,29 @@ fun ProEditorScreen(
         }
     }
 
+    // Crop mode: the fingers only change liveCrop (smooth, no rebuild); the clip is saved a moment after they stop
+    fun cropCommit() {
+        val id = cropClipId ?: return
+        vm.setClipCrop(id, liveCrop.scale, liveCrop.x, liveCrop.y)
+    }
+    fun cropGesture(fx: Float, fy: Float, zoom: Float): Float {
+        val id = cropClipId ?: return 1f
+        val st = vm.state.value
+        val c = st.clips.firstOrNull { it.id == id } ?: return liveCrop.scale
+        val (dx, dy) = cropDeltaToSource(st, c, fx, fy)
+        val s = liveCrop.apply(dx, dy, zoom)
+        controller.redrawPaused()
+        cropJob[0]?.cancel()
+        cropJob[0] = scope.launch { delay(250); cropCommit() }
+        return s
+    }
     val previewView: @Composable (Modifier) -> Unit = { m ->
         PreviewCard(
+            cropActive = cropClipId != null && state.clips.any { it.id == cropClipId },
+            cropStartScale = liveCrop.scale,
+            onCropTransform = { fx, fy, z -> cropGesture(fx, fy, z) },
+            onCropReset = { cropJob[0]?.cancel(); liveCrop.reset(); controller.redrawPaused(); cropCommit() },
+            onCropDone = { cropJob[0]?.cancel(); cropCommit(); liveCrop.stop(); cropClipId = null },
             chromaOverlay = chromaOv,
             onChromaPick = { id, argb -> vm.setOverlayChromaPick(id, argb) },
             controller = controller, state = state,
@@ -1205,7 +1241,12 @@ private fun PreviewCard(
     onImageTransform: (Long, Float, Float, Float, Float) -> Unit,
     onImageResize: (Long, Float) -> Unit,
     onSelectText: (Long) -> Unit,
-    onTextTransform: (Long, Float, Float, Float, Float) -> Unit
+    onTextTransform: (Long, Float, Float, Float, Float) -> Unit,
+    cropActive: Boolean = false,
+    cropStartScale: Float = 1f,
+    onCropTransform: (Float, Float, Float) -> Float = { _, _, _ -> 1f },
+    onCropReset: () -> Unit = {},
+    onCropDone: () -> Unit = {}
 ) {
     val aspect = outputAspect(state)
 
@@ -1296,6 +1337,13 @@ private fun PreviewCard(
                         onPick = { argb -> onChromaPick(co.id, argb) }
                     )
                 }
+            }
+            // Crop mode: two fingers = bigger / smaller, one finger = move (on top of everything)
+            if (cropActive) {
+                CropZoomLayer(
+                    startScale = cropStartScale,
+                    onTransform = onCropTransform, onReset = onCropReset, onDone = onCropDone
+                )
             }
         }
 

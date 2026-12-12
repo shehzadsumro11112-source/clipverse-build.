@@ -143,3 +143,9 @@ Never rename existing public classes. Add dependencies in gradle/libs.versions.t
 - EditorViewModel.addSpeechTrack(): synthesizes into filesDir/tts/*.wav and adds a normal AudioItem (track 1, or an extra track) at the playhead. It is NOT joined to any text clip, so no "compound clip" duration error. Same track rule as sound effects (free = 1 audio track, Pro = up to MAX_TRACKS).
 - AudioItem.waveform (default false) + AudioWaveform.kt: the bar of a generated voice shows its waveform (SoundLane in TimelineTracks.kt). Move / cut start+end / volume / fade / delete / play = the existing audio-bar tools.
 - Not done: studio-quality cloud voices (would need a TTS API key + a server-add/api/tts.js endpoint).
+
+## Version 37 - Crop (pinch zoom) in the preview (branch crop-zoom, on top of tts-feature)
+- Clip toolbar "Crop" (and Edit tab > Crop) now opens the Crop mode: two fingers on the preview = bigger / smaller (1x - 4x), one finger = move, thirds grid, "Reset" and "Done" buttons (CropZoom.kt, CropZoomLayer). The old ratio sheet (CropSheet, project ratio 9:16 / 1:1 ...) is still under "Ratio" / Project menu / Ratio tab; EditorActions.crop() is unchanged, new EditorActions.cropZoom().
+- Saved as ONE ClipKf keyframe (scale, x, y) at t = 0 of the clip via EditorViewModel.setClipCrop(): the existing zoom engine (clipMotionEffect) shows it in the preview and the export, so no export change. Zoom 1x = no keyframe. It replaces other zoom keyframes of that clip (undo works).
+- While the fingers move, LiveCrop (read by clipMotionEffect on every frame) is updated, not the effect chain; the clip is saved 250 ms after the fingers stop. cropDeltaToSource() turns a finger move into the picture's own direction (mirror / turn / ratio crop).
+- Zoom below 1x (smaller than the frame) is not supported by the zoom engine.

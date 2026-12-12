@@ -124,7 +124,7 @@ fun clipToolbarItems(clip: Clip, a: EditorActions): List<CtxItem> = listOf(
     CtxItem("FX", Icons.Filled.AutoAwesome) { a.clipFx() },
     CtxItem("Volume", Icons.Filled.VolumeUp) { a.volume() },
     CtxItem(if (clip.volume == 0f) "Unmute" else "Mute", if (clip.volume == 0f) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff) { a.toggleMute() },
-    CtxItem("Crop", Icons.Filled.Crop) { a.crop() },
+    CtxItem("Crop", Icons.Filled.Crop) { a.cropZoom() },   // pinch the preview to zoom / move; the ratio sheet is under "Ratio" / Project
     CtxItem("Rotate", Icons.Filled.RotateRight) { a.rotate() },
     CtxItem("Duplicate", Icons.Filled.ContentCopy) { a.duplicate() },
     CtxItem("Delete", Icons.Filled.Delete, danger = true) { a.delete() }

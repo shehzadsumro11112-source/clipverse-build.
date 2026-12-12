@@ -135,6 +135,8 @@ interface EditorActions {
     // Edit
     fun split(); fun trim(); fun speed(); fun volume(); fun toggleMute(); fun delete(); fun duplicate(); fun reverse()
     fun rotate(); fun crop(); fun addClip(); fun cover(); fun freeze()
+    /** "Crop": the picture in the preview can be pinched bigger / smaller and moved. [crop] stays the ratio sheet. */
+    fun cropZoom() { crop() }
     // Audio
     fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects(); fun textToSpeech()
     // Text + Captions
@@ -180,7 +182,7 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                         Act("Duplicate", Icons.Filled.ContentCopy, onClick = actions::duplicate),
                         Act("Reverse", Icons.Filled.Replay, onClick = actions::reverse),
                         Act("Rotate", Icons.Filled.RotateRight, onClick = actions::rotate),
-                        Act("Crop", Icons.Filled.CropFree, onClick = actions::crop),
+                        Act("Crop", Icons.Filled.CropFree, onClick = actions::cropZoom),
                         Act("Freeze", Icons.Filled.PauseCircle, onClick = actions::freeze),
                         Act("Clip FX", Icons.Filled.AutoAwesome, pro = true, onClick = actions::clipFx),
                         Act("Cover", Icons.Filled.Image, onClick = actions::cover),

@@ -876,6 +876,16 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val others = c.keyframes.filter { kotlin.math.abs(it.tMs - t) > 80L }
         c.copy(keyframes = (others + ClipKf(t, scale.coerceIn(1f, 3f), x.coerceIn(-0.5f, 0.5f), y.coerceIn(-0.5f, 0.5f))).sortedBy { it.tMs }, motion = 0)
     }
+    /**
+     * Crop (pinch zoom) of a clip: saves the zoom as ONE keyframe at the start, which the whole clip holds. Zoom 1x = no keyframe.
+     * Same limits as the zoom engine (clipMotionEffect): zoom 1..4, move at most (zoom - 1) / 2 to each side.
+     */
+    fun setClipCrop(id: Long, scale: Float, x: Float, y: Float) = updateClip(id, "crop$id") { c ->
+        val s = scale.coerceIn(1f, 4f)
+        val room = (s - 1f) / 2f
+        if (s <= 1.001f) c.copy(keyframes = emptyList(), motion = 0)
+        else c.copy(keyframes = listOf(ClipKf(0L, s, x.coerceIn(-room, room), y.coerceIn(-room, room))), motion = 0)
+    }
     fun removeClipKeyframe(id: Long, relMs: Long) = updateClip(id) { c -> c.copy(keyframes = c.keyframes.filter { kotlin.math.abs(it.tMs - relMs) > 80L }, motion = 0) }
     fun clearClipKeyframes(id: Long) = updateClip(id) { it.copy(keyframes = emptyList(), motion = 0) }
 
