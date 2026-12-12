@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -98,7 +99,7 @@ private val MORE_TOOLS = listOf(
     HubTool(Icons.Filled.Videocam, "LIVE", false, live = true)
 )
 
-/** "Edit" home: New video, My World, Edit photo, the tools grid, projects and the Edit / My World / Templates / AI Lab / Me bar. */
+/** "Edit" home: New video, My World, Edit photo, the tools grid, projects and the Edit / Spotlight (Live) / Templates / AI Lab / Me bar. */
 @Composable
 fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Unit, onLive: () -> Unit) {
     val ctx = LocalContext.current
@@ -251,7 +252,7 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
                 .clip(RoundedCornerShape(30.dp)).background(Color.White).padding(6.dp)
         ) {
             NavItem(Icons.Filled.Edit, "Edit", true, Modifier.weight(1f)) {}
-            NavItem(Icons.Filled.Public, "My World", false, Modifier.weight(1f)) { onMyWorld() }
+            NavItem(Icons.Filled.Sensors, "Spotlight", false, Modifier.weight(1f)) { onLive() }   // Live, premium name
             NavItem(Icons.Filled.Layers, "Templates", false, Modifier.weight(1f)) { templates = true }
             NavItem(Icons.Filled.AutoAwesome, "AI Lab", false, Modifier.weight(1f)) { aiLab = true }
             NavItem(Icons.Filled.Person, "Me", false, Modifier.weight(1f)) { onBack() }
