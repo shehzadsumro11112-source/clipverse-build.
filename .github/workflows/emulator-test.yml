@@ -35,7 +35,7 @@ jobs:
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
-            gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.clipverse.app.ExportLayerTest --no-daemon --stacktrace 2>&1 | tee test.log; adb logcat -d | grep -iE "ExoPlayer|MediaCodec|PreviewController|AndroidRuntime|codec" | tail -300 > logcat.txt || true; echo "===== LOGCAT ====="; adb logcat -d | grep -iE "ExoPlayer|MediaCodec|ExoPlayerImpl|VideoFrameProcessor|AndroidRuntime" | grep -v xxxx | tail -150; echo "===== CRASH ====="; adb logcat -d | grep -E " F |DEBUG|libc|backtrace|Fatal|FATAL|SIGSEGV|SIGABRT|lowmemory|Process .* died|has died" | tail -120; echo "===== TPT ====="; adb logcat -d -s EXPORTREPORT | tail -60
+            gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.clipverse.app.ExportLayerTest --no-daemon --stacktrace 2>&1 | tee test.log; echo "===== ERRORS ====="; adb logcat -d '*:E' | grep -v "x86/PAT" | grep -iE "ClipVerseExport|Codec|Exception|at androidx|Caused|transformer|AudioTrack|aac|c2\." | cut -c1-300 | tail -250; echo "===== TPT ====="; adb logcat -d -s EXPORTREPORT | tail -60
       - name: Test summary
         if: always()
         run: |

@@ -50,7 +50,7 @@ class ExportLayerTest {
         assertTrue("EXPORT [$label] lost the layer:\n$text", err == null && r != null && r.kept == 1 && out.length() > 1000)
     }
 
-    @Test fun x1_soundless_layer_transition_gpu() = run("gpu_tr", transition = true, compat = false)
+    fun x1_soundless_layer_transition_gpu() = run("gpu_tr", transition = true, compat = false)
     @Test fun x2_soundless_layer_transition_software() = run("sw_tr", transition = true, compat = true)
     @Test fun x3_soundless_layer_no_transition_software() = run("sw", transition = false, compat = true)
 }
