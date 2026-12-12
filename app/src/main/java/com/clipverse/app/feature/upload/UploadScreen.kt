@@ -100,17 +100,34 @@ fun UploadScreen(
     val me by ServiceLocator.auth.user.collectAsState()
     val state by UploadManager.state.collectAsState()
 
-    // Edit home > Projects: open that saved project in the editor
+    // Edit home > Projects: open that saved project in the editor (CapCut style: a "Loading..." screen, then the editor exactly as it was left).
+    // The id is cleared only AFTER the project is open: clearing it first re-keyed this effect and cancelled the opening.
     val ctxU = androidx.compose.ui.platform.LocalContext.current
     val wantProject = com.clipverse.app.feature.proeditor.OpenProject.id
     LaunchedEffect(wantProject, me) {
         val id = wantProject ?: return@LaunchedEffect
         if (me == null) return@LaunchedEffect
-        com.clipverse.app.feature.proeditor.OpenProject.id = null
+        com.clipverse.app.core.util.CrashReport.crumb("open project $id")
         val m = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.clipverse.app.feature.proeditor.ProjectStore.meta(ctxU, id) }
-        if (m == null || !File(m.sourcePath).exists()) {
-            android.widget.Toast.makeText(ctxU, "This project could not be opened (its video is gone)", android.widget.Toast.LENGTH_LONG).show()
-        } else vm.openSaved(m.id, m.sourcePath, m.durationMs, m.width, m.height)
+        val src = m?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.clipverse.app.feature.proeditor.ProjectStore.openableSource(ctxU, it) } }
+        if (m == null || src == null) {
+            android.widget.Toast.makeText(ctxU, "This project could not be opened (its videos are gone from the phone)", android.widget.Toast.LENGTH_LONG).show()
+        } else vm.openSaved(m.id, src, m.durationMs, m.width, m.height)
+        com.clipverse.app.feature.proeditor.OpenProject.id = null
+    }
+    if (wantProject != null && me != null) {
+        // while the project is being opened: no "Create" page flash
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF111111)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.material3.CircularProgressIndicator(color = CvColors.Pink)
+                Spacer(Modifier.height(12.dp))
+                Text("Loading...", color = androidx.compose.ui.graphics.Color.White, fontSize = 15.sp)
+            }
+        }
+        return
     }
 
     // the full-screen Editor hides the bottom bar

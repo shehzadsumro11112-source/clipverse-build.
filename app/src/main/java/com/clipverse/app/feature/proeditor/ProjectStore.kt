@@ -71,6 +71,7 @@ object ProjectStore {
                     id = id, name = old?.name ?: newName(ctx), created = old?.created ?: System.currentTimeMillis(), saved = System.currentTimeMillis(),
                     sourcePath = sourcePath, width = first.width, height = first.height, durationMs = state.totalMs, state = clean
                 )
+                keepAccess(ctx, clean)
                 val tmp = File(d, "project.tmp")
                 tmp.writeText(gson.toJson(s))
                 tmp.renameTo(f)
@@ -85,6 +86,17 @@ object ProjectStore {
                     }
                 }
             }
+        }
+    }
+
+    private val asked = HashSet<String>()
+
+    /** Videos / photos picked with the phone's picker: ask Android to keep our access after a restart, so the project still opens. */
+    private fun keepAccess(ctx: Context, st: EditorState) {
+        val uris = st.clips.map { it.uri } + st.overlays.map { it.uri } + st.images.map { it.uri } +
+            listOfNotNull(st.audio?.uri, st.voice?.uri) + st.extraAudios.map { it.uri }
+        uris.filter { it.scheme == "content" && asked.add(it.toString()) }.forEach { u ->
+            runCatching { ctx.contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
     }
 
@@ -107,6 +119,17 @@ object ProjectStore {
             val s = read(f) ?: return@mapNotNull null
             Meta(s.id, s.name, s.saved, s.durationMs, s.state.clips.size, File(d, "thumb.jpg").takeIf { it.exists() }, s.sourcePath, s.width, s.height)
         }?.sortedByDescending { it.savedAt } ?: emptyList()
+    }
+
+    /**
+     * The video file the editor opens this project with: the saved source video, or (when that is gone) the first clip that is
+     * still on the phone as a file. Null = nothing of this project can be opened any more.
+     */
+    fun openableSource(ctx: Context, m: Meta): String? {
+        if (File(m.sourcePath).exists()) return m.sourcePath
+        val s = read(File(dir(ctx, m.id), "project.json")) ?: return null
+        s.state.clips.forEach { c -> if (c.uri.scheme == "file") c.uri.path?.let { if (File(it).exists()) return it } }
+        return null
     }
 
     fun meta(ctx: Context, id: String): Meta? = list(ctx).firstOrNull { it.id == id }

@@ -219,6 +219,9 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
                 }
             }
 
+            // saved projects right under the big cards (CapCut style): tap = open in the editor, ✕ = remove
+            ProjectsStrip(projects, onOpen = onOpenProject, onRemoved = { projectsVersion++ }, ink = HubInk, muted = HubMuted, compact = true)
+
             // tools
             Row(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Tools", color = HubInk, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
