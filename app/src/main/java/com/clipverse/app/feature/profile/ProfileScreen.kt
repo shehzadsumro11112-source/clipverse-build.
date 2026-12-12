@@ -118,7 +118,7 @@ fun ProfileScreen(
                     vm.consumeMessage()
                 }
             }
-            ProfileBody(vm = vm, target = target, onBack = onBack, onLogin = onLogin, onOpenWatch = onOpenWatch, onOpenAdmin = onOpenAdmin, onRail = onRail)
+            ProfileBody(vm = vm, target = target, onBack = onBack, onLogin = onLogin, onOpenWatch = onOpenWatch, onOpenAdmin = onOpenAdmin, onRail = onRail, onOpenSettings = onOpenSettings)
         }
     }
 }
@@ -141,7 +141,8 @@ private fun ProfileBody(
     onLogin: () -> Unit,
     onOpenWatch: (String) -> Unit,
     onOpenAdmin: () -> Unit,
-    onRail: (String) -> Unit
+    onRail: (String) -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val me by ServiceLocator.auth.user.collectAsState()
