@@ -214,13 +214,9 @@ class PreviewController(context: Context) {
                     overlaySlots.values.forEach { it.player.stop(); it.player.clearMediaItems(); it.key = "" }
                 }
                 val at = positionMs
-                player.setMediaItems(clips.map { c ->
-                    MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
-                        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
-                    ).build()
-                })
-                player.prepare()
-                seekToGlobal(at)
+                val retries = errorRetries
+                rebuildMainPlayer(at)
+                errorRetries = retries
                 player.playWhenReady = wasPlaying                  // keep playing if it was playing (auto-recover)
             }
 
@@ -254,16 +250,22 @@ class PreviewController(context: Context) {
         if (newClips.isEmpty()) {
             player.clearMediaItems(); positionMs = 0; return
         }
-        player.setMediaItems(newClips.map { c ->
+        val items = newClips.map { c ->
             MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
                     .setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
             ).build()
-        })
-        hasFrame = false
+        }
         playlistEmptied = false
-        player.playWhenReady = false
-        player.prepare()
+        if (effectsOn) {
+            // a new playlist on a player that has video effects gets stuck too (emulator test): new player
+            freshMainPlayer(items, 0, 0L, false)
+        } else {
+            hasFrame = false
+            player.setMediaItems(items)
+            player.playWhenReady = false
+            player.prepare()
+        }
         seekToGlobal(resume.coerceAtMost((totalMs - 1).coerceAtLeast(0)))
     }
 
@@ -466,47 +468,62 @@ class PreviewController(context: Context) {
         }, 25L)
     }
 
+    /** The preview's PlayerView (set by the editor), so a new main player gets the screen surface BEFORE it is prepared. */
+    var playerView: androidx.media3.ui.PlayerView? = null
+    private var currentEffects: List<Effect> = emptyList()
+
+    /**
+     * Replaces the main player by a new one, in the only order that worked on the emulator with video effects
+     * (TransitionPlayTest / EffectsBoundaryTest): old player lets go of the surface and is released -> new player gets the effect
+     * chain -> the surface -> the playlist at the same spot -> prepare -> the old play state. The playhead never jumps.
+     */
+    private fun freshMainPlayer(items: List<MediaItem>, idx: Int, pos: Long, playWhenReady: Boolean) {
+        val old = player
+        val params = old.playbackParameters
+        val vol = old.volume
+        old.removeListener(mainListener)
+        playerView?.player = null
+        old.clearVideoSurface()
+        old.release()
+        val np = buildMainPlayer()
+        if (currentEffects.isNotEmpty()) np.setVideoEffects(currentEffects)
+        np.addListener(mainListener)
+        player = np
+        playerView?.player = np
+        onPlayerChanged?.invoke(np)
+        np.playbackParameters = params
+        np.volume = vol
+        if (items.isNotEmpty()) {
+            np.setMediaItems(items, idx.coerceIn(0, items.lastIndex), pos.coerceAtLeast(0L))
+            np.prepare()
+        }
+        np.playWhenReady = playWhenReady
+        errorRetries = 0
+    }
+
     fun setEffects(effects: List<Effect>) {
         // the effect pipeline (OpenGL) makes preview heavier and can delay the first frame: use it only when an effect is on
         if (effects.isEmpty() && !effectsOn) return
         effectsOn = effects.isNotEmpty()
+        currentEffects = effects
         val old = player
         if (clips.isEmpty() || old.mediaItemCount == 0) { old.setVideoEffects(effects); return }      // nothing prepared yet
-        // Tested on an emulator (TransitionPlayTest): changing the effect chain of a player that is ALREADY prepared leaves it
-        // stuck in BUFFERING (even with one plain Media3 effect) -> the dead Play button after the 2nd transition / effect.
-        // So: a NEW player gets the chain BEFORE it is prepared, takes the same playlist, the same spot and the same play state,
-        // and the old player is released. The playhead never jumps to 0.
-        val wasPlaying = old.playWhenReady
-        val idx = old.currentMediaItemIndex.coerceAtMost(old.mediaItemCount - 1)
-        val pos = old.currentPosition
-        val items = (0 until old.mediaItemCount).map { old.getMediaItemAt(it) }
-        val np = buildMainPlayer()
-        np.setVideoEffects(effects)
-        np.addListener(mainListener)
-        np.playbackParameters = old.playbackParameters
-        np.volume = old.volume
-        np.setMediaItems(items, idx, pos)
-        np.prepare()
-        np.playWhenReady = wasPlaying
-        // the old player must let go of the screen surface BEFORE the new one takes it (two players on one surface = the new
-        // one never draws and stays in BUFFERING)
-        old.removeListener(mainListener)
-        old.clearVideoSurface()
-        old.release()
-        player = np
-        onPlayerChanged?.invoke(np)
-        errorRetries = 0
+        // Tested on an emulator: changing the chain of a prepared player leaves it stuck in BUFFERING (dead Play button after the
+        // 2nd transition / effect). So the chain always goes to a NEW player before it is prepared.
+        freshMainPlayer((0 until old.mediaItemCount).map { old.getMediaItemAt(it) },
+            old.currentMediaItemIndex.coerceAtMost(old.mediaItemCount - 1), old.currentPosition, old.playWhenReady)
     }
 
     /** The main player's playlist again from [clips] (used when the player lost it or got stuck), playhead kept. */
     private fun rebuildMainPlayer(at: Long) {
         if (clips.isEmpty()) return
-        player.setMediaItems(clips.map { c ->
+        val items = clips.map { c ->
             MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
             ).build()
-        })
-        player.prepare()
+        }
+        if (effectsOn) freshMainPlayer(items, 0, 0L, player.playWhenReady)        // effects: always a new player (see setEffects)
+        else { player.setMediaItems(items); player.prepare() }
         seekToGlobal(at.coerceIn(0L, (totalMs - 1).coerceAtLeast(0L)))
     }
 
