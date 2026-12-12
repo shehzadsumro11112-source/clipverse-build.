@@ -103,7 +103,8 @@ class TransitionPlayTest {
                 val at = pos()
                 var acc = 0L; var idx = 0
                 for ((i, x) in clips.withIndex()) { if (at < acc + x.timelineMs) { idx = i; break }; acc += x.timelineMs }
-                val x = clips[idx]; val cut = x.startMs + ((at - acc) * x.speed).toLong().coerceIn(400L, x.endMs - x.startMs - 400L)
+                idx = clips.indices.maxByOrNull { clips[it].endMs - clips[it].startMs } ?: idx      // split the longest clip
+                val x = clips[idx]; val cut = x.startMs + (x.endMs - x.startMs) / 2
                 clips = normalizeOverlaps(clips.toMutableList().apply { removeAt(idx); addAll(idx, listOf(x.copy(endMs = cut, transition = 0), x.copy(id = nextId++, startMs = cut, ovSrcMs = 0L))) })
                 st = EditorState(clips = clips, overlays = listOf(ov)); apply(st); main { c.syncBlend(listOf(ov), emptyList()) }
                 Thread.sleep(600)

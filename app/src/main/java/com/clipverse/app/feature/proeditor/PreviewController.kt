@@ -199,6 +199,15 @@ class PreviewController(context: Context) {
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // an effect-pipeline hiccup (e.g. the screen surface was still busy): only build the player again, keep every layer
+                val glError = generateSequence(error as Throwable) { it.cause }.any { it is androidx.media3.common.VideoFrameProcessingException }
+                if (glError && effectsOn && clips.isNotEmpty() && errorRetries < 3) {
+                    errorRetries++
+                    val wasPlaying = player.playWhenReady
+                    val at = positionMs
+                    redrawHandler.postDelayed({ val r = errorRetries; rebuildMainPlayer(at); errorRetries = r; pendingPlay = wasPlaying }, 150L)
+                    return
+                }
                 if (blendSources().isNotEmpty()) disableBlendPreview(error.errorCodeName)     // first suspect: the blend shader / surface
                 if (clips.isEmpty() || errorRetries >= 3) return
                 errorRetries++
@@ -259,7 +268,8 @@ class PreviewController(context: Context) {
         playlistEmptied = false
         if (effectsOn) {
             // a new playlist on a player that has video effects gets stuck too (emulator test): new player
-            freshMainPlayer(items, 0, 0L, false)
+            freshMainPlayer(items, resume.coerceAtMost((totalMs - 1).coerceAtLeast(0)), false)
+            return
         } else {
             hasFrame = false
             player.setMediaItems(items)
@@ -484,7 +494,18 @@ class PreviewController(context: Context) {
      * (TransitionPlayTest / EffectsBoundaryTest): old player lets go of the surface and is released -> new player gets the effect
      * chain -> the surface -> the playlist at the same spot -> prepare -> the old play state. The playhead never jumps.
      */
-    private fun freshMainPlayer(items: List<MediaItem>, idx: Int, pos: Long, playWhenReady: Boolean) {
+    // a new main player waits a moment before it takes the screen surface (see freshMainPlayer)
+    private var swapPending = false
+    private var pendingTarget = 0L
+    private var pendingPlay = false
+    private var swapToken = 0
+
+    /**
+     * New main player at timeline position [targetMs]. The old one lets go of the surface and is released first; the new one gets
+     * the surface 80 ms later (emulator log: taking it at once gave "Error creating a new EGL surface 0x3003" because the old
+     * effect pipeline was still letting go of it). Play / seek in between are remembered and applied when it is ready.
+     */
+    private fun freshMainPlayer(items: List<MediaItem>, targetMs: Long, playWhenReady: Boolean) {
         val old = player
         val params = old.playbackParameters
         val vol = old.volume
@@ -496,16 +517,25 @@ class PreviewController(context: Context) {
         if (currentEffects.isNotEmpty()) np.setVideoEffects(currentEffects)
         np.addListener(mainListener)
         player = np
-        playerView?.player = np
-        onPlayerChanged?.invoke(np)
-        np.playbackParameters = params
-        np.volume = vol
-        if (items.isNotEmpty()) {
-            np.setMediaItems(items, idx.coerceIn(0, items.lastIndex), pos.coerceAtLeast(0L))
-            np.prepare()
-        }
-        np.playWhenReady = playWhenReady
-        errorRetries = 0
+        swapPending = true
+        pendingTarget = targetMs
+        pendingPlay = playWhenReady
+        val token = ++swapToken
+        redrawHandler.postDelayed({
+            if (token != swapToken || player !== np) return@postDelayed
+            swapPending = false
+            playerView?.player = np
+            onPlayerChanged?.invoke(np)
+            np.playbackParameters = params
+            np.volume = vol
+            if (items.isNotEmpty()) {
+                np.setMediaItems(items)
+                np.prepare()
+                seekToGlobal(pendingTarget)
+            }
+            np.playWhenReady = pendingPlay
+            errorRetries = 0
+        }, 80L)
     }
 
     fun setEffects(effectsIn: List<Effect>) {
@@ -521,8 +551,7 @@ class PreviewController(context: Context) {
         if (clips.isEmpty() || old.mediaItemCount == 0) { old.setVideoEffects(effects); return }      // nothing prepared yet
         // Tested on an emulator: changing the chain of a prepared player leaves it stuck in BUFFERING (dead Play button after the
         // 2nd transition / effect). So the chain always goes to a NEW player before it is prepared.
-        freshMainPlayer((0 until old.mediaItemCount).map { old.getMediaItemAt(it) },
-            old.currentMediaItemIndex.coerceAtMost(old.mediaItemCount - 1), old.currentPosition, old.playWhenReady)
+        freshMainPlayer((0 until old.mediaItemCount).map { old.getMediaItemAt(it) }, globalPosition(), old.playWhenReady)
     }
 
     /** The main player's playlist again from [clips] (used when the player lost it or got stuck), playhead kept. */
@@ -533,14 +562,16 @@ class PreviewController(context: Context) {
                 MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
             ).build()
         }
-        if (effectsOn) freshMainPlayer(items, 0, 0L, player.playWhenReady)        // effects: always a new player (see setEffects)
-        else { player.setMediaItems(items); player.prepare() }
-        seekToGlobal(at.coerceIn(0L, (totalMs - 1).coerceAtLeast(0L)))
+        val target = at.coerceIn(0L, (totalMs - 1).coerceAtLeast(0L))
+        if (effectsOn) { freshMainPlayer(items, target, player.playWhenReady || pendingPlay); return }   // effects: always a new player
+        player.setMediaItems(items); player.prepare()
+        seekToGlobal(target)
     }
 
     private var playWatch = 0
 
     fun togglePlay() {
+        if (swapPending) { pendingPlay = !pendingPlay; return }
         if (player.isPlaying) { player.pause(); return }
         errorRetries = 0
         // The play button must never be dead: if the player lost its playlist or is in an error, load it again first.
@@ -573,7 +604,7 @@ class PreviewController(context: Context) {
     /** Transform: live zoom / move of one clip (see [LiveClipXf]). */
     val liveClipXf = LiveClipXf()
 
-    fun pause() { playWatch++; player.pause() }
+    fun pause() { playWatch++; pendingPlay = false; player.pause() }
 
     /** The video layers' own preview players back on (green screen / overlays visible again), e.g. when the Chroma key panel opens. */
     fun restoreOverlayPreview() {
@@ -586,6 +617,7 @@ class PreviewController(context: Context) {
     fun seekToGlobal(ms: Long) {
         if (clips.isEmpty()) return
         val target = ms.coerceIn(0, totalMs)
+        if (swapPending) { pendingTarget = target; positionMs = target; return }     // a new player is about to start there
         var acc = 0L
         for ((i, c) in clips.withIndex()) {
             if (target < acc + c.timelineMs || i == clips.lastIndex) {
@@ -605,7 +637,7 @@ class PreviewController(context: Context) {
 
     /** Call ~30x per second from the UI. */
     fun refreshPosition() {
-        if (player.playbackState == Player.STATE_ENDED) return
+        if (swapPending || player.playbackState == Player.STATE_ENDED) return
         val p = globalPosition()
         positionMs = p
         applyFadeVolumes(onlyFaded = true)
@@ -641,6 +673,7 @@ class PreviewController(context: Context) {
 
     private fun globalPosition(): Long {
         if (clips.isEmpty()) return 0
+        if (swapPending) return pendingTarget
         val idx = player.currentMediaItemIndex.coerceIn(0, clips.lastIndex)
         val before = clips.take(idx).sumOf { it.timelineMs }
         return before + (player.currentPosition.coerceAtLeast(0) / clips[idx].speed).toLong()
