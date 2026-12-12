@@ -31,17 +31,17 @@ class EffectsBoundaryTest {
     private fun clipped(u: Uri, s: Long, e: Long) = MediaItem.Builder().setUri(u)
         .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs(s).setEndPositionMs(e).build()).build()
 
-    private fun check(label: String, setup: (ExoPlayer, Uri, Long) -> Long) {
+    private fun check(label: String, build: () -> ExoPlayer = { ExoPlayer.Builder(ctx).build() }, after: (ExoPlayer, Long) -> Unit = { _, _ -> }, setup: (ExoPlayer, Uri, Long) -> Long) {
         val host = inst.startActivitySync(Intent().setClassName(ctx.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as TestHostActivity
         val u = uri(); val d = dur(u)
         var p: ExoPlayer? = null
         var startAt = 0L
         inst.runOnMainSync {
-            val pl = ExoPlayer.Builder(ctx).build()
+            val pl = build()
             pl.setVideoEffects(listOf(ScaleAndRotateTransformation.Builder().setRotationDegrees(0f).build()))
             pl.setVideoTextureView(host.tv)
             startAt = setup(pl, u, d)
-            pl.prepare(); pl.playWhenReady = true
+            pl.prepare(); after(pl, startAt); pl.playWhenReady = true
             p = pl
         }
         try {
@@ -71,4 +71,28 @@ class EffectsBoundaryTest {
             .add(f.createMediaSource(clipped(u, 300, d)), d - 300)
             .build()
         pl.setMediaSource(src, d - 700); d - 700 }
+
+    private fun clippedList(u: Uri, d: Long) = listOf(clipped(u, 0, d), clipped(u, 300, d), clipped(u, 300, d))
+    private fun editorLoad() = ExoPlayer.Builder(ctx).setLoadControl(
+        androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(1500, 6000, 100, 250).build()).build()
+
+    /** h: the editor's small buffer settings */
+    @Test fun h_editor_load_control() = check("h load control", build = { editorLoad() }) { pl, u, d -> pl.setMediaItems(clippedList(u, d), 0, d - 700); d - 700 }
+
+    /** i: exact seeking */
+    @Test fun i_exact_seek() = check("i exact seek", build = { ExoPlayer.Builder(ctx).build().apply { setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT) } }) { pl, u, d ->
+        pl.setMediaItems(clippedList(u, d), 0, d - 700); d - 700 }
+
+    /** j: speed / pitch set like applyClipParams */
+    @Test fun j_playback_params() = check("j params", after = { pl, _ -> pl.playbackParameters = androidx.media3.common.PlaybackParameters(1f, 1f); pl.volume = 1f }) { pl, u, d ->
+        pl.setMediaItems(clippedList(u, d), 0, d - 700); d - 700 }
+
+    /** k: prepared at 0, then seek near the end of clip 1 (like seekToGlobal after setClips) */
+    @Test fun k_seek_after_prepare() = check("k seek after prepare", after = { pl, at -> pl.seekTo(0, at) }) { pl, u, d ->
+        pl.setMediaItems(clippedList(u, d)); d - 700 }
+
+    /** l: everything the editor does together */
+    @Test fun l_all_editor_settings() = check("l all", build = { editorLoad().apply { setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT) } },
+        after = { pl, at -> pl.seekTo(0, at); pl.playbackParameters = androidx.media3.common.PlaybackParameters(1f, 1f); pl.volume = 1f }) { pl, u, d ->
+        pl.setMediaItems(clippedList(u, d)); d - 700 }
 }
