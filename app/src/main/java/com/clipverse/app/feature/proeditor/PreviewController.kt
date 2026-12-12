@@ -471,6 +471,8 @@ class PreviewController(context: Context) {
     /** The preview's PlayerView (set by the editor), so a new main player gets the screen surface BEFORE it is prepared. */
     var playerView: androidx.media3.ui.PlayerView? = null
     private var currentEffects: List<Effect> = emptyList()
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private val keepPipelineEffect: Effect = androidx.media3.effect.MatrixTransformation { android.graphics.Matrix() }
 
     /**
      * Replaces the main player by a new one, in the only order that worked on the emulator with video effects
@@ -501,10 +503,14 @@ class PreviewController(context: Context) {
         errorRetries = 0
     }
 
-    fun setEffects(effects: List<Effect>) {
+    fun setEffects(effectsIn: List<Effect>) {
         // the effect pipeline (OpenGL) makes preview heavier and can delay the first frame: use it only when an effect is on
-        if (effects.isEmpty() && !effectsOn) return
-        effectsOn = effects.isNotEmpty()
+        if (effectsIn.isEmpty() && !effectsOn) return
+        // Once the preview runs through the effect pipeline it STAYS on it (a do-nothing effect when no effect is left).
+        // Emulator log: going back to "decoder draws straight on the screen" while the old pipeline still holds the screen surface
+        // gives "nativeWindowConnect -22 / Decoder init failed" -> striped picture and a native crash on the phone.
+        val effects = effectsIn.ifEmpty { listOf(keepPipelineEffect) }
+        effectsOn = true
         currentEffects = effects
         val old = player
         if (clips.isEmpty() || old.mediaItemCount == 0) { old.setVideoEffects(effects); return }      // nothing prepared yet
