@@ -28,8 +28,9 @@ import kotlin.math.abs
  */
 class PreviewController(context: Context) {
 
+    private val buildCtx = context
     // small start / re-buffer thresholds: local files should start the moment the button is pressed
-    val player: ExoPlayer = ExoPlayer.Builder(context)
+    private fun buildMainPlayer(): ExoPlayer = ExoPlayer.Builder(buildCtx)
         .setLoadControl(
             androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(1500, 6000, 100, 250)
@@ -37,6 +38,12 @@ class PreviewController(context: Context) {
         ).build().apply {
             setSeekParameters(SeekParameters.EXACT)
         }
+    /**
+     * The main preview player. It is REPLACED by a new one whenever the video effect chain changes (see [setEffects]):
+     * the preview's PlayerView follows it. Called after a swap (tests attach their surface here).
+     */
+    var player: ExoPlayer by mutableStateOf(buildMainPlayer()); private set
+    var onPlayerChanged: ((ExoPlayer) -> Unit)? = null
     private var effectsOn = false
     private var errorRetries = 0
     private val audioPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
@@ -182,8 +189,7 @@ class PreviewController(context: Context) {
     /** false until the player has drawn a real frame; the UI shows a poster image meanwhile */
     var hasFrame by mutableStateOf(false); private set
 
-    init {
-        player.addListener(object : Player.Listener {
+    private val mainListener: Player.Listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 this@PreviewController.isPlaying = isPlaying
                 syncAudio()
@@ -225,8 +231,9 @@ class PreviewController(context: Context) {
                     player.pause(); audioPlayer.pause(); voicePlayer.pause(); extraSlots.values.forEach { it.player.pause() }; overlaySlots.values.forEach { it.player.pause() }; positionMs = totalMs
                 }
             }
-        })
     }
+
+    init { player.addListener(mainListener) }
 
     /** Rebuilds the playlist after any edit (split, trim, delete...). Keeps the playhead where it was. */
     /** true after [suspendForExport] emptied the player: the next setClips must load the playlist again even when the clips are the same. */
@@ -462,21 +469,30 @@ class PreviewController(context: Context) {
     fun setEffects(effects: List<Effect>) {
         // the effect pipeline (OpenGL) makes preview heavier and can delay the first frame: use it only when an effect is on
         if (effects.isEmpty() && !effectsOn) return
-        val wasOn = effectsOn
         effectsOn = effects.isNotEmpty()
-        val wasPlaying = player.playWhenReady
-        val keepIdx = player.currentMediaItemIndex
-        val keepPos = player.currentPosition
-        player.setVideoEffects(effects)
-        // Tested on an emulator (TransitionPlayTest): a NEW effect chain on a player that is already prepared is either not used
-        // (chain appears) or leaves the player stuck in BUFFERING (chain replaced, e.g. the 2nd transition) -> dead Play button.
-        // So every new chain = prepare again at the same spot, and keep playing if it was playing. The playhead never jumps to 0.
-        if (clips.isNotEmpty() && player.playbackState != Player.STATE_IDLE && keepIdx < player.mediaItemCount) {
-            player.stop()
-            player.seekTo(keepIdx, keepPos)
-            player.prepare()
-            player.playWhenReady = wasPlaying
-        }
+        val old = player
+        if (clips.isEmpty() || old.mediaItemCount == 0) { old.setVideoEffects(effects); return }      // nothing prepared yet
+        // Tested on an emulator (TransitionPlayTest): changing the effect chain of a player that is ALREADY prepared leaves it
+        // stuck in BUFFERING (even with one plain Media3 effect) -> the dead Play button after the 2nd transition / effect.
+        // So: a NEW player gets the chain BEFORE it is prepared, takes the same playlist, the same spot and the same play state,
+        // and the old player is released. The playhead never jumps to 0.
+        val wasPlaying = old.playWhenReady
+        val idx = old.currentMediaItemIndex.coerceAtMost(old.mediaItemCount - 1)
+        val pos = old.currentPosition
+        val items = (0 until old.mediaItemCount).map { old.getMediaItemAt(it) }
+        val np = buildMainPlayer()
+        np.setVideoEffects(effects)
+        np.addListener(mainListener)
+        np.playbackParameters = old.playbackParameters
+        np.volume = old.volume
+        np.setMediaItems(items, idx, pos)
+        np.prepare()
+        np.playWhenReady = wasPlaying
+        old.removeListener(mainListener)
+        player = np
+        onPlayerChanged?.invoke(np)
+        old.release()
+        errorRetries = 0
     }
 
     /** The main player's playlist again from [clips] (used when the player lost it or got stuck), playhead kept. */

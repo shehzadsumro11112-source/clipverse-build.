@@ -86,6 +86,7 @@ class TransitionPlayTest {
         main {
             c = PreviewController(ctx)
             c.player.setVideoTextureView(host!!.tv)
+            c.onPlayerChanged = { np -> np.setVideoTextureView(host!!.tv) }     // like the PlayerView in the editor
         }
         // the editor calls refreshPosition() ~30x a second (frame loop); do the same here
         val ticker = Thread { while (ticking) { inst.runOnMainSync { c.refreshPosition() }; Thread.sleep(33) } }.also { it.start() }
