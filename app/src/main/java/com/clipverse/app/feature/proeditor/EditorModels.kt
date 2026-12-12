@@ -72,7 +72,8 @@ data class Clip(
 data class AudioItem(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val volume: Float = 1f, val startMs: Long = 0L, val inMs: Long = 0L,
     val fadeInMs: Long = 0L,    // sound ramps 0 -> full volume over this time at the start (0 = no fade)
     val fadeOutMs: Long = 0L,   // and full -> 0 over this time at the end
-    val voiceFx: Int = 0        // voice effect (pitch), used for the voice-over
+    val voiceFx: Int = 0,       // voice effect (pitch), used for the voice-over
+    val waveform: Boolean = false   // true for a generated text-to-speech voice: its bar shows the waveform
 ) {
     /** Length of the bar on the timeline: the sound, clipped to the video length (same rule as the export). */
     fun barLengthMs(totalMs: Long): Long = minOf(durationMs, (totalMs - startMs).coerceAtLeast(300L))

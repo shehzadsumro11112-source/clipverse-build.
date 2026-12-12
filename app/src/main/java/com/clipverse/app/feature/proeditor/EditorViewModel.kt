@@ -1628,6 +1628,62 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var speechBusy = false
+
+    /**
+     * Text to speech (CapCut style screen): speaks [text] with voice card [voiceIndex] into a wav file and adds it as its OWN
+     * audio track at [atMs] (a normal bar: select, move, cut, volume, fade, delete). It is never joined to a text clip,
+     * so text and voice always keep separate lengths. [onResult] gets true when the track was added.
+     * Track rule is the same as for sound effects: free = one audio track, Pro = up to [MAX_TRACKS].
+     */
+    fun addSpeechTrack(text: String, localeTag: String, voiceIndex: Int, atMs: Long, onResult: (Boolean) -> Unit) {
+        val t = text.trim()
+        val s0 = _state.value
+        if (t.isEmpty()) { toast("Type some text first"); onResult(false); return }
+        if (s0.clips.isEmpty()) { toast("Add a video first"); onResult(false); return }
+        if (s0.audio != null && (!com.clipverse.app.core.pro.ProAccess.isPaidPro || s0.extraAudios.size + 1 >= MAX_TRACKS)) {
+            toast("No free audio track. Remove one first."); onResult(false); return
+        }
+        if (speechBusy) return
+        speechBusy = true
+        val voice = TtsVoices[voiceIndex.coerceIn(0, TtsVoices.size - 1)]
+        viewModelScope.launch {
+            var ok = false
+            try {
+                val app = getApplication<Application>()
+                val dir = File(app.filesDir, "tts").apply { mkdirs() }
+                val out = File(dir, "tts_${System.currentTimeMillis()}.wav")
+                val err = TtsEngineUtil.synthesize(app, t, localeTag, voice, voiceIndex, out)
+                if (err != null) { out.delete(); toast(err); return@launch }
+                val dur = withContext(Dispatchers.IO) { MusicLibrary.durationOf(out) }
+                if (!out.exists() || out.length() < 200L || dur < 100L) { out.delete(); toast("The voice could not be created."); return@launch }
+                val label = "TTS: " + t.replace('\n', ' ').take(22)
+                mutate { st ->
+                    val item = AudioItem(
+                        ids.getAndIncrement(), out.toUri(), label, dur,
+                        startMs = atMs.coerceIn(0L, maxOf(0L, st.totalMs - 300L)), waveform = true
+                    )
+                    if (st.audio == null) st.copy(
+                        audio = item, selectedExtraId = null, selectedAudio = true,
+                        selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null
+                    ) else st.copy(
+                        extraAudios = st.extraAudios + item, selectedExtraId = item.id, selectedAudio = true,
+                        selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null
+                    )
+                }
+                toast("Voice added to the timeline")
+                ok = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast("The voice could not be created.")
+            } finally {
+                speechBusy = false
+                onResult(ok)
+            }
+        }
+    }
+
     fun extractAudio(videoUri: Uri) {
         viewModelScope.launch {
             toast("Extracting audio...")

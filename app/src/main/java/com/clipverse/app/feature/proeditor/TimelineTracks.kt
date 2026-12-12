@@ -148,11 +148,27 @@ fun SoundLane(
             val lenMs = min(item.durationMs, max(totalMs - item.startMs, 300L))
             val width = with(density) { (lenMs * pxPerMs).toDp() }.coerceAtLeast(90.dp)
             val drag = dragMs(pxPerMs, item.startMs, onGestureStart, onMove)
+            val peaks = rememberWaveform(item)   // null for music; only a text-to-speech voice has a waveform
+            val shownPart = (lenMs.toFloat() / item.durationMs.coerceAtLeast(1L)).coerceIn(0.02f, 1f)
             Row(
                 Modifier
                     .offset { IntOffset((item.startMs * pxPerMs).roundToInt(), 0) }
                     .width(width).height(TimelineLayout.AudioH)
                     .clip(RoundedCornerShape(8.dp)).background(color)
+                    .then(
+                        if (peaks != null) Modifier.drawBehind {
+                            val n = peaks.size
+                            val shown = (n * shownPart).toInt().coerceIn(1, n)
+                            val slot = size.width / shown
+                            val barW = (slot * 0.55f).coerceAtLeast(1f)
+                            val mid = size.height / 2f
+                            for (i in 0 until shown) {
+                                val h = (peaks[i] * size.height * 0.78f).coerceAtLeast(2f)
+                                val x = i * slot + slot / 2f
+                                drawLine(Color.White.copy(alpha = 0.38f), androidx.compose.ui.geometry.Offset(x, mid - h / 2f), androidx.compose.ui.geometry.Offset(x, mid + h / 2f), strokeWidth = barW)
+                            }
+                        } else Modifier
+                    )
                     .then(if (selected) Modifier.border(2.dp, SelectedBorder, RoundedCornerShape(8.dp)) else Modifier)
                     .clickable(onClick = onClick)
                     .then(drag)

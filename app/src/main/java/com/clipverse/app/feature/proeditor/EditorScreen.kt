@@ -130,6 +130,7 @@ fun ProEditorScreen(
 
     var tab by remember { mutableStateOf<ToolTab?>(null) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
+    var ttsBusy by remember { mutableStateOf(false) }   // Text to Speech screen: "Generating voice..."
     var musicSheet by remember { mutableStateOf(false) }
     var bgDialog by remember { mutableStateOf(false) }
     var cropSheet by remember { mutableStateOf(false) }
@@ -396,7 +397,7 @@ fun ProEditorScreen(
             override fun extractAudio() { if (!locked()) pickVideoForExtract() }
             override fun voiceover() { tab = null; voiceDialog = true }
             override fun soundEffects() { controller.pause(); tab = null; sfxDialog = true }
-            override fun textToSpeech() { dialog = EditorDialog.Tts }
+            override fun textToSpeech() { controller.pause(); tab = null; dialog = EditorDialog.Tts }
 
             override fun addText(kind: TextKind) { dialog = EditorDialog.Text(null, kind) }
             override fun setStyle(i: Int) = vm.setStyle(i)
@@ -1098,7 +1099,17 @@ fun ProEditorScreen(
         is EditorDialog.TextAnim -> state.texts.firstOrNull { it.id == d.itemId }?.let { t ->
             TextAnimDialog(t, onApply = { i, o, l, ms -> vm.setTextAnim(t.id, i, o, l, ms); dialog = null }, onDismiss = { dialog = null })
         }
-        EditorDialog.Tts -> TtsDialog(onCreate = { txt, loc, kind, rate -> vm.textToSpeech(txt, loc, kind, rate); dialog = null }, onDismiss = { dialog = null })
+        EditorDialog.Tts -> TextToSpeechScreen(
+            busy = ttsBusy,
+            onClose = { if (!ttsBusy) dialog = null },
+            onGenerate = { txt, loc, voiceIndex ->
+                ttsBusy = true
+                vm.addSpeechTrack(txt, loc, voiceIndex, controller.positionMs) { ok ->
+                    ttsBusy = false
+                    if (ok) dialog = null
+                }
+            }
+        )
         EditorDialog.Exporting -> ExportProgressDialog(exportProgress, onCancel = { exportJob?.cancel() })
         null -> {}
     }
