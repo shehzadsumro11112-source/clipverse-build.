@@ -50,17 +50,25 @@ class TransitionPlayTest {
         else if (withEffects) c.setEffects(previewEffects(st, { c.positionMs }, c.blendSources(), c.overlapFrames(), null))
     }
 
-    /** Play for ~1.2 s and check the playhead moved; then pause. */
+    /** Press Play; the playhead must move within 8 s (the emulator draws with a software GPU, so the first frame is slow). */
     private fun playCheck(label: String) {
         val p0 = pos()
+        val t0 = System.currentTimeMillis()
         main { if (!c.player.isPlaying) c.togglePlay() }
-        Thread.sleep(1500)
-        val p1 = pos()
-        val ok = p1 > p0 + 300 || (p0 > 0 && p1 < p0)          // moved (or looped back to 0 at the end)
+        var moved = false
+        while (System.currentTimeMillis() - t0 < 8000) {
+            Thread.sleep(100)
+            val p1 = pos()
+            if (p1 > p0 + 300 || (p0 > 0 && p1 < p0)) { moved = true; break }
+        }
+        val took = System.currentTimeMillis() - t0
         val info = state()
+        android.util.Log.i("TransitionPlayTest", "$label: moved=$moved after ${took} ms  $info")
+        println("TPT $label: moved=$moved after ${took} ms")
+        Thread.sleep(700)
         main { c.pause() }
         Thread.sleep(300)
-        assertTrue("$label: Play did NOT move the playhead ($p0 -> $p1). $info", ok)
+        assertTrue("$label: Play did NOT move the playhead in 8 s ($p0 -> ${pos()}). $info", moved)
     }
 
     @Test fun a_full_editor_flow() = run(effects = true, heads = true)
