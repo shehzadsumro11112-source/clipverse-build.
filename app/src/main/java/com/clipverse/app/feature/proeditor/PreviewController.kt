@@ -467,18 +467,16 @@ class PreviewController(context: Context) {
         val wasPlaying = player.playWhenReady
         val keepIdx = player.currentMediaItemIndex
         val keepPos = player.currentPosition
-        if (wasPlaying) player.pause()                      // pause -> new chain -> same spot -> play again
         player.setVideoEffects(effects)
-        // Tested on an emulator: an effect chain set on a player that is ALREADY prepared (decoder drawing straight to the screen)
-        // is not used until the player is prepared again. So when the chain appears or disappears, prepare again at the same spot.
-        if (wasOn != effectsOn && clips.isNotEmpty() && player.playbackState != Player.STATE_IDLE) {
+        // Tested on an emulator (TransitionPlayTest): a NEW effect chain on a player that is already prepared is either not used
+        // (chain appears) or leaves the player stuck in BUFFERING (chain replaced, e.g. the 2nd transition) -> dead Play button.
+        // So every new chain = prepare again at the same spot, and keep playing if it was playing. The playhead never jumps to 0.
+        if (clips.isNotEmpty() && player.playbackState != Player.STATE_IDLE && keepIdx < player.mediaItemCount) {
             player.stop()
             player.seekTo(keepIdx, keepPos)
             player.prepare()
-        } else if (clips.isNotEmpty() && player.playbackState != Player.STATE_IDLE && keepIdx < player.mediaItemCount) {
-            player.seekTo(keepIdx, keepPos)
+            player.playWhenReady = wasPlaying
         }
-        if (wasPlaying && clips.isNotEmpty()) player.play()
     }
 
     /** The main player's playlist again from [clips] (used when the player lost it or got stuck), playhead kept. */
