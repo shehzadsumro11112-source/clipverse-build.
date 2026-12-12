@@ -137,6 +137,8 @@ fun ProEditorScreen(
     var voiceDialog by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
     var showPaywall by remember { mutableStateOf(false) }
+    var transformClipId by remember { mutableStateOf<Long?>(null) }      // Transform open on this main clip
+    var xfLive by remember { mutableStateOf(ClipKf(0L)) }               // its live zoom / move
     var showMediaPicker by remember { mutableStateOf(false) }
     var pickForBin by remember { mutableStateOf(false) }          // landscape Media panel "Import": picked items go to the Media panel      // Version 32.1: ClipVerse's own picker (Videos / Photos tabs)
     var exportedFile by remember { mutableStateOf<File?>(null) }
@@ -242,10 +244,23 @@ fun ProEditorScreen(
     LaunchedEffect(
         liveFilter, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
         state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, clipsNoFilter,
-        controller.blendVersion, controller.blendPreviewOn, controller.headVersion
+        controller.blendVersion, controller.blendPreviewOn, controller.headVersion, transformClipId
     ) {
         controller.syncBlend(state.overlays, state.images)
-        controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames(), if (liveFilter) controller.liveGrade else null))
+        controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames(), if (liveFilter) controller.liveGrade else null,
+            if (transformClipId != null) controller.liveClipXf else null))
+    }
+    // Transform: the live values go to the GL effect; a paused picture is drawn again
+    LaunchedEffect(transformClipId, xfLive) {
+        val l = controller.liveClipXf
+        l.scale = xfLive.scale; l.x = xfLive.x; l.y = xfLive.y
+        l.clipId = transformClipId ?: -1L
+        controller.redrawPaused()
+    }
+    // Transform closes when another clip / nothing is selected or the clip is gone
+    LaunchedEffect(state.selectedClipId, state.clips) {
+        val id = transformClipId ?: return@LaunchedEffect
+        if (state.selectedClipId != id || state.clips.none { it.id == id }) transformClipId = null
     }
     // moving / resizing a blended layer only updates its source (the effect list stays)
     LaunchedEffect(state.overlays, state.images) { controller.syncBlend(state.overlays, state.images) }
@@ -382,6 +397,16 @@ fun ProEditorScreen(
             override fun duplicate() = withTarget { vm.duplicateClip(it.id) }
             override fun reverse() = withTarget { controller.pause(); vm.reverseClip(it.id) }
             override fun rotate() = vm.rotate()
+            override fun transform() {
+                val st = vm.state.value
+                val c = st.clips.firstOrNull { it.id == st.selectedClipId } ?: run { vm.toast("Select a clip first"); return }
+                var acc = 0L
+                for (x in st.clips) { if (x.id == c.id) break; acc += x.timelineMs }
+                val rel = (controller.positionMs - acc).coerceIn(0L, c.timelineMs)
+                xfLive = clipKfLook(c.keyframes, rel).copy(tMs = 0L)
+                tab = null
+                transformClipId = c.id
+            }
             override fun crop() { tab = null; cropSheet = true }
             override fun freeze() {
                 if (vm.state.value.clips.isEmpty()) { vm.toast("Add a video first"); return }
@@ -584,7 +609,11 @@ fun ProEditorScreen(
             onImageResize = vm::scaleImage,
             onSelectText = vm::selectText,
             onTextTransform = vm::transformText,
-            modifier = m
+            modifier = m,
+            transformXf = if (transformClipId != null) xfLive else null,
+            onXfStart = {},
+            onXfChange = { xfLive = it },
+            onXfEnd = { transformClipId?.let { vm.setClipXf(it, xfLive) } }
         )
     }
     val timelineView: @Composable (Modifier) -> Unit = { m ->
@@ -640,6 +669,17 @@ fun ProEditorScreen(
             onMoveVoice = vm::moveVoice,
             onMoveText = vm::moveText,
             onResizeText = vm::resizeText
+        )
+    }
+    val transformPanel: @Composable () -> Unit = {
+        val tc = state.clips.firstOrNull { it.id == transformClipId }
+        TransformPanel(
+            xf = xfLive, mirrored = state.mirror, hasKeyframes = (tc?.keyframes?.size ?: 0) > 1,
+            onRotate = vm::rotate, onMirror = vm::toggleMirror,
+            onReset = { xfLive = ClipKf(0L); transformClipId?.let { vm.setClipXf(it, ClipKf(0L)) } },
+            onDone = { transformClipId = null },
+            onChange = { xfLive = it },
+            onCommit = { transformClipId?.let { vm.setClipXf(it, xfLive) } }
         )
     }
     val chromaPanel: @Composable () -> Unit = {
@@ -713,6 +753,7 @@ fun ProEditorScreen(
                 if (!bigPreview) Spacer(Modifier.width(8.dp))
                 if (!bigPreview) Column(Modifier.weight(0.55f).fillMaxHeight().lPanel().verticalScroll(rememberScrollState()).padding(10.dp)) {
                     when {
+                        transformClipId != null -> transformPanel()
                         filterPanelOpen -> FilterPanel(state = state, actions = actions, startOnAdjust = tab == ToolTab.ADJUST, onDone = { tab = null })
                         chromaOv != null -> chromaPanel()
                         else -> PropertiesContent(
@@ -794,6 +835,7 @@ fun ProEditorScreen(
         if (overlayTool?.second != 3 && !filterPanelOpen) timelineView(Modifier.fillMaxWidth())   // hidden while Chroma key / Filters are open (more room)
         Spacer(Modifier.height(14.dp))
         when {
+            transformClipId != null -> transformPanel()
             filterPanelOpen -> FilterPanel(state = state, actions = actions, startOnAdjust = tab == ToolTab.ADJUST, onDone = { tab = null })
             chromaOv != null -> chromaPanel()
             ctx != null -> ContextToolbar(ctx.second, onDone = ctx.third)
@@ -1194,7 +1236,8 @@ private fun PreviewCard(
     onImageTransform: (Long, Float, Float, Float, Float) -> Unit,
     onImageResize: (Long, Float) -> Unit,
     onSelectText: (Long) -> Unit,
-    onTextTransform: (Long, Float, Float, Float, Float) -> Unit
+    onTextTransform: (Long, Float, Float, Float, Float) -> Unit,
+    transformXf: ClipKf? = null, onXfStart: () -> Unit = {}, onXfChange: (ClipKf) -> Unit = {}, onXfEnd: () -> Unit = {}
 ) {
     val aspect = outputAspect(state)
 
@@ -1286,6 +1329,8 @@ private fun PreviewCard(
                     )
                 }
             }
+            // Transform open: pinch / drag the main video (on top of everything, takes all touches)
+            transformXf?.let { xf -> ClipTransformLayer(xf, onStart = onXfStart, onChange = onXfChange, onEnd = onXfEnd) }
         }
 
     }

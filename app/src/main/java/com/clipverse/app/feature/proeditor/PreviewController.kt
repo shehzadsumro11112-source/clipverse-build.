@@ -501,6 +501,9 @@ class PreviewController(context: Context) {
         }, 2500L)
     }
 
+    /** Transform: live zoom / move of one clip (see [LiveClipXf]). */
+    val liveClipXf = LiveClipXf()
+
     fun pause() { playWatch++; player.pause() }
 
     /** The video layers' own preview players back on (green screen / overlays visible again), e.g. when the Chroma key panel opens. */
