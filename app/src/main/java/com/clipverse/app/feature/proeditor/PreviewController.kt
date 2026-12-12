@@ -168,6 +168,12 @@ class PreviewController(context: Context) {
     private fun newOverlayPlayer(): ExoPlayer =
         ExoPlayer.Builder(appContext, androidx.media3.exoplayer.DefaultRenderersFactory(appContext).setEnableDecoderFallback(true)).build().apply {
             trackSelectionParameters = trackSelectionParameters.buildUpon().setMaxVideoSize(720, 1280).build()
+            addListener(object : Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    com.clipverse.app.core.util.CrashReport.crumb("LAYER PLAYER ERROR ${error.errorCodeName}: " +
+                        generateSequence(error as Throwable) { it.cause }.take(3).joinToString(" <- ") { (it.javaClass.simpleName + ": " + (it.message ?: "")).take(100) })
+                }
+            })
         }
 
     fun overlayPlayerFor(id: Long): ExoPlayer? = overlaySlots[id]?.player
@@ -199,6 +205,7 @@ class PreviewController(context: Context) {
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                com.clipverse.app.core.util.CrashReport.crumb("MAIN PLAYER ERROR ${error.errorCodeName}: " + generateSequence(error as Throwable) { it.cause }.take(4).joinToString(" <- ") { (it.javaClass.simpleName + ": " + (it.message ?: "")).take(120) })
                 // an effect-pipeline hiccup (e.g. the screen surface was still busy): only build the player again, keep every layer
                 val glError = generateSequence(error as Throwable) { it.cause }.any { it is androidx.media3.common.VideoFrameProcessingException }
                 if (glError && effectsOn && clips.isNotEmpty() && errorRetries < 3) {
@@ -245,6 +252,7 @@ class PreviewController(context: Context) {
     private var playlistEmptied = false
 
     fun setClips(newClips: List<Clip>) {
+        com.clipverse.app.core.util.CrashReport.crumb("clips: ${newClips.size} transitions=${newClips.count { it.transition != 0 }}")
         val resume = positionMs
         val sameMedia = newClips.size == clips.size && newClips.indices.all {
             val a = newClips[it]; val b = clips[it]
@@ -338,6 +346,7 @@ class PreviewController(context: Context) {
     private var userOverlays: List<OverlayClip> = emptyList()
 
     fun setOverlays(list: List<OverlayClip>) {
+        com.clipverse.app.core.util.CrashReport.crumb("video layers: ${list.size} keyed=${list.count { it.chroma }}")
         userOverlays = list
         applyOverlays(list + activeHeads)
         if (headAll.isNotEmpty()) refreshHeads(force = true)
@@ -389,6 +398,7 @@ class PreviewController(context: Context) {
             .take(1)
         if (!force && want.map { it.id } == activeHeads.map { it.id }) return
         activeHeads = want
+        com.clipverse.app.core.util.CrashReport.crumb("transition helper: ${want.map { it.id }}")
         applyOverlays(userOverlays + activeHeads)
     }
 
@@ -506,6 +516,7 @@ class PreviewController(context: Context) {
      * effect pipeline was still letting go of it). Play / seek in between are remembered and applied when it is ready.
      */
     private fun freshMainPlayer(items: List<MediaItem>, targetMs: Long, playWhenReady: Boolean) {
+        com.clipverse.app.core.util.CrashReport.crumb("new main player: items=${items.size} effects=${currentEffects.size} at=$targetMs play=$playWhenReady overlays=${userOverlays.size} heads=${activeHeads.size}")
         val old = player
         val params = old.playbackParameters
         val vol = old.volume
@@ -545,6 +556,7 @@ class PreviewController(context: Context) {
         // Emulator log: going back to "decoder draws straight on the screen" while the old pipeline still holds the screen surface
         // gives "nativeWindowConnect -22 / Decoder init failed" -> striped picture and a native crash on the phone.
         val effects = effectsIn.ifEmpty { listOf(keepPipelineEffect) }
+        com.clipverse.app.core.util.CrashReport.crumb("effects: " + effects.joinToString { it.javaClass.simpleName.ifEmpty { "anon" } })
         effectsOn = true
         currentEffects = effects
         val old = player
@@ -571,6 +583,7 @@ class PreviewController(context: Context) {
     private var playWatch = 0
 
     fun togglePlay() {
+        com.clipverse.app.core.util.CrashReport.crumb(if (player.isPlaying) "pause" else "play at $positionMs")
         if (swapPending) { pendingPlay = !pendingPlay; return }
         if (player.isPlaying) { player.pause(); return }
         errorRetries = 0

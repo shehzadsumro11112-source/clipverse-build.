@@ -174,6 +174,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun split(positionMs: Long) {
+        com.clipverse.app.core.util.CrashReport.crumb("split")
         val s = _state.value
         var acc = 0L
         var idx = -1
@@ -745,7 +746,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ filters / overlays
 
-    fun rotate() = mutate { it.copy(rotation = (it.rotation + 90) % 360) }
+    fun rotate() {
+        com.clipverse.app.core.util.CrashReport.crumb("rotate")
+        mutate { it.copy(rotation = (it.rotation + 90) % 360) }
+    }
 
     /** Transform: one fixed zoom / move for the whole clip (replaces its zoom keyframes). 100%, centre = no keyframe. One undo step. */
     fun setClipXf(id: Long, xf: ClipKf) = mutate { s ->
@@ -908,6 +912,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A video / photo goes onto the MAIN track at [atMs] (at the nearest cut), like dropping it there. */
     fun insertMediaAt(uri: Uri, atMs: Long) {
+        com.clipverse.app.core.util.CrashReport.crumb("insertMediaAt")
         viewModelScope.launch {
             val clips = loadMedia(listOf(uri))
             if (clips.isEmpty()) { toast("The video could not be loaded"); return@launch }
@@ -925,6 +930,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addMedia(uris: List<Uri>) {
+        com.clipverse.app.core.util.CrashReport.crumb("addMedia")
         if (uris.isEmpty()) return
         viewModelScope.launch {
             val clips = loadMedia(uris)
@@ -987,7 +993,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             if (c.id != id) c else if (c.filter == 0) c.copy(filter = if (s.filterIndex > 0) s.filterIndex else -1, filterAmt = v) else c.copy(filterAmt = v)
         }) }
     }
-    fun toggleMirror() = mutate { it.copy(mirror = !it.mirror) }
+    fun toggleMirror() {
+        com.clipverse.app.core.util.CrashReport.crumb("toggleMirror")
+        mutate { it.copy(mirror = !it.mirror) }
+    }
 
     // ------------------------------------------------------------ picture overlays (photos on top of the video)
 
@@ -1025,6 +1034,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }.getOrNull()
 
     fun addImage(uri: Uri, atMs: Long) {
+        com.clipverse.app.core.util.CrashReport.crumb("addImage")
         viewModelScope.launch {
             val made = withContext(Dispatchers.IO) { importPicture(uri) }
             if (made == null) { toast("The picture could not be loaded"); return@launch }
@@ -1164,6 +1174,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Adds [uri] as a new overlay video layer starting at [atMs] (up to [TimelineLayout.MaxOverlays] layers). */
     fun addOverlay(uri: Uri, atMs: Long) {
+        com.clipverse.app.core.util.CrashReport.crumb("addOverlay")
         if (_state.value.overlays.size >= TimelineLayout.MaxOverlays) { toast("Up to ${TimelineLayout.MaxOverlays} video layers"); return }
         viewModelScope.launch {
             val c = withContext(Dispatchers.IO) { readClip(uri) }
@@ -1203,7 +1214,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         else it.copy(selectedAudio = false, selectedOverlayId = id, selectedImageId = null, selectedClipId = null, selectedTextId = null)
     }
 
-    fun removeOverlay(id: Long) = mutate { it.copy(overlays = it.overlays.filterNot { o -> o.id == id }, selectedOverlayId = null) }
+    fun removeOverlay(id: Long) {
+        com.clipverse.app.core.util.CrashReport.crumb("removeOverlay")
+        mutate { it.copy(overlays = it.overlays.filterNot { o -> o.id == id }, selectedOverlayId = null) }
+    }
 
     fun toggleOverlayMute(id: Long) = updateOverlay(id) { it.copy(volume = if (it.volume == 0f) 1f else 0f) }
 
@@ -1233,6 +1247,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Chroma key panel opened: if the key is off, switch it on with the default green (removed at once, sliders keep their values). */
     fun ensureChromaDefault(id: Long) {
+        com.clipverse.app.core.util.CrashReport.crumb("ensureChromaDefault")
         val o = _state.value.overlays.firstOrNull { it.id == id } ?: return
         if (!o.chroma) updateOverlay(id) { it.copy(chroma = true, chromaKey = 0, chromaC1 = 0, chromaC2 = 0, chromaC3 = 0) }
     }
@@ -1330,6 +1345,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Cuts the overlay video in two at the playhead (both parts stay on the timeline; max layers apply). */
     fun splitOverlay(id: Long, positionMs: Long) {
+        com.clipverse.app.core.util.CrashReport.crumb("splitOverlay")
         val s0 = _state.value
         val o = s0.overlays.firstOrNull { it.id == id } ?: return
         if (positionMs < o.timelineStartMs + 300L || positionMs > o.timelineEndMs - 300L) { toast("Move the playhead inside the video layer's bar"); return }

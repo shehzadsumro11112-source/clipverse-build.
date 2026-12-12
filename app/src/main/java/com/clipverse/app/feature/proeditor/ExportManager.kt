@@ -105,6 +105,7 @@ class ExportManager(context: Context) {
         out: File,
         onProgress: (Int) -> Unit
     ): File {
+        com.clipverse.app.core.util.CrashReport.crumb("export start")
         note = null
         report = null
         val compat = forceCompat
