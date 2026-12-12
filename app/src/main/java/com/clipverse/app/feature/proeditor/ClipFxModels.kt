@@ -33,24 +33,38 @@ val eqGains = listOf(0f to 0f, 8f to 0f, 0f to 7f, -4f to 3f, 2f to -5f, 6f to 5
 
 /** Zoom / move of the main video from the clips' keyframes. [clock] turns the GPU time into timeline ms. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-fun clipMotionEffect(clips: List<Clip>, clock: TimelineClock): androidx.media3.effect.MatrixTransformation =
+fun clipMotionEffect(clips: List<Clip>, live: LiveClipXf? = null, clock: TimelineClock): androidx.media3.effect.MatrixTransformation =
     object : androidx.media3.effect.MatrixTransformation {
         override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
             val t = clock(presentationTimeUs)
             var acc = 0L
             var look = ClipKf(0L)
             for ((i, c) in clips.withIndex()) {
-                if (t < acc + c.timelineMs || i == clips.lastIndex) { look = clipKfLook(c.keyframes, (t - acc).coerceAtLeast(0L)); break }
+                if (t < acc + c.timelineMs || i == clips.lastIndex) {
+                    // Transform open on this clip: the live pinch / drag values (no effect rebuild while the fingers move)
+                    look = if (live != null && live.clipId == c.id) ClipKf(0L, live.scale, live.x, live.y)
+                    else clipKfLook(c.keyframes, (t - acc).coerceAtLeast(0L))
+                    break
+                }
                 acc += c.timelineMs
             }
-            val s = look.scale.coerceIn(1f, 4f)
-            val room = s - 1f                                   // how far the picture may move before an edge shows
+            val s = look.scale.coerceIn(XF_MIN_SCALE, XF_MAX_SCALE)
+            // how far the picture may move: zoomed in = up to its edge; Transform may also move it further (black shows, like CapCut)
+            val room = maxOf(kotlin.math.abs(s - 1f), 2f)
             val m = android.graphics.Matrix()
             m.postScale(s, s)
             m.postTranslate((look.x * 2f).coerceIn(-room, room), (-look.y * 2f).coerceIn(-room, room))
             return m
         }
     }
+
+/** Live Transform values of one clip, read by [clipMotionEffect] on the GL thread. clipId -1 = off. */
+class LiveClipXf {
+    @Volatile var clipId: Long = -1L
+    @Volatile var scale: Float = 1f
+    @Volatile var x: Float = 0f
+    @Volatile var y: Float = 0f
+}
 
 /** Presets for the "Camera motion" chips, as keyframes over [durMs]. */
 fun motionKeyframes(kind: Int, durMs: Long): List<ClipKf> = when (kind) {
@@ -64,10 +78,10 @@ fun motionKeyframes(kind: Int, durMs: Long): List<ClipKf> = when (kind) {
 
 /** Effects the preview shows: zoom / move keyframes, project look (filter, crop, fit, colour) and clip effects. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSource> = emptyList(), overlap: OverlapFrames? = null, live: LiveGrade? = null): List<androidx.media3.common.Effect> = buildList {
+fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSource> = emptyList(), overlap: OverlapFrames? = null, live: LiveGrade? = null, liveXf: LiveClipXf? = null): List<androidx.media3.common.Effect> = buildList {
     // Version 20: the real overlap blend works on the plain main pictures, so it comes first (filters / crop apply to the blended result)
     overlapCutsOf(state.clips).let { if (it.isNotEmpty() && overlap != null) add(OverlapTransitionEffect(it, clock, overlap)) }
-    if (state.clips.any { it.keyframes.isNotEmpty() }) add(clipMotionEffect(state.clips, clock))
+    if (liveXf != null || state.clips.any { it.keyframes.isNotEmpty() }) add(clipMotionEffect(state.clips, liveXf, clock))
     addAll(projectVideoEffects(state, live))
     val fx = fxRangesOf(state.clips)
     if (fx.isNotEmpty()) add(FxEffect(fx, clock))

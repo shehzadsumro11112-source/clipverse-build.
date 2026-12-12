@@ -746,6 +746,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ filters / overlays
 
     fun rotate() = mutate { it.copy(rotation = (it.rotation + 90) % 360) }
+
+    /** Transform: one fixed zoom / move for the whole clip (replaces its zoom keyframes). 100%, centre = no keyframe. One undo step. */
+    fun setClipXf(id: Long, xf: ClipKf) = mutate { s ->
+        val plain = kotlin.math.abs(xf.scale - 1f) < 0.005f && kotlin.math.abs(xf.x) < 0.002f && kotlin.math.abs(xf.y) < 0.002f
+        s.copy(clips = s.clips.map { c -> if (c.id == id) c.copy(keyframes = if (plain) emptyList() else listOf(ClipKf(0L, xf.scale, xf.x, xf.y))) else c })
+    }
     /**
      * New frame shape. If the video does not have that shape (a landscape video in 9:16, a portrait video in 16:9) and the picture
      * would be cut (Fill), the whole picture is shown instead with a blurred background, so nothing of the video is lost.
