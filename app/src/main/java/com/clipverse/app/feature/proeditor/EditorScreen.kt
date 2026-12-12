@@ -1271,6 +1271,7 @@ private fun PreviewCard(
                         player = controller.player
                     }
                 },
+                update = { pv -> if (pv.player !== controller.player) pv.player = controller.player },   // the player is replaced when effects change
                 onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize()
             )
