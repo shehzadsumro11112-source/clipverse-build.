@@ -76,6 +76,46 @@ class TransitionPlayTest {
     @Test fun c_without_helper_players() = run(effects = true, heads = false)
 
     @Test fun d_plain_effect_only() { custom = listOf(androidx.media3.effect.ScaleAndRotateTransformation.Builder().setRotationDegrees(0f).build()); run(effects = true, heads = false) }
+    /** The user's crash video: transitions + a green-screen overlay with Chroma key + split clips + play, many times. */
+    @Test fun f_overlay_chroma_split_play() {
+        val host0 = inst.startActivitySync(Intent().setClassName(ctx.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as TestHostActivity
+        host = host0
+        val uri = file()
+        val g = File(ctx.cacheDir, "tr_green.mp4"); inst.context.assets.open("greenscreen.mp4").use { i -> g.outputStream().use { o -> i.copyTo(o) } }
+        val gu = Uri.fromFile(g)
+        fun meta(u: Uri): Triple<Long, Int, Int> { val m = MediaMetadataRetriever(); m.setDataSource(ctx, u)
+            val t = Triple(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(), m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt(), m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()); m.release(); return t }
+        val (dur, w, h) = meta(uri); val (gd, gw, gh) = meta(gu)
+        main { c = PreviewController(ctx); c.player.setVideoTextureView(host0.tv); c.onPlayerChanged = { np -> np.setVideoTextureView(host0.tv) } }
+        ticking = true
+        val ticker = Thread { while (ticking) { inst.runOnMainSync { c.refreshPosition() }; Thread.sleep(33) } }.also { it.start() }
+        try {
+            var clips = normalizeOverlaps((1..3).map { Clip(it.toLong(), uri, dur, 0L, dur, w, h, transition = if (it < 3) 2 else 0, transitionMs = 600L) })
+            val ov = com.clipverse.app.feature.proeditor.OverlayClip(100L, gu, gd, 0L, gd, gw, gh, timelineStartMs = 1000L, chroma = true)
+            main { c.setOverlays(listOf(ov)) }
+            var st = EditorState(clips = clips, overlays = listOf(ov))
+            apply(st); main { c.syncBlend(listOf(ov), emptyList()) }
+            Thread.sleep(1500)
+            playCheck("overlay + 2 transitions")
+            var nextId = 10L
+            for (k in 1..6) {
+                // split the clip under the playhead (like Split in the clip menu)
+                val at = pos()
+                var acc = 0L; var idx = 0
+                for ((i, x) in clips.withIndex()) { if (at < acc + x.timelineMs) { idx = i; break }; acc += x.timelineMs }
+                val x = clips[idx]; val cut = x.startMs + ((at - acc) * x.speed).toLong().coerceIn(400L, x.endMs - x.startMs - 400L)
+                clips = normalizeOverlaps(clips.toMutableList().apply { removeAt(idx); addAll(idx, listOf(x.copy(endMs = cut, transition = 0), x.copy(id = nextId++, startMs = cut, ovSrcMs = 0L))) })
+                st = EditorState(clips = clips, overlays = listOf(ov)); apply(st); main { c.syncBlend(listOf(ov), emptyList()) }
+                Thread.sleep(600)
+                main { c.seekToGlobal((k * 1700L) % (clips.sumOf { it.timelineMs } - 1000L)) }
+                playCheck("split #$k")
+            }
+        } finally {
+            ticking = false; runCatching { ticker.join(1000) }
+            main { runCatching { c.release() }; host0.finish() }
+        }
+    }
+
     private fun run(effects: Boolean, heads: Boolean) {
         withEffects = effects; withHeads = heads; ticking = true
         val it0 = Intent().setClassName(ctx.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
