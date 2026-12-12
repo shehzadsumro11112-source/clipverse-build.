@@ -488,10 +488,13 @@ class PreviewController(context: Context) {
         np.setMediaItems(items, idx, pos)
         np.prepare()
         np.playWhenReady = wasPlaying
+        // the old player must let go of the screen surface BEFORE the new one takes it (two players on one surface = the new
+        // one never draws and stays in BUFFERING)
         old.removeListener(mainListener)
+        old.clearVideoSurface()
+        old.release()
         player = np
         onPlayerChanged?.invoke(np)
-        old.release()
         errorRetries = 0
     }
 
