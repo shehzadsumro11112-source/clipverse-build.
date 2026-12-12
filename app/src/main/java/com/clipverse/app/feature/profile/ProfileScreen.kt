@@ -90,6 +90,7 @@ fun ProfileScreen(
     onOpenWatch: (String) -> Unit = {},
     onOpenAdmin: () -> Unit = {},
     onRail: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     vm: ProfileViewModel = viewModel(key = "profile_${uid ?: "me"}")
 ) {
     val ctx = LocalContext.current
@@ -401,7 +402,8 @@ private fun ProfileBody(
             onBlocked = { showBlocked = true },
             onInvite = { inviteFriends(ctx) },
             onLogout = { ServiceLocator.auth.signOut() },
-            onClose = { showMore = false }
+            onClose = { showMore = false },
+            onSettings = onOpenSettings
         )
     }
     if (showBell && isMe) NotificationsDialog(vm = vm, onOpenVideo = onOpenWatch, onClose = { showBell = false })

@@ -19,13 +19,37 @@ import java.util.concurrent.ConcurrentHashMap
 object AudioWaveform {
     private val cache = ConcurrentHashMap<String, FloatArray>()
 
-    fun peaks(item: AudioItem, bars: Int): FloatArray? {
+    /** A wav is read directly; any other file (the mp3 of ElevenLabs) is decoded with the phone's decoder. */
+    fun peaks(ctx: android.content.Context, item: AudioItem, bars: Int): FloatArray? {
         val key = "${item.uri}|${item.inMs}|${item.durationMs}|$bars"
         cache[key]?.let { return it }
-        val path = item.uri.path ?: return null
-        val p = readWav(File(path), item.inMs, item.durationMs, bars) ?: return null
+        val path = item.uri.path
+        val p = (if (path != null) readWav(File(path), item.inMs, item.durationMs, bars) else null)
+            ?: fromDecoder(ctx, item, bars)
+            ?: return null
         cache[key] = p
         return p
+    }
+
+    private fun fromDecoder(ctx: android.content.Context, item: AudioItem, bars: Int): FloatArray? {
+        try {
+            val loud = BeatDetector.loudness(ctx, item.uri, item.inMs, item.durationMs) ?: return null
+            val rms = loud.first
+            if (rms.size < bars) return null
+            val out = FloatArray(bars)
+            for (b in 0 until bars) {
+                val from = (b.toLong() * rms.size / bars).toInt()
+                val to = ((b + 1L) * rms.size / bars).toInt().coerceAtLeast(from + 1).coerceAtMost(rms.size)
+                var m = 0f
+                for (i in from until to) if (rms[i] > m) m = rms[i]
+                out[b] = m
+            }
+            val max = out.max().coerceAtLeast(1e-6f)
+            for (i in out.indices) out[i] = Math.pow((out[i] / max).toDouble(), 0.7).toFloat().coerceIn(0.08f, 1f)
+            return out
+        } catch (_: Exception) {
+            return null
+        }
     }
 
     private fun readWav(file: File, fromMs: Long, lenMs: Long, bars: Int): FloatArray? {
@@ -106,8 +130,9 @@ object AudioWaveform {
 /** The waveform of [item] (null while it is still being read, or when the item has none). Read off the main thread, cached. */
 @Composable
 fun rememberWaveform(item: AudioItem): FloatArray? {
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val peaks by produceState<FloatArray?>(null, item.uri, item.inMs, item.durationMs, item.waveform) {
-        value = if (item.waveform) withContext(Dispatchers.IO) { AudioWaveform.peaks(item, 200) } else null
+        value = if (item.waveform) withContext(Dispatchers.IO) { AudioWaveform.peaks(ctx, item, 200) } else null
     }
     return peaks
 }

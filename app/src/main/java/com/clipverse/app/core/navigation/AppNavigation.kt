@@ -169,7 +169,8 @@ fun AppNavigation() {
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
                         onOpenAdmin = { nav.navigate(Routes.ADMIN) { launchSingleTop = true } },
-                        onRail = railGo
+                        onRail = railGo,
+                        onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } }
                     )
                 }
                 composable(
@@ -200,7 +201,7 @@ fun AppNavigation() {
                     ComingSoonScreen("Notifications", "Your notifications are available on the ClipVerse website.")
                 }
                 composable(Routes.SETTINGS) {
-                    ComingSoonScreen("Settings", "Settings are available on the ClipVerse website.")
+                    com.clipverse.app.feature.settings.SettingsScreen(onBack = { nav.popBackStack() })
                 }
                 composable(
                     route = Routes.USER,

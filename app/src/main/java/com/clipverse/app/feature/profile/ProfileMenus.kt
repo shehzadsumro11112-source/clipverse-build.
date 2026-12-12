@@ -76,7 +76,8 @@ internal fun ProfileMoreDialog(
     onBlocked: () -> Unit,
     onInvite: () -> Unit,
     onLogout: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onSettings: () -> Unit = {}
 ) {
     AlertDialog(
         onDismissRequest = onClose,
@@ -89,6 +90,7 @@ internal fun ProfileMoreDialog(
                 MenuLine(if (isPrivate) "🔒  Profile: Private (tap to make Public)" else "🌐  Profile: Public (tap to make Private)") { onTogglePrivate() }
                 MenuLine("🚫  Blocked users") { onClose(); onBlocked() }
                 MenuLine("🔗  Invite Friends") { onClose(); onInvite() }
+                MenuLine("⚙️  Settings") { onClose(); onSettings() }
                 MenuLine("Log out", danger = true) { onClose(); onLogout() }
             }
         }

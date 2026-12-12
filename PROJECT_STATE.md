@@ -143,3 +143,11 @@ Never rename existing public classes. Add dependencies in gradle/libs.versions.t
 - EditorViewModel.addSpeechTrack(): synthesizes into filesDir/tts/*.wav and adds a normal AudioItem (track 1, or an extra track) at the playhead. It is NOT joined to any text clip, so no "compound clip" duration error. Same track rule as sound effects (free = 1 audio track, Pro = up to MAX_TRACKS).
 - AudioItem.waveform (default false) + AudioWaveform.kt: the bar of a generated voice shows its waveform (SoundLane in TimelineTracks.kt). Move / cut start+end / volume / fade / delete / play = the existing audio-bar tools.
 - Not done: studio-quality cloud voices (would need a TTS API key + a server-add/api/tts.js endpoint).
+
+## Version 38 - ElevenLabs voices (branch tts-feature only; NOT compiled here, CI compiles)
+- The user's own ElevenLabs key is typed in Settings (Profile > ⋮ menu > Settings). It is NEVER in the code or repo: ElevenLabsKey (core/util/ElevenLabs.kt) keeps it in a file in noBackupFilesDir on the phone only (not in cloud backup). Sent only to api.elevenlabs.io (header xi-api-key). Never logged.
+- New feature/settings/SettingsScreen.kt (Routes.SETTINGS, replaces the ComingSoon placeholder): masked "ElevenLabs API Key" box (Show / Save / Clear) and a "Test Voice" button that says "Hi, Hello, Welcome to ClipVerse" with Rachel.
+- ElevenLabsApi.speak(): POST /v1/text-to-speech/{voice_id}?output_format=mp3_44100_128. Model: eleven_multilingual_v2 for English/Hindi, eleven_v3 for Urdu. Server error message is shown to the user (a quota problem often comes back as HTTP 401).
+- Voice cards: Dream = Rachel (21m00Tcm4TlvDq8ikWAM), Adam = Adam (pNInz6obpgDQGcFmaJgB), Liam = Liam (TX3LPaxmHKxFdv7VOQHJ); TtsVoice.elevenId. Other 5 cards stay phone voices. No key saved -> toast + phone voice. Card preview of an ElevenLabs card = fixed short sample, cached per voice+model in cacheDir (credits used once).
+- addSpeechTrack: ElevenLabs result is an mp3 in filesDir/tts; AudioWaveform now falls back to BeatDetector.loudness for non-wav files. Track rule unchanged (free = 1 audio track).
+- Rachel and Adam are "legacy" voices in the ElevenLabs docs (still available, but ElevenLabs may change this).

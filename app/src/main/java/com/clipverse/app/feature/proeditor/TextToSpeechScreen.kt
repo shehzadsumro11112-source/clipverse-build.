@@ -7,6 +7,11 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.widget.Toast
+import com.clipverse.app.core.util.ClipPlayer
+import com.clipverse.app.core.util.ElevenLabsApi
+import com.clipverse.app.core.util.ElevenLabsKey
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +51,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -86,13 +92,17 @@ private val TtsGradient = Brush.horizontalGradient(listOf(TtsAccent, TtsBlue))
 const val TTS_MAX_CHARS = 1000
 
 /** One voice card. The phone's engine has no studio voices, so each card = a different installed voice (when the phone has several) + its own pitch and speed. */
-data class TtsVoice(val name: String, val pitch: Float, val rate: Float, val top: Color, val bottom: Color)
+data class TtsVoice(
+    val name: String, val pitch: Float, val rate: Float, val top: Color, val bottom: Color,
+    /** ElevenLabs voice id. Set = this card uses ElevenLabs (when the user saved a key), null = the phone's own engine. */
+    val elevenId: String? = null
+)
 
 val TtsVoices: List<TtsVoice> = listOf(
-    TtsVoice("Dream", 1.15f, 0.95f, Color(0xFF8E6BFF), Color(0xFFFF7AC8)),
+    TtsVoice("Dream", 1.15f, 0.95f, Color(0xFF8E6BFF), Color(0xFFFF7AC8), elevenId = ElevenLabsApi.VOICE_RACHEL),   // Dream = Rachel
     TtsVoice("Smooth", 0.95f, 0.90f, Color(0xFF4F8BFF), Color(0xFF7C5CFF)),
-    TtsVoice("Adam", 0.85f, 1.00f, Color(0xFF2FB6A5), Color(0xFF3B82F6)),
-    TtsVoice("Liam", 1.00f, 1.08f, Color(0xFFFFA24C), Color(0xFFFF5C7A)),
+    TtsVoice("Adam", 0.85f, 1.00f, Color(0xFF2FB6A5), Color(0xFF3B82F6), elevenId = ElevenLabsApi.VOICE_ADAM),      // Adam = Adam
+    TtsVoice("Liam", 1.00f, 1.08f, Color(0xFFFFA24C), Color(0xFFFF5C7A), elevenId = ElevenLabsApi.VOICE_LIAM),      // Liam = Liam
     TtsVoice("Elegant", 1.08f, 0.88f, Color(0xFFB68CFF), Color(0xFF5B55E6)),
     TtsVoice("Warm", 0.95f, 0.95f, Color(0xFFFFB86B), Color(0xFFE5645A)),
     TtsVoice("Cheerful", 1.28f, 1.12f, Color(0xFFFFD84D), Color(0xFFFF8A3D)),
@@ -179,6 +189,7 @@ class TtsPreviewer(context: Context) {
     /** Called on the main thread with the card index that is playing, or -1 when nothing plays. */
     var onPlaying: (Int) -> Unit = {}
     private var current = -1
+    private val clip = ClipPlayer()   // ElevenLabs samples are mp3 files
 
     private val listener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {}
@@ -218,14 +229,27 @@ class TtsPreviewer(context: Context) {
         }
     }
 
+    /** Plays a ready sound file (an ElevenLabs sample) for card [index]. */
+    fun playFile(index: Int, file: java.io.File, onError: (String) -> Unit) {
+        stop()
+        current = index; onPlaying(index)
+        clip.play(
+            file,
+            onDone = { current = -1; onPlaying(-1) },
+            onError = { current = -1; onPlaying(-1); onError("The sound could not be played.") }
+        )
+    }
+
     fun stop() {
         pending = null
+        clip.stop()
         try { engine?.stop() } catch (_: Exception) {}
         if (current != -1) { current = -1; onPlaying(-1) }
     }
 
     fun release() {
         pending = null
+        clip.stop()
         try { engine?.stop(); engine?.shutdown() } catch (_: Exception) {}
         engine = null; ready = false; current = -1
     }
@@ -249,9 +273,11 @@ fun TextToSpeechScreen(
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var lang by rememberSaveable { mutableIntStateOf(0) }
     var playing by remember { mutableIntStateOf(-1) }
+    val scope = rememberCoroutineScope()
+    val fetchJob = remember { arrayOfNulls<Job>(1) }   // an ElevenLabs sample that is still being fetched
 
     val previewer = remember { TtsPreviewer(context).also { it.onPlaying = { i -> playing = i } } }
-    DisposableEffect(Unit) { onDispose { previewer.release() } }
+    DisposableEffect(Unit) { onDispose { fetchJob[0]?.cancel(); previewer.release() } }
 
     val canNext = text.isNotBlank() && !busy
     fun next() {
@@ -341,9 +367,42 @@ fun TextToSpeechScreen(
                                 onSelect = { selected = i },
                                 onPlay = {
                                     selected = i
-                                    val sample = text.trim().ifEmpty { "Hi, welcome to ClipVerse" }.take(200)
-                                    previewer.toggle(i, sample, TtsLanguages[lang].second) { msg ->
-                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    val v = TtsVoices[i]
+                                    val code = TtsLanguages[lang].second
+                                    val key = if (v.elevenId != null) ElevenLabsKey.get(context) else null
+                                    if (v.elevenId != null && key != null) {
+                                        // ElevenLabs card: a short fixed sample (so it costs credits only once per voice + language)
+                                        if (playing == i) {
+                                            fetchJob[0]?.cancel(); previewer.stop(); playing = -1
+                                        } else {
+                                            fetchJob[0]?.cancel(); previewer.stop(); playing = i
+                                            fetchJob[0] = scope.launch {
+                                                val file = java.io.File(context.cacheDir, "el_${v.elevenId}_${ElevenLabsApi.modelFor(code)}.mp3")
+                                                if (!file.exists() || file.length() < 500L) {
+                                                    val err = ElevenLabsApi.speak(key, v.elevenId, ElevenLabsApi.TEST_TEXT, code, file)
+                                                    if (err != null) {
+                                                        playing = -1
+                                                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                                        return@launch
+                                                    }
+                                                }
+                                                previewer.playFile(i, file) { msg ->
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        if (v.elevenId != null) {
+                                            Toast.makeText(
+                                                context,
+                                                "No ElevenLabs key yet. Add it in Profile > menu > Settings. Playing the phone voice.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                        val sample = text.trim().ifEmpty { "Hi, welcome to ClipVerse" }.take(200)
+                                        previewer.toggle(i, sample, code) { msg ->
+                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                        }
                                     }
                                 }
                             )
@@ -430,5 +489,6 @@ private fun VoiceCard(voice: TtsVoice, selected: Boolean, playing: Boolean, onSe
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
+        if (voice.elevenId != null) Text("ElevenLabs", color = TtsMuted, fontSize = 9.sp, maxLines = 1)
     }
 }
