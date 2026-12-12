@@ -102,8 +102,10 @@ private val MORE_TOOLS = listOf(
 
 /** "Edit" home: New video, Prime Live Beta (Live), Edit photo, the tools grid, projects and the Edit / My World / Templates / AI Lab / Me bar. */
 @Composable
-fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Unit, onLive: () -> Unit) {
+fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Unit, onLive: () -> Unit, onOpenProject: (String) -> Unit = {}) {
     val ctx = LocalContext.current
+    var projectsVersion by remember { mutableStateOf(0) }
+    val projects = rememberProjects(projectsVersion)
     val pro = rememberIsPro()
     var paywall by remember { mutableStateOf(false) }
     var studio by remember { mutableStateOf<StudioMode?>(null) }
@@ -245,18 +247,9 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
                 if (pro) Text("Free trial is ON: every Go Pro tool is unlocked for you.", color = HubMuted, fontSize = 12.sp)
             }
 
-            // projects
-            Text("Projects", color = HubInk, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 10.dp))
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(HubCard).padding(vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(Modifier.size(56.dp).clip(CircleShape).background(HubTile), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Videocam, null, tint = HubPurple, modifier = Modifier.size(30.dp))
-                }
-                Text("No projects yet", color = HubInk, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-                Text("Your created videos will appear here", color = HubMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
-            }
+            // projects (CapCut style): every edit is saved by itself; tap = open where you left it, ✕ = remove
+            Text("Projects (${projects.size})", color = HubInk, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 10.dp))
+            ProjectsStrip(projects, onOpen = onOpenProject, onRemoved = { projectsVersion++ }, ink = HubInk, muted = HubMuted, compact = false)
             Spacer(Modifier.height(20.dp))
         }
 

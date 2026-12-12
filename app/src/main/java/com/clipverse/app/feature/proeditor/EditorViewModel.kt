@@ -45,11 +45,35 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ draft
 
+    /** The saved project this edit belongs to (Edit home > Projects). Set when the editor opens. */
+    var projectId: String? = null
+
+    /** Saves the edit as its project (every change, a moment later). */
     fun saveDraft(source: String) {
         val s = _state.value
         if (s.clips.isEmpty()) return
         val ctx = getApplication<Application>()
-        viewModelScope.launch(Dispatchers.IO) { ProDraft.save(ctx, source, s) }
+        val id = projectId ?: ProjectStore.newId().also { projectId = it }
+        viewModelScope.launch(Dispatchers.IO) { ProjectStore.save(ctx, id, source, s) }
+    }
+
+    /** Saves the project right now (leaving the editor: the files must be marked as used before the editor folder is tidied). */
+    fun saveDraftNow(source: String) {
+        val s = _state.value
+        if (s.clips.isEmpty()) return
+        val id = projectId ?: ProjectStore.newId().also { projectId = it }
+        ProjectStore.save(getApplication(), id, source, s)
+    }
+
+    /** Opens a saved project exactly as it was left. False when its videos are gone. */
+    suspend fun openProject(id: String): Boolean {
+        val ctx = getApplication<Application>()
+        val saved = withContext(Dispatchers.IO) { ProjectStore.load(ctx, id) } ?: return false
+        projectId = id
+        ids.set(maxOf(ids.get(), ProDraft.maxId(saved) + 1))
+        undoStack.clear(); redoStack.clear(); syncHistoryFlags()
+        _state.value = saved.let { n -> val c = normalizeOverlaps(n.clips); if (c === n.clips) n else n.copy(clips = c) }
+        return true
     }
 
     fun hasDraftFor(source: String): Boolean = ProDraft.exists(getApplication<Application>(), source)

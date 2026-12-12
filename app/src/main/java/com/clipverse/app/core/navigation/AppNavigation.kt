@@ -190,7 +190,11 @@ fun AppNavigation() {
                         onBack = { nav.popBackStack() },
                         onNewVideo = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
                         onMyWorld = { nav.navigate(Routes.SHORTS) { launchSingleTop = true } },
-                        onLive = { nav.navigate(Routes.LIVE) { launchSingleTop = true } }
+                        onLive = { nav.navigate(Routes.LIVE) { launchSingleTop = true } },
+                        onOpenProject = { id ->
+                            com.clipverse.app.feature.proeditor.OpenProject.id = id
+                            nav.navigate(Routes.UPLOAD) { launchSingleTop = true }
+                        }
                     )
                 }
                 composable(Routes.LIVE) { com.clipverse.app.feature.library.LiveScreen(onBack = { nav.popBackStack() }) }

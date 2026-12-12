@@ -52,9 +52,12 @@ object EditorFiles {
 
     fun hasDraft(ctx: Context): Boolean = loadDraft(ctx) != null
 
+    /** Removes the editor's copies, except the files that a saved project (Edit home > Projects) still uses. */
     fun clear(ctx: Context) {
         try {
-            File(ctx.filesDir, "editor").deleteRecursively()
+            val keep = com.clipverse.app.feature.proeditor.ProjectStore.usedPaths(ctx)
+            val d = File(ctx.filesDir, "editor")
+            d.listFiles()?.forEach { f -> if (f.absolutePath !in keep) f.deleteRecursively() }
         } catch (e: Exception) {
         }
     }
@@ -63,7 +66,8 @@ object EditorFiles {
     fun prune(ctx: Context, p: EditProject) {
         try {
             val keep = setOfNotNull(p.videoPath, p.musicPath, p.voicePath).map { File(it).name } + "draft.json"
-            dir(ctx).listFiles()?.forEach { if (it.name !in keep) it.delete() }
+            val used = com.clipverse.app.feature.proeditor.ProjectStore.usedPaths(ctx)
+            dir(ctx).listFiles()?.forEach { if (it.name !in keep && it.absolutePath !in used) it.delete() }
         } catch (e: Exception) {
         }
     }

@@ -111,7 +111,8 @@ fun ProEditorScreen(
     isPro: Boolean,
     onBack: () -> Unit,
     onPost: (File, Long) -> Unit,   // exported file + chosen cover time in ms (-1 = no cover chosen)
-    vm: EditorViewModel = viewModel()
+    vm: EditorViewModel = viewModel(),
+    projectId: String? = null       // a saved project opened from Edit home > Projects (null = a new edit = a new project)
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -174,21 +175,36 @@ fun ProEditorScreen(
         )
     }
 
-    BackHandler { onBack() }
+    // leaving the editor: the project is saved at once (Edit home > Projects)
+    val leave: () -> Unit = { if (draftReady) vm.saveDraftNow(sourceFile.absolutePath); onBack() }
+    BackHandler { leave() }
 
     // ---- load the chosen video once (coming back from another screen keeps the edits), keep the player in sync
-    LaunchedEffect(sourceFile.absolutePath) {
-        if (vm.loadedFor != sourceFile.absolutePath) {
-            vm.loadedFor = sourceFile.absolutePath
+    LaunchedEffect(sourceFile.absolutePath, projectId) {
+        val key = projectId ?: sourceFile.absolutePath
+        if (vm.loadedFor != key) {
+            vm.loadedFor = key
             vm.reset()
             vm.musicFor = null
+            if (projectId != null) {
+                // a saved project: exactly as it was left
+                if (!vm.openProject(projectId)) {
+                    Toast.makeText(context, "This project's videos are gone from the phone", Toast.LENGTH_LONG).show()
+                    vm.projectId = null
+                    vm.addVideos(listOf(Uri.fromFile(sourceFile)))
+                }
+                draftReady = true
+                vm.refreshLibrary()
+                return@LaunchedEffect
+            }
+            vm.projectId = ProjectStore.newId()        // a new edit = a new project (saved by itself while you work)
             val extras = com.clipverse.app.core.pro.PendingExtras.uris
             val firstPhoto = com.clipverse.app.core.pro.PendingExtras.firstIsPhoto
             com.clipverse.app.core.pro.PendingExtras.uris = emptyList()
             com.clipverse.app.core.pro.PendingExtras.firstIsPhoto = false
             if (extras.isEmpty() && !firstPhoto) vm.addVideos(listOf(Uri.fromFile(sourceFile)))
             else vm.addInitial(Uri.fromFile(sourceFile), firstPhoto, extras)
-            if (withContext(Dispatchers.IO) { vm.hasDraftFor(sourceFile.absolutePath) }) draftAsk = true else draftReady = true
+            draftReady = true
         } else draftReady = true
         vm.refreshLibrary()
     }
@@ -715,7 +731,7 @@ fun ProEditorScreen(
                 .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
         ) {
             LandTopBar(
-                onBack = onBack, canUndo = canUndo, canRedo = canRedo, onUndo = vm::undo, onRedo = vm::redo,
+                onBack = leave, canUndo = canUndo, canRedo = canRedo, onUndo = vm::undo, onRedo = vm::redo,
                 onExport = onExportTap, menu = menuItems
             )
             BoxWithConstraints(Modifier.weight(if (bigPreview) 1f else 1.7f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
@@ -825,7 +841,7 @@ fun ProEditorScreen(
             .statusBarsPadding()
     ) {
         // ---------------------------------------------------------------- portrait (only for a moment while the phone turns)
-        TopBar(onBack = onBack, onExport = onExportTap)
+        TopBar(onBack = leave, onExport = onExportTap)
         EditorMenuRow(menuItems)
         previewView(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 150.dp))
         PlaybackRow(
@@ -1078,7 +1094,7 @@ fun ProEditorScreen(
             onPost = {
                 exportedFile = null
                 val cm = vm.state.value.let { it.coverMs.coerceIn(0L, it.totalMs) }
-                vm.clearDraft()
+                // the project stays in Edit home > Projects after posting (like CapCut)
                 onPost(f, if (cm > 0L) cm else -1L)
             },
             onSave = {

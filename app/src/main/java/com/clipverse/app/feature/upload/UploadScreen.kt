@@ -100,6 +100,19 @@ fun UploadScreen(
     val me by ServiceLocator.auth.user.collectAsState()
     val state by UploadManager.state.collectAsState()
 
+    // Edit home > Projects: open that saved project in the editor
+    val ctxU = androidx.compose.ui.platform.LocalContext.current
+    val wantProject = com.clipverse.app.feature.proeditor.OpenProject.id
+    LaunchedEffect(wantProject, me) {
+        val id = wantProject ?: return@LaunchedEffect
+        if (me == null) return@LaunchedEffect
+        com.clipverse.app.feature.proeditor.OpenProject.id = null
+        val m = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.clipverse.app.feature.proeditor.ProjectStore.meta(ctxU, id) }
+        if (m == null || !File(m.sourcePath).exists()) {
+            android.widget.Toast.makeText(ctxU, "This project could not be opened (its video is gone)", android.widget.Toast.LENGTH_LONG).show()
+        } else vm.openSaved(m.id, m.sourcePath, m.durationMs, m.width, m.height)
+    }
+
     // the full-screen Editor hides the bottom bar
     val full = me != null && state is UploadState.Idle && vm.stage == Stage.EDIT && vm.project != null
     LaunchedEffect(full) { EditorUi.fullScreen = full }
@@ -116,7 +129,8 @@ fun UploadScreen(
                 muteOriginal = p.videoVolume == 0f,
                 isPro = pro,
                 onBack = { vm.discardDraft() },
-                onPost = { f, cover -> vm.useExported(f, cover) }
+                onPost = { f, cover -> vm.useExported(f, cover) },
+                projectId = vm.editingProjectId
             )
             return
         }

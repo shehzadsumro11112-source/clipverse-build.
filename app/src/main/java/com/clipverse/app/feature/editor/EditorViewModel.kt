@@ -34,6 +34,19 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var project by mutableStateOf<EditProject?>(null)
         private set
+    /** Set when a saved project (Edit home > Projects) is open in the editor. */
+    var editingProjectId by mutableStateOf<String?>(null)
+
+    /** Opens a saved project of the Pro editor. */
+    fun openSaved(id: String, videoPath: String, durationMs: Long, width: Int, height: Int) {
+        val d = durationMs.coerceAtLeast(1000L)
+        project = EditProject(
+            videoPath = videoPath, durationMs = d, srcWidth = width, srcHeight = height,
+            segments = listOf(Segment(0L, d)), coverMs = minOf(1_000L, d / 2), type = if (height >= width) "short" else "long"
+        )
+        editingProjectId = id
+        stage = Stage.EDIT
+    }
     var tool by mutableStateOf(Tool.TRIM)
     var selectedSegment by mutableIntStateOf(0)
     var selectedItem by mutableStateOf<Long?>(null)
@@ -68,6 +81,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pick(uri: Uri) {
         if (busy) return
+        editingProjectId = null
         loadError = null
         busy = true
         viewModelScope.launch {
@@ -220,6 +234,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun discardDraft() {
         EditorFiles.clear(getApplication())
+        editingProjectId = null
         project = null
         hasDraft = false
         stage = Stage.PICK
