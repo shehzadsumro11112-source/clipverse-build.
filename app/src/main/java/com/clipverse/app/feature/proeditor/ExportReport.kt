@@ -59,29 +59,31 @@ object ExportProbe {
 fun ExportReportDialog(report: ExportReport, onRetrySoftware: () -> Unit, onContinue: () -> Unit) {
     val ctx = LocalContext.current
     val head = if (report.ok) Color(0xFF3DDC84) else Color(0xFFFF4D4F)
+    val copy = {
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("ClipVerse export report", report.asText()))
+        android.widget.Toast.makeText(ctx, "Report copied", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    // the buttons sit in the dialog's own button row, so they stay on screen in landscape too (the text scrolls)
     AlertDialog(
         onDismissRequest = onContinue,
-        confirmButton = { TextButton(onClick = onContinue) { Text("OK") } },
-        title = { Text("Export mode: ${report.mode}", color = head, fontWeight = FontWeight.Bold) },
+        dismissButton = { TextButton(onClick = copy) { Text("Copy report") } },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (report.expected > 0 && !report.ok) TextButton(onClick = onRetrySoftware) { Text("Try software") }
+                TextButton(onClick = onContinue) { Text("OK") }
+            }
+        },
+        title = { Text("Export mode: ${report.mode}", color = head, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
         text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                    Text(report.headline, fontSize = 14.sp, color = head)
-                    Text(
-                        "Layers in the file: ${report.kept} of ${report.expected}\n" +
-                            report.attempts.mapIndexed { i, a -> "${i + 1}. ${a.label} - ${if (a.ok) "OK" else "FAILED"}: ${a.detail}" }.joinToString("\n") +
-                            (if (report.probe.isEmpty()) "" else "\n" + report.probe.joinToString("\n")),
-                        fontSize = 11.sp, fontFamily = FontFamily.Monospace
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("ClipVerse export report", report.asText()))
-                        android.widget.Toast.makeText(ctx, "Report copied", android.widget.Toast.LENGTH_SHORT).show()
-                    }) { Text("Copy report") }
-                    if (report.expected > 0) TextButton(onClick = onRetrySoftware) { Text("Re-export (software)") }
-                }
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Text(report.headline, fontSize = 14.sp, color = head)
+                Text(
+                    "Layers in the file: ${report.kept} of ${report.expected}\n" +
+                        report.attempts.mapIndexed { i, a -> "${i + 1}. ${a.label} - ${if (a.ok) "OK" else "FAILED"}: ${a.detail}" }.joinToString("\n") +
+                        (if (report.probe.isEmpty()) "" else "\n" + report.probe.joinToString("\n")),
+                    fontSize = 11.sp, fontFamily = FontFamily.Monospace
+                )
             }
         }
     )
