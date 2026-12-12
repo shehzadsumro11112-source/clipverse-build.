@@ -932,63 +932,11 @@ class ExportHeadFrames(private val context: Context) : OverlapFrames, java.io.Cl
     private val dims = HashMap<Long, IntArray>()
     private var lastKey = ""
     private var last: Bitmap? = null
-    /** Pictures read BEFORE the export starts (one decoder at a time), so no extra video decoder runs while exporting. */
-    private val pre = HashMap<Long, List<java.io.File?>>()
-    private var preDir: java.io.File? = null
-
-    /**
-     * Reads picture 2 of every overlap into small JPEG files (20 per second) before the export starts. While exporting, the
-     * phone then needs no third video decoder (main video + video layer + this one was too much: the export stopped with
-     * MUXING_TIMEOUT). Returns how many pictures were read.
-     */
-    fun prefetch(cuts: List<OverlapCut>): Int {
-        val dir = java.io.File(context.cacheDir, "export_heads").apply { deleteRecursively(); mkdirs() }
-        preDir = dir
-        var n = 0
-        cuts.forEach { cut ->
-            val files = ArrayList<java.io.File?>()
-            var t = cut.startMs
-            var i = 0
-            while (t <= cut.endMs) {
-                val bmp = grab(cut, t)
-                files += if (bmp != null) {
-                    val f = java.io.File(dir, "${cut.nextId}_$i.jpg")
-                    runCatching { f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }; f }.getOrNull().also { bmp.recycle(); if (it != null) n++ }
-                } else null
-                t += PRE_STEP_MS; i++
-            }
-            if (files.any { it != null }) pre[cut.nextId] = files
-        }
-        // the decoders are not needed any more while exporting
-        retrievers.values.forEach { runCatching { it.release() } }
-        retrievers.clear()
-        return n
-    }
 
     override fun headFrame(cut: OverlapCut, timelineMs: Long): Bitmap? {
-        val list = pre[cut.nextId]
-        if (list != null) {
-            var idx = ((timelineMs - cut.startMs).coerceAtLeast(0L) / PRE_STEP_MS).toInt().coerceIn(0, list.lastIndex)
-            while (idx > 0 && list[idx] == null) idx--
-            var f = list[idx]
-            if (f == null) f = list.firstOrNull { it != null }
-            f ?: return last
-            val key = "p:${cut.nextId}:$idx"
-            if (key == lastKey) return last
-            val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
-            if (bmp != null) { lastKey = key; last = bmp }
-            return bmp ?: last
-        }
         val srcMs = cut.nextRawMs + ((timelineMs - cut.startMs).coerceAtLeast(0L) * cut.speed).toLong()
         val key = "${cut.nextId}:${srcMs / 33L}"
         if (key == lastKey) return last
-        val bmp = grab(cut, timelineMs)
-        if (bmp != null) { lastKey = key; last = bmp }
-        return bmp ?: last
-    }
-
-    private fun grab(cut: OverlapCut, timelineMs: Long): Bitmap? {
-        val srcMs = cut.nextRawMs + ((timelineMs - cut.startMs).coerceAtLeast(0L) * cut.speed).toLong()
         val r = retrievers.getOrPut(cut.nextId) {
             android.media.MediaMetadataRetriever().also { runCatching { it.setDataSource(context, cut.uri) } }
         }
@@ -1002,21 +950,18 @@ class ExportHeadFrames(private val context: Context) : OverlapFrames, java.io.Cl
             if (big > 1080) { val f = 1080f / big; dw = (dw * f).toInt(); dh = (dh * f).toInt() }
             intArrayOf(dw.coerceAtLeast(16), dh.coerceAtLeast(16))
         }
-        return runCatching {
+        val bmp = runCatching {
             val us = srcMs * 1000L
             if (android.os.Build.VERSION.SDK_INT >= 27)
                 r.getScaledFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST, d[0], d[1])
             else r.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
         }.getOrNull()
+        if (bmp != null) { lastKey = key; last = bmp }
+        return bmp ?: last
     }
 
     override fun close() {
         retrievers.values.forEach { runCatching { it.release() } }
         retrievers.clear(); last = null; lastKey = ""
-        pre.clear()
-        preDir?.let { runCatching { it.deleteRecursively() } }
-        preDir = null
     }
-
-    private companion object { const val PRE_STEP_MS = 50L }
 }

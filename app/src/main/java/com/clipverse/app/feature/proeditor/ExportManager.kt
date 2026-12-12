@@ -139,20 +139,8 @@ class ExportManager(context: Context) {
         var lastError: Exception? = null
         headFrames?.close()
         headFrames = ExportHeadFrames(context)
-        // transitions: read picture 2 of every cut now, so no extra video decoder runs during the export
-        val cuts = overlapCutsOf(state.clips)
-        if (cuts.isNotEmpty()) {
-            val got = withContext(Dispatchers.IO) { runCatching { headFrames?.prefetch(cuts) ?: 0 }.getOrDefault(0) }
-            probe += "transitions: ${cuts.size}, pictures read before the export: $got"
-        }
-        var gpuTimedOut = false
         for ((mode, frames) in modes) {
             val label = modeLabel(mode, frames)
-            // the "gap" way uses the same GPU compositor: when it already timed out, do not make the person wait for it again
-            if (mode == 1 && gpuTimedOut) {
-                attempts += ExportAttempt(label, false, "skipped (the GPU compositor timed out above)")
-                continue
-            }
             try {
                 pipSettings = null
                 ExportProbe.reset()
@@ -174,7 +162,6 @@ class ExportManager(context: Context) {
                 throw e
             } catch (e: Exception) {
                 lastError = e
-                if ((e as? ExportException)?.errorCode == ExportException.ERROR_CODE_MUXING_TIMEOUT) gpuTimedOut = true
                 attempts += ExportAttempt(label, false, describe(e))
                 android.util.Log.e("ClipVerseExport", "export mode $mode (frames=$frames) failed", e)
                 runCatching { out.delete() }
@@ -187,19 +174,6 @@ class ExportManager(context: Context) {
             expected = expected, kept = 0, attempts = attempts, probe = probe
         )
         throw lastError ?: IllegalStateException("Export failed")
-    }
-
-    private val audioKnown = HashMap<String, Boolean>()
-
-    /** Does this file have a sound track? A video-only file (many green-screen clips) must never get an audio-only item: Media3 stops with "Asset loader error". */
-    private fun hasAudio(uri: Uri): Boolean = synchronized(audioKnown) {
-        audioKnown.getOrPut(uri.toString()) {
-            val ex = MediaExtractor()
-            try {
-                ex.setDataSource(context, uri, null)
-                (0 until ex.trackCount).any { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") }
-            } catch (e: Exception) { true } finally { runCatching { ex.release() } }
-        }
     }
 
     private fun modeLabel(mode: Int, frames: Boolean): String = when {
@@ -452,8 +426,8 @@ class ExportManager(context: Context) {
                 MediaItem.Builder().setUri(o.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(o.endMs).build()
                 ).build()
-            ).setRemoveAudio(o.volume == 0f || !hasAudio(o.uri)).setEffects(Effects(audioFx, videoFx)).build()
-            sequences += if (mode == 0) padSequence(item, o.timelineStartMs, o.volume > 0f && hasAudio(o.uri)) else delayedSequence(item, o.timelineStartMs, forceVideo = true)
+            ).setRemoveAudio(o.volume == 0f).setEffects(Effects(audioFx, videoFx)).build()
+            sequences += if (mode == 0) padSequence(item, o.timelineStartMs, o.volume > 0f) else delayedSequence(item, o.timelineStartMs, forceVideo = true)
         }
 
         sequences += mainSequence
@@ -491,7 +465,7 @@ class ExportManager(context: Context) {
         // --- Version 20: the sound of the head of every overlapped clip, playing under the end of the clip before it
         if (mode < 3) overlapCuts.forEach { oc ->
             val n = state.clips.firstOrNull { it.id == oc.nextId } ?: return@forEach
-            if (n.volume <= 0f || !hasAudio(n.uri)) return@forEach
+            if (n.volume <= 0f) return@forEach
             val fx = mutableListOf<AudioProcessor>()
             if (n.denoise) fx += NoiseReduceProcessor()
             if (n.eq != 0) eqGains[n.eq.coerceIn(0, eqGains.lastIndex)].let { (bass, treble) -> fx += EqProcessor(bass, treble) }
@@ -508,7 +482,7 @@ class ExportManager(context: Context) {
 
         // --- compatibility mode: the sound of each video layer as its own audio sequence
         state.overlays.take(TimelineLayout.MaxOverlays).filter { mode < 3 && (frames || it.blend != 0) }.forEach { o ->
-            if (o.volume <= 0f || o.timelineStartMs >= state.totalMs || !hasAudio(o.uri)) return@forEach
+            if (o.volume <= 0f || o.timelineStartMs >= state.totalMs) return@forEach
             val room = (state.totalMs - o.timelineStartMs).coerceAtLeast(300L)
             val end = o.startMs + (minOf(o.lengthMs, room) * o.speed).toLong()
             val fx = mutableListOf<AudioProcessor>()
