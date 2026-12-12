@@ -330,6 +330,7 @@ class PreviewController(context: Context) {
     fun setOverlays(list: List<OverlayClip>) {
         userOverlays = list
         applyOverlays(list + activeHeads)
+        if (headAll.isNotEmpty()) refreshHeads(force = true)
     }
 
     // ---- Version 20: real overlap. The head of the clip after a cut plays in a helper player (like a video layer, but hidden); its picture
@@ -368,8 +369,12 @@ class PreviewController(context: Context) {
         val pos = positionMs
         // ONE helper decoder at most (the cut nearest to the playhead): with two transitions the old "take(2)" opened 3 video
         // decoders at once (main + 2 heads), which many phones cannot do -> the main video never started again (dead Play button)
+        // and never while a video layer (overlay / green screen) plays at that time: main + layer + helper = 3 decoders, which
+        // stalled the main video on the emulator and is too much for many phones (the cut then shows without the 2nd picture)
+        val busy = userOverlays.map { it.timelineStartMs - 500L to it.timelineEndMs + 500L }
         val want = if (headsOff) emptyList() else headAll
             .filter { it.timelineEndMs >= pos - 1200L && it.timelineStartMs <= pos + 4000L }
+            .filter { h -> busy.none { (a, b) -> h.timelineStartMs < b && h.timelineEndMs > a } }
             .sortedBy { if (pos < it.timelineStartMs) it.timelineStartMs - pos else if (pos > it.timelineEndMs) pos - it.timelineEndMs else 0L }
             .take(1)
         if (!force && want.map { it.id } == activeHeads.map { it.id }) return
