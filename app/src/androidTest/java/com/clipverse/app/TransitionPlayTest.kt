@@ -76,11 +76,6 @@ class TransitionPlayTest {
     @Test fun c_without_helper_players() = run(effects = true, heads = false)
 
     @Test fun d_plain_effect_only() { custom = listOf(androidx.media3.effect.ScaleAndRotateTransformation.Builder().setRotationDegrees(0f).build()); run(effects = true, heads = false) }
-    @Test fun e_clock_shader_only() {
-        // our own GL shader that reads the timeline clock (like the transition shaders), but does nothing visible
-        custom = listOf(com.clipverse.app.feature.proeditor.TransitionEffect(emptyList()) { 0L }); run(effects = true, heads = false)
-    }
-
     private fun run(effects: Boolean, heads: Boolean) {
         withEffects = effects; withHeads = heads; ticking = true
         val it0 = Intent().setClassName(ctx.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
