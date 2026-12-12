@@ -33,7 +33,7 @@ val eqGains = listOf(0f to 0f, 8f to 0f, 0f to 7f, -4f to 3f, 2f to -5f, 6f to 5
 
 /** Zoom / move of the main video from the clips' keyframes. [clock] turns the GPU time into timeline ms. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-fun clipMotionEffect(clips: List<Clip>, clock: TimelineClock, live: LiveClipXf? = null): androidx.media3.effect.MatrixTransformation =
+fun clipMotionEffect(clips: List<Clip>, live: LiveClipXf? = null, clock: TimelineClock): androidx.media3.effect.MatrixTransformation =
     object : androidx.media3.effect.MatrixTransformation {
         override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
             val t = clock(presentationTimeUs)
@@ -81,7 +81,7 @@ fun motionKeyframes(kind: Int, durMs: Long): List<ClipKf> = when (kind) {
 fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSource> = emptyList(), overlap: OverlapFrames? = null, live: LiveGrade? = null, liveXf: LiveClipXf? = null): List<androidx.media3.common.Effect> = buildList {
     // Version 20: the real overlap blend works on the plain main pictures, so it comes first (filters / crop apply to the blended result)
     overlapCutsOf(state.clips).let { if (it.isNotEmpty() && overlap != null) add(OverlapTransitionEffect(it, clock, overlap)) }
-    if (liveXf != null || state.clips.any { it.keyframes.isNotEmpty() }) add(clipMotionEffect(state.clips, clock, liveXf))
+    if (liveXf != null || state.clips.any { it.keyframes.isNotEmpty() }) add(clipMotionEffect(state.clips, liveXf, clock))
     addAll(projectVideoEffects(state, live))
     val fx = fxRangesOf(state.clips)
     if (fx.isNotEmpty()) add(FxEffect(fx, clock))
