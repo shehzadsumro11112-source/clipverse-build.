@@ -1,0 +1,112 @@
+package com.clipverse.app
+
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.clipverse.app.feature.proeditor.Clip
+import com.clipverse.app.feature.proeditor.EditorState
+import com.clipverse.app.feature.proeditor.PreviewController
+import com.clipverse.app.feature.proeditor.normalizeOverlaps
+import com.clipverse.app.feature.proeditor.previewEffects
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * The editor flow with the REAL PreviewController: 3 clips, a transition on cut 1, then on cut 2,
+ * each time the same calls the editor makes (setClips + setHeads + setEffects), then Play / Pause many times.
+ * The playhead must move every time Play is pressed.
+ */
+@RunWith(AndroidJUnit4::class)
+class TransitionPlayTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val ctx = inst.targetContext
+    private var host: TestHostActivity? = null
+    private lateinit var c: PreviewController
+
+    private fun file(): Uri {
+        val f = File(ctx.cacheDir, "tr_test.mp4")
+        inst.context.assets.open("test.mp4").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+        return Uri.fromFile(f)
+    }
+
+    private fun main(block: () -> Unit) = inst.runOnMainSync(block)
+    private fun pos(): Long { var p = 0L; main { p = c.positionMs }; return p }
+    private fun playing(): Boolean { var p = false; main { p = c.player.isPlaying }; return p }
+    private fun state(): String { var s = ""; main { s = "state=${c.player.playbackState} err=${c.player.playerError?.errorCodeName} items=${c.player.mediaItemCount} pos=${c.positionMs} playing=${c.player.isPlaying}" }; return s }
+
+    private fun apply(st: EditorState) = main {
+        c.setClips(st.clips); c.setHeads(st.clips)
+        c.syncBlend(emptyList(), emptyList())
+        c.setEffects(previewEffects(st, { c.positionMs }, c.blendSources(), c.overlapFrames(), null))
+    }
+
+    /** Play for ~1.2 s and check the playhead moved; then pause. */
+    private fun playCheck(label: String) {
+        val p0 = pos()
+        main { if (!c.player.isPlaying) c.togglePlay() }
+        Thread.sleep(1500)
+        val p1 = pos()
+        val ok = p1 > p0 + 300 || (p0 > 0 && p1 < p0)          // moved (or looped back to 0 at the end)
+        val info = state()
+        main { c.pause() }
+        Thread.sleep(300)
+        assertTrue("$label: Play did NOT move the playhead ($p0 -> $p1). $info", ok)
+    }
+
+    @Test fun two_transitions_then_play_pause_10_times() {
+        val it0 = Intent().setClassName(ctx.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        host = inst.startActivitySync(it0) as TestHostActivity
+        val uri = file()
+        val mmr = MediaMetadataRetriever().apply { setDataSource(ctx, uri) }
+        val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        val w = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)!!.toInt()
+        val h = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)!!.toInt()
+        mmr.release()
+        main {
+            c = PreviewController(ctx)
+            c.player.setVideoTextureView(host!!.tv)
+        }
+        try {
+            var clips = (1..3).map { Clip(it.toLong(), uri, dur, 0L, dur, w, h) }
+            var st = EditorState(clips = clips)
+            apply(st)
+            Thread.sleep(1500)
+            playCheck("no transition")
+
+            // transition on cut 1 (what the sheet does: set, then play the cut)
+            clips = normalizeOverlaps(clips.mapIndexed { i, x -> if (i == 0) x.copy(transition = 2, transitionMs = 600L) else x })
+            st = EditorState(clips = clips); apply(st)
+            Thread.sleep(800)
+            main { c.seekToGlobal((clips[0].timelineMs - 700L).coerceAtLeast(0L)) }
+            Thread.sleep(400)
+            playCheck("after transition 1")
+
+            // transition on cut 2
+            clips = normalizeOverlaps(clips.mapIndexed { i, x -> if (i == 1) x.copy(transition = 5, transitionMs = 600L) else x })
+            st = EditorState(clips = clips); apply(st)
+            Thread.sleep(800)
+            main { c.seekToGlobal((clips[0].timelineMs + clips[1].timelineMs - 700L).coerceAtLeast(0L)) }
+            Thread.sleep(400)
+            playCheck("after transition 2")
+
+            // a third one, and a change of kind on the first (more effect rebuilds)
+            clips = normalizeOverlaps(clips.mapIndexed { i, x -> if (i == 0) x.copy(transition = 9) else x })
+            st = EditorState(clips = clips); apply(st)
+            Thread.sleep(800)
+
+            // Play / Pause 10 times, from different places (also across the cuts)
+            for (k in 1..10) {
+                if (k % 3 == 0) main { c.seekToGlobal((clips[0].timelineMs - 500L).coerceAtLeast(0L)) }
+                if (k % 4 == 0) main { c.seekToGlobal((clips[0].timelineMs + clips[1].timelineMs - 500L).coerceAtLeast(0L)) }
+                Thread.sleep(250)
+                playCheck("play/pause #$k")
+            }
+        } finally {
+            main { runCatching { c.release() }; host?.finish() }
+        }
+    }
+}
