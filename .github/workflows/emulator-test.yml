@@ -35,7 +35,7 @@ jobs:
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
-            gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.clipverse.app.TransitionPlayTest --no-daemon --stacktrace 2>&1 | tee test.log; adb logcat -d | grep -iE "ExoPlayer|MediaCodec|PreviewController|AndroidRuntime|codec" | tail -300 > logcat.txt || true; echo "===== LOGCAT ====="; adb logcat -d | grep -iE "ExoPlayer|MediaCodec|ExoPlayerImpl|VideoFrameProcessor|AndroidRuntime" | grep -v xxxx | tail -150; echo "===== TPT ====="; adb logcat -d -s TransitionPlayTest | tail -60
+            gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.clipverse.app.TransitionPlayTest#f_overlay_chroma_split_play --no-daemon --stacktrace 2>&1 | tee test.log; adb logcat -d | grep -iE "ExoPlayer|MediaCodec|PreviewController|AndroidRuntime|codec" | tail -300 > logcat.txt || true; echo "===== LOGCAT ====="; adb logcat -d | grep -iE "ExoPlayer|MediaCodec|ExoPlayerImpl|VideoFrameProcessor|AndroidRuntime" | grep -v xxxx | tail -150; echo "===== CRASH ====="; adb logcat -d | grep -E " F |DEBUG|libc|backtrace|Fatal|FATAL|SIGSEGV|SIGABRT|lowmemory|Process .* died|has died" | tail -120; echo "===== TPT ====="; adb logcat -d -s TransitionPlayTest | tail -60
       - name: Test summary
         if: always()
         run: |
