@@ -9,7 +9,6 @@ import android.speech.tts.Voice
 import android.widget.Toast
 import com.clipverse.app.core.util.ClipPlayer
 import com.clipverse.app.core.util.ElevenLabsApi
-import com.clipverse.app.core.util.ElevenLabsKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
@@ -48,6 +47,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -279,20 +279,13 @@ fun TextToSpeechScreen(
     val previewer = remember { TtsPreviewer(context).also { it.onPlaying = { i -> playing = i } } }
     DisposableEffect(Unit) { onDispose { fetchJob[0]?.cancel(); previewer.release() } }
 
-    // the ElevenLabs key can be typed right here too (same place on the phone as Settings), so Dream / Adam / Liam never
-    // silently fall back to the phone voice
-    var hasKey by remember { mutableStateOf(ElevenLabsKey.get(context) != null) }
-    var keyBox by remember { mutableStateOf("") }
-    var editKey by remember { mutableStateOf(false) }
+    // AI voices come from the ClipVerse server (login + 500 characters a day); show what is left today
     val needsKey = TtsVoices.getOrNull(selected)?.elevenId != null
+    var aiLeft by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) { aiLeft = ElevenLabsApi.remaining() }
     val canNext = text.isNotBlank() && !busy
     fun next() {
         if (!canNext) return
-        if (needsKey && !hasKey) {
-            Toast.makeText(context, "Dream, Adam and Liam are ElevenLabs voices: paste your ElevenLabs API key below first.", Toast.LENGTH_LONG).show()
-            editKey = true
-            return
-        }
         previewer.stop()
         onGenerate(text.trim(), TtsLanguages[lang].second, selected)
     }
@@ -380,8 +373,7 @@ fun TextToSpeechScreen(
                                     selected = i
                                     val v = TtsVoices[i]
                                     val code = TtsLanguages[lang].second
-                                    val key = if (v.elevenId != null) ElevenLabsKey.get(context) else null
-                                    if (v.elevenId != null && key != null) {
+                                    if (v.elevenId != null) {
                                         // ElevenLabs card: a short fixed sample (so it costs credits only once per voice + language)
                                         if (playing == i) {
                                             fetchJob[0]?.cancel(); previewer.stop(); playing = -1
@@ -390,10 +382,15 @@ fun TextToSpeechScreen(
                                             fetchJob[0] = scope.launch {
                                                 val file = java.io.File(context.cacheDir, "el_${v.elevenId}_${ElevenLabsApi.modelFor(code)}.mp3")
                                                 if (!file.exists() || file.length() < 500L) {
-                                                    val err = ElevenLabsApi.speak(key, v.elevenId, ElevenLabsApi.TEST_TEXT, code, file)
-                                                    if (err != null) {
+                                                    val msg = when (val r = ElevenLabsApi.sample(v.elevenId, code, file)) {
+                                                        is ElevenLabsApi.Result.Ok -> null
+                                                        ElevenLabsApi.Result.NoLogin -> "Log in to hear the AI voices."
+                                                        ElevenLabsApi.Result.Limit -> "Daily limit reached."
+                                                        is ElevenLabsApi.Result.Fail -> r.message
+                                                    }
+                                                    if (msg != null) {
                                                         playing = -1
-                                                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                                         return@launch
                                                     }
                                                 }
@@ -403,13 +400,6 @@ fun TextToSpeechScreen(
                                             }
                                         }
                                     } else {
-                                        if (v.elevenId != null) {
-                                            Toast.makeText(
-                                                context,
-                                                "No ElevenLabs key yet. Add it in Profile > menu > Settings. Playing the phone voice.",
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        }
                                         val sample = text.trim().ifEmpty { "Hi, welcome to ClipVerse" }.take(200)
                                         previewer.toggle(i, sample, code) { msg ->
                                             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
@@ -441,46 +431,9 @@ fun TextToSpeechScreen(
                             )
                         }
                     }
-                    // ---- ElevenLabs key (only for the ElevenLabs cards)
-                    if (needsKey) {
-                        Column(
-                            Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .background(TtsCard).border(1.dp, if (!hasKey) TtsAccent else TtsCardLine, RoundedCornerShape(14.dp)).padding(12.dp)
-                        ) {
-                            Text("ElevenLabs API key", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            if (hasKey && !editKey) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    val k = ElevenLabsKey.get(context).orEmpty()
-                                    Text("Saved …${k.takeLast(4)} ✓  (Dream / Adam / Liam use ElevenLabs)", color = Color(0xFF5CFF8A), fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                    Text("Change", color = TtsAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { keyBox = ""; editKey = true }.padding(6.dp))
-                                }
-                            } else {
-                                Text("Paste your own key (saved only on this phone).", color = TtsMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextField(
-                                        value = keyBox, onValueChange = { keyBox = it.trim() }, singleLine = true,
-                                        placeholder = { Text("sk_...", color = TtsMuted) },
-                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "Save", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (keyBox.length >= 10) TtsAccent else Color(0xFF34344A))
-                                            .clickable(enabled = keyBox.length >= 10) {
-                                                if (ElevenLabsKey.set(context, keyBox)) {
-                                                    hasKey = true; editKey = false; keyBox = ""
-                                                    Toast.makeText(context, "ElevenLabs key saved", Toast.LENGTH_SHORT).show()
-                                                } else Toast.makeText(context, "The key could not be saved", Toast.LENGTH_SHORT).show()
-                                            }.padding(horizontal = 16.dp, vertical = 12.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
                     Text(
-                        if (needsKey) "Dream, Adam and Liam = ElevenLabs AI voices (internet). The other cards use the phone's voices. The voice is added as its own audio track."
+                        if (needsKey) "Dream, Adam and Liam = AI voices (login + internet, 500 characters a day" +
+                            (aiLeft?.let { ", $it left today" } ?: "") + "). After the limit the phone voice is used. The voice is added as its own audio track."
                         else "Uses the voices installed on your phone. The voice is added as its own audio track.",
                         color = TtsMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                     )

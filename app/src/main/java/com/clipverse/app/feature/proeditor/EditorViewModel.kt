@@ -1658,16 +1658,23 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val app = getApplication<Application>()
                 val dir = File(app.filesDir, "tts").apply { mkdirs() }
-                // Dream / Adam / Liam use ElevenLabs when the user saved a key in Settings; every other card = the phone's voice
+                // Dream / Adam / Liam = AI voices from the ClipVerse server (login, 500 characters a day). If the server says no
+                // (daily limit, not logged in, no internet ...), the same text is made with the phone's own voice instead.
                 val elevenId = voice.elevenId
-                val elevenKey = if (elevenId != null) com.clipverse.app.core.util.ElevenLabsKey.get(app) else null
-                if (elevenId != null && elevenKey == null) toast("No ElevenLabs key yet (Profile > menu > Settings). Using the phone voice.")
-                val out = File(dir, "tts_${System.currentTimeMillis()}." + (if (elevenId != null && elevenKey != null) "mp3" else "wav"))
-                val err = if (elevenId != null && elevenKey != null) {
-                    com.clipverse.app.core.util.ElevenLabsApi.speak(elevenKey, elevenId, t, localeTag, out)
-                } else {
-                    TtsEngineUtil.synthesize(app, t, localeTag, voice, voiceIndex, out)
+                var out = File(dir, "tts_${System.currentTimeMillis()}." + (if (elevenId != null) "mp3" else "wav"))
+                var err: String? = null
+                var usePhone = elevenId == null
+                var aiLeft = -1
+                if (elevenId != null) {
+                    when (val r = com.clipverse.app.core.util.ElevenLabsApi.speak(elevenId, t, localeTag, out)) {
+                        is com.clipverse.app.core.util.ElevenLabsApi.Result.Ok -> aiLeft = r.remaining
+                        com.clipverse.app.core.util.ElevenLabsApi.Result.Limit -> { toast("Daily limit reached (500 characters). Using the phone voice."); usePhone = true }
+                        com.clipverse.app.core.util.ElevenLabsApi.Result.NoLogin -> { toast("Log in to use AI voices. Using the phone voice."); usePhone = true }
+                        is com.clipverse.app.core.util.ElevenLabsApi.Result.Fail -> { toast(r.message + " Using the phone voice."); usePhone = true }
+                    }
+                    if (usePhone) { out.delete(); out = File(dir, "tts_${System.currentTimeMillis()}.wav") }
                 }
+                if (usePhone) err = TtsEngineUtil.synthesize(app, t, localeTag, voice, voiceIndex, out)
                 if (err != null) { out.delete(); toast(err); return@launch }
                 val dur = withContext(Dispatchers.IO) { MusicLibrary.durationOf(out) }
                 if (!out.exists() || out.length() < 200L || dur < 100L) { out.delete(); toast("The voice could not be created."); return@launch }
@@ -1685,7 +1692,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                         selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null
                     )
                 }
-                toast("Voice added to the timeline")
+                toast(if (!usePhone && aiLeft >= 0) "AI voice added. $aiLeft characters left today." else "Voice added to the timeline")
                 ok = true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

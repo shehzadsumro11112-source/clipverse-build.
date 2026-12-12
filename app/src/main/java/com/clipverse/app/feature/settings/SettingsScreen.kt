@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,57 +47,43 @@ import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.ui.GradientButton
 import com.clipverse.app.core.util.ClipPlayer
 import com.clipverse.app.core.util.ElevenLabsApi
-import com.clipverse.app.core.util.ElevenLabsKey
 import com.clipverse.app.core.util.WebLauncher
 import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Settings: the box for the user's own ElevenLabs API key + a "Test Voice" button.
- * The key is kept on this phone only (see [ElevenLabsKey]); it is not part of the code.
+ * Settings. AI voices (Dream / Adam / Liam) come from the ClipVerse server; the ElevenLabs key is only on the server
+ * (Vercel env), never in the app. Shows how many characters are left today and a "Test Voice" button (server sample).
  */
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var saved by remember { mutableStateOf(ElevenLabsKey.get(ctx)) }
-    var field by remember { mutableStateOf(saved.orEmpty()) }
-    var show by remember { mutableStateOf(false) }
+    var left by remember { mutableStateOf<Int?>(null) }
+    var checked by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var statusBad by remember { mutableStateOf(false) }
     val player = remember { ClipPlayer() }
     DisposableEffect(Unit) { onDispose { player.stop() } }
+    LaunchedEffect(Unit) { left = ElevenLabsApi.remaining(); checked = true }
 
     fun say(text: String?, bad: Boolean = false) { status = text; statusBad = bad }
 
-    fun save() {
-        val k = field.trim()
-        if (ElevenLabsKey.set(ctx, k)) {
-            saved = k.ifEmpty { null }
-            say(if (k.isEmpty()) "No key saved." else "Key saved on this phone.")
-        } else say("The key could not be saved.", true)
-    }
-
-    fun clearKey() {
-        ElevenLabsKey.clear(ctx)
-        saved = null; field = ""
-        say("Key removed from this phone.")
-    }
-
     fun testVoice() {
-        val key = field.trim().ifEmpty { saved.orEmpty() }
-        if (key.isEmpty()) { say("Type your ElevenLabs key first.", true); return }
         if (busy) return
         busy = true
-        say("Asking ElevenLabs...")
+        say("Asking the voice server...")
         scope.launch {
-            val out = File(ctx.cacheDir, "el_test.mp3")
-            val err = ElevenLabsApi.speak(key, ElevenLabsApi.VOICE_RACHEL, ElevenLabsApi.TEST_TEXT, "en-US", out)
+            val out = File(ctx.cacheDir, "el_test_server.mp3")
+            val r = ElevenLabsApi.sample(ElevenLabsApi.VOICE_RACHEL, "en-US", out)
             busy = false
-            if (err != null) { say(err, true); return@launch }
-            say(if (key == saved) "Playing the voice..." else "It works. Tap Save to keep this key.")
-            player.play(out, onError = { say("The sound could not be played.", true) })
+            when (r) {
+                is ElevenLabsApi.Result.Ok -> { say("Playing the Dream voice..."); player.play(out, onError = { say("The sound could not be played.", true) }) }
+                ElevenLabsApi.Result.NoLogin -> say("Log in first to use AI voices.", true)
+                ElevenLabsApi.Result.Limit -> say("Daily limit reached.", true)
+                is ElevenLabsApi.Result.Fail -> say(r.message, true)
+            }
         }
     }
 
@@ -113,48 +100,29 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CvColors.Surface)
                     .border(1.dp, CvColors.Outline, RoundedCornerShape(18.dp)).padding(16.dp)
             ) {
-                Text("ElevenLabs API Key", color = CvColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("AI voices (Text to Speech)", color = CvColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Used for the Dream, Adam and Liam voices in Text to Speech. The key stays on this phone only.",
+                    "Dream, Adam and Liam are AI voices from ClipVerse. You need to be logged in. Every user gets 500 characters a day; after that the phone voice is used.",
                     color = CvColors.TextSecondary, fontSize = 13.sp
                 )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = field,
-                    onValueChange = { field = it.replace(" ", "").replace("\n", "") },
-                    label = { Text("ElevenLabs API Key") },
-                    singleLine = true,
-                    visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = CvColors.TextPrimary, unfocusedTextColor = CvColors.TextPrimary,
-                        focusedBorderColor = CvColors.Purple, unfocusedBorderColor = CvColors.Outline,
-                        focusedLabelColor = CvColors.Purple, unfocusedLabelColor = CvColors.TextSecondary,
-                        cursorColor = CvColors.Purple
-                    )
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SmallPill(if (show) "Hide" else "Show") { show = !show }
-                    SmallPill("Save", primary = true) { save() }
-                    SmallPill("Clear") { clearKey() }
-                }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    if (saved != null) "A key is saved on this phone." else "No key saved yet.",
-                    color = CvColors.TextSecondary, fontSize = 12.sp
+                    when {
+                        !checked -> "Checking today's characters..."
+                        left == null -> "Log in (and connect to the internet) to see today's characters."
+                        else -> "Characters left today: $left / 500"
+                    },
+                    color = CvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                 )
-
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
                 GradientButton(
                     text = if (busy) "Please wait..." else "Test Voice",
                     onClick = { testVoice() },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(6.dp))
-                Text("Says: \"Hi, Hello, Welcome to ClipVerse\" (voice: Rachel)", color = CvColors.TextSecondary, fontSize = 12.sp)
+                Text("Says: \"Hi, Hello, Welcome to ClipVerse\" (voice: Dream). Not counted in your 500.", color = CvColors.TextSecondary, fontSize = 12.sp)
                 status?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, color = if (statusBad) CvColors.Error else CvColors.TextPrimary, fontSize = 13.sp)

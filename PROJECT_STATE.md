@@ -151,3 +151,12 @@ Never rename existing public classes. Add dependencies in gradle/libs.versions.t
 - Voice cards: Dream = Rachel (21m00Tcm4TlvDq8ikWAM), Adam = Adam (pNInz6obpgDQGcFmaJgB), Liam = Liam (TX3LPaxmHKxFdv7VOQHJ); TtsVoice.elevenId. Other 5 cards stay phone voices. No key saved -> toast + phone voice. Card preview of an ElevenLabs card = fixed short sample, cached per voice+model in cacheDir (credits used once).
 - addSpeechTrack: ElevenLabs result is an mp3 in filesDir/tts; AudioWaveform now falls back to BeatDetector.loudness for non-wav files. Track rule unchanged (free = 1 audio track).
 - Rachel and Adam are "legacy" voices in the ElevenLabs docs (still available, but ElevenLabs may change this).
+
+## Version 39 - AI voices through the ClipVerse server (branch tts-feature only)
+- The app has NO ElevenLabs key any more (key box removed from Settings and the Text to Speech screen; ElevenLabsKey deleted).
+- core/util/ElevenLabs.kt ElevenLabsApi talks to POST /api/tts (clipverse.click, fallback clipverse-pwa-v7.vercel.app) with the Firebase login token.
+  Results: Ok(remaining) / Limit ("Daily limit reached") / NoLogin / Fail. On anything but Ok the same text is made with the phone voice.
+- Card preview of Dream/Adam/Liam = server sample (fixed text chosen by the server, not counted), cached in cacheDir.
+- Settings shows "Characters left today: N / 500" and a Test Voice button (server sample).
+- Server: website repo api/tts.js. Vercel env: ELEVENLABS_API_KEY, FIREBASE_SERVICE_ACCOUNT (same as api/push.js), optional TTS_DAILY_LIMIT (500).
+  Firestore (written by the server only): tts_usage/<uid>_<date> {uid, date, chars}; tts_logs/<id> {user_id, characters, date, voice, status ok|limit|sample|error, sample, at}. Date = Pakistan date.

@@ -13,37 +13,32 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.tasks.await
 
 /**
- * The user's own ElevenLabs API key. It is typed in Settings and kept ONLY on this phone: in a file inside noBackupFilesDir
- * (Android does not put that folder in cloud backups). It is never written in the code, never logged and never sent anywhere
- * except to api.elevenlabs.io in the xi-api-key header.
+ * AI voices (ElevenLabs) through the ClipVerse server: POST /api/tts. The ElevenLabs key is ONLY in the Vercel environment
+ * (ELEVENLABS_API_KEY); the app has no key. The server needs a login, gives each user 500 characters a day and logs every request.
  */
-object ElevenLabsKey {
-    private fun file(ctx: Context) = File(ctx.noBackupFilesDir, "elevenlabs.key")
-
-    fun get(ctx: Context): String? = try {
-        file(ctx).takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
-    } catch (_: Exception) { null }
-
-    /** Saves [key] (trimmed). An empty key removes it. Returns false when the file could not be written. */
-    fun set(ctx: Context, key: String): Boolean {
-        val k = key.trim()
-        if (k.isEmpty()) { clear(ctx); return true }
-        return try { file(ctx).writeText(k); true } catch (_: Exception) { false }
-    }
-
-    fun clear(ctx: Context) { try { file(ctx).delete() } catch (_: Exception) {} }
-}
-
-/** Text to speech through ElevenLabs (POST /v1/text-to-speech/{voice_id}, mp3 back). */
 object ElevenLabsApi {
-    // ElevenLabs voice ids. Liam is a current default voice; Rachel and Adam are "legacy" voices that ElevenLabs keeps available.
+    // ElevenLabs voice ids of the cards (Dream = Rachel, Adam, Liam). The app sends only the card name; the server knows the ids.
     const val VOICE_RACHEL = "21m00Tcm4TlvDq8ikWAM"
     const val VOICE_ADAM = "pNInz6obpgDQGcFmaJgB"
     const val VOICE_LIAM = "TX3LPaxmHKxFdv7VOQHJ"
 
-    const val TEST_TEXT = "Hi, Hello, Welcome to ClipVerse"
+    private val HOSTS = listOf("https://clipverse.click", "https://clipverse-pwa-v7.vercel.app")
+
+    sealed class Result {
+        data class Ok(val remaining: Int) : Result()
+        object Limit : Result()                       // "Daily limit reached"
+        object NoLogin : Result()
+        data class Fail(val message: String) : Result()
+    }
+
+    private fun voiceName(voiceId: String) = when (voiceId) { VOICE_ADAM -> "adam"; VOICE_LIAM -> "liam"; else -> "dream" }
+
+    /** Language sent to the server (it picks the ElevenLabs model: Urdu needs eleven_v3). */
+    fun modelFor(localeTag: String): String = if (localeTag.startsWith("ur")) "v3" else "v2"
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -53,52 +48,70 @@ object ElevenLabsApi {
             .build()
     }
 
-    /** English and Hindi: Multilingual v2 (stable, 10 000 characters). Urdu is not in v2, so Urdu uses Eleven v3. */
-    fun modelFor(localeTag: String): String = if (localeTag.startsWith("ur")) "eleven_v3" else "eleven_multilingual_v2"
+    private suspend fun token(force: Boolean): String? {
+        val u = FirebaseAuth.getInstance().currentUser ?: return null
+        return try { u.getIdToken(force).await().token } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    }
 
-    /** Speaks [text] with [voiceId] into the mp3 file [out]. Returns null when it worked, else a short error text. */
-    suspend fun speak(apiKey: String, voiceId: String, text: String, localeTag: String, out: File): String? = withContext(Dispatchers.IO) {
+    /** One POST to /api/tts (clipverse.click, then the vercel.app name if that host cannot be reached). */
+    private fun post(json: JSONObject, tok: String): okhttp3.Response {
+        val body = json.toString().toRequestBody("application/json".toMediaType())
+        var last: IOException? = null
+        for (h in HOSTS) {
+            try {
+                return client.newCall(Request.Builder().url("$h/api/tts").header("Authorization", "Bearer $tok").post(body).build()).execute()
+            } catch (e: IOException) { last = e }
+        }
+        throw last ?: IOException("no server")
+    }
+
+    private suspend fun request(json: JSONObject, out: File?): Result = withContext(Dispatchers.IO) {
         try {
-            val json = JSONObject().put("text", text).put("model_id", modelFor(localeTag)).toString()
-            val req = Request.Builder()
-                .url("https://api.elevenlabs.io/v1/text-to-speech/$voiceId?output_format=mp3_44100_128")
-                .header("xi-api-key", apiKey.trim())
-                .header("Accept", "audio/mpeg")
-                .post(json.toRequestBody("application/json".toMediaType()))
-                .build()
-            client.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) return@withContext explain(r.code, r.body?.string())
-                val body = r.body ?: return@withContext "ElevenLabs sent no sound."
+            var tok = token(false) ?: return@withContext Result.NoLogin
+            var r = post(json, tok)
+            if (r.code == 401) {                                   // an old login token: get a fresh one once
+                r.close()
+                tok = token(true) ?: return@withContext Result.NoLogin
+                r = post(json, tok)
+            }
+            r.use { resp ->
+                if (resp.code == 401) return@withContext Result.NoLogin
+                if (resp.code == 429) return@withContext Result.Limit
+                if (!resp.isSuccessful) {
+                    val msg = try { JSONObject(resp.body?.string().orEmpty()).optString("error") } catch (_: Exception) { "" }
+                    return@withContext Result.Fail(msg.ifBlank { "Voice server error ${resp.code}" })
+                }
+                val remaining = resp.header("X-TTS-Remaining")?.toIntOrNull() ?: -1
+                if (out == null) {
+                    val j = try { JSONObject(resp.body?.string().orEmpty()) } catch (_: Exception) { JSONObject() }
+                    return@withContext Result.Ok(j.optInt("remaining", -1))
+                }
+                val b = resp.body ?: return@withContext Result.Fail("The server sent no sound.")
                 out.parentFile?.mkdirs()
-                body.byteStream().use { i -> out.outputStream().use { o -> i.copyTo(o) } }
-                if (out.length() < 500L) { out.delete(); "ElevenLabs sent an empty sound." } else null
+                b.byteStream().use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+                if (out.length() < 500L) { out.delete(); Result.Fail("The server sent an empty sound.") } else Result.Ok(remaining)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            "No connection to ElevenLabs. Check the internet."
+            Result.Fail("No connection to the voice server. Check the internet.")
         } catch (e: Exception) {
-            "The ElevenLabs request failed."
+            Result.Fail("The voice request failed.")
         }
     }
 
-    private fun explain(code: Int, body: String?): String {
-        // ElevenLabs answers {"detail": {"status": "...", "message": "..."}} (or "detail" as a plain text)
-        val raw = try {
-            when (val d = JSONObject(body ?: "").opt("detail")) {
-                is JSONObject -> d.optString("message")
-                is String -> d
-                else -> ""
-            }
-        } catch (_: Exception) { "" }
-        val msg = raw.trim().take(200)
-        if (msg.isNotEmpty()) return "ElevenLabs says: $msg"
-        return when (code) {
-            401 -> "ElevenLabs does not accept this key (wrong key, no Text to Speech permission, or no credits left)."
-            402 -> "ElevenLabs: this voice needs a paid plan."
-            429 -> "ElevenLabs: too many requests at once, or your credits are finished."
-            else -> "ElevenLabs error $code."
-        }
+    /** [text] spoken by the card voice [voiceId] into the mp3 [out]; counts against today's 500 characters. */
+    suspend fun speak(voiceId: String, text: String, localeTag: String, out: File): Result =
+        request(JSONObject().put("text", text).put("voice", voiceName(voiceId)).put("lang", localeTag), out)
+
+    /** A short fixed sample of the voice (card preview); the server picks the text and does not count it. */
+    suspend fun sample(voiceId: String, localeTag: String, out: File): Result =
+        request(JSONObject().put("sample", true).put("voice", voiceName(voiceId)).put("lang", localeTag), out)
+
+    /** Characters left today (null = not logged in / server not reachable). */
+    suspend fun remaining(): Int? = when (val r = request(JSONObject().put("check", true), null)) {
+        is Result.Ok -> r.remaining.takeIf { it >= 0 }
+        else -> null
     }
 }
 
