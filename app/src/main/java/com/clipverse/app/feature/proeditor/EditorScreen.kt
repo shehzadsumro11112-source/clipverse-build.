@@ -248,6 +248,7 @@ fun ProEditorScreen(
         controller.blendVersion, controller.blendPreviewOn, transformClipId
     ) {
         controller.syncBlend(state.overlays, state.images)
+        delay(120)          // a slider drag changes the look many times a second: build the new chain once it settles
         controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames(), if (liveFilter) controller.liveGrade else null,
             if (transformClipId != null) controller.liveClipXf else null))
     }
