@@ -26,6 +26,7 @@ class TransitionPlayTest {
     private val ctx = inst.targetContext
     private var host: TestHostActivity? = null
     private lateinit var c: PreviewController
+    @Volatile private var ticking = true
 
     private fun file(): Uri {
         val f = File(ctx.cacheDir, "tr_test.mp4")
@@ -70,6 +71,8 @@ class TransitionPlayTest {
             c = PreviewController(ctx)
             c.player.setVideoTextureView(host!!.tv)
         }
+        // the editor calls refreshPosition() ~30x a second (frame loop); do the same here
+        val ticker = Thread { while (ticking) { inst.runOnMainSync { c.refreshPosition() }; Thread.sleep(33) } }.also { it.start() }
         try {
             var clips = (1..3).map { Clip(it.toLong(), uri, dur, 0L, dur, w, h) }
             var st = EditorState(clips = clips)
@@ -106,6 +109,7 @@ class TransitionPlayTest {
                 playCheck("play/pause #$k")
             }
         } finally {
+            ticking = false; runCatching { ticker.join(1000) }
             main { runCatching { c.release() }; host?.finish() }
         }
     }
