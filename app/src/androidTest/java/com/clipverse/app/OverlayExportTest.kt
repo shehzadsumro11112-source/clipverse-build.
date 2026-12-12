@@ -44,6 +44,31 @@ class OverlayExportTest {
         assertTrue("EXPORT [$label] did not keep the overlay:\n$text", err == null && r != null && r.mode == "FULL" && out.length() > 1000)
     }
 
+    /** The user's case: 2 clips with a transition (overlap) + a video-only (no sound) portrait green-screen layer, keyed. */
+    private fun runUser(label: String, soft: Boolean) {
+        val m = asset("mainaudio.mp4")
+        val a = Clip(id = 1, uri = m, sourceDurationMs = 6000, startMs = 0, endMs = 6000, width = 640, height = 360, transition = 1, transitionMs = 600)
+        val b = Clip(id = 3, uri = m, sourceDurationMs = 6000, startMs = 1000, endMs = 6000, width = 640, height = 360, ovSrcMs = 600)
+        val ov = OverlayClip(id = 2, uri = asset("gsnoaudio.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 5000, width = 360, height = 640,
+            timelineStartMs = 2000, chroma = true, chromaKey = 0)
+        val state = EditorState(clips = listOf(a, b), overlays = listOf(ov))
+        val em = ExportManager(ctx)
+        em.forceCompat = soft
+        val out = File(ctx.cacheDir, "out_$label.mp4"); out.delete()
+        var err: Throwable? = null
+        try { runBlocking { em.exportToFile(state, ExportQuality.P720, false, out) { } } } catch (t: Throwable) { err = t }
+        val r = em.report
+        val text = "EXPORTREPORT[$label] mode=${r?.mode} ok=${r?.ok} size=${out.length()} err=${err?.javaClass?.simpleName}:${err?.message?.take(100)}\n" +
+            (r?.attempts?.joinToString("\n") { "  - ${it.label}: ${if (it.ok) "OK" else "FAILED"} ${it.detail}" } ?: "") + "\n" +
+            (r?.probe?.joinToString("\n") { "  * $it" } ?: "")
+        println(text)
+        android.util.Log.e("EXPORTREPORT", text)
+        assertTrue("EXPORT [$label] did not keep the overlay:\n$text", err == null && r != null && r.kept == 1 && out.length() > 1000)
+    }
+
+    @Test fun e4_user_transition_noaudio_layer() = runUser("user", false)
+    @Test fun e5_user_transition_noaudio_layer_software() = runUser("usersoft", true)
+
     @Test fun e1_greenscreen_layer_keyed() = run("greenscreen.mp4", true, 480, 270, "keyed")
     @Test fun e2_plain_layer_no_key() = run("greenscreen.mp4", false, 480, 270, "plain")
     @Test fun e3_all_green_layer_keyed() = run("allgreen.mp4", true, 480, 270, "allgreen")
