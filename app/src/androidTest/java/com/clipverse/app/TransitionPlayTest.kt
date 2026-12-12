@@ -40,11 +40,14 @@ class TransitionPlayTest {
     private fun state(): String { var s = ""; main { s = "pos=${c.positionMs} playing=${c.player.isPlaying} " + c.debugInfo() }; return s }
     private var withEffects = true
     private var withHeads = true
+    private var custom: List<androidx.media3.common.Effect>? = null
 
     private fun apply(st: EditorState) = main {
         c.setClips(st.clips); if (withHeads) c.setHeads(st.clips)
         c.syncBlend(emptyList(), emptyList())
-        if (withEffects) c.setEffects(previewEffects(st, { c.positionMs }, c.blendSources(), c.overlapFrames(), null))
+        val cu = custom
+        if (cu != null) c.setEffects(cu)
+        else if (withEffects) c.setEffects(previewEffects(st, { c.positionMs }, c.blendSources(), c.overlapFrames(), null))
     }
 
     /** Play for ~1.2 s and check the playhead moved; then pause. */
@@ -63,6 +66,12 @@ class TransitionPlayTest {
     @Test fun a_full_editor_flow() = run(effects = true, heads = true)
     @Test fun b_without_effect_chain() = run(effects = false, heads = true)
     @Test fun c_without_helper_players() = run(effects = true, heads = false)
+
+    @Test fun d_plain_effect_only() { custom = listOf(androidx.media3.effect.ScaleAndRotateTransformation.Builder().setRotationDegrees(0f).build()); run(effects = true, heads = false) }
+    @Test fun e_clock_shader_only() {
+        // our own GL shader that reads the timeline clock (like the transition shaders), but does nothing visible
+        custom = listOf(com.clipverse.app.feature.proeditor.TransitionEffect(emptyList()) { 0L }); run(effects = true, heads = false)
+    }
 
     private fun run(effects: Boolean, heads: Boolean) {
         withEffects = effects; withHeads = heads; ticking = true
