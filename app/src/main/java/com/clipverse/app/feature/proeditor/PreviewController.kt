@@ -518,6 +518,13 @@ class PreviewController(context: Context) {
         }, 2500L)
     }
 
+    /** One line about the players, for tests and error reports. */
+    fun debugInfo(): String = buildString {
+        append("main[state=${player.playbackState} pwr=${player.playWhenReady} supp=${player.playbackSuppressionReason} idx=${player.currentMediaItemIndex}/${player.mediaItemCount} pos=${player.currentPosition} buf=${player.bufferedPosition} err=${player.playerError?.errorCodeName}]")
+        append(" effectsOn=$effectsOn heads=${activeHeads.map { it.id }} headsOff=$headsOff ovOff=$overlayPreviewOff")
+        overlaySlots.forEach { (id, sl) -> append(" slot$id[state=${sl.player.playbackState} pwr=${sl.player.playWhenReady} pos=${sl.player.currentPosition} err=${sl.player.playerError?.errorCodeName}]") }
+    }
+
     /** Transform: live zoom / move of one clip (see [LiveClipXf]). */
     val liveClipXf = LiveClipXf()
 

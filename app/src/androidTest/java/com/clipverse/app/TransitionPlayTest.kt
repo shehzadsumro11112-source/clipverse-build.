@@ -37,12 +37,14 @@ class TransitionPlayTest {
     private fun main(block: () -> Unit) = inst.runOnMainSync(block)
     private fun pos(): Long { var p = 0L; main { p = c.positionMs }; return p }
     private fun playing(): Boolean { var p = false; main { p = c.player.isPlaying }; return p }
-    private fun state(): String { var s = ""; main { s = "state=${c.player.playbackState} err=${c.player.playerError?.errorCodeName} items=${c.player.mediaItemCount} pos=${c.positionMs} playing=${c.player.isPlaying}" }; return s }
+    private fun state(): String { var s = ""; main { s = "pos=${c.positionMs} playing=${c.player.isPlaying} " + c.debugInfo() }; return s }
+    private var withEffects = true
+    private var withHeads = true
 
     private fun apply(st: EditorState) = main {
-        c.setClips(st.clips); c.setHeads(st.clips)
+        c.setClips(st.clips); if (withHeads) c.setHeads(st.clips)
         c.syncBlend(emptyList(), emptyList())
-        c.setEffects(previewEffects(st, { c.positionMs }, c.blendSources(), c.overlapFrames(), null))
+        if (withEffects) c.setEffects(previewEffects(st, { c.positionMs }, c.blendSources(), c.overlapFrames(), null))
     }
 
     /** Play for ~1.2 s and check the playhead moved; then pause. */
@@ -58,7 +60,12 @@ class TransitionPlayTest {
         assertTrue("$label: Play did NOT move the playhead ($p0 -> $p1). $info", ok)
     }
 
-    @Test fun two_transitions_then_play_pause_10_times() {
+    @Test fun a_full_editor_flow() = run(effects = true, heads = true)
+    @Test fun b_without_effect_chain() = run(effects = false, heads = true)
+    @Test fun c_without_helper_players() = run(effects = true, heads = false)
+
+    private fun run(effects: Boolean, heads: Boolean) {
+        withEffects = effects; withHeads = heads; ticking = true
         val it0 = Intent().setClassName(ctx.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         host = inst.startActivitySync(it0) as TestHostActivity
         val uri = file()
