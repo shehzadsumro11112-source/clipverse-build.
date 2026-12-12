@@ -245,7 +245,7 @@ fun ProEditorScreen(
     LaunchedEffect(
         liveFilter, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
         state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, clipsNoFilter,
-        controller.blendVersion, controller.blendPreviewOn, controller.headVersion, transformClipId
+        controller.blendVersion, controller.blendPreviewOn, transformClipId
     ) {
         controller.syncBlend(state.overlays, state.images)
         controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames(), if (liveFilter) controller.liveGrade else null,
