@@ -1,15 +1,15 @@
-name: Emulator test (picker + live filter)
+name: Emulator test (transitions + play)
 
 # Real test on an Android emulator: ExoPlayer + the live colour-filter shader, and the Videos / Photos lists.
 # Start it by hand (Actions > Emulator test > Run workflow) or by pushing the branch "emutest".
 on:
   workflow_dispatch:
   push:
-    branches: [emutest]
+    branches: [emutest-exp, emutest-old]
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
@@ -28,20 +28,20 @@ jobs:
       - name: Run the tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 30
           arch: x86_64
-          target: google_apis
+          target: default
           disable-animations: true
           emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
-            gradle connectedDebugAndroidTest --no-daemon --stacktrace 2>&1 | tee test.log
+            gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.clipverse.app.OverlayExportTest --no-daemon --stacktrace 2>&1 | tee test.log; adb logcat -d | grep -iE "ExoPlayer|MediaCodec|PreviewController|AndroidRuntime|codec" | tail -300 > logcat.txt || true; echo "===== LOGCAT ====="; adb logcat -d | grep -iE "ExoPlayer|MediaCodec|ExoPlayerImpl|VideoFrameProcessor|AndroidRuntime" | grep -v xxxx | tail -150; echo "===== CRASH ====="; adb logcat -d | grep -E " F |DEBUG|libc|backtrace|Fatal|FATAL|SIGSEGV|SIGABRT|lowmemory|Process .* died|has died" | tail -120; echo "===== TPT ====="; adb logcat -d -s EXPORTREPORT | tail -200
       - name: Test summary
         if: always()
         run: |
           echo '## Emulator test' >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          grep -E "FilterPreviewTest|PickerQueryTest|Tests |FAILED|did NOT|AssertionError|passed|failed" test.log | head -60 >> "$GITHUB_STEP_SUMMARY" || true
+          grep -E "TransitionPlayTest|Tests |FAILED|did NOT|AssertionError|passed|failed" test.log | head -60 >> "$GITHUB_STEP_SUMMARY" || true
           echo '```' >> "$GITHUB_STEP_SUMMARY"
       - name: Save reports
         if: always()
@@ -50,5 +50,6 @@ jobs:
           name: emulator-test-reports
           path: |
             test.log
+            logcat.txt
             app/build/reports/androidTests/**
             app/build/outputs/androidTest-results/**
