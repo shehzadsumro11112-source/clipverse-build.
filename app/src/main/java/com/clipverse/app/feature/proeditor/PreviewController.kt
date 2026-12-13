@@ -586,6 +586,7 @@ class PreviewController(context: Context) {
     }
 
     private var playWatch = 0
+    private var frozenCount = 0
 
     fun togglePlay() {
         com.clipverse.app.core.util.CrashReport.crumb(if (player.isPlaying) "pause" else "play at $positionMs")
@@ -610,7 +611,14 @@ class PreviewController(context: Context) {
             if (player.isPlaying && !frozen) return@postDelayed
             val stuck = frozen || player.playerError != null || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING
             if (!stuck) return@postDelayed
-            if (frozen) com.clipverse.app.core.util.CrashReport.crumb("play watchdog: playhead frozen at $positionMs -> new player")
+            if (frozen) {
+                com.clipverse.app.core.util.CrashReport.crumb("play watchdog: playhead frozen at $now -> new player")
+                // frozen twice: the transition helper picture is the likely load -> preview the cuts without it (export is not changed)
+                if (++frozenCount >= 2 && activeHeads.isNotEmpty() && !headsOff) {
+                    headsOff = true; activeHeads = emptyList(); applyOverlays(userOverlays)
+                    com.clipverse.app.core.util.CrashReport.crumb("play watchdog: transition helper off")
+                }
+            }
             errorRetries = 0
             rebuildMainPlayer(positionMs)
             player.playWhenReady = true
