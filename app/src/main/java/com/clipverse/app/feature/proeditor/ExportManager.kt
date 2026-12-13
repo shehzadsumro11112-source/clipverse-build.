@@ -707,8 +707,8 @@ class ExportManager(context: Context) {
     }
 
     private fun volumeProcessor(volume: Float) = ChannelMixingAudioProcessor().apply {
-        putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(volume))
-        putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(volume))
+        putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1, 1).scaleBy(volume))
+        putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2, 2).scaleBy(volume))
     }
 
     /** Photo sticker, bottom-right, ~28% of the short side, shown for the whole video. */

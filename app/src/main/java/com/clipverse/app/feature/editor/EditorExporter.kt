@@ -147,8 +147,8 @@ object EditorExporter {
         val list = ArrayList<AudioProcessor>()
         if (volume != 1f) {
             val mixer = ChannelMixingAudioProcessor()
-            mixer.putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(volume))
-            mixer.putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(volume))
+            mixer.putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1, 1).scaleBy(volume))
+            mixer.putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2, 2).scaleBy(volume))
             list.add(mixer)
         }
         if (speed != 1f) {
