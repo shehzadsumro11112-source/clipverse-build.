@@ -61,7 +61,12 @@ data class Clip(
      * [filterAmt] = strength 0..1. (0 / 0f are also what an old saved draft reads back as, so old drafts keep working.)
      */
     val filter: Int = 0,
-    val filterAmt: Float = 1f
+    val filterAmt: Float = 1f,
+    /** Animations (ClipAnims ids, null = none): In opens the clip from black, Out closes it to black. Ms 0 = default (old saves read 0). */
+    val animIn: String? = null,
+    val animInMs: Long = 0L,
+    val animOut: String? = null,
+    val animOutMs: Long = 0L
 ) {
     /** Length of this clip on the timeline (speed changes it). */
     val timelineMs: Long get() = ((endMs - startMs) / speed).toLong()

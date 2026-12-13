@@ -213,8 +213,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             toast("Move the playhead inside the clip"); return
         }
         val cut = c.startMs + inClip
-        val first = c.copy(endMs = cut, transition = 0)      // the new cut starts without a transition; the old one stays at the end of the second half
-        val second = c.copy(id = ids.getAndIncrement(), startMs = cut, ovSrcMs = 0L)
+        val first = c.copy(endMs = cut, transition = 0, animOut = null)      // the new cut starts without a transition; the old one stays at the end of the second half
+        val second = c.copy(id = ids.getAndIncrement(), startMs = cut, ovSrcMs = 0L, animIn = null)   // In animation stays on the first half, Out on the second
         mutate {
             it.copy(clips = it.clips.toMutableList().apply { set(idx, first); add(idx + 1, second) }, selectedClipId = second.id)
         }
@@ -845,6 +845,27 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFitMode(mode: Int) = mutate { it.copy(fitMode = mode.coerceIn(0, fitNames.lastIndex)) }
     fun setClipFx(id: Long, fx: Int) = updateClip(id) { it.copy(fx = fx.coerceIn(0, fxNames.lastIndex)) }
+
+    // ------------------------------------------------------------ clip animations (In / Out / Combo)
+
+    /** [slot] 0 = In, 1 = Out, 2 = Combo (the same animation at the start and the end). [anim] null = none. */
+    fun setClipAnim(id: Long, slot: Int, anim: String?) = updateClip(id) { c ->
+        val a = ClipAnims.valid(anim)
+        when (slot) {
+            0 -> c.copy(animIn = a)
+            1 -> c.copy(animOut = a)
+            else -> c.copy(animIn = a, animOut = a, animOutMs = if (c.animInMs > 0) c.animInMs else c.animOutMs)
+        }
+    }
+
+    fun setClipAnimMs(id: Long, slot: Int, ms: Long) = updateClip(id, "animms$id-$slot") { c ->
+        val m = ms.coerceIn(ClipAnims.MIN_MS, ClipAnims.MAX_MS)
+        when (slot) {
+            0 -> c.copy(animInMs = m)
+            1 -> c.copy(animOutMs = m)
+            else -> c.copy(animInMs = m, animOutMs = m)
+        }
+    }
 
     // ------------------------------------------------------------ transitions (Version 19)
 

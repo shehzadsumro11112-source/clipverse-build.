@@ -1,0 +1,124 @@
+Clip animations are GLSL transitions from the open collection https://gl-transitions.com (github.com/gl-transitions/gl-transitions).
+Each keeps its own license (MIT unless noted) and author:
+
+Fade - gre - MIT
+SimpleZoom - 0gust1 - MIT
+SimpleZoomOut - Tianshuo - MIT
+ZoomInOut - OllyOllyOlly - MIT
+RotateScaleFade - Fernando Kuteken - MIT
+Directional - Gaëtan Renaudeau - MIT
+DirectionalEased - Max Plotnikov - MIT
+Squeeze - gre - MIT
+StretchSlide - gre - MIT
+PopIn - gre - MIT
+Bounce - Adrian Purser - MIT
+Dreamy - mikolalysenko - MIT
+DreamyZoom - Zeh Fernando - MIT
+CrossZoom - rectalogic - MIT
+WhipPan - gre - MIT
+WhipSpin - gre - MIT
+WhipTilt - gre - MIT
+Swap - gre - MIT
+Slides - Mark Craig - MIT
+SlideAwayRight - lizhongjian - MIT
+LeftRight - zhmy - MIT
+TopBottom - zhmy - MIT
+DefocusBlur - Sergey Kosarevsky - MIT
+Rebound - gre - MIT
+FlashFade - gre - MIT
+LightRays - gre - MIT
+LightStreaks - gre - MIT
+LensFlare - gre - MIT
+LightningFlash - gre - MIT
+Overexposure - Ben Zhang - MIT
+GlowDissolve - hjm1fb - MIT
+BloomDissolve - gre - MIT
+FilmBurn - Anastasia Dunbar - MIT
+LightWipe - gre - MIT
+GoldenHour - gre - MIT
+Sparkler - gre - MIT
+BurnThrough - liubailin2020@gmail.com - MIT
+SunDisc - gre - MIT
+EdgeGlow - Woohyun Kim - MIT
+BokehDissolve - gre - MIT
+StarTrails - gre - MIT
+LightningRift - gre - MIT
+GlitchMemories - Gunnar Roth - MIT
+GlitchBands - Yoni Maltsman @friendlyspinach - MIT
+GlitchDisplace - Matt DesLauriers - MIT
+GlitchFlicker - bread - MIT
+BadBytes - gre - MIT
+StripDatamoshGlitch - bread - MIT
+TvStatic - Brandon Anzaldi - MIT
+TvLostSignal - mernking (gitlab.com/Godswork) - MIT
+VhsTracking - gre - MIT
+Pixelize - gre - MIT
+StaticFade - Ben Lucas - MIT
+DotMatrix - gre - MIT
+TvRoll - gre - MIT
+TvTurnOff - gre - MIT
+PixelStretch - gre - MIT
+Mosaic - Xaychru - MIT
+Anaglyph - gre - MIT
+HorizontalHold - gre - MIT
+CircleOpen - gre - MIT
+CircleIris - Fernando Kuteken - MIT
+HeartWipe - gre - MIT
+StarWipe - Ben Lucas - MIT
+DiamondWipe - gre - MIT
+KeyholeWipe - gre - MIT
+RadialWipe - Xaychru - MIT
+ClockWipe - Fernando Kuteken - MIT
+WindowBlinds - Fabien Benetou - MIT
+Curtains - gre - MIT
+CurtainRise - gre - MIT
+HorizontalOpen - martiniti - MIT
+VerticalOpen - martiniti - MIT
+BoxClose - gre - MIT
+RectangleIris - martiniti - MIT
+ShutterWipe - gre - MIT
+SquaresWipe - gre - MIT
+Puzzle - gre - MIT
+DirectionalWipe - gre - MIT
+BrushWipe - gre - MIT
+SpiralWipe - gre - MIT
+EyeBlink - gre - MIT
+Doorway - gre - MIT
+Cube - gre - MIT
+InsideCube - gre - MIT
+BookFlip - hong - MIT
+SimpleFlip - nwoeanhinnogaehr - MIT
+InvertedPageCurl - Hewlett-Packard - BSD 3 Clause
+Sphere - gre - MIT
+Globe - gre - MIT
+Tumble - gre - MIT
+GridFlip - TimDonselaar - MIT
+TriangleFlip - gre - MIT
+Somersault - gre - MIT
+CylinderRoll - gre - MIT
+PaperFold - gre - MIT
+Revolve - bread - MIT
+QuadTurn - gre - MIT
+CardSwipe - gre - MIT
+FallOver - gre - MIT
+Unbox - gre - MIT
+CameraShake - gre - MIT
+Jackhammer - gre - MIT
+Shockwave - Gilad Levi, github @Giladx - MIT
+Ripple - gre - MIT
+Swirl - Sergey Kosarevsky - MIT
+Whirl - gre - MIT
+Vortex - gre - MIT
+Kaleidoscope - nwoeanhinnogaehr - MIT
+WaterDrop - Paweł Płóciennik - MIT
+HeatHaze - gre - MIT
+Undulate - gre - MIT
+Pound - gre - MIT
+KickSnare - gre - MIT
+Wind - gre - MIT
+Morph - paniq - MIT
+Tunnel - gre - MIT
+WarpSpeed - gre - MIT
+SpeedLines - gre - MIT
+
+MIT License: Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.

@@ -1020,3 +1020,88 @@ class ExportHeadFrames(private val context: Context) : OverlapFrames, java.io.Cl
 
     private companion object { const val PRE_STEP_MS = 50L }
 }
+
+// =====================================================================================================
+// Clip animations (In / Out / Combo): one gl-transition per animation, the other side is black (see ClipAnims.kt)
+// =====================================================================================================
+
+class ClipAnimEffect(private val ranges: List<AnimRange>, private val clock: TimelineClock) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = ClipAnimProgram(context.applicationContext, ranges, clock, useHdr)
+}
+
+private const val PASS_FRAGMENT = GL_PRECISION + """
+uniform sampler2D uTexSampler;
+varying vec2 vTexSamplingCoord;
+void main() { gl_FragColor = texture2D(uTexSampler, vTexSamplingCoord); }
+"""
+
+private class ClipAnimProgram(
+    private val context: Context, private val ranges: List<AnimRange>, private val clock: TimelineClock, useHdr: Boolean
+) : BaseGlShaderProgram(useHdr, 1) {
+    private val programs = HashMap<String, GlProgram?>()     // null = did not compile on this phone (then the clip just shows)
+    private var pass: GlProgram? = null
+    private var w = 1
+    private var h = 1
+    private var ready = false
+
+    override fun configure(inputWidth: Int, inputHeight: Int): Size { w = inputWidth; h = inputHeight; return Size(inputWidth, inputHeight) }
+
+    private fun asset(name: String): String = context.assets.open("anim/$name").bufferedReader().use { it.readText() }
+
+    private fun build(fragment: String): GlProgram = GlProgram(GL_VERTEX, fragment).also { p ->
+        p.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+        p.setFloatsUniform("uTransformationMatrix", GlUtil.create4x4IdentityMatrix())
+        p.setFloatsUniform("uTexTransformationMatrix", GlUtil.create4x4IdentityMatrix())
+    }
+
+    private fun programOf(id: String): GlProgram? = programs.getOrPut(id) {
+        try {
+            val p = build(asset("HEAD.glsl") + asset("$id.glsl") + asset("TAIL.glsl"))
+            com.clipverse.app.core.util.CrashReport.crumb("anim shader ok: $id")
+            p
+        } catch (e: Throwable) {
+            com.clipverse.app.core.util.CrashReport.crumb("anim shader FAILED $id: ${e.message?.take(160)}")
+            null
+        }
+    }
+
+    override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+        try {
+            if (!ready) {   // compile everything this video uses once, before the first frame (no hitch in the middle)
+                ready = true
+                pass = build(PASS_FRAGMENT)
+                ranges.forEach { r -> r.inId?.let { programOf(it) }; r.outId?.let { programOf(it) } }
+            }
+            val t = clock(presentationTimeUs)
+            val r = ranges.firstOrNull { t >= it.startMs && t < it.endMs }
+            var prog: GlProgram? = null
+            var progress = 0f
+            var dir = 0f
+            if (r != null) {
+                if (r.inId != null && t - r.startMs < r.inMs) {
+                    prog = programOf(r.inId); progress = ((t - r.startMs).toFloat() / r.inMs).coerceIn(0f, 1f); dir = 0f
+                } else if (r.outId != null && r.endMs - t <= r.outMs) {
+                    prog = programOf(r.outId); progress = (1f - (r.endMs - t).toFloat() / r.outMs).coerceIn(0f, 1f); dir = 1f
+                }
+            }
+            val p = prog ?: pass!!
+            p.use()
+            p.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            if (prog != null) {   // a uniform the animation does not use is removed by the compiler: setting it would throw
+                runCatching { p.setFloatUniform("progress", progress) }
+                runCatching { p.setFloatUniform("ratio", w.toFloat() / h.toFloat().coerceAtLeast(1f)) }
+                runCatching { p.setFloatUniform("uDir", dir) }
+            }
+            p.bindAttributesAndUniforms()
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        } catch (e: Exception) {
+            throw VideoFrameProcessingException(e, presentationTimeUs)
+        }
+    }
+
+    override fun release() {
+        super.release()
+        try { pass?.delete() } catch (_: Exception) {}
+        programs.values.forEach { p -> try { p?.delete() } catch (_: Exception) {} }
+    }
+}

@@ -136,6 +136,7 @@ interface EditorActions {
     fun split(); fun trim(); fun speed(); fun volume(); fun toggleMute(); fun delete(); fun duplicate(); fun reverse()
     fun rotate(); fun crop(); fun addClip(); fun cover(); fun freeze()
     fun transform() {}
+    fun animations() {}
     // Audio
     fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects(); fun textToSpeech()
     // Text + Captions

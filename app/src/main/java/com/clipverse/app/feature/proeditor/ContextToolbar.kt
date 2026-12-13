@@ -119,6 +119,7 @@ fun ContextToolbar(items: List<CtxItem>, onDone: () -> Unit, modifier: Modifier 
 /** Buttons shown while a video clip is selected. */
 fun clipToolbarItems(clip: Clip, a: EditorActions): List<CtxItem> = listOf(
     CtxItem("Split", Icons.Filled.CallSplit) { a.split() },
+    CtxItem("Animations", Icons.Filled.Animation) { a.animations() },
     CtxItem("Trim", Icons.Filled.ContentCut) { a.trim() },
     CtxItem("Freeze", Icons.Filled.PauseCircle) { a.freeze() },
     CtxItem("Speed", Icons.Filled.Speed) { a.speed() },

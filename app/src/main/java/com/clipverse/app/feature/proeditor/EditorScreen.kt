@@ -311,6 +311,8 @@ fun ProEditorScreen(
     var clipKfId by remember { mutableStateOf<Long?>(null) }
     var blendTarget by remember { mutableStateOf<Pair<Boolean, Long>?>(null) }
     var clipFxId by remember { mutableStateOf<Long?>(null) }
+    var animClipId by remember { mutableStateOf<Long?>(null) }      // clip whose Animations panel is open
+    var animPreview by remember { mutableStateOf(0 to 0) }          // (slot, counter): play that part after a pick / slider move
     var beatDialog by remember { mutableStateOf(false) }
     var freezeDialog by remember { mutableStateOf(false) }
     var sfxDialog by remember { mutableStateOf(false) }
@@ -407,6 +409,7 @@ fun ProEditorScreen(
             override fun importLut() = lutPicker.launch(arrayOf("*/*"))
             override fun removeLut() = vm.setLut(null)
             override fun clipFx() = withTarget { clipFxId = it.id }
+            override fun animations() = withTarget { animClipId = it.id }
             override fun beatSync() { tab = null; beatDialog = true }
             override fun speed() = withTarget { dialog = EditorDialog.Speed(it.id) }
             override fun volume() = withTarget { dialog = EditorDialog.Volume(it.id) }
@@ -925,6 +928,35 @@ fun ProEditorScreen(
     if (audioVolumeDialog) {
         state.selectedTrack?.let { a -> AudioVolumeDialog(a.volume, onApply = { vm.setAudioVolume(it); audioVolumeDialog = false }, onDismiss = { audioVolumeDialog = false }) }
     }
+    animClipId?.let { id ->
+        val idx = state.clips.indexOfFirst { it.id == id }
+        val c = state.clips.getOrNull(idx)
+        if (c != null) {
+            // live preview: play the start (In / Combo) or the end (Out) of the clip once the pick / slider settles
+            LaunchedEffect(animPreview) {
+                if (animPreview.second == 0) return@LaunchedEffect
+                delay(250)
+                val cc = vm.state.value.clips.firstOrNull { it.id == id } ?: return@LaunchedEffect
+                val start = vm.state.value.clips.takeWhile { it.id != id }.sumOf { it.timelineMs }
+                val end = start + cc.timelineMs
+                val inMs = if (cc.animInMs > 0) cc.animInMs else ClipAnims.DEFAULT_MS
+                val outMs = if (cc.animOutMs > 0) cc.animOutMs else ClipAnims.DEFAULT_MS
+                val (from, playMs) = if (animPreview.first == 1) (end - outMs - 500L).coerceAtLeast(start) to (outMs + 500L)
+                    else start to (inMs + 600L)
+                controller.seekToGlobal(from)
+                if (!controller.isPlaying) controller.togglePlay()
+                delay(playMs.coerceAtMost(4000L))
+                controller.pause()
+            }
+            AnimationSheet(
+                clip = c,
+                onPick = { slot, a -> vm.setClipAnim(id, slot, a); if (a != null) animPreview = slot to animPreview.second + 1 },
+                onDuration = { slot, ms -> vm.setClipAnimMs(id, slot, ms); animPreview = slot to animPreview.second + 1 },
+                onDismiss = { animClipId = null; controller.pause() }
+            )
+        } else { animClipId = null }
+    }
+
     clipFxId?.let { id ->
         state.clips.firstOrNull { it.id == id }?.let { c ->
             ClipFxDialog(
