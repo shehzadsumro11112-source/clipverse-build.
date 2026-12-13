@@ -28,7 +28,7 @@ class StallTest {
         val host = inst.startActivitySync(Intent().setClassName(ctx.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as TestHostActivity
         val f = File(ctx.cacheDir, "phone.mp4"); inst.context.assets.open("phone.mp4").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
         val u = Uri.fromFile(f)
-        var clips = (0 until 4).map { Clip(it + 1L, u, 10_000L, it * 2500L, (it + 1) * 2500L, 1080, 1920, transition = if (transitions && it < 3) 2 else 0, transitionMs = 500L) }
+        var clips = (0 until 4).map { Clip(it + 1L, u, 10_000L, it * 2500L, (it + 1) * 2500L, 360, 640, transition = if (transitions && it < 3) 2 else 0, transitionMs = 500L) }
         clips = normalizeOverlaps(clips)
         lateinit var c: PreviewController
         val live = LiveClips()
@@ -45,6 +45,12 @@ class StallTest {
         Thread.sleep(800)
         main { c.togglePlay() }
         val total = clips.sumOf { it.timelineMs }
+        val tr = ArrayList<String>()
+        val tStart = System.currentTimeMillis()
+        main { c.player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { tr += "item@${System.currentTimeMillis() - tStart}" }
+            override fun onPositionDiscontinuity(o: androidx.media3.common.Player.PositionInfo, n: androidx.media3.common.Player.PositionInfo, reason: Int) { tr += "disc$reason@${System.currentTimeMillis() - tStart}" }
+        }) }
         val t0 = System.currentTimeMillis()
         var lastPos = -1L; var lastMove = t0
         val stalls = ArrayList<String>()
@@ -61,7 +67,7 @@ class StallTest {
         }
         val wall = System.currentTimeMillis() - t0
         var info = ""; main { info = c.debugInfo() }
-        say("STALL $label: timeline=${total}ms wall=${wall}ms stalls>150ms=${stalls.joinToString()}  end=$lastPos  $info")
+        say("STALL $label: timeline=${total}ms wall=${wall}ms stalls>150ms=${stalls.joinToString()}  end=$lastPos  events=${tr.joinToString()}  $info")
         main { c.release(); host.finish() }
         Thread.sleep(1000)
     }
