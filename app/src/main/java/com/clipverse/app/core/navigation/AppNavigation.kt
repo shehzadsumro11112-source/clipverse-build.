@@ -47,7 +47,7 @@ fun AppNavigation() {
     val route = backStack?.destination?.route
     val onShorts = route == Routes.SHORTS
     // the full player and the full-screen Editor hide the bottom bar
-    val onWatch = route == Routes.WATCH || (route == Routes.UPLOAD && EditorUi.fullScreen)
+    val onWatch = route == Routes.WATCH || ((route == Routes.UPLOAD || route == Routes.EDITOR) && EditorUi.fullScreen)
 
     // Visitors list (Admin): record this visit, again after login. Push: save this phone's address for the logged-in person.
     val me by ServiceLocator.auth.user.collectAsState()
@@ -138,6 +138,28 @@ fun AppNavigation() {
                 }
                 composable(Routes.UPLOAD) {
                     UploadScreen(
+                        editorMode = false,
+                        onOpenEditor = { nav.navigate(Routes.EDITOR) { launchSingleTop = true } },
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onOpenShorts = {
+                            nav.navigate(Routes.SHORTS) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onOpenHome = {
+                            nav.navigate(Routes.HOME) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    )
+                }
+                composable(Routes.EDITOR) {
+                    UploadScreen(
+                        editorMode = true,
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenShorts = {
                             nav.navigate(Routes.SHORTS) {
@@ -188,12 +210,12 @@ fun AppNavigation() {
                 composable(Routes.PRO) {
                     com.clipverse.app.feature.pro.ProHubScreen(
                         onBack = { nav.popBackStack() },
-                        onNewVideo = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
+                        onNewVideo = { nav.navigate(Routes.EDITOR) { launchSingleTop = true } },
                         onMyWorld = { nav.navigate(Routes.SHORTS) { launchSingleTop = true } },
                         onLive = { nav.navigate(Routes.LIVE) { launchSingleTop = true } },
                         onOpenProject = { id ->
                             com.clipverse.app.feature.proeditor.OpenProject.id = id
-                            nav.navigate(Routes.UPLOAD) { launchSingleTop = true }
+                            nav.navigate(Routes.EDITOR) { launchSingleTop = true }
                         }
                     )
                 }
@@ -226,7 +248,7 @@ fun AppNavigation() {
             // long-video mini player (after dragging the player down)
             MiniPlayerOverlay(
                 onWatchScreen = route == Routes.WATCH,
-                suspended = route == Routes.SHORTS || route == Routes.UPLOAD || route == Routes.AUTH,
+                suspended = route == Routes.SHORTS || route == Routes.UPLOAD || route == Routes.EDITOR || route == Routes.AUTH,
                 bottomPadding = if (onShorts) 72.dp else 0.dp,
                 onOpen = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
             )

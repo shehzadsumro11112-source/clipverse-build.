@@ -34,6 +34,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var project by mutableStateOf<EditProject?>(null)
         private set
+    /** "+" quick upload: a picked video goes straight to the post screen (the editor only opens when asked). */
+    var quick by mutableStateOf(false)
+    /** The editor was opened from the post screen ("Edit"): back returns there instead of throwing the video away. */
+    var editFromDetails by mutableStateOf(false)
     /** Set when a saved project (Edit home > Projects) is open in the editor. */
     var editingProjectId by mutableStateOf<String?>(null)
 
@@ -112,7 +116,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     selectedItem = null
                     playheadMs = 0L
                     tool = Tool.TRIM
-                    stage = Stage.EDIT
+                    // quick upload: one plain video -> post screen; several clips, a photo or "use this sound" still need the editor
+                    val needsEditor = photo || SoundHub.pending != null || com.clipverse.app.core.pro.PendingExtras.uris.isNotEmpty()
+                    editFromDetails = false
+                    stage = if (quick && !needsEditor) Stage.DETAILS else Stage.EDIT
                     saveNow()
                     // "Use this sound" was chosen on a Short: put that sound on this new video
                     SoundHub.pending?.let {
@@ -235,6 +242,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun discardDraft() {
         EditorFiles.clear(getApplication())
         editingProjectId = null
+        editFromDetails = false
         project = null
         hasDraft = false
         stage = Stage.PICK
@@ -294,6 +302,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun backToEdit() {
+        saveNow()
+        stage = Stage.EDIT
+    }
+
+    /** Post screen "Edit": open the Pro editor on this video; its back button comes back here. */
+    fun editFromPost() {
+        editFromDetails = true
         saveNow()
         stage = Stage.EDIT
     }

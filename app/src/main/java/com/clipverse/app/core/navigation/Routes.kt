@@ -23,6 +23,7 @@ object Routes {
     const val EARN = "earnings"
     const val PRO = "pro"
     const val LIVE = "live"
+    const val EDITOR = "editor"      // the Pro editor on its own (Edit tab); "+" = quick upload
 
     fun user(uid: String) = "user/$uid"
     fun watch(id: String) = "watch/$id"

@@ -92,6 +92,8 @@ private class CaptureVideoContract : ActivityResultContract<Uri, Boolean>() {
 /** Slice 1H: Upload = Pick (or continue the draft) -> Editor -> Details (title, description, cover) -> Upload progress. */
 @Composable
 fun UploadScreen(
+    editorMode: Boolean = false,          // true = Edit tab (the Pro editor); false = "+" quick upload (video -> post screen)
+    onOpenEditor: () -> Unit = {},
     onLogin: () -> Unit,
     onOpenShorts: () -> Unit,
     onOpenHome: () -> Unit = {},
@@ -99,11 +101,12 @@ fun UploadScreen(
 ) {
     val me by ServiceLocator.auth.user.collectAsState()
     val state by UploadManager.state.collectAsState()
+    vm.quick = !editorMode
 
     // Edit home > Projects: open that saved project in the editor (CapCut style: a "Loading..." screen, then the editor exactly as it was left).
     // The id is cleared only AFTER the project is open: clearing it first re-keyed this effect and cancelled the opening.
     val ctxU = androidx.compose.ui.platform.LocalContext.current
-    val wantProject = com.clipverse.app.feature.proeditor.OpenProject.id
+    val wantProject = if (editorMode) com.clipverse.app.feature.proeditor.OpenProject.id else null
     LaunchedEffect(wantProject, me) {
         val id = wantProject ?: return@LaunchedEffect
         if (me == null) return@LaunchedEffect
@@ -145,7 +148,7 @@ fun UploadScreen(
                 startMusicName = p.musicName,
                 muteOriginal = p.videoVolume == 0f,
                 isPro = pro,
-                onBack = { vm.discardDraft() },
+                onBack = { if (vm.editFromDetails) vm.goDetails() else vm.discardDraft() },
                 onPost = { f, cover -> vm.useExported(f, cover) },
                 projectId = vm.editingProjectId
             )
@@ -176,8 +179,8 @@ fun UploadScreen(
                 }
             )
 
-            vm.stage == Stage.DETAILS && vm.project != null -> DetailsView(vm)
-            else -> PickView(vm)
+            vm.stage == Stage.DETAILS && vm.project != null -> DetailsView(vm, editorMode)
+            else -> PickView(vm, editorMode, onOpenEditor)
         }
     }
 }
@@ -204,7 +207,7 @@ private fun LoginPrompt(onLogin: () -> Unit) {
 // ---------------------------------------------------------------- 1) choose a video
 
 @Composable
-private fun PickView(vm: EditorViewModel) {
+private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () -> Unit) {
     val ctx = LocalContext.current
     var camUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -241,10 +244,9 @@ private fun PickView(vm: EditorViewModel) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text("Create", color = CvColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        Text("Record a new video or choose videos and photos from your phone. The Pro Editor opens next.", color = CvColors.TextSecondary, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(28.dp))
+        if (editorMode) CvLogoHeader("ClipVerse Editor", "Trim, music, text, effects and animations. Choose videos or photos to start a new project.")
+        else CvLogoHeader("Upload to ClipVerse", "Pick a video and post it in seconds.")
+        Spacer(Modifier.height(30.dp))
 
         SoundHub.pending?.let { s ->
             Column(
@@ -301,9 +303,19 @@ private fun PickView(vm: EditorViewModel) {
             Spacer(Modifier.height(14.dp))
         }
 
-        BigChoice(
+        PremiumChoice(
+            icon = if (editorMode) androidx.compose.material.icons.Icons.Filled.VideoLibrary else androidx.compose.material.icons.Icons.Filled.CloudUpload,
+            title = if (editorMode) "New project" else "Upload a video",
+            sub = if (editorMode) "Choose videos and photos to edit" else "Choose from your gallery",
+            accent = 0,
+            onClick = { showPicker = true }
+        )
+        Spacer(Modifier.height(14.dp))
+        PremiumChoice(
+            icon = androidx.compose.material.icons.Icons.Filled.Videocam,
             title = "Record a video",
             sub = "Open the camera",
+            accent = 1,
             onClick = {
                 try {
                     val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
@@ -316,12 +328,16 @@ private fun PickView(vm: EditorViewModel) {
                 }
             }
         )
-        Spacer(Modifier.height(14.dp))
-        BigChoice(
-            title = "Choose from gallery",
-            sub = "Pick videos or photos from your phone",
-            onClick = { showPicker = true }
-        )
+        if (!editorMode) {
+            Spacer(Modifier.height(14.dp))
+            PremiumChoice(
+                icon = androidx.compose.material.icons.Icons.Filled.ContentCut,
+                title = "Open the Pro Editor",
+                sub = "Edit first: music, text, effects, animations",
+                accent = 2,
+                onClick = onOpenEditor
+            )
+        }
         if (vm.busy) {
             Spacer(Modifier.height(16.dp))
             Text(
@@ -362,10 +378,20 @@ private val hashtagIdeas = listOf("#funny", "#comedy", "#gaming", "#vlog", "#tre
 // ---------------------------------------------------------------- 2) title, description, cover
 
 @Composable
-private fun DetailsView(vm: EditorViewModel) {
+private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
     val ctx = LocalContext.current
     val p = vm.project ?: return
-    BackHandler { vm.backToEdit() }
+    // quick upload: back = leave (asks first); after editing (or in the Edit tab) back = to the editor
+    var askLeave by remember { mutableStateOf(false) }
+    val goBack = { if (editorMode) vm.backToEdit() else askLeave = true }
+    BackHandler { goBack() }
+    if (askLeave) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { askLeave = false },
+        title = { Text("Discard this video?") },
+        text = { Text("It will not be posted. You can choose another video.") },
+        confirmButton = { TextButton(onClick = { askLeave = false; vm.discardDraft() }) { Text("Discard", color = CvColors.Pink) } },
+        dismissButton = { TextButton(onClick = { askLeave = false }) { Text("Keep") } }
+    )
     val problem = vm.problem()
 
     val frame by produceState<ImageBitmap?>(null, p.videoPath, p.coverMs) {
@@ -379,11 +405,20 @@ private fun DetailsView(vm: EditorViewModel) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.backToEdit() }) { Text("< Back to editor", color = CvColors.Pink) }
-            Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = CvColors.TextPrimary,
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(50)).clickable { goBack() }.padding(8.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            CvLogo(30.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("New post", color = CvColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            // the editor only when wanted
+            PillButton(androidx.compose.material.icons.Icons.Filled.ContentCut, if (editorMode) "Editor" else "Edit") {
+                if (editorMode) vm.backToEdit() else vm.editFromPost()
+            }
         }
-        Text("Post details", color = CvColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
 
         // ---- cover ----
         Spacer(Modifier.height(14.dp))
@@ -471,7 +506,7 @@ private fun DetailsView(vm: EditorViewModel) {
         // ---- upload ----
         Spacer(Modifier.height(24.dp))
         GradientButton(
-            text = "Upload to ClipVerse",
+            text = "Post to ClipVerse",
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 val req = vm.request()
