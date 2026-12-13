@@ -23,6 +23,7 @@ class StallTest {
     private fun say(s: String) { println(s); Log.e("ANIMTEST", s) }
     private fun main(b: () -> Unit) = inst.runOnMainSync(b)
 
+    private var custom: List<androidx.media3.common.Effect>? = null
     private fun run(label: String, effects: Boolean, transitions: Boolean) {
         val host = inst.startActivitySync(Intent().setClassName(ctx.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as TestHostActivity
         val f = File(ctx.cacheDir, "phone.mp4"); inst.context.assets.open("phone.mp4").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
@@ -35,7 +36,9 @@ class StallTest {
             c = PreviewController(ctx); c.player.setVideoTextureView(host.tv); c.onPlayerChanged = { np -> np.setVideoTextureView(host.tv) }
             c.setClips(clips); c.setHeads(clips)
             live.update(clips)
-            if (effects) c.setEffects(previewEffects(EditorState(clips = clips), { c.positionMs }, emptyList(), c.overlapFrames(), null, null, live))
+            val cu = custom
+            if (cu != null) c.setEffects(cu)
+            else if (effects) c.setEffects(previewEffects(EditorState(clips = clips), { c.positionMs }, emptyList(), c.overlapFrames(), null, null, live))
         }
         Thread.sleep(4000)          // transition pictures + player ready
         main { c.seekToGlobal(0) }
@@ -63,6 +66,8 @@ class StallTest {
         Thread.sleep(1000)
     }
 
+    @Test fun d_builtinEffect_cuts() { custom = listOf(androidx.media3.effect.Brightness(0.1f)); run("built-in Brightness + plain cuts", effects = true, transitions = false) }
+    @Test fun e_builtinEffect_transitions() { custom = listOf(androidx.media3.effect.Brightness(0.1f)); run("built-in Brightness + transition overlaps (no overlap shader)", effects = true, transitions = true) }
     @Test fun a_noEffects_cuts() = run("no effects, plain cuts", effects = false, transitions = false)
     @Test fun b_effects_transitions() = run("effects + 3 transitions", effects = true, transitions = true)
     @Test fun c_effects_noTransitions() = run("effects (fx only) + plain cuts", effects = true, transitions = false)
