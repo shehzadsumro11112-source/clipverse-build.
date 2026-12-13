@@ -101,6 +101,24 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var front by remember { mutableStateOf(false) }
+    var wide by remember { mutableStateOf(false) }             // false = 9:16 (standing), true = 16:9 (phone turned sideways)
+    var deviceRot by remember { mutableIntStateOf(android.view.Surface.ROTATION_0) }
+    // how the phone is held (the screen itself stays upright): a 16:9 video follows it, so the picture is never sideways
+    DisposableEffect(Unit) {
+        val l = object : android.view.OrientationEventListener(ctx) {
+            override fun onOrientationChanged(o: Int) {
+                if (o == ORIENTATION_UNKNOWN) return
+                deviceRot = when (o) {
+                    in 45..134 -> android.view.Surface.ROTATION_270
+                    in 135..224 -> android.view.Surface.ROTATION_180
+                    in 225..314 -> android.view.Surface.ROTATION_90
+                    else -> android.view.Surface.ROTATION_0
+                }
+            }
+        }
+        if (l.canDetectOrientation()) l.enable()
+        onDispose { l.disable() }
+    }
     var torch by remember { mutableStateOf(false) }
     var timer by remember { mutableIntStateOf(0) }            // 0, 3, 10 seconds
     var limitSec by remember { mutableIntStateOf(60) }
@@ -137,6 +155,9 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     LaunchedEffect(torch, camera) { runCatching { camera?.cameraControl?.enableTorch(torch && !front) } }
 
     fun startRecording() {
+        // 9:16 = always a standing video; 16:9 = a lying video, turned the way the phone is held (sideways left / right)
+        capture.targetRotation = if (!wide) android.view.Surface.ROTATION_0
+            else if (deviceRot == android.view.Surface.ROTATION_270) android.view.Surface.ROTATION_270 else android.view.Surface.ROTATION_90
         val pending = capture.output.prepareRecording(ctx, FileOutputOptions.Builder(file).build())
         recording = (if (withAudio) pending.withAudioEnabled() else pending).start(ContextCompat.getMainExecutor(ctx)) { ev ->
             when (ev) {
@@ -202,6 +223,18 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
 
         // bottom: length chips, shutter, done
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (recording == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                listOf(false to "9:16", true to "16:9").forEach { (w, l) ->
+                    Text(l, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                            .background(if (wide == w) CvColors.Gradient else androidx.compose.ui.graphics.SolidColor(Color(0x55000000)))
+                            .clickable { wide = w }.padding(horizontal = 16.dp, vertical = 6.dp))
+                }
+            }
+            if (wide && recording == null && (deviceRot == android.view.Surface.ROTATION_0 || deviceRot == android.view.Surface.ROTATION_180)) Text(
+                "Turn the phone sideways for 16:9", color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x88000000)).padding(horizontal = 10.dp, vertical = 4.dp)
+            )
             if (recording == null) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(bottom = 14.dp)) {
                 listOf(15 to "15s", 60 to "60s", 180 to "3m").forEach { (s, l) ->
                     Text(l, color = if (limitSec == s) Color.White else Color(0xAAFFFFFF), fontSize = 14.sp,

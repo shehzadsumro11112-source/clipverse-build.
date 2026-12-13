@@ -1485,7 +1485,12 @@ private fun PreviewCard(
                         controller.playerView = this
                     }
                 },
-                update = { pv -> if (pv.player !== controller.player) pv.player = controller.player },   // the player is replaced when effects change
+                update = { pv ->
+                    if (pv.player !== controller.player) pv.player = controller.player      // the player is replaced when effects change
+                    // turned 90 / 270 degrees: the box already has the turned shape, so the picture FILLS it (no small picture in black)
+                    val want = if (state.rotation % 180 != 0) AspectRatioFrameLayout.RESIZE_MODE_FILL else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    if (pv.resizeMode != want) pv.resizeMode = want
+                },
                 onRelease = { if (controller.playerView === it) controller.playerView = null; it.player = null },
                 modifier = Modifier.fillMaxSize()
             )
