@@ -316,6 +316,7 @@ fun ProEditorScreen(
     var clipFxId by remember { mutableStateOf<Long?>(null) }
     var animClipId by remember { mutableStateOf<Long?>(null) }      // clip whose Animations panel is open
     var maskClipId by remember { mutableStateOf<Long?>(null) }      // clip whose Mask panel is open
+    var fxClipId by remember { mutableStateOf<Long?>(null) }        // clip whose Effects panel is open
     var animPreview by remember { mutableStateOf(0 to 0) }          // (slot, counter): play that part after a pick / slider move
     var beatDialog by remember { mutableStateOf(false) }
     var freezeDialog by remember { mutableStateOf(false) }
@@ -415,6 +416,7 @@ fun ProEditorScreen(
             override fun clipFx() = withTarget { clipFxId = it.id }
             override fun animations() = withTarget { animClipId = it.id }
             override fun mask() = withTarget { maskClipId = it.id }
+            override fun effects() = withTarget { fxClipId = it.id }
             override fun beatSync() { tab = null; beatDialog = true }
             override fun speed() = withTarget { dialog = EditorDialog.Speed(it.id) }
             override fun volume() = withTarget { dialog = EditorDialog.Volume(it.id) }
@@ -933,6 +935,30 @@ fun ProEditorScreen(
     if (audioVolumeDialog) {
         state.selectedTrack?.let { a -> AudioVolumeDialog(a.volume, onApply = { vm.setAudioVolume(it); audioVolumeDialog = false }, onDismiss = { audioVolumeDialog = false }) }
     }
+    fxClipId?.let { id ->
+        val c = state.clips.firstOrNull { it.id == id }
+        if (c != null) {
+            // play the clip with its effect after a pick
+            var fxPlay by remember { mutableStateOf(0) }
+            LaunchedEffect(fxPlay) {
+                if (fxPlay == 0) return@LaunchedEffect
+                delay(250)
+                val start = vm.state.value.clips.takeWhile { it.id != id }.sumOf { it.timelineMs }
+                val pos = controller.positionMs
+                if (pos < start || pos >= start + c.timelineMs - 300) controller.seekToGlobal(start)
+                if (!controller.isPlaying) controller.togglePlay()
+                delay(minOf(c.timelineMs, 3000L))
+                controller.pause()
+            }
+            EffectsSheet(
+                clip = c,
+                onPick = { fx, all -> vm.setClipEffect(id, fx, all); if (fx != null) fxPlay++ },
+                onAmount = { a, all -> vm.setClipEffectAmount(id, a, all) },
+                onDismiss = { fxClipId = null; controller.pause() }
+            )
+        } else { fxClipId = null }
+    }
+
     maskClipId?.let { id ->
         val c = state.clips.firstOrNull { it.id == id }
         if (c != null) {

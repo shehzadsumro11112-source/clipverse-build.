@@ -1,0 +1,2 @@
+// ClipVerse effect: Fireflies (Nature)
+vec3 effect(vec2 uv) { vec3 c = C(uv) * 0.8; vec3 add = vec3(0.0); for (int i = 0; i < 14; i++) { float k = float(i); vec2 p = vec2(rnd(vec2(k, 1.0)), rnd(vec2(k, 2.0))) + 0.08 * vec2(sin(time * 0.7 + k), cos(time * 0.9 + k * 1.3)); float d = length((uv - p) * vec2(ratio, 1.0)); add += vec3(0.9, 1.0, 0.4) * smoothstep(0.03, 0.0, d) * (0.5 + 0.5 * sin(time * 3.0 + k * 2.0)); add += vec3(0.6, 0.9, 0.2) * smoothstep(0.09, 0.0, d) * 0.25; } return c + add; }

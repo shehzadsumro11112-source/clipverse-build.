@@ -1,0 +1,2 @@
+// ClipVerse effect: Hearts (Bling)
+float hd(vec2 p) { p.y -= 0.15; p.x = abs(p.x); return length(p - vec2(0.12, 0.0)) < 0.13 || (p.y < 0.0 && p.y > -0.3 && p.x < 0.25 + p.y * 0.83) ? 1.0 : 0.0; } vec3 effect(vec2 uv) { vec3 c = C(uv); vec2 g = uv * vec2(ratio, 1.0) * 5.0 + vec2(0.0, -time * 0.4); vec2 id = floor(g); vec2 f = fract(g) - 0.5; float r = rnd(id); float h = hd((f - (vec2(rnd(id + 3.0), rnd(id + 5.0)) - 0.5) * 0.4) * 2.2) * step(0.55, r); return mix(c, vec3(1.0, 0.25, 0.45), h * 0.85); }

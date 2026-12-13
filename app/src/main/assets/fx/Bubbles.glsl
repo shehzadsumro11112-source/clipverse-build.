@@ -1,0 +1,2 @@
+// ClipVerse effect: Bubbles (Bling)
+vec3 effect(vec2 uv) { vec3 c = C(uv); vec2 g = uv * vec2(ratio, 1.0) * 6.0 + vec2(0.0, -time * 0.5); vec2 id = floor(g); vec2 f = fract(g) - 0.5; float r = rnd(id); float d = length(f - (vec2(rnd(id + 9.0), rnd(id + 3.0)) - 0.5) * 0.5); float rr = 0.12 + r * 0.15; float ring = smoothstep(0.02, 0.0, abs(d - rr)) * step(0.5, r); float hl = smoothstep(0.05, 0.0, length(f - vec2(-0.05, 0.06))) * step(0.5, r) * step(d, rr); return c + vec3(0.8, 0.9, 1.0) * (ring * 0.6 + hl * 0.5); }

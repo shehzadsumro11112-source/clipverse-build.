@@ -1,0 +1,2 @@
+// ClipVerse effect: GoldDust (Bling)
+vec3 effect(vec2 uv) { vec3 c = C(uv); float s = 0.0; for (int i = 0; i < 3; i++) { vec2 g = uv * vec2(ratio, 1.0) * (20.0 + float(i) * 10.0) + vec2(time * 0.1 * float(i + 1), -time * 0.3); vec2 id = floor(g); float r = rnd(id + float(i)); s += smoothstep(0.12, 0.0, length(fract(g) - 0.5)) * step(0.85, r) * (0.5 + 0.5 * sin(time * 5.0 + r * 40.0)); } return c + vec3(1.0, 0.8, 0.35) * s; }

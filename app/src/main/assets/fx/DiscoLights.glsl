@@ -1,0 +1,2 @@
+// ClipVerse effect: DiscoLights (Party)
+vec3 effect(vec2 uv) { vec3 c = C(uv) * 0.6; vec3 add = vec3(0.0); for (int i = 0; i < 5; i++) { float k = float(i); vec2 p = vec2(0.5 + 0.4 * sin(time * (0.8 + k * 0.3) + k), 0.5 + 0.4 * cos(time * (0.7 + k * 0.2) + k * 2.0)); add += hsv2rgb(vec3(k / 5.0 + time * 0.1, 0.9, 1.0)) * smoothstep(0.35, 0.0, length((uv - p) * vec2(ratio, 1.0))) * 0.7; } return c + c * add * 2.0 + add * 0.15; }

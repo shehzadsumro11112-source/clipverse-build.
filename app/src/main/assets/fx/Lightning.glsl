@@ -1,0 +1,2 @@
+// ClipVerse effect: Lightning (Nature)
+vec3 effect(vec2 uv) { vec3 c = C(uv) * vec3(0.7, 0.75, 0.95); float t = floor(time * 2.0); float strike = step(0.6, rnd(vec2(t))) * pow(1.0 - fract(time * 2.0), 6.0); float x = 0.5 + (rnd(vec2(t, 3.0)) - 0.5) * 0.6 + (noise(vec2(uv.y * 12.0, t)) - 0.5) * 0.12; float bolt = smoothstep(0.01, 0.0, abs(uv.x - x)) * step(0.3, uv.y) * strike; return c + strike * 0.35 + vec3(0.8, 0.85, 1.0) * bolt * 2.0; }

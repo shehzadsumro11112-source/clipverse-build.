@@ -1,0 +1,2 @@
+// ClipVerse effect: Rain (Nature)
+vec3 effect(vec2 uv) { vec3 c = C(uv) * 0.85; float s = 0.0; for (int i = 0; i < 3; i++) { float k = float(i) + 1.0; vec2 g = vec2(uv.x * ratio * (40.0 + k * 20.0), uv.y * 4.0 + time * (4.0 + k)); vec2 id = floor(g); float r = rnd(vec2(id.x, k)); float y = fract(g.y + r * 7.0); s += step(0.92, r) * smoothstep(0.0, 0.1, y) * smoothstep(0.35, 0.1, y) * step(abs(fract(g.x) - 0.5), 0.08); } return c + vec3(0.7, 0.8, 0.9) * s * 0.6; }

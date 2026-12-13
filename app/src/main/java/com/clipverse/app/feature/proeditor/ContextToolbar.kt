@@ -120,11 +120,12 @@ fun ContextToolbar(items: List<CtxItem>, onDone: () -> Unit, modifier: Modifier 
 fun clipToolbarItems(clip: Clip, a: EditorActions): List<CtxItem> = listOf(
     CtxItem("Split", Icons.Filled.CallSplit) { a.split() },
     CtxItem("Animations", Icons.Filled.Animation) { a.animations() },
+    CtxItem("Effects", Icons.Filled.AutoAwesome) { a.effects() },
     CtxItem("Mask", Icons.Filled.Crop) { a.mask() },
     CtxItem("Trim", Icons.Filled.ContentCut) { a.trim() },
     CtxItem("Freeze", Icons.Filled.PauseCircle) { a.freeze() },
     CtxItem("Speed", Icons.Filled.Speed) { a.speed() },
-    CtxItem("FX", Icons.Filled.AutoAwesome) { a.clipFx() },
+    CtxItem("Clip FX", Icons.Filled.GraphicEq) { a.clipFx() },
     CtxItem("Volume", Icons.Filled.VolumeUp) { a.volume() },
     CtxItem(if (clip.volume == 0f) "Unmute" else "Mute", if (clip.volume == 0f) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff) { a.toggleMute() },
     CtxItem("Transform", Icons.Filled.Transform) { a.transform() },

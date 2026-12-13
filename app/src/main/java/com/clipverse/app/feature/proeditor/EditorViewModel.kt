@@ -865,6 +865,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Library effect on a clip ([all] = on every clip). */
+    fun setClipEffect(id: Long, fx: String?, all: Boolean) = mutate { s ->
+        val v = FxLibrary.valid(fx)
+        s.copy(clips = s.clips.map { if (all || it.id == id) it.copy(fxLib = v) else it })
+    }
+    fun setClipEffectAmount(id: Long, amount: Float, all: Boolean) = mutate("fxamt$id") { s ->
+        s.copy(clips = s.clips.map { if (all || it.id == id) it.copy(fxAmount = amount.coerceIn(0.05f, 1f)) else it })
+    }
+
     /** Mask of a clip. [key] merges a slider drag into one undo step. */
     fun setClipMask(id: Long, key: String? = null, f: (Clip) -> Clip) = updateClip(id, key?.let { "mask$id-$it" }, f)
 

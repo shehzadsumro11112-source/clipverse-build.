@@ -1,0 +1,2 @@
+// ClipVerse effect: OilPaint (Comic)
+vec3 effect(vec2 uv) { vec3 m0 = vec3(0.0), m1 = vec3(0.0); vec3 s0 = vec3(0.0), s1 = vec3(0.0); for (int j = -2; j <= 0; j++) for (int i = -2; i <= 0; i++) { vec3 c = C(uv + vec2(float(i), float(j)) * px * 2.0); m0 += c; s0 += c * c; } for (int j = 0; j <= 2; j++) for (int i = 0; i <= 2; i++) { vec3 c = C(uv + vec2(float(i), float(j)) * px * 2.0); m1 += c; s1 += c * c; } m0 /= 9.0; m1 /= 9.0; vec3 v0 = s0 / 9.0 - m0 * m0; vec3 v1 = s1 / 9.0 - m1 * m1; return dot(v0, vec3(1.0)) < dot(v1, vec3(1.0)) ? m0 : m1; }

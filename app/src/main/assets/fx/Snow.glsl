@@ -1,0 +1,2 @@
+// ClipVerse effect: Snow (Nature)
+vec3 effect(vec2 uv) { vec3 c = C(uv); float s = 0.0; for (int i = 0; i < 3; i++) { float k = float(i) + 1.0; vec2 g = uv * vec2(ratio, 1.0) * (6.0 + k * 4.0) + vec2(sin(time * 0.5 + k) * 0.5, time * (0.6 + 0.2 * k)); vec2 id = floor(g); vec2 f = fract(g) - 0.5; float r = rnd(id + k); s += smoothstep(0.1 / k + 0.04, 0.0, length(f - (vec2(rnd(id + 1.7), rnd(id + 3.1)) - 0.5) * 0.6)) * step(0.4, r); } return mix(c, vec3(1.0), clamp(s, 0.0, 1.0) * 0.9); }

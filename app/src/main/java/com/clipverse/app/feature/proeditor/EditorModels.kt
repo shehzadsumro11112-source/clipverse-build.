@@ -74,7 +74,10 @@ data class Clip(
     val maskSize: Float = 0.6f,
     val maskRot: Float = 0f,
     val maskFeather: Float = 0.1f,
-    val maskInvert: Boolean = false
+    val maskInvert: Boolean = false,
+    /** Video effect from the library (FxLibrary id, null = none) and its strength 0..1 (0 = full, old saves read 0). */
+    val fxLib: String? = null,
+    val fxAmount: Float = 0f
 ) {
     /** Length of this clip on the timeline (speed changes it). */
     val timelineMs: Long get() = ((endMs - startMs) / speed).toLong()

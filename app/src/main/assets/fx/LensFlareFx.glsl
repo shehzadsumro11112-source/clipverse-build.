@@ -1,0 +1,2 @@
+// ClipVerse effect: LensFlareFx (Light)
+vec3 effect(vec2 uv) { vec3 c = C(uv); vec2 s = vec2(0.5 + 0.35 * sin(time * 0.5), 0.75); vec2 p = (uv - s) * vec2(ratio, 1.0); float f = 0.02 / (length(p) + 0.02); vec3 add = vec3(1.0, 0.9, 0.7) * f * 0.6; for (int i = 1; i < 5; i++) { vec2 g = s + (vec2(0.5) - s) * float(i) * 0.5; float d = length((uv - g) * vec2(ratio, 1.0)); add += vec3(0.3, 0.6, 1.0) * smoothstep(0.06, 0.0, d) * 0.25; } return c + add; }

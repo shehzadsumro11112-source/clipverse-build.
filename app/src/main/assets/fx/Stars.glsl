@@ -1,0 +1,2 @@
+// ClipVerse effect: Stars (Bling)
+vec3 effect(vec2 uv) { vec3 c = C(uv); vec2 g = uv * vec2(ratio, 1.0) * 9.0 + vec2(0.0, time * 0.2); vec2 id = floor(g); vec2 f = fract(g) - 0.5; float r = rnd(id); float d = length(f - (vec2(rnd(id + 4.0), rnd(id + 7.0)) - 0.5) * 0.6); float tw = 0.5 + 0.5 * sin(time * 3.0 + r * 20.0); return c + vec3(1.0, 0.95, 0.85) * smoothstep(0.08, 0.0, d) * step(0.6, r) * tw; }

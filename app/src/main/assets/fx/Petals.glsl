@@ -1,0 +1,2 @@
+// ClipVerse effect: Petals (Nature)
+vec3 effect(vec2 uv) { vec3 c = C(uv); vec2 g = uv * vec2(ratio, 1.0) * 7.0 + vec2(time * 0.3 + sin(uv.y * 4.0 + time) * 0.2, time * 0.6); vec2 id = floor(g); vec2 f = fract(g) - 0.5; float r = rnd(id); float a = time * 2.0 + r * 6.28; vec2 q = mat2(cos(a), sin(a), -sin(a), cos(a)) * (f - (vec2(rnd(id + 2.0), rnd(id + 5.0)) - 0.5) * 0.4); float m = smoothstep(0.02, 0.0, length(q * vec2(1.0, 2.2)) - 0.13) * step(0.6, r); return mix(c, vec3(1.0, 0.65, 0.75), m * 0.9); }

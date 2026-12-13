@@ -1311,3 +1311,64 @@ private class AdjustExtraProgram(private val v: FloatArray, useHdr: Boolean) : S
         program.setFloatUniform("uTime", (presentationTimeUs / 41_666L).toFloat() * 0.37f)   // grain moves ~24 times a second
     }
 }
+
+// =====================================================================================================
+// Effects library (CapCut "Effects"): one small program per effect, compiled when first needed (see FxLibrary.kt)
+// =====================================================================================================
+
+class FxLibEffect(private val ranges: List<FxLibRange>, private val clock: TimelineClock) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = FxLibProgram(context.applicationContext, ranges, clock, useHdr)
+}
+
+private class FxLibProgram(
+    private val context: Context, private val ranges: List<FxLibRange>, private val clock: TimelineClock, useHdr: Boolean
+) : BaseGlShaderProgram(useHdr, 1) {
+    private val programs = HashMap<String, GlProgram?>()
+    private var pass: GlProgram? = null
+    private var w = 1
+    private var h = 1
+    private var ready = false
+
+    override fun configure(inputWidth: Int, inputHeight: Int): Size { w = inputWidth; h = inputHeight; return Size(inputWidth, inputHeight) }
+
+    private fun asset(n: String) = context.assets.open("fx/$n").bufferedReader().use { it.readText() }
+
+    private fun build(fragment: String): GlProgram = GlProgram(GL_VERTEX, fragment).also { p ->
+        p.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+        p.setFloatsUniform("uTransformationMatrix", GlUtil.create4x4IdentityMatrix())
+        p.setFloatsUniform("uTexTransformationMatrix", GlUtil.create4x4IdentityMatrix())
+    }
+
+    private fun programOf(id: String): GlProgram? = programs.getOrPut(id) {
+        try { build(asset("HEAD.glsl") + asset("$id.glsl") + asset("TAIL.glsl")) }
+        catch (e: Throwable) { com.clipverse.app.core.util.CrashReport.crumb("effect shader FAILED $id: ${e.message?.take(160)}"); null }
+    }
+
+    override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+        try {
+            if (!ready) { ready = true; pass = build(PASS_FRAGMENT); ranges.forEach { programOf(it.id) } }
+            val t = clock(presentationTimeUs)
+            val r = ranges.firstOrNull { t >= it.startMs && t < it.endMs }
+            val prog = r?.let { programOf(it.id) }
+            val p = prog ?: pass!!
+            p.use()
+            p.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            if (prog != null && r != null) {   // uniforms an effect does not use are removed by the compiler
+                runCatching { p.setFloatUniform("time", (t - r.startMs) / 1000f) }
+                runCatching { p.setFloatUniform("ratio", w.toFloat() / h.toFloat().coerceAtLeast(1f)) }
+                runCatching { p.setFloatsUniform("px", floatArrayOf(1f / w.coerceAtLeast(1), 1f / h.coerceAtLeast(1))) }
+                runCatching { p.setFloatUniform("amount", r.amount) }
+            }
+            p.bindAttributesAndUniforms()
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        } catch (e: Exception) {
+            throw VideoFrameProcessingException(e, presentationTimeUs)
+        }
+    }
+
+    override fun release() {
+        super.release()
+        try { pass?.delete() } catch (_: Exception) {}
+        programs.values.forEach { p -> try { p?.delete() } catch (_: Exception) {} }
+    }
+}

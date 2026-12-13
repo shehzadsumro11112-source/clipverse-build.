@@ -547,6 +547,7 @@ class ExportManager(context: Context) {
         }
         effects += Presentation.createForShortSide(short)
         fxRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += FxEffect(it) { us -> us / 1000L } }
+        fxLibRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += FxLibEffect(it) { us -> us / 1000L } }   // effects library
         maskRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += ClipMaskEffect(it) { us -> us / 1000L } }   // clip masks
         animRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += ClipAnimEffect(it) { us -> us / 1000L } }   // clip In / Out animations
         if (fps in 10..59) effects += androidx.media3.effect.FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat())

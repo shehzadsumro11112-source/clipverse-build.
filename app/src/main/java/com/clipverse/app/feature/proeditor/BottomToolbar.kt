@@ -138,6 +138,7 @@ interface EditorActions {
     fun transform() {}
     fun animations() {}
     fun mask() {}
+    fun effects() {}
     // Audio
     fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects(); fun textToSpeech()
     // Text + Captions

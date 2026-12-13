@@ -1,0 +1,2 @@
+// ClipVerse effect: Sparkle (Bling)
+vec3 effect(vec2 uv) { vec3 c = C(uv); vec2 g = uv * vec2(ratio, 1.0) * 14.0; vec2 id = floor(g); vec2 f = fract(g) - 0.5; float r = rnd(id); vec2 o = vec2(rnd(id + 1.3), rnd(id + 2.7)) - 0.5; float tw = pow(0.5 + 0.5 * sin(time * 4.0 + r * 30.0), 8.0) * step(0.7, r); vec2 q = f - o * 0.6; float star = (0.002 / (abs(q.x) + 0.004) * smoothstep(0.25, 0.0, abs(q.y)) + 0.002 / (abs(q.y) + 0.004) * smoothstep(0.25, 0.0, abs(q.x))) * tw; return c + vec3(1.0, 0.95, 0.8) * star * 0.25; }

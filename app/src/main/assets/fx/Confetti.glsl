@@ -1,0 +1,2 @@
+// ClipVerse effect: Confetti (Bling)
+vec3 effect(vec2 uv) { vec3 c = C(uv); vec2 g = uv * vec2(ratio, 1.0) * 12.0 + vec2(sin(time + uv.y * 3.0) * 0.3, time * 1.2); vec2 id = floor(g); vec2 f = fract(g) - 0.5; float r = rnd(id); float a = time * 3.0 + r * 6.28; vec2 q = mat2(cos(a), sin(a), -sin(a), cos(a)) * (f - (vec2(rnd(id + 1.0), rnd(id + 2.0)) - 0.5) * 0.5); float m = step(abs(q.x), 0.12) * step(abs(q.y), 0.05) * step(0.6, r); return mix(c, hsv2rgb(vec3(r * 7.0, 0.8, 1.0)), m); }

@@ -1,0 +1,2 @@
+// ClipVerse effect: OldFilm (Retro)
+vec3 effect(vec2 uv) { vec2 j = vec2(0.0, (rnd(vec2(floor(time * 12.0))) - 0.5) * 0.006); vec3 c = C(uv + j); float l = luma(c); vec3 s = vec3(l * 1.07, l * 0.92, l * 0.72); float scratch = step(0.997, rnd(vec2(floor(uv.x * 300.0), floor(time * 24.0)))); s += scratch * 0.4; s *= 0.88 + 0.12 * rnd(vec2(floor(time * 18.0), 3.0)); s *= 1.0 - smoothstep(0.35, 0.8, length(uv - 0.5)); return s + (rnd(uv * 300.0 + time) - 0.5) * 0.1; }
