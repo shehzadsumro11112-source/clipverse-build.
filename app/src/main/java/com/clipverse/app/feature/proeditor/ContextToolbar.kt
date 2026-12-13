@@ -23,6 +23,10 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.SlowMotionVideo
+import androidx.compose.material.icons.filled.CenterFocusWeak
 import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
@@ -127,6 +131,9 @@ fun clipToolbarItems(clip: Clip, a: EditorActions): List<CtxItem> = listOf(
     CtxItem("Trim", Icons.Filled.ContentCut) { a.trim() },
     CtxItem("Freeze", Icons.Filled.PauseCircle) { a.freeze() },
     CtxItem("Speed", Icons.Filled.Speed) { a.speed() },
+    CtxItem("Stabilize", Icons.Filled.CenterFocusWeak) { a.stabilize() },
+    CtxItem("Slow-mo", Icons.Filled.SlowMotionVideo) { a.slowmo() },
+    CtxItem("Voice only", Icons.Filled.RecordVoiceOver) { a.isolateVoice() },
     CtxItem("Clip FX", Icons.Filled.GraphicEq) { a.clipFx() },
     CtxItem("Volume", Icons.Filled.VolumeUp) { a.volume() },
     CtxItem(if (clip.volume == 0f) "Unmute" else "Mute", if (clip.volume == 0f) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff) { a.toggleMute() },
@@ -238,10 +245,13 @@ fun overlayToolbarItems(
 
 /** Buttons shown while the background music bar is selected. */
 fun audioToolbarItems(
-    onVolume: () -> Unit, onFade: () -> Unit, onCutStart: () -> Unit, onCutEnd: () -> Unit, onReplace: () -> Unit, onDelete: () -> Unit
+    onVolume: () -> Unit, onFade: () -> Unit, onCutStart: () -> Unit, onCutEnd: () -> Unit, onReplace: () -> Unit, onDelete: () -> Unit,
+    onVocals: () -> Unit = {}, onRemoveVocals: () -> Unit = {}
 ): List<CtxItem> = listOf(
     CtxItem("Volume", Icons.Filled.VolumeUp) { onVolume() },
     CtxItem("Fade", Icons.Filled.Tune) { onFade() },
+    CtxItem("Vocals only", Icons.Filled.RecordVoiceOver) { onVocals() },
+    CtxItem("Remove vocals", Icons.Filled.MicOff) { onRemoveVocals() },
     CtxItem("Cut start", Icons.Filled.ContentCut) { onCutStart() },
     CtxItem("Cut end", Icons.Filled.ContentCut) { onCutEnd() },
     CtxItem("Replace", Icons.Filled.SwapHoriz) { onReplace() },

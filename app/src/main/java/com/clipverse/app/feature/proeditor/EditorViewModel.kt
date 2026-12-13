@@ -298,6 +298,119 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------ AI tools on our Oracle server (AiServerTools.kt)
+    /** What the AI server is doing now ("Uploading 40%", "Working 12%" ...), null = nothing. The editor shows it with a Cancel. */
+    private val _aiTask = MutableStateFlow<String?>(null)
+    val aiTask: StateFlow<String?> = _aiTask.asStateFlow()
+    private var aiJob: kotlinx.coroutines.Job? = null
+
+    fun cancelAiTask() { aiJob?.cancel(); aiJob = null; _aiTask.value = null }
+
+    private fun aiRun(title: String, block: suspend (status: (String) -> Unit) -> Unit) {
+        if (aiJob?.isActive == true) { toast("Another AI tool is still working"); return }
+        _aiTask.value = "$title: starting..."
+        aiJob = viewModelScope.launch {
+            try {
+                block { st -> _aiTask.value = "$title: $st" }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast("$title failed: ${e.message ?: "unknown error"}")
+            } finally {
+                _aiTask.value = null
+            }
+        }
+    }
+
+    /** The part of clip [c] that is used, as a small file to upload: (file, where the clip starts in it in seconds). */
+    private suspend fun clipPart(c: Clip, dir: File): Pair<File, Double> = withContext(Dispatchers.IO) {
+        val app = getApplication<Application>()
+        val cut = File(dir, "part_${System.currentTimeMillis()}.mp4")
+        val at = SegmentCut.cut(app, c.uri, c.startMs, c.endMs, cut)
+        if (at != null) cut to at / 1000.0 else AiServer.toFile(app, c.uri, dir) to c.startMs / 1000.0
+    }
+
+    /** Stabilize (server, ffmpeg vidstab) or smooth slow-mo [factor] 2 / 4 (server, motion interpolation) for clip [clipId]. */
+    fun serverClipTool(clipId: Long, op: String, factor: Int = 2) {
+        val c = _state.value.clips.firstOrNull { it.id == clipId } ?: run { toast("Select a clip first"); return }
+        val len = c.endMs - c.startMs
+        val max = if (op == "slowmo") 10_000L else 60_000L
+        if (len > max + 400L) { toast("This works on clips up to ${max / 1000} seconds. Split or trim first."); return }
+        val title = if (op == "slowmo") "Smooth slow-mo" else "Stabilize"
+        aiRun(title) { status ->
+            val app = getApplication<Application>()
+            val tmp = File(app.cacheDir, "ai").apply { mkdirs() }
+            val (part, at) = clipPart(c, tmp)
+            val out = File(File(app.filesDir, "ai").apply { mkdirs() }, "${op}_${System.currentTimeMillis()}.mp4")
+            try {
+                AiServer.process(part, op, at, len / 1000.0, factor, out, status)
+            } finally { if (part.parentFile == tmp) part.delete() }
+            val (w, h, d) = withContext(Dispatchers.IO) { AiServer.videoInfo(out) }
+            if (d <= 0L) { out.delete(); throw IllegalStateException("The result could not be read") }
+            val now = _state.value.clips.firstOrNull { it.id == clipId }
+            if (now == null || now.startMs != c.startMs || now.endMs != c.endMs) { out.delete(); toast("The clip changed. Please try again."); return@aiRun }
+            mutate { s ->
+                s.copy(clips = s.clips.map {
+                    if (it.id != clipId) it
+                    else it.copy(uri = out.toUri(), sourceDurationMs = d, startMs = 0L, endMs = d, ovSrcMs = 0L,
+                        width = if (w > 0) w else it.width, height = if (h > 0) h else it.height,
+                        speed = if (op == "slowmo") 1f else it.speed)
+                })
+            }
+            toast(if (op == "slowmo") "Smooth slow-mo done (${factor}x slower)" else "Clip stabilized")
+        }
+    }
+
+    /** Voice only (server, demucs): the clip's voice without music / noise becomes its own audio track; the clip is muted. */
+    fun isolateClipVoice(clipId: Long) {
+        val s0 = _state.value
+        val c = s0.clips.firstOrNull { it.id == clipId } ?: run { toast("Select a clip first"); return }
+        if (c.speed != 1f) { toast("Set the clip speed to 1x first"); return }
+        if (s0.audio != null && (!com.clipverse.app.core.pro.ProAccess.isPaidPro || s0.extraAudios.size + 1 >= MAX_TRACKS)) {
+            toast("No free audio track. Remove one first."); return
+        }
+        val len = c.endMs - c.startMs
+        if (len > 360_000L) { toast("Voice only works on clips up to 6 minutes"); return }
+        aiRun("Voice only") { status ->
+            val app = getApplication<Application>()
+            val tmp = File(app.cacheDir, "ai").apply { mkdirs() }
+            val (part, at) = clipPart(c, tmp)
+            val out = File(File(app.filesDir, "ai").apply { mkdirs() }, "voice_${System.currentTimeMillis()}.m4a")
+            try { AiServer.process(part, "vocals", at, len / 1000.0, 1, out, status) } finally { if (part.parentFile == tmp) part.delete() }
+            val dur = withContext(Dispatchers.IO) { MusicLibrary.durationOf(out) }
+            mutate { s ->
+                var offset = 0L
+                for (x in s.clips) { if (x.id == clipId) break; offset += x.timelineMs }
+                val item = AudioItem(ids.getAndIncrement(), out.toUri(), "Voice only", dur, startMs = offset, waveform = true)
+                val clips = s.clips.map { if (it.id == clipId) it.copy(volume = 0f) else it }
+                if (s.audio == null) s.copy(audio = item, clips = clips) else s.copy(extraAudios = s.extraAudios + item, clips = clips)
+            }
+            toast("Voice only added as a track. The clip's own sound is muted.")
+        }
+    }
+
+    /** Selected music / sound track: [keepVocals] = vocals only, else remove the vocals (karaoke). Server, demucs. */
+    fun trackVocals(keepVocals: Boolean) {
+        val a = _state.value.selectedTrack ?: run { toast("Select a music track first"); return }
+        val len = minOf(a.durationMs, a.barLengthMs(_state.value.totalMs))
+        if (len > 360_000L) { toast("This works on sounds up to 6 minutes. Cut it first."); return }
+        val title = if (keepVocals) "Vocals only" else "Remove vocals"
+        aiRun(title) { status ->
+            val app = getApplication<Application>()
+            val tmp = File(app.cacheDir, "ai").apply { mkdirs() }
+            val src = withContext(Dispatchers.IO) { AiServer.toFile(app, a.uri, tmp) }
+            val out = File(File(app.filesDir, "ai").apply { mkdirs() }, "${if (keepVocals) "vocals" else "novocals"}_${System.currentTimeMillis()}.m4a")
+            try { AiServer.process(src, if (keepVocals) "vocals" else "novocals", a.inMs / 1000.0, len / 1000.0, 1, out, status) }
+            finally { if (src.parentFile == tmp) src.delete() }
+            val dur = withContext(Dispatchers.IO) { MusicLibrary.durationOf(out) }
+            mutate { s ->
+                fun fix(t: AudioItem) = if (t.id != a.id) t else t.copy(uri = out.toUri(), inMs = 0L, durationMs = dur, name = t.name.substringBefore(" (") + if (keepVocals) " (vocals)" else " (no vocals)")
+                s.copy(audio = s.audio?.let { fix(it) }, extraAudios = s.extraAudios.map { fix(it) }, voice = s.voice?.let { fix(it) })
+            }
+            toast(if (keepVocals) "Only the vocals are left" else "Vocals removed")
+        }
+    }
+
     // ------------------------------------------------------------ Background Remove (ML Kit, on the phone)
     private var bgBusy = false
 

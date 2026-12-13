@@ -142,6 +142,9 @@ interface EditorActions {
     fun effects() {}
     fun setCurve(v: Float) {}
     fun retouch() {}
+    fun stabilize() {}
+    fun slowmo() {}
+    fun isolateVoice() {}
     // Audio
     fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects(); fun textToSpeech()
     // Text + Captions

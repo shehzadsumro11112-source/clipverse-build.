@@ -318,6 +318,8 @@ fun ProEditorScreen(
     var maskClipId by remember { mutableStateOf<Long?>(null) }      // clip whose Mask panel is open
     var fxClipId by remember { mutableStateOf<Long?>(null) }        // clip whose Effects panel is open
     var retouchClipId by remember { mutableStateOf<Long?>(null) }   // clip whose Retouch panel is open
+    var slowmoClipId by remember { mutableStateOf<Long?>(null) }    // clip for the "Smooth slow-mo" choice (2x / 4x)
+    val aiTask by vm.aiTask.collectAsState()
     var animPreview by remember { mutableStateOf(0 to 0) }          // (slot, counter): play that part after a pick / slider move
     var beatDialog by remember { mutableStateOf(false) }
     var freezeDialog by remember { mutableStateOf(false) }
@@ -419,6 +421,9 @@ fun ProEditorScreen(
             override fun mask() = withTarget { maskClipId = it.id }
             override fun effects() = withTarget { fxClipId = it.id }
             override fun retouch() = withTarget { retouchClipId = it.id }
+            override fun stabilize() = withTarget { controller.pause(); vm.serverClipTool(it.id, "stabilize") }
+            override fun slowmo() = withTarget { slowmoClipId = it.id }
+            override fun isolateVoice() = withTarget { controller.pause(); vm.isolateClipVoice(it.id) }
             override fun beatSync() { tab = null; beatDialog = true }
             override fun speed() = withTarget { dialog = EditorDialog.Speed(it.id) }
             override fun volume() = withTarget { dialog = EditorDialog.Volume(it.id) }
@@ -530,7 +535,9 @@ fun ProEditorScreen(
             onCutStart = { vm.cutAudio(controller.positionMs, keepAfter = true) },
             onCutEnd = { vm.cutAudio(controller.positionMs, keepAfter = false) },
             onReplace = { musicReplace = true; musicSheet = true },
-            onDelete = { vm.removeAudio() }
+            onDelete = { vm.removeAudio() },
+            onVocals = { controller.pause(); vm.trackVocals(true) },
+            onRemoveVocals = { controller.pause(); vm.trackVocals(false) }
         ), { vm.selectAudio(false) })
         selImage != null -> Triple("Photo", imageToolbarItems(
             onSplit = { vm.splitImage(selImage.id, controller.positionMs) },
@@ -940,6 +947,33 @@ fun ProEditorScreen(
     }
     if (audioVolumeDialog) {
         state.selectedTrack?.let { a -> AudioVolumeDialog(a.volume, onApply = { vm.setAudioVolume(it); audioVolumeDialog = false }, onDismiss = { audioVolumeDialog = false }) }
+    }
+    slowmoClipId?.let { id ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { slowmoClipId = null },
+            title = { Text("Smooth slow-mo") },
+            text = { Text("New in-between frames are made on the ClipVerse server, so the slow motion stays smooth. Clips up to 10 seconds. It can take a few minutes.") },
+            confirmButton = {
+                Row {
+                    androidx.compose.material3.TextButton(onClick = { slowmoClipId = null; controller.pause(); vm.serverClipTool(id, "slowmo", 2) }) { Text("2x slower") }
+                    androidx.compose.material3.TextButton(onClick = { slowmoClipId = null; controller.pause(); vm.serverClipTool(id, "slowmo", 4) }) { Text("4x slower") }
+                }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { slowmoClipId = null }) { Text("Cancel") } }
+        )
+    }
+    aiTask?.let { t ->
+        androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter) {
+            Row(
+                Modifier.padding(top = 56.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xEE1E1B33)).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(t, color = Color.White, fontSize = 13.sp)
+                androidx.compose.material3.TextButton(onClick = { vm.cancelAiTask() }) { Text("Cancel", color = Color(0xFFFF8FA3)) }
+            }
+        }
     }
     retouchClipId?.let { id ->
         val c = state.clips.firstOrNull { it.id == id }
