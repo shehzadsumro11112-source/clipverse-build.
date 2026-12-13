@@ -201,7 +201,7 @@ class PreviewController(context: Context) {
                 syncAudio()
             }
 
-            override fun onRenderedFirstFrame() { hasFrame = true; errorRetries = 0; if (surfaceDelay > 250L) surfaceDelay -= 50L }
+            override fun onRenderedFirstFrame() { hasFrame = true; errorRetries = 0; if (surfaceDelay > 80L) surfaceDelay = maxOf(80L, surfaceDelay - 60L) }
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -214,7 +214,7 @@ class PreviewController(context: Context) {
                     val at = positionMs
                     // "EGL surface / already connected": the old pipeline still holds the screen -> wait longer each time
                     val egl = generateSequence(error as Throwable) { it.cause }.any { (it.message ?: "").contains("EGL surface", true) }
-                    if (egl) surfaceDelay = minOf(1200L, surfaceDelay * 2)
+                    if (egl) surfaceDelay = minOf(1200L, maxOf(200L, surfaceDelay * 2))
                     redrawHandler.postDelayed({ val r = errorRetries; rebuildMainPlayer(at); errorRetries = r; pendingPlay = wasPlaying }, if (egl) surfaceDelay else 150L)
                     return
                 }
@@ -513,7 +513,7 @@ class PreviewController(context: Context) {
     private var pendingPlay = false
     private var swapToken = 0
     /** how long a new main player waits before it takes the screen (grows after an "EGL surface busy" error, max 1.2 s) */
-    private var surfaceDelay = 250L
+    private var surfaceDelay = 80L
 
     /**
      * New main player at timeline position [targetMs]. The old one lets go of the surface and is released first; the new one gets
