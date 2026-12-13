@@ -7,6 +7,8 @@ on:
 
 jobs:
   build:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -61,6 +63,7 @@ jobs:
 
       - name: Save full log
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: build-log
@@ -68,8 +71,21 @@ jobs:
           retention-days: 3
 
       - name: Save APK
+        id: saveapk
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ClipVerse-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 7
+
+      # When GitHub's artifact storage is full, the APK goes to the pre-release "debug-apk" instead (Releases have no such limit).
+      - name: Save APK to a pre-release (artifact storage full)
+        if: steps.saveapk.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/*.apk ClipVerse-debug.apk
+          gh release view debug-apk --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create debug-apk --repo "$GITHUB_REPOSITORY" --prerelease --title "Debug APK" --notes "Latest debug APK (only used while artifact storage is full)" --target "$GITHUB_SHA"
+          gh release upload debug-apk ClipVerse-debug.apk --repo "$GITHUB_REPOSITORY" --clobber
+          echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/debug-apk/ClipVerse-debug.apk" >> "$GITHUB_STEP_SUMMARY"
