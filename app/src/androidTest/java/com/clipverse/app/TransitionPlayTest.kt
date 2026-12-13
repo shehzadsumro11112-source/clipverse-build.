@@ -41,6 +41,7 @@ class TransitionPlayTest {
     private var withEffects = true
     private var withHeads = true
     private var custom: List<androidx.media3.common.Effect>? = null
+    private var kinds = intArrayOf(2, 5, 9)
 
     private fun apply(st: EditorState) = main {
         c.setClips(st.clips); if (withHeads) c.setHeads(st.clips)
@@ -75,6 +76,18 @@ class TransitionPlayTest {
     @Test fun b_without_effect_chain() = run(effects = false, heads = true)
     @Test fun c_without_helper_players() = run(effects = true, heads = false)
 
+    /** The new GL Transitions (gl-transitions.com shaders): the user's "Play stops after a transition". */
+    @Test fun g_gl_transitions() {
+        val g = com.clipverse.app.feature.proeditor.GlTransitions
+        kinds = intArrayOf(g.kindOf("CrossZoom"), g.kindOf("Cube"), g.kindOf("GlitchMemories"))
+        run(effects = true, heads = true)
+    }
+    /** GL transition right after a built-in one on the same cut (kind change GL <-> classic). */
+    @Test fun h_gl_and_classic_mixed() {
+        val g = com.clipverse.app.feature.proeditor.GlTransitions
+        kinds = intArrayOf(2, g.kindOf("Dreamy"), g.kindOf("CrossZoom"))
+        run(effects = true, heads = true)
+    }
     @Test fun d_plain_effect_only() { custom = listOf(androidx.media3.effect.ScaleAndRotateTransformation.Builder().setRotationDegrees(0f).build()); run(effects = true, heads = false) }
     /** The user's crash video: transitions + a green-screen overlay with Chroma key + split clips + play, many times. */
     @Test fun f_overlay_chroma_split_play() {
@@ -142,7 +155,7 @@ class TransitionPlayTest {
             playCheck("no transition")
 
             // transition on cut 1 (what the sheet does: set, then play the cut)
-            clips = normalizeOverlaps(clips.mapIndexed { i, x -> if (i == 0) x.copy(transition = 2, transitionMs = 600L) else x })
+            clips = normalizeOverlaps(clips.mapIndexed { i, x -> if (i == 0) x.copy(transition = kinds[0], transitionMs = 600L) else x })
             st = EditorState(clips = clips); apply(st)
             Thread.sleep(800)
             main { c.seekToGlobal((clips[0].timelineMs - 700L).coerceAtLeast(0L)) }
@@ -150,7 +163,7 @@ class TransitionPlayTest {
             playCheck("after transition 1")
 
             // transition on cut 2
-            clips = normalizeOverlaps(clips.mapIndexed { i, x -> if (i == 1) x.copy(transition = 5, transitionMs = 600L) else x })
+            clips = normalizeOverlaps(clips.mapIndexed { i, x -> if (i == 1) x.copy(transition = kinds[1], transitionMs = 600L) else x })
             st = EditorState(clips = clips); apply(st)
             Thread.sleep(800)
             main { c.seekToGlobal((clips[0].timelineMs + clips[1].timelineMs - 700L).coerceAtLeast(0L)) }
@@ -158,7 +171,7 @@ class TransitionPlayTest {
             playCheck("after transition 2")
 
             // a third one, and a change of kind on the first (more effect rebuilds)
-            clips = normalizeOverlaps(clips.mapIndexed { i, x -> if (i == 0) x.copy(transition = 9) else x })
+            clips = normalizeOverlaps(clips.mapIndexed { i, x -> if (i == 0) x.copy(transition = kinds[2]) else x })
             st = EditorState(clips = clips); apply(st)
             Thread.sleep(800)
 
