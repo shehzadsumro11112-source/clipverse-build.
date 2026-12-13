@@ -1,0 +1,573 @@
+package com.clipverse.app.studio
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.util.AttributeSet
+import android.view.DragEvent
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewConfiguration
+
+class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
+
+    interface Listener {
+        fun onSeek(time: Float)
+        fun onSelect(clipId: Int)
+        fun onChanged()
+        fun onDropAsset(assetId: Int, track: Int, time: Float)
+        fun onDropTransition(name: String, track: Int, time: Float)
+        /** what: 0 = lock, 1 = show / mute */
+        fun onTrackButton(track: Int, what: Int)
+    }
+
+    var project = Project()
+    /** small picture of a clip's media, shown on video clips */
+    var thumbFor: ((Asset) -> android.graphics.Bitmap?)? = null
+    var listener: Listener? = null
+    var playhead = 0f
+    var selectedId = -1
+    var snapping = true
+    var ripple = false
+
+    private val density = resources.displayMetrics.density
+    private var pxPerSec = 26f * density
+    private var scrollSec = 0f
+    private val headerW = 72f * density
+    private val rulerH = 15f * density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val box = RectF()
+    private val shape = Path()
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+
+    private val NONE = 0
+    private val SCRUB = 1
+    private val PAN = 2
+    private val CLIP = 3
+    private val TRIM_START = 4
+    private val TRIM_END = 5
+    private val HEADER = 6
+    private var mode = 0
+    private var downX = 0f
+    private var downY = 0f
+    private var downScroll = 0f
+    private var grabSec = 0f
+    private var moved = false
+    private var before: State? = null
+    private var oldStart = 0f
+    private var oldEnd = 0f
+    private var dropTrack = -1
+    private var dropTime = 0f
+    private var dropLength = 3f
+
+    private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            zoom(detector.scaleFactor)
+            return true
+        }
+    })
+
+    // tracks stay big enough for a finger; the ones that do not fit are reached by swiping
+    private fun trackH() = Math.max((height - rulerH) / TRACKS.toFloat(), 21 * density)
+    private var trackScroll = -1f
+    private var downTrackScroll = 0f
+    private var revealedId = -1
+    private fun maxTrackScroll() = Math.max(0f, TRACKS * trackH() - (height - rulerH))
+    private fun limitTrackScroll(value: Float) = Math.max(0f, Math.min(maxTrackScroll(), value))
+    private fun topOf(track: Int) = rulerH + track * trackH() - trackScroll
+
+    private fun reveal(track: Int) {
+        val top = track * trackH()
+        if (top < trackScroll) trackScroll = limitTrackScroll(top)
+        else if (top + trackH() > trackScroll + height - rulerH)
+            trackScroll = limitTrackScroll(top + trackH() - (height - rulerH))
+    }
+
+    /** While something is dragged to the top or bottom edge the tracks move along. */
+    private fun scrollAtEdge(y: Float) {
+        // only the ruler and the very bottom count, so dragging along V3 or A2 does not move anything
+        if (y < rulerH) trackScroll = limitTrackScroll(trackScroll - 5 * density)
+        else if (y > height - 7 * density) trackScroll = limitTrackScroll(trackScroll + 5 * density)
+    }
+    private fun xOf(sec: Float) = headerW + (sec - scrollSec) * pxPerSec
+    private fun secOf(x: Float) = Math.max(0f, scrollSec + (x - headerW) / pxPerSec)
+    private fun trackOf(y: Float) =
+        Math.max(0, Math.min(TRACKS - 1, ((y - rulerH + trackScroll) / trackH()).toInt()))
+
+    /** Zoom compared with the starting zoom, in percent. */
+    fun scalePercent() = Math.round(pxPerSec / (26f * density) * 100)
+
+    fun zoom(factor: Float) {
+        pxPerSec = Math.max(2f * density, Math.min(140f * density, pxPerSec * factor))
+        keepPlayheadVisible()
+        invalidate()
+    }
+
+    fun fit() {
+        val len = Math.max(10f, project.length())
+        pxPerSec = Math.max(1f, (width - headerW - 16 * density) / len)
+        scrollSec = 0f
+        invalidate()
+    }
+
+    fun keepPlayheadVisible() {
+        if (width == 0) return
+        val visible = (width - headerW) / pxPerSec
+        if (playhead < scrollSec || playhead > scrollSec + visible * 0.92f) {
+            scrollSec = Math.max(0f, playhead - visible * 0.3f)
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val th = trackH()
+        // first time: show V3..A2 as before, V4 and A3, A4 are one swipe away
+        if (trackScroll < 0f) trackScroll = th
+        trackScroll = limitTrackScroll(trackScroll)
+        if (selectedId != revealedId) {
+            revealedId = selectedId
+            val chosen = project.clip(selectedId)
+            if (chosen != null) reveal(chosen.track)
+        }
+        canvas.drawColor(0xFF222326.toInt())
+        paint.style = Paint.Style.FILL
+
+        canvas.save()
+        canvas.clipRect(0f, rulerH, width.toFloat(), height.toFloat())
+        for (i in 0 until TRACKS) {
+            paint.color = if (isVideoTrack(i)) 0xFF26282D.toInt() else 0xFF232A27.toInt()
+            canvas.drawRect(headerW, topOf(i) + 1, width.toFloat(), topOf(i) + th, paint)
+        }
+        canvas.restore()
+
+        canvas.save()
+        canvas.clipRect(headerW, 0f, width.toFloat(), height.toFloat())
+        drawRange(canvas)
+        drawRuler(canvas)
+        canvas.save()
+        canvas.clipRect(headerW, rulerH, width.toFloat(), height.toFloat())
+        for (c in project.clips) drawClip(canvas, c, th)
+        for (c in project.clips) if (c.transition != "None" && isVideoTrack(c.track)) drawTransitionMark(canvas, c, th)
+        for (i in 0 until TRACKS) {
+            if (project.hidden[i] || project.locked[i]) {
+                paint.color = if (project.hidden[i]) 0x99000000.toInt() else 0x33FF4B4B
+                canvas.drawRect(headerW, topOf(i) + 1, width.toFloat(), topOf(i) + th, paint)
+            }
+        }
+        if (dropTrack >= 0) {
+            paint.color = 0x66E5B94E
+            canvas.drawRect(xOf(dropTime), topOf(dropTrack), xOf(dropTime + dropLength), topOf(dropTrack) + th, paint)
+        }
+        canvas.restore()
+        for (m in project.markers) drawMarker(canvas, m)
+        val px = xOf(playhead)
+        paint.color = 0xFFFF4B4B.toInt()
+        canvas.drawRect(px - density * 0.8f, 0f, px + density * 0.8f, height.toFloat(), paint)
+        canvas.drawCircle(px, 5 * density, 5 * density, paint)
+        canvas.restore()
+
+        canvas.save()
+        canvas.clipRect(0f, rulerH, headerW, height.toFloat())
+        for (i in 0 until TRACKS) drawHeader(canvas, i, topOf(i), th)
+        canvas.restore()
+
+        // scroll bar at the right edge
+        if (maxTrackScroll() > 0f) {
+            val view = height - rulerH
+            val bar = view * view / (TRACKS * th)
+            val from = rulerH + (view - bar) * (trackScroll / maxTrackScroll())
+            paint.style = Paint.Style.FILL
+            paint.color = 0x88E5B94E.toInt()
+            canvas.drawRect(width - 3 * density, from, width.toFloat(), from + bar, paint)
+        }
+    }
+
+    /** Track name, lock button and eye / speaker button. */
+    private fun drawHeader(canvas: Canvas, i: Int, top: Float, th: Float) {
+        paint.style = Paint.Style.FILL
+        paint.color = 0xFF34363C.toInt()
+        canvas.drawRect(0f, top + 1, headerW - 1, top + th, paint)
+        val cy = top + th / 2
+        paint.textSize = 9 * density
+        paint.textAlign = Paint.Align.CENTER
+        paint.color = 0xFFE4E4E6.toInt()
+        canvas.drawText(TRACK_NAMES[i], 13 * density, cy + 3 * density, paint)
+
+        // padlock
+        val r = Math.min(6 * density, th * 0.3f)
+        val lx = 36 * density
+        paint.color = if (project.locked[i]) 0xFFFF6B6B.toInt() else 0xFF8B8C92.toInt()
+        canvas.drawRect(lx - r, cy - r * 0.2f, lx + r, cy + r, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f * density
+        val open = if (project.locked[i]) 0f else r * 0.6f
+        box.set(lx - r * 0.6f + open, cy - r, lx + r * 0.6f + open, cy + r * 0.2f)
+        canvas.drawArc(box, 180f, 180f, false, paint)
+
+        val x = 58 * density
+        val off = if (isVideoTrack(i)) project.hidden[i] else project.trackMuted[i - A1]
+        paint.color = if (off) 0xFFFF6B6B.toInt() else 0xFFE4E4E6.toInt()
+        if (isVideoTrack(i)) {
+            box.set(x - r * 1.4f, cy - r * 0.8f, x + r * 1.4f, cy + r * 0.8f)
+            canvas.drawOval(box, paint)
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(x, cy, r * 0.4f, paint)
+        } else {
+            paint.style = Paint.Style.FILL
+            shape.reset()
+            shape.moveTo(x - r, cy - r * 0.4f)
+            shape.lineTo(x - r * 0.4f, cy - r * 0.4f)
+            shape.lineTo(x + r * 0.3f, cy - r)
+            shape.lineTo(x + r * 0.3f, cy + r)
+            shape.lineTo(x - r * 0.4f, cy + r * 0.4f)
+            shape.lineTo(x - r, cy + r * 0.4f)
+            shape.close()
+            canvas.drawPath(shape, paint)
+            paint.style = Paint.Style.STROKE
+            if (!off) {
+                box.set(x - r * 0.2f, cy - r * 0.7f, x + r * 1.2f, cy + r * 0.7f)
+                canvas.drawArc(box, -50f, 100f, false, paint)
+            }
+        }
+        if (off) {
+            paint.style = Paint.Style.STROKE
+            canvas.drawLine(x - r * 1.3f, cy + r, x + r * 1.3f, cy - r, paint)
+        }
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun drawRange(canvas: Canvas) {
+        val a = project.inPoint
+        val b = project.outPoint
+        paint.color = 0x553F7FD0
+        if (a >= 0f || b >= 0f) {
+            val from = if (a >= 0f) a else 0f
+            val to = if (b >= 0f) b else project.length()
+            canvas.drawRect(xOf(from), 0f, xOf(to), rulerH, paint)
+        }
+    }
+
+    private fun drawMarker(canvas: Canvas, time: Float) {
+        val x = xOf(time)
+        shape.reset()
+        shape.moveTo(x - 4 * density, 0f)
+        shape.lineTo(x + 4 * density, 0f)
+        shape.lineTo(x + 4 * density, 6 * density)
+        shape.lineTo(x, 10 * density)
+        shape.lineTo(x - 4 * density, 6 * density)
+        shape.close()
+        paint.color = 0xFF4DE1FF.toInt()
+        canvas.drawPath(shape, paint)
+        paint.color = 0x664DE1FF
+        canvas.drawRect(x, rulerH, x + density, height.toFloat(), paint)
+    }
+
+    private fun drawRuler(canvas: Canvas) {
+        var step = 1
+        for (s in intArrayOf(1, 2, 5, 10, 30, 60, 120, 300, 600)) {
+            step = s
+            if (s * pxPerSec >= 56 * density) break
+        }
+        paint.textSize = 8 * density
+        paint.textAlign = Paint.Align.LEFT
+        var t = (scrollSec.toInt() / step) * step
+        while (xOf(t.toFloat()) < width) {
+            val x = xOf(t.toFloat())
+            paint.color = 0xFF77787E.toInt()
+            canvas.drawRect(x, rulerH * 0.45f, x + density, rulerH, paint)
+            paint.color = 0xFFB8B9BE.toInt()
+            canvas.drawText(String.format(java.util.Locale.US, "%02d:%02d", t / 60, t % 60), x + 3 * density, rulerH * 0.7f, paint)
+            t += step
+        }
+    }
+
+    private fun drawClip(canvas: Canvas, c: Clip, th: Float) {
+        val left = xOf(c.start) + 1
+        val top = topOf(c.track) + 2
+        val right = xOf(c.end) - 1
+        val bottom = topOf(c.track) + th - 1
+        if (right < headerW || left > width) return
+        box.set(left, top, right, bottom)
+        paint.style = Paint.Style.FILL
+        paint.color = when {
+            c.assetId == -1 -> 0xFF7A5FB5.toInt()
+            isVideoTrack(c.track) -> 0xFF2F6FC4.toInt()
+            else -> 0xFF2E9458.toInt()
+        }
+        canvas.drawRoundRect(box, 3 * density, 3 * density, paint)
+
+        canvas.save()
+        canvas.clipRect(box)
+        val asset = project.asset(c.assetId)
+        if (!isVideoTrack(c.track) && asset != null) {
+            // real waveform of the decoded sound
+            val peaks = AudioCache.peaks(asset)
+            if (peaks != null) {
+                paint.color = 0xFF8CF0B8.toInt()
+                var x = Math.max(left, headerW)
+                val end = Math.min(right, width.toFloat())
+                val cy = (top + bottom) / 2
+                while (x < end) {
+                    val local = Math.max(0f, secOf(x) - c.start)
+                    val index = ((c.offset + local * c.speed) * 50).toInt()
+                    if (index >= 0 && index < peaks.size) {
+                        val half = (bottom - top) * 0.48f * Math.min(1f, peaks[index] * 2f * gainAt(c, local))
+                        canvas.drawRect(x, cy - half, x + density, cy + half + 0.5f, paint)
+                    }
+                    x += 2 * density
+                }
+            }
+        }
+        var textStart = Math.max(left, headerW) + 8 * density
+        if (isVideoTrack(c.track) && asset != null) {
+            val thumb = thumbFor?.invoke(asset)
+            val wide = (bottom - top) * 16f / 9f
+            if (thumb != null && right - left > wide * 1.5f) {
+                val from = Math.max(left, headerW) + 5 * density
+                box.set(from, top + 1, from + wide, bottom - 1)
+                canvas.drawBitmap(thumb, null, box, paint)
+                box.set(left, top, right, bottom)
+                textStart = from + wide + 4 * density
+            }
+        }
+        var name = if (c.assetId == -1) "T: " + c.title else asset?.name ?: ""
+        if (c.speed != 1f) name = String.format(java.util.Locale.US, "%.2gx ", c.speed) + name
+        if (c.frozen) name = "[freeze] " + name
+        if (c.muted) name = "[mute] " + name
+        if (c.key != "None") name += "  [key]"
+        if (c.keys.isNotEmpty() || c.volumeKeys.isNotEmpty()) name += "  [◆]"
+        if (c.maskShape != "None") name += "  [mask]"
+        if (c.crossfade > 0f) name = "✕ " + name
+        if (c.hasEffects() || c.hasAudioEffects()) name += "  [fx]"
+        paint.textSize = 9 * density
+        paint.textAlign = Paint.Align.LEFT
+        paint.color = 0xFFFFFFFF.toInt()
+        paint.setShadowLayer(2 * density, 0f, 0f, 0xFF000000.toInt())
+        canvas.drawText(name, textStart, (top + bottom) / 2 + 3 * density, paint)
+        paint.clearShadowLayer()
+        canvas.restore()
+
+        if (c.id == selectedId) {
+            box.set(left, top, right, bottom)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2 * density
+            paint.color = 0xFFFFD56A.toInt()
+            canvas.drawRoundRect(box, 3 * density, 3 * density, paint)
+            paint.style = Paint.Style.FILL
+            // trim handles
+            canvas.drawRect(left, top, left + 5 * density, bottom, paint)
+            canvas.drawRect(right - 5 * density, top, right, bottom, paint)
+        }
+    }
+
+    private fun drawTransitionMark(canvas: Canvas, c: Clip, th: Float) {
+        val x = xOf(c.start)
+        val y = topOf(c.track) + th / 2
+        val r = Math.min(7 * density, th * 0.45f)
+        shape.reset()
+        shape.moveTo(x, y - r)
+        shape.lineTo(x + r, y)
+        shape.lineTo(x, y + r)
+        shape.lineTo(x - r, y)
+        shape.close()
+        paint.color = 0xFFE5B94E.toInt()
+        canvas.drawPath(shape, paint)
+        paint.color = 0xFF1B1B1D.toInt()
+        paint.textSize = 7 * density
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText(c.transition.substring(0, 1), x, y + 2.5f * density, paint)
+    }
+
+    private fun clipAt(x: Float, y: Float): Clip? {
+        if (y < rulerH || x < headerW) return null
+        val track = trackOf(y)
+        val sec = secOf(x)
+        return project.clips.firstOrNull { it.track == track && sec >= it.start && sec < it.end }
+    }
+
+    private fun edgeSize(c: Clip) = Math.min(16 * density, c.duration * pxPerSec / 3)
+
+    private fun seekTo(x: Float) {
+        var t = Math.min(secOf(x), project.length())
+        if (snapping) {
+            val points = ArrayList<Float>(project.markers)
+            for (c in project.clips) {
+                points.add(c.start)
+                points.add(c.end)
+            }
+            t = snapTo(t, points, 6 * density / pxPerSec)
+        }
+        playhead = t
+        listener?.onSeek(playhead)
+        invalidate()
+    }
+
+    private fun snap(value: Float, id: Int): Float =
+        if (snapping) snapTo(value, project.snapPoints(id, playhead), 8 * density / pxPerSec) else value
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        scaler.onTouchEvent(event)
+        if (event.pointerCount > 1) {
+            cancelEdit()
+            mode = NONE
+            return true
+        }
+        val x = event.x
+        val y = event.y
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent.requestDisallowInterceptTouchEvent(true)
+                downX = x
+                downY = y
+                downScroll = scrollSec
+                downTrackScroll = trackScroll
+                moved = false
+                before = null
+                if (x < headerW) {
+                    mode = HEADER
+                    return true
+                }
+                var hit = clipAt(x, y)
+                // the selected clip's handles can be grabbed a little outside the clip too
+                val selected = project.clip(selectedId)
+                if (selected != null && y >= rulerH && trackOf(y) == selected.track &&
+                    (Math.abs(x - xOf(selected.start)) < 9 * density || Math.abs(x - xOf(selected.end)) < 9 * density)) {
+                    hit = selected
+                }
+                if (y < rulerH || Math.abs(x - xOf(playhead)) < 7 * density && hit == null) {
+                    mode = SCRUB
+                    seekTo(x)
+                } else if (hit != null) {
+                    mode = when {
+                        project.locked[hit.track] -> NONE
+                        x - xOf(hit.start) < edgeSize(hit) -> TRIM_START
+                        xOf(hit.end) - x < edgeSize(hit) -> TRIM_END
+                        else -> CLIP
+                    }
+                    selectedId = hit.id
+                    revealedId = hit.id   // it is under the finger, so do not jump
+                    before = project.state()
+                    grabSec = secOf(x) - hit.start
+                    oldStart = hit.start
+                    oldEnd = hit.end
+                    listener?.onSelect(hit.id)
+                } else {
+                    mode = PAN
+                }
+                invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (Math.abs(x - downX) > slop || Math.abs(y - downY) > slop) moved = true
+                if (mode == SCRUB) {
+                    seekTo(x)
+                } else if (mode == PAN && moved) {
+                    scrollSec = Math.max(0f, downScroll - (x - downX) / pxPerSec)
+                    trackScroll = limitTrackScroll(downTrackScroll - (y - downY))
+                    invalidate()
+                } else if (mode == HEADER && moved) {
+                    trackScroll = limitTrackScroll(downTrackScroll - (y - downY))
+                    invalidate()
+                } else if (moved && (mode == CLIP || mode == TRIM_START || mode == TRIM_END)) {
+                    val c = project.clip(selectedId) ?: return true
+                    val delta = (x - downX) / pxPerSec
+                    if (mode == TRIM_START) {
+                        // trimStart works on the current clip, so it gets the wanted position directly
+                        project.trimStart(c, snap(oldStart + delta, c.id))
+                        listener?.onSeek(c.start)
+                    } else if (mode == TRIM_END) {
+                        project.trimEnd(c, snap(oldEnd + delta, c.id), ripple)
+                        listener?.onSeek(Math.max(c.start, c.end - 0.04f))
+                    } else {
+                        var start = Math.max(0f, secOf(x) - grabSec)
+                        val snappedStart = snap(start, c.id)
+                        if (snappedStart != start) start = snappedStart
+                        else start = Math.max(0f, snap(start + c.duration, c.id) - c.duration)
+                        c.start = start
+                        scrollAtEdge(y)
+                        val track = trackOf(y)
+                        if (isVideoTrack(track) == isVideoTrack(c.track) && !project.locked[track]) c.track = track
+                    }
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                val old = before
+                if (mode == HEADER) {
+                    if (y >= rulerH && x < headerW && Math.abs(y - downY) < slop * 2) {
+                        val what = if (x > 24 * density && x < 47 * density) 0 else if (x >= 47 * density) 1 else -1
+                        if (what >= 0) listener?.onTrackButton(trackOf(y), what)
+                    }
+                } else if ((mode == CLIP || mode == TRIM_START || mode == TRIM_END) && moved && old != null) {
+                    val c = project.clip(selectedId)
+                    if (c != null) {
+                        if (mode == CLIP) c.start = project.freeStart(c.track, c.start, c.duration, c.id)
+                        else if (ripple) closeAfterTrim(c)
+                        project.remember(old)
+                        listener?.onChanged()
+                    }
+                } else if (mode == PAN && !moved) {
+                    selectedId = -1
+                    listener?.onSelect(-1)
+                    seekTo(x)
+                }
+                before = null
+                mode = NONE
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                cancelEdit()
+                mode = NONE
+            }
+        }
+        return true
+    }
+
+    /** Ripple mode: after trimming, the following clips move so no gap or overlap is left. */
+    private fun closeAfterTrim(c: Clip) {
+        val change = c.duration - (oldEnd - oldStart)
+        c.start = oldStart
+        project.shift(c.track, oldEnd - 0.001f, change, c.id)
+    }
+
+    private fun cancelEdit() {
+        val old = before ?: return
+        before = null
+        project.restore(old)
+        invalidate()
+    }
+
+    override fun onDragEvent(event: DragEvent): Boolean {
+        val dragged = event.localState ?: return false
+        val id = dragged as? Int
+        val transition = dragged as? String
+        when (event.action) {
+            DragEvent.ACTION_DRAG_LOCATION -> {
+                scrollAtEdge(event.y)
+                val t = trackOf(event.y)
+                if (id != null) {
+                    val asset = project.asset(id)
+                    dropTrack = if (asset?.type == AUDIO) Math.max(A1, t) else Math.min(V1, t)
+                    dropTime = secOf(event.x)
+                    dropLength = asset?.duration ?: 3f
+                } else {
+                    dropTrack = Math.min(V1, t)
+                    dropLength = 0.6f
+                    dropTime = Math.max(0f, secOf(event.x) - 0.3f)
+                }
+                invalidate()
+            }
+            DragEvent.ACTION_DROP -> {
+                if (id != null) listener?.onDropAsset(id, trackOf(event.y), snap(secOf(event.x), -1))
+                else if (transition != null) listener?.onDropTransition(transition, trackOf(event.y), secOf(event.x))
+            }
+        }
+        if (event.action == DragEvent.ACTION_DROP || event.action == DragEvent.ACTION_DRAG_EXITED ||
+            event.action == DragEvent.ACTION_DRAG_ENDED) {
+            dropTrack = -1
+            invalidate()
+        }
+        return true
+    }
+}

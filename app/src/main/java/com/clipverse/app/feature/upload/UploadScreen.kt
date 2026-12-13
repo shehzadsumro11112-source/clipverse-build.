@@ -108,6 +108,14 @@ fun UploadScreen(
     val state by UploadManager.state.collectAsState()
     vm.quick = !editorMode
 
+    val studioPost = com.clipverse.app.studio.StudioBridge.post
+    LaunchedEffect(studioPost, editorMode) {
+        if (editorMode && studioPost != null) {
+            com.clipverse.app.studio.StudioBridge.post = null
+            vm.useExported(File(studioPost))
+        }
+    }
+
     // Edit home > Projects: open that saved project in the editor (CapCut style: a "Loading..." screen, then the editor exactly as it was left).
     // The id is cleared only AFTER the project is open: clearing it first re-keyed this effect and cancelled the opening.
     val ctxU = androidx.compose.ui.platform.LocalContext.current
@@ -253,6 +261,11 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
         if (editorMode) CvLogoHeader("ClipVerse Editor", "Trim, music, text, effects and animations. Choose videos or photos to start a new project.")
         else CvLogoHeader("Upload to ClipVerse", "Pick a video and post it in seconds.")
         Spacer(Modifier.height(30.dp))
+
+        if (editorMode) {
+            com.clipverse.app.studio.StudioCard()
+            Spacer(Modifier.height(14.dp))
+        }
 
         SoundHub.pending?.let { s ->
             Column(

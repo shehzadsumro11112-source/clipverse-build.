@@ -153,6 +153,8 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
                 ) { Text("👑 Go Pro", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
             }
 
+            com.clipverse.app.studio.StudioCard(Modifier.padding(bottom = 12.dp))
+
             // three big cards
             Row(Modifier.fillMaxWidth().height(190.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // New video

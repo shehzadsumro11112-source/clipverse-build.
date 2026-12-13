@@ -49,6 +49,12 @@ fun AppNavigation() {
     // the full player and the full-screen Editor hide the bottom bar
     val onWatch = route == Routes.WATCH || ((route == Routes.UPLOAD || route == Routes.EDITOR) && EditorUi.fullScreen)
 
+    // Studio finished a video and wants to post it: open the Editor's post screen
+    val studioPost = com.clipverse.app.studio.StudioBridge.post
+    LaunchedEffect(studioPost) {
+        if (studioPost != null) nav.navigate(Routes.EDITOR) { launchSingleTop = true }
+    }
+
     // Visitors list (Admin): record this visit, again after login. Push: save this phone's address for the logged-in person.
     val me by ServiceLocator.auth.user.collectAsState()
     LaunchedEffect(me?.uid) {

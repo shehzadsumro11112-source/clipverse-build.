@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="studio_bg">#FF1B1B1D</color>
+    <color name="studio_panel">#FF27282B</color>
+    <color name="studio_bar">#FF333438</color>
+    <color name="studio_line">#FF111113</color>
+    <color name="studio_text">#FFE4E4E6</color>
+    <color name="studio_dim">#FF98999E</color>
+    <color name="studio_gold">#FFE5B94E</color>
+
+    <style name="StudioTheme" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/studio_line</item>
+        <item name="android:colorAccent">@color/studio_gold</item>
+    </style>
+
+    <style name="StudioBtn">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_margin">2dp</item>
+        <item name="android:paddingLeft">9dp</item>
+        <item name="android:paddingRight">9dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/studio_text</item>
+        <item name="android:textSize">10dp</item>
+        <item name="android:background">@drawable/studio_btn</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="StudioMenu" parent="StudioBtn">
+        <item name="android:background">@drawable/studio_menu_bg</item>
+        <item name="android:layout_margin">0dp</item>
+    </style>
+
+    <style name="StudioCtl" parent="StudioBtn">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:paddingLeft">2dp</item>
+        <item name="android:paddingRight">2dp</item>
+        <item name="android:textSize">11dp</item>
+    </style>
+
+    <style name="StudioTab" parent="StudioCtl">
+        <item name="android:textSize">9dp</item>
+        <item name="android:layout_margin">1dp</item>
+    </style>
+
+    <style name="StudioTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">18dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingLeft">6dp</item>
+        <item name="android:background">@color/studio_bar</item>
+        <item name="android:textColor">@color/studio_text</item>
+        <item name="android:textSize">10dp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:singleLine">true</item>
+    </style>
+
+    <style name="StudioSearch">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">19dp</item>
+        <item name="android:layout_margin">2dp</item>
+        <item name="android:paddingLeft">5dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:background">#FF1B1B1D</item>
+        <item name="android:textColor">@color/studio_text</item>
+        <item name="android:textColorHint">@color/studio_dim</item>
+        <item name="android:textSize">9dp</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:imeOptions">flagNoExtractUi|actionDone</item>
+        <item name="android:inputType">text</item>
+    </style>
+</resources>

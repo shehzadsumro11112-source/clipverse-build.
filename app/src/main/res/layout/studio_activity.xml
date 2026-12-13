@@ -1,0 +1,326 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/studio_line"
+    android:focusableInTouchMode="true"
+    android:orientation="vertical">
+
+    <!-- Menu bar -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="24dp"
+        android:background="@color/studio_bar"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginLeft="6dp"
+                android:contentDescription="ClipVerse"
+                android:src="@drawable/studio_logo" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="4dp"
+                android:layout_marginRight="8dp"
+                android:text="ClipVerse"
+                android:textColor="@color/studio_gold"
+                android:textSize="13dp"
+                android:textStyle="bold" />
+
+            <TextView android:id="@+id/menuFile" style="@style/StudioMenu" android:text="File" />
+            <TextView android:id="@+id/menuEdit" style="@style/StudioMenu" android:text="Edit" />
+            <TextView android:id="@+id/menuView" style="@style/StudioMenu" android:text="View" />
+            <TextView android:id="@+id/menuClip" style="@style/StudioMenu" android:text="Clip" />
+            <TextView android:id="@+id/menuMarker" style="@style/StudioMenu" android:text="Marker" />
+            <TextView android:id="@+id/menuSequence" style="@style/StudioMenu" android:text="Sequence" />
+            <TextView android:id="@+id/menuSettings" style="@style/StudioMenu" android:text="Settings" />
+            <TextView android:id="@+id/menuTools" style="@style/StudioMenu" android:text="Tools" />
+            <TextView android:id="@+id/menuHelp" style="@style/StudioMenu" android:text="Help" />
+
+            <TextView
+                android:id="@+id/projectName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="12dp"
+                android:layout_marginRight="8dp"
+                android:singleLine="true"
+                android:text="PREMIUM PRO"
+                android:textColor="@color/studio_gold"
+                android:textSize="9dp" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Toolbar -->
+    <HorizontalScrollView
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="22dp"
+        android:background="@color/studio_panel"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent">
+
+            <TextView android:id="@+id/tbNew" style="@style/StudioBtn" android:text="New" />
+            <TextView android:id="@+id/tbOpen" style="@style/StudioBtn" android:text="Open" />
+            <TextView android:id="@+id/tbSave" style="@style/StudioBtn" android:text="Save" />
+            <TextView android:id="@+id/tbUndo" style="@style/StudioBtn" android:text="Undo" />
+            <TextView android:id="@+id/tbRedo" style="@style/StudioBtn" android:text="Redo" />
+            <TextView android:id="@+id/tbCut" style="@style/StudioBtn" android:text="Cut" />
+            <TextView android:id="@+id/tbCopy" style="@style/StudioBtn" android:text="Copy" />
+            <TextView android:id="@+id/tbPaste" style="@style/StudioBtn" android:text="Paste" />
+            <TextView android:id="@+id/tbSnap" style="@style/StudioBtn" android:text="Snap" />
+            <TextView android:id="@+id/tbRipple" style="@style/StudioBtn" android:text="Ripple" />
+            <TextView android:id="@+id/tbMarker" style="@style/StudioBtn" android:text="◆ Marker" />
+            <TextView android:id="@+id/tbSnapshot" style="@style/StudioBtn" android:text="▣ Snapshot" />
+            <TextView android:id="@+id/tbScopes" style="@style/StudioBtn" android:text="∿ Scopes" />
+            <TextView android:id="@+id/tbMixer" style="@style/StudioBtn" android:text="☰ Mixer" />
+            <TextView android:id="@+id/tbKey" style="@style/StudioBtn" android:text="◐ Chroma Key" android:textColor="@color/studio_gold" />
+            <TextView android:id="@+id/tbLayout" style="@style/StudioBtn" android:text="▦ Layouter" />
+            <TextView android:id="@+id/tbKeys" style="@style/StudioBtn" android:text="◆ Keyframes" />
+            <TextView android:id="@+id/tbMask" style="@style/StudioBtn" android:text="▣ Mask" />
+            <TextView android:id="@+id/tbTrack" style="@style/StudioBtn" android:text="⌖ Tracker" />
+            <TextView android:id="@+id/tbTrim" style="@style/StudioBtn" android:text="⇔ Trim" />
+            <TextView android:id="@+id/tbMulticam" style="@style/StudioBtn" android:text="⊞ Multicam" />
+            <TextView android:id="@+id/tbCapture" style="@style/StudioBtn" android:text="● Capture" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Bin | Player | Recorder | Effects -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="1dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.05"
+            android:background="@color/studio_panel"
+            android:orientation="vertical">
+
+            <TextView style="@style/StudioTitle" android:layout_height="16dp" android:text="ASSET BIN" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="20dp">
+                <TextView android:id="@+id/tabVideo" style="@style/StudioTab" android:text="Video" />
+                <TextView android:id="@+id/tabPhoto" style="@style/StudioTab" android:text="Photo" />
+                <TextView android:id="@+id/tabAudio" style="@style/StudioTab" android:text="Audio" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="23dp"
+                android:baselineAligned="false">
+                <EditText
+                    android:id="@+id/binSearch"
+                    style="@style/StudioSearch"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:hint="Search…" />
+                <TextView
+                    android:id="@+id/btnImport"
+                    style="@style/StudioBtn"
+                    android:text="＋ Import"
+                    android:textColor="@color/studio_gold" />
+            </LinearLayout>
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+                <LinearLayout
+                    android:id="@+id/assetList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="1dp"
+            android:layout_weight="1.6"
+            android:background="@color/studio_panel"
+            android:orientation="vertical">
+
+            <TextView android:id="@+id/playerTitle" style="@style/StudioTitle" android:layout_height="16dp" android:text="PLAYER" />
+
+            <com.clipverse.app.studio.PreviewView
+                android:id="@+id/player"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <SeekBar
+                android:id="@+id/playerSeek"
+                android:layout_width="match_parent"
+                android:layout_height="14dp"
+                android:max="1000" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="23dp">
+                <TextView android:id="@+id/playerPlay" style="@style/StudioCtl" android:text="▶" />
+                <TextView android:id="@+id/playerStop" style="@style/StudioCtl" android:text="■" />
+                <TextView android:id="@+id/playerIn" style="@style/StudioCtl" android:text="[ In" />
+                <TextView android:id="@+id/playerOut" style="@style/StudioCtl" android:text="Out ]" />
+                <TextView android:id="@+id/playerAdd" style="@style/StudioCtl" android:layout_weight="2" android:text="＋ Timeline" android:textColor="@color/studio_gold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="1dp"
+            android:layout_weight="1.6"
+            android:background="@color/studio_panel"
+            android:orientation="vertical">
+
+            <TextView android:id="@+id/recorderTitle" style="@style/StudioTitle" android:layout_height="16dp" android:text="RECORDER" />
+
+            <com.clipverse.app.studio.PreviewView
+                android:id="@+id/recorder"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <SeekBar
+                android:id="@+id/recorderSeek"
+                android:layout_width="match_parent"
+                android:layout_height="14dp"
+                android:max="1000" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="23dp">
+                <TextView android:id="@+id/recStart" style="@style/StudioCtl" android:text="|◀" />
+                <TextView android:id="@+id/recBack" style="@style/StudioCtl" android:text="◀|" />
+                <TextView android:id="@+id/recPlay" style="@style/StudioCtl" android:layout_weight="1.6" android:text="▶" android:textColor="@color/studio_gold" />
+                <TextView android:id="@+id/recStop" style="@style/StudioCtl" android:text="■" />
+                <TextView android:id="@+id/recForward" style="@style/StudioCtl" android:text="|▶" />
+                <TextView android:id="@+id/recEnd" style="@style/StudioCtl" android:text="▶|" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="1dp"
+            android:layout_weight="1.05"
+            android:background="@color/studio_panel"
+            android:orientation="vertical">
+
+            <TextView style="@style/StudioTitle" android:layout_height="16dp" android:text="EFFECTS" />
+
+            <EditText
+                android:id="@+id/effectSearch"
+                style="@style/StudioSearch"
+                android:hint="Search effects…" />
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+                <LinearLayout
+                    android:id="@+id/effectList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Timeline -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="22dp"
+        android:layout_marginTop="1dp"
+        android:background="@color/studio_bar"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="6dp"
+            android:text="TIMELINE"
+            android:textColor="@color/studio_text"
+            android:textSize="10dp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/timecode"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:paddingLeft="10dp"
+            android:singleLine="true"
+            android:text="00:00:00:00"
+            android:textColor="@color/studio_gold"
+            android:textSize="11dp"
+            android:typeface="monospace" />
+
+        <com.clipverse.app.studio.MeterView
+            android:id="@+id/meter"
+            android:layout_width="56dp"
+            android:layout_height="12dp"
+            android:layout_marginRight="4dp" />
+
+        <TextView android:id="@+id/btnZoomOut" style="@style/StudioBtn" android:text="Zoom −" />
+        <TextView android:id="@+id/btnZoomIn" style="@style/StudioBtn" android:text="Zoom ＋" />
+        <TextView android:id="@+id/btnAdd" style="@style/StudioBtn" android:text="Add" />
+        <TextView android:id="@+id/btnSplit" style="@style/StudioBtn" android:text="Split" />
+        <TextView android:id="@+id/btnDelete" style="@style/StudioBtn" android:text="Delete" />
+    </LinearLayout>
+
+    <com.clipverse.app.studio.TimelineView
+        android:id="@+id/timeline"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="0.8" />
+
+    <!-- Bottom toolbar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="27dp"
+        android:background="@color/studio_bar">
+
+        <TextView android:id="@+id/toolCut" style="@style/StudioCtl" android:layout_weight="1.4" android:text="✂ Cut" />
+        <TextView android:id="@+id/toolSplit" style="@style/StudioCtl" android:layout_weight="1.4" android:text="⫽ Split" />
+        <TextView android:id="@+id/toolUndo" style="@style/StudioCtl" android:layout_weight="1.4" android:text="↶ Undo" />
+        <TextView android:id="@+id/toolRedo" style="@style/StudioCtl" android:layout_weight="1.4" android:text="↷ Redo" />
+        <TextView android:id="@+id/barStart" style="@style/StudioCtl" android:text="|◀" />
+        <TextView android:id="@+id/barBack" style="@style/StudioCtl" android:text="◀|" />
+        <TextView android:id="@+id/barPlay" style="@style/StudioCtl" android:text="▶" />
+        <TextView android:id="@+id/barForward" style="@style/StudioCtl" android:text="|▶" />
+        <TextView android:id="@+id/barEnd" style="@style/StudioCtl" android:text="▶|" />
+        <TextView android:id="@+id/barRecord" style="@style/StudioCtl" android:layout_weight="1.4" android:text="● Record" android:textColor="#FFFF6B6B" />
+        <TextView android:id="@+id/toolExport" style="@style/StudioCtl" android:layout_weight="1.6" android:text="⬆ Export" android:textColor="@color/studio_gold" android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/statusBar"
+        android:layout_width="match_parent"
+        android:layout_height="13dp"
+        android:paddingLeft="6dp"
+        android:singleLine="true"
+        android:text="Ready"
+        android:textColor="@color/studio_dim"
+        android:textSize="8dp" />
+</LinearLayout>

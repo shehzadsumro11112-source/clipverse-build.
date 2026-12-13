@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 1H: only asked when the person taps "Record voice-over" in the Editor. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Studio editor: saving to the gallery on Android 9 and older -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- Push notifications (Android 13+ asks the person once after login). -->
@@ -45,6 +47,15 @@
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="${admobAppId}" />
+
+        <!-- Studio: the new landscape editor (its own screen; the other editors are unchanged) -->
+        <activity
+            android:name=".studio.StudioActivity"
+            android:exported="false"
+            android:theme="@style/StudioTheme"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustPan"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
 
         <!-- NATIVE app: this is the launcher screen. -->
         <activity
