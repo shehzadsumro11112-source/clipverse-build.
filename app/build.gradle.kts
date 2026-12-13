@@ -55,6 +55,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (keystoreFile.exists()) signingConfig = signingConfigs.getByName("release")
         }
+        debug {
+            // Same key as release (from GitHub Secrets) so "Continue with Google" works in test APKs too:
+            // Google sign-in only accepts keys whose SHA-1 is registered in Firebase; the runner's random debug key never is.
+            if (keystoreFile.exists()) signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     lint {
