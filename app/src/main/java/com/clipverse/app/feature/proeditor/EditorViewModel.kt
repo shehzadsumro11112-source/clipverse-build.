@@ -629,6 +629,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         return updateSelectedText(f)
     }
+    fun setTextCurve(v: Float) { if (!updateSelectedText { it.copy(curve = v.coerceIn(-1f, 1f)) }) toast("Select a text first") }
     fun setStyle(i: Int) { if (!updateTextOrCaptions { it.copy(styleIndex = i, colorArgb = null) }) toast("Add or select a text first") }
     fun setFont(i: Int) { if (!updateTextOrCaptions { it.copy(fontIndex = i) }) toast("Add or select a text first") }
     fun setColor(argb: Int?) { if (!updateTextOrCaptions { it.copy(colorArgb = argb) }) toast("Add or select a text first") }

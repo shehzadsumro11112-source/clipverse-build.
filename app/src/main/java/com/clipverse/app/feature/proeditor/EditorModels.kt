@@ -236,7 +236,8 @@ data class TextItem(
     val animMs: Long = 500L,      // length of the in / out animation
     val groupId: Long = 0L,       // word-by-word caption: all items of one caption group share it (0 = a plain text)
     val wordIndex: Int = -1,      // which word of the group this item is for
-    val hiScale: Float = 1.2f     // size of the spoken word (1.0 = same as the others); the pop is 2 steps: 1.4 then 1.2
+    val hiScale: Float = 1.2f,    // size of the spoken word (1.0 = same as the others); the pop is 2 steps: 1.4 then 1.2
+    val curve: Float = 0f         // curved text: -1..1 (0 = straight, 1 = half circle arching up, -1 = smiling down)
 )
 
 /**
@@ -321,7 +322,8 @@ data class TextStyleSpec(
     val shadow: Boolean = false,
     val glow: Color? = null,
     val upper: Boolean = false,
-    val activeBox: Color? = null           // colour box behind the spoken word (karaoke)
+    val activeBox: Color? = null,          // colour box behind the spoken word (karaoke)
+    val gradient: List<Color>? = null      // text templates: the letters are filled with this top -> bottom gradient
 )
 
 /** 10 Text Styles */
@@ -342,8 +344,34 @@ val textStyles = listOf(
     TextStyleSpec("Pink", Color(0xFFFF4D8D), bold = true),
     TextStyleSpec("Sky", Color(0xFF4DC3FF), bold = true),
     TextStyleSpec("Red Box", Color.White, bg = Color(0xFFD62828)),
-    TextStyleSpec("Yellow Box", Color.Black, bg = Color(0xFFFFE14D))
+    TextStyleSpec("Yellow Box", Color.Black, bg = Color(0xFFFFE14D)),
+    // ---- text templates (CapCut-like designed texts). Only ADD at the end: the index is saved in projects.
+    TextStyleSpec("Fire", Color(0xFFFFB000), gradient = listOf(Color(0xFFFFF176), Color(0xFFFF6D00), Color(0xFFD50000)), stroke = Color(0xFF3E0000), strokeEm = 0.08f, shadow = true, upper = true),
+    TextStyleSpec("Ocean", Color(0xFF00B8D4), gradient = listOf(Color(0xFFB2FFFF), Color(0xFF00B8D4), Color(0xFF1A237E)), stroke = Color(0xFF00103A), strokeEm = 0.07f),
+    TextStyleSpec("Sunset", Color(0xFFFF7043), gradient = listOf(Color(0xFFFFD180), Color(0xFFFF6E9C), Color(0xFF8E24AA)), shadow = true),
+    TextStyleSpec("Gold Luxe", Color(0xFFFFD54F), gradient = listOf(Color(0xFFFFF8E1), Color(0xFFFFC107), Color(0xFF8D6E00)), stroke = Color(0xFF3B2B00), strokeEm = 0.06f, shadow = true, upper = true),
+    TextStyleSpec("Neon Blue", Color.White, glow = Color(0xFF00B0FF)),
+    TextStyleSpec("Neon Pink", Color.White, glow = Color(0xFFFF2BD6)),
+    TextStyleSpec("Toxic", Color(0xFFCCFF00), glow = Color(0xFF00E676), bold = true),
+    TextStyleSpec("Love", Color.White, glow = Color(0xFFFF1744)),
+    TextStyleSpec("Comic", Color(0xFFFFEB3B), stroke = Color.Black, strokeEm = 0.16f, shadow = true, upper = true),
+    TextStyleSpec("Bubble", Color.White, stroke = Color(0xFFFF4D8D), strokeEm = 0.18f),
+    TextStyleSpec("Graffiti", Color(0xFFB6FF3D), stroke = Color(0xFF111111), strokeEm = 0.14f, shadow = true),
+    TextStyleSpec("Retro", Color(0xFFFF9100), stroke = Color(0xFF4A148C), strokeEm = 0.12f, shadow = true, upper = true),
+    TextStyleSpec("Ice", Color.White, gradient = listOf(Color.White, Color(0xFFB3E5FC)), glow = Color(0xFF80D8FF)),
+    TextStyleSpec("Candy", Color(0xFFFF80AB), gradient = listOf(Color(0xFFFF80AB), Color(0xFFB388FF)), stroke = Color.White, strokeEm = 0.12f),
+    TextStyleSpec("Chrome", Color(0xFFE0E0E0), gradient = listOf(Color.White, Color(0xFF9E9E9E), Color(0xFFF5F5F5), Color(0xFF616161)), stroke = Color(0xFF212121), strokeEm = 0.06f, upper = true),
+    TextStyleSpec("Rainbow", Color.White, gradient = listOf(Color(0xFFFF1744), Color(0xFFFFEA00), Color(0xFF00E676), Color(0xFF2979FF), Color(0xFFD500F9)), stroke = Color.Black, strokeEm = 0.08f),
+    TextStyleSpec("Galaxy", Color(0xFFB388FF), gradient = listOf(Color(0xFFEA80FC), Color(0xFF651FFF), Color(0xFF1A237E)), glow = Color(0xFF7C4DFF)),
+    TextStyleSpec("Big Shadow", Color.White, shadow = true, bold = true, stroke = Color(0x55000000), strokeEm = 0.05f),
+    TextStyleSpec("Vlog", Color.Black, bg = Color.White, upper = true, bold = true),
+    TextStyleSpec("Breaking", Color.White, bg = Color(0xFFD50000), upper = true, bold = true),
+    TextStyleSpec("Night Box", Color(0xFFFFE57F), bg = Color(0xE6101030)),
+    TextStyleSpec("Mint", Color(0xFF004D40), bg = Color(0xFF64FFDA), bold = true),
+    TextStyleSpec("Lemon", Color(0xFFFFFF00), shadow = true, stroke = Color(0xFF5D4037), strokeEm = 0.07f),
+    TextStyleSpec("Royal", Color(0xFFFFD700), stroke = Color(0xFF311B92), strokeEm = 0.12f, glow = Color(0xFF7C4DFF), upper = true)
 )
+const val FIRST_TEMPLATE_STYLE = 17
 
 /** 10 Caption Styles: heavy font + real outline / shadow / glow / boxes (drawn by CaptionRenderer) */
 val captionStyles = listOf(

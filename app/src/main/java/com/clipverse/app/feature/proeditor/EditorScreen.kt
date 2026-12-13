@@ -454,6 +454,7 @@ fun ProEditorScreen(
             override fun addText(kind: TextKind) { dialog = EditorDialog.Text(null, kind) }
             override fun setStyle(i: Int) = vm.setStyle(i)
             override fun setFont(i: Int) = vm.setFont(i)
+            override fun setCurve(v: Float) = vm.setTextCurve(v)
             override fun setColor(argb: Int?) = vm.setColor(argb)
             override fun autoCaptions(lang: CaptionLang) { vm.autoCaptions(lang) }
             override fun captionPosition(y: Float) = vm.setCaptionPosition(y)

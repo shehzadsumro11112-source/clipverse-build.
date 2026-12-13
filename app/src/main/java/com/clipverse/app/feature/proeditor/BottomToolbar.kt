@@ -139,6 +139,7 @@ interface EditorActions {
     fun animations() {}
     fun mask() {}
     fun effects() {}
+    fun setCurve(v: Float) {}
     // Audio
     fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects(); fun textToSpeech()
     // Text + Captions
@@ -299,8 +300,21 @@ private fun SectionLabel(text: String, icon: ImageVector? = null) {
 private fun TextOptions(state: EditorState, isPro: Boolean, actions: EditorActions) {
     val selected = state.texts.firstOrNull { it.id == state.selectedTextId && it.kind != TextKind.CAPTION }
     ActionGrid(listOf(Act("Add text", Icons.Filled.TextFields) { actions.addText(TextKind.TEXT) }), isPro)
-    SectionLabel("10 Text Styles")
-    StyleRow(textStyles, selected?.styleIndex, actions::setStyle)
+    SectionLabel("Templates")
+    StyleRow(textStyles.drop(FIRST_TEMPLATE_STYLE), selected?.styleIndex?.minus(FIRST_TEMPLATE_STYLE), { actions.setStyle(it + FIRST_TEMPLATE_STYLE) }, named = true)
+    SectionLabel("Styles")
+    StyleRow(textStyles.take(FIRST_TEMPLATE_STYLE), selected?.styleIndex, actions::setStyle)
+    if (selected != null && selected.kind == TextKind.TEXT) {
+        SectionLabel("Curve")
+        var cv by remember(selected.id) { mutableStateOf(selected.curve) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Slider(
+                value = cv, onValueChange = { cv = it; actions.setCurve(it) }, valueRange = -1f..1f,
+                modifier = Modifier.weight(1f), colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+            )
+            Text(if (kotlin.math.abs(cv) < 0.03f) "Straight" else "${(cv * 100).toInt()}", color = Color.White, fontSize = 12.sp, modifier = Modifier.width(60.dp).padding(start = 8.dp))
+        }
+    }
     SectionLabel("Fonts")
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(fontSpecs) { i, f ->
@@ -321,22 +335,29 @@ private fun TextOptions(state: EditorState, isPro: Boolean, actions: EditorActio
 }
 
 @Composable
-private fun StyleRow(styles: List<TextStyleSpec>, selectedIndex: Int?, onPick: (Int) -> Unit) {
+private fun StyleRow(styles: List<TextStyleSpec>, selectedIndex: Int?, onPick: (Int) -> Unit, named: Boolean = false) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(styles) { i, s ->
-            Box(
-                Modifier.size(width = 74.dp, height = 46.dp).clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF26263A))
-                    .then(if (selectedIndex == i) Modifier.border(2.dp, Accent, RoundedCornerShape(12.dp)) else Modifier)
-                    .clickable { onPick(i) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    "Aa", color = s.color, fontSize = 18.sp,
-                    fontWeight = if (s.bold) FontWeight.Bold else FontWeight.Normal,
-                    fontStyle = if (s.italic) FontStyle.Italic else FontStyle.Normal,
-                    modifier = Modifier.background(s.bg ?: Color.Transparent).padding(horizontal = 6.dp)
-                )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(width = 74.dp, height = 46.dp).clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF26263A))
+                        .then(if (selectedIndex == i) Modifier.border(2.dp, Accent, RoundedCornerShape(12.dp)) else Modifier)
+                        .clickable { onPick(i) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    val g = s.gradient
+                    Text(
+                        if (s.upper) "AA" else "Aa", fontSize = 18.sp,
+                        fontWeight = if (s.bold || named) FontWeight.Black else FontWeight.Normal,
+                        fontStyle = if (s.italic) FontStyle.Italic else FontStyle.Normal,
+                        style = if (g != null && g.size >= 2) androidx.compose.ui.text.TextStyle(brush = androidx.compose.ui.graphics.Brush.verticalGradient(g))
+                            else androidx.compose.ui.text.TextStyle(color = s.color,
+                                shadow = (s.glow ?: if (s.shadow || s.stroke != null) Color.Black else null)?.let { androidx.compose.ui.graphics.Shadow(it, blurRadius = 10f) }),
+                        modifier = Modifier.background(s.bg ?: Color.Transparent).padding(horizontal = 6.dp)
+                    )
+                }
+                if (named) Text(s.name, color = Muted, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
             }
         }
     }

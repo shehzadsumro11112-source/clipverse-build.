@@ -66,6 +66,15 @@ void main() { gl_Position = uTransformationMatrix * aFramePosition; vTexSampling
         }
         say("TRANSITION SHADERS: ${com.clipverse.app.feature.proeditor.GlTransitions.ids.size - tFailed.size}/${com.clipverse.app.feature.proeditor.GlTransitions.ids.size} compiled" + (if (tFailed.isEmpty()) "" else "\n" + tFailed.joinToString("\n")))
         failed.addAll(tFailed)
+        // the 107 library effects
+        fun e(n: String) = ctx.assets.open("fx/$n").bufferedReader().use { it.readText() }
+        val eFailed = ArrayList<String>()
+        for (id in com.clipverse.app.feature.proeditor.FxLibrary.all) {
+            try { GlProgram(vs, e("HEAD.glsl") + e("$id.glsl") + e("TAIL.glsl")).delete() }
+            catch (x: Throwable) { eFailed += "$id: ${x.message?.take(200)}" }
+        }
+        say("EFFECT SHADERS: ${com.clipverse.app.feature.proeditor.FxLibrary.all.size - eFailed.size}/${com.clipverse.app.feature.proeditor.FxLibrary.all.size} compiled" + (if (eFailed.isEmpty()) "" else "\n" + eFailed.joinToString("\n")))
+        failed.addAll(eFailed)
         EGL14.eglMakeCurrent(dpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         EGL14.eglDestroySurface(dpy, surf); EGL14.eglDestroyContext(dpy, ectx)
         assertTrue("shaders failed:\n" + failed.joinToString("\n"), failed.isEmpty())

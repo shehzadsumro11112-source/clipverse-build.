@@ -18,7 +18,7 @@ object CaptionRenderer {
     }
 
     fun render(item: TextItem, sizePx: Float, maxW: Int): Bitmap {
-        val key = "${item.text}|${item.hiStart}|${item.hiEnd}|${item.styleIndex}|${item.fontIndex}|${item.colorArgb}|${item.hiScale}|${sizePx.toInt()}|$maxW"
+        val key = "${item.text}|${item.hiStart}|${item.hiEnd}|${item.styleIndex}|${item.fontIndex}|${item.colorArgb}|${item.hiScale}|${item.curve}|${sizePx.toInt()}|$maxW"
         synchronized(cache) { cache[key]?.let { if (!it.isRecycled) return it } }
         val bmp = draw(item, sizePx, maxW)
         synchronized(cache) { cache[key] = bmp }
@@ -46,6 +46,12 @@ object CaptionRenderer {
             strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND; strokeWidth = sizePx * st.strokeEm * 2f
         }
         fun sizeOf(i: Int) = if (i == hiIdx) sizePx * item.hiScale else sizePx
+        // text templates: gradient fill (top -> bottom of a line); a chosen colour turns the gradient off
+        fun gradientFor(top: Float, bottom: Float): android.graphics.Shader? =
+            if (st.gradient != null && item.colorArgb == null && st.gradient.size >= 2)
+                android.graphics.LinearGradient(0f, top, 0f, bottom, st.gradient.map { it.toArgb() }.toIntArray(), null, android.graphics.Shader.TileMode.CLAMP)
+            else null
+        if (item.curve != 0f && item.kind != TextKind.CAPTION && text.isNotBlank()) return drawCurved(text, item, st, face, sizePx, base, ::gradientFor)
 
         // lay the words out in lines
         val space = sizePx * 0.28f
@@ -115,10 +121,60 @@ object CaptionRenderer {
                     c.drawText(w.t, x, baseline, line)
                 }
                 fill.color = color; fill.clearShadowLayer(); fill.maskFilter = null; fill.alpha = 255
+                fill.shader = if (!active) gradientFor(cy - w.sz * 0.6f, cy + w.sz * 0.4f) else null
                 if (!(st.name == "Outline" && !active)) c.drawText(w.t, x, baseline, fill)   // Outline: only the spoken word is filled
+                fill.shader = null
                 x += w.w + space
             }
         }
+        return bmp
+    }
+
+    /** Curved text: one line on an arc (curve 1 = half circle arching up, -1 = arching down). Same stroke / glow / shadow / gradient. */
+    private fun drawCurved(
+        text: String, item: TextItem, st: TextStyleSpec, face: Typeface, sizePx: Float, base: Int,
+        gradientFor: (Float, Float) -> android.graphics.Shader?
+    ): Bitmap {
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = sizePx; style = Paint.Style.FILL; color = base }
+        val w = fill.measureText(text).coerceAtLeast(1f)
+        val theta = (kotlin.math.abs(item.curve).coerceIn(0.05f, 1f) * Math.PI).toFloat()   // angle of the arc
+        val r = w / theta
+        val half = theta / 2f
+        val pad = sizePx * 0.9f
+        val bw = (2f * r * kotlin.math.sin(half) + pad * 2 + sizePx).toInt().coerceAtLeast(2)
+        val bh = (r * (1f - kotlin.math.cos(half)) + sizePx * 1.6f + pad * 2).toInt().coerceAtLeast(2)
+        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val up = item.curve > 0f
+        val cx = bw / 2f
+        val path = android.graphics.Path()
+        val deg = Math.toDegrees(theta.toDouble()).toFloat()
+        if (up) {   // centre below the text: letters stand on the outside of the top of the circle
+            val cy = pad + sizePx + r
+            path.addArc(RectF(cx - r, cy - r, cx + r, cy + r), 270f - deg / 2f, deg)
+        } else {    // centre above: the line sags like a smile
+            val cy = bh - pad - sizePx * 0.3f - r
+            path.addArc(RectF(cx - r, cy - r, cx + r, cy + r), 90f + deg / 2f, -deg)
+        }
+        val tw = sizePx
+        st.glow?.toArgb()?.let { gc ->
+            for ((rad, alpha) in listOf(0.55f to 0.45f, 0.32f to 0.7f, 0.14f to 1f)) {
+                val g = Paint(fill).apply { color = gc; this.alpha = (255 * alpha).toInt(); style = Paint.Style.FILL_AND_STROKE; strokeWidth = tw * 0.05f
+                    maskFilter = android.graphics.BlurMaskFilter(tw * rad, android.graphics.BlurMaskFilter.Blur.NORMAL) }
+                c.drawTextOnPath(text, path, 0f, 0f, g)
+            }
+        }
+        if (st.shadow) {
+            val soft = Paint(fill).apply { color = 0xB3000000.toInt(); style = Paint.Style.FILL_AND_STROKE; strokeWidth = tw * st.strokeEm
+                maskFilter = android.graphics.BlurMaskFilter(tw * 0.14f, android.graphics.BlurMaskFilter.Blur.NORMAL) }
+            c.drawTextOnPath(text, path, tw * 0.05f, tw * 0.09f, soft)
+        }
+        st.stroke?.let { sc ->
+            val line = Paint(fill).apply { color = sc.toArgb(); style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeWidth = tw * st.strokeEm * 2f }
+            c.drawTextOnPath(text, path, 0f, 0f, line)
+        }
+        fill.shader = gradientFor(0f, bh.toFloat())
+        c.drawTextOnPath(text, path, 0f, 0f, fill)
         return bmp
     }
 }
