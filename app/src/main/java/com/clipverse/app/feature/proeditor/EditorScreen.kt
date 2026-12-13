@@ -320,6 +320,7 @@ fun ProEditorScreen(
     var maskClipId by remember { mutableStateOf<Long?>(null) }      // clip whose Mask panel is open
     var fxClipId by remember { mutableStateOf<Long?>(null) }        // clip whose Effects panel is open
     var retouchClipId by remember { mutableStateOf<Long?>(null) }   // clip whose Retouch panel is open
+    var playReport by remember { mutableStateOf<String?>(null) }      // long press on Play: player report to copy
     var slowmoClipId by remember { mutableStateOf<Long?>(null) }    // clip for the "Smooth slow-mo" choice (2x / 4x)
     val aiTask by vm.aiTask.collectAsState()
     var animPreview by remember { mutableStateOf(0 to 0) }          // (slot, counter): play that part after a pick / slider move
@@ -790,7 +791,8 @@ fun ProEditorScreen(
                         canUndo = canUndo, canRedo = canRedo,
                         onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo,
                         onPrev = onPrevClip, onNext = onNextClip, compact = true,
-                        fullscreen = bigPreview, onFullscreen = { bigPreview = !bigPreview }
+                        fullscreen = bigPreview, onFullscreen = { bigPreview = !bigPreview },
+                        onPlayLong = { playReport = controller.debugInfo() + "\n\n" + com.clipverse.app.core.util.CrashReport.recentCrumbs(45) }
                     )
                 }
                 if (!bigPreview) Spacer(Modifier.width(8.dp))
@@ -873,7 +875,8 @@ fun ProEditorScreen(
             positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
             canUndo = canUndo, canRedo = canRedo,
             onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo,
-            onPrev = onPrevClip, onNext = onNextClip
+            onPrev = onPrevClip, onNext = onNextClip,
+            onPlayLong = { playReport = controller.debugInfo() + "\n\n" + com.clipverse.app.core.util.CrashReport.recentCrumbs(45) }
         )
         if (overlayTool?.second != 3 && !filterPanelOpen) timelineView(Modifier.fillMaxWidth())   // hidden while Chroma key / Filters are open (more room)
         Spacer(Modifier.height(14.dp))
@@ -949,6 +952,16 @@ fun ProEditorScreen(
     }
     if (audioVolumeDialog) {
         state.selectedTrack?.let { a -> AudioVolumeDialog(a.volume, onApply = { vm.setAudioVolume(it); audioVolumeDialog = false }, onDismiss = { audioVolumeDialog = false }) }
+    }
+    playReport?.let { rep ->
+        val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { playReport = null },
+            title = { Text("Play report") },
+            text = { Text(rep.takeLast(3500), fontSize = 10.sp, modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(rep)); playReport = null }) { Text("Copy") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { playReport = null }) { Text("Close") } }
+        )
     }
     slowmoClipId?.let { id ->
         androidx.compose.material3.AlertDialog(

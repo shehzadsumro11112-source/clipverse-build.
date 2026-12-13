@@ -73,6 +73,12 @@ object CrashReport {
         }
     }
 
+    /** The last [n] editor steps of this run (for the "Play report" on a long press of Play). */
+    fun recentCrumbs(n: Int): String {
+        val ctx = appCtx ?: return ""
+        return runCatching { synchronized(lock) { File(ctx.filesDir, CRUMBS).readLines().takeLast(n).joinToString("\n") } }.getOrDefault("")
+    }
+
     private fun reasonName(r: Int): String = when (r) {
         ApplicationExitInfo.REASON_CRASH -> "CRASH (Java)"
         ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE (decoder / GPU / native code)"

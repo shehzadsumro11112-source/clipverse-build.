@@ -1,7 +1,9 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.clipverse.app.feature.proeditor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -160,7 +162,8 @@ fun PlaybackRow(
     onPlay: () -> Unit, onUndo: () -> Unit, onRedo: () -> Unit, modifier: Modifier = Modifier,
     onPrev: (() -> Unit)? = null, onNext: (() -> Unit)? = null,
     compact: Boolean = false,     // landscape: time on the left, "100%" on the right (undo / redo are in the top bar)
-    fullscreen: Boolean = false, onFullscreen: (() -> Unit)? = null      // landscape: big preview on / off
+    fullscreen: Boolean = false, onFullscreen: (() -> Unit)? = null,     // landscape: big preview on / off
+    onPlayLong: (() -> Unit)? = null      // long press on Play: the player report (for finding a dead Play button)
 ) {
     // the text only changes once a second, so the row does not recompose on every video frame
     val label by remember(totalMs) { derivedStateOf { "${formatTime(positionMs())} / ${formatTime(totalMs)}" } }
@@ -187,7 +190,7 @@ fun PlaybackRow(
         Box(
             Modifier.size(if (compact) 36.dp else 48.dp).clip(CircleShape)
                 .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF7C4DFF), Color(0xFF4F7CFF))))
-                .clickable(onClick = onPlay),
+                .then(if (onPlayLong != null) Modifier.combinedClickable(onClick = onPlay, onLongClick = onPlayLong) else Modifier.clickable(onClick = onPlay)),
             contentAlignment = Alignment.Center
         ) {
             Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(28.dp))
