@@ -85,6 +85,7 @@ fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSo
     addAll(projectVideoEffects(state, live))
     val fx = fxRangesOf(state.clips)
     if (fx.isNotEmpty()) add(FxEffect(fx, clock))
+    maskRangesOf(state.clips).let { if (it.isNotEmpty()) add(ClipMaskEffect(it, clock)) }
     animRangesOf(state.clips).let { if (it.isNotEmpty()) add(ClipAnimEffect(it, clock)) }
     blend.forEach { add(BlendEffect(it)) }
 }

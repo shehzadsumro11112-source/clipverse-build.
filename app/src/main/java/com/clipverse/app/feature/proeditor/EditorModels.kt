@@ -66,7 +66,15 @@ data class Clip(
     val animIn: String? = null,
     val animInMs: Long = 0L,
     val animOut: String? = null,
-    val animOutMs: Long = 0L
+    val animOutMs: Long = 0L,
+    /** Mask (CapCut style): see maskNames. Outside the shape the clip is black. Position/size 0..1, rotation degrees, feather 0..1. */
+    val maskKind: Int = 0,
+    val maskX: Float = 0.5f,
+    val maskY: Float = 0.5f,
+    val maskSize: Float = 0.6f,
+    val maskRot: Float = 0f,
+    val maskFeather: Float = 0.1f,
+    val maskInvert: Boolean = false
 ) {
     /** Length of this clip on the timeline (speed changes it). */
     val timelineMs: Long get() = ((endMs - startMs) / speed).toLong()

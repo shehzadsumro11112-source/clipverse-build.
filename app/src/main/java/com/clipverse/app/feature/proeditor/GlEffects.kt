@@ -1157,3 +1157,101 @@ private class ClipAnimProgram(
         programs.values.forEach { p -> try { p?.delete() } catch (_: Exception) {} }
     }
 }
+
+// =====================================================================================================
+// Clip masks (CapCut "Mask"): the clip is only seen inside a shape (or outside it, inverted); the rest is black
+// =====================================================================================================
+
+val maskNames = listOf("None", "Split", "Filmstrip", "Circle", "Rectangle", "Heart", "Star")
+
+data class MaskRange(val startMs: Long, val endMs: Long, val kind: Int, val x: Float, val y: Float, val size: Float, val rot: Float, val feather: Float, val invert: Boolean)
+
+/** Every clip's mask as a time range on the timeline (same sums as the clip effects). Empty = no mask anywhere. */
+fun maskRangesOf(clips: List<Clip>): List<MaskRange> {
+    var acc = 0L
+    val out = ArrayList<MaskRange>()
+    for (c in clips) {
+        if (c.maskKind in 1..maskNames.lastIndex) {
+            // an old save reads missing numbers as 0: give them sensible values
+            val size = if (c.maskSize > 0f) c.maskSize else 0.6f
+            val x = if (c.maskX == 0f && c.maskY == 0f) 0.5f else c.maskX
+            val y = if (c.maskX == 0f && c.maskY == 0f) 0.5f else c.maskY
+            out += MaskRange(acc, acc + c.timelineMs, c.maskKind, x, y, size, c.maskRot, c.maskFeather.coerceIn(0f, 1f), c.maskInvert)
+        }
+        acc += c.timelineMs
+    }
+    return out
+}
+
+class ClipMaskEffect(private val ranges: List<MaskRange>, private val clock: TimelineClock) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = MaskProgram(ranges, clock, useHdr)
+}
+
+private const val MASK_FRAGMENT = GL_PRECISION + """
+uniform sampler2D uTexSampler;
+varying vec2 vTexSamplingCoord;
+uniform float uKind;
+uniform vec2 uCenter;
+uniform float uSize;
+uniform float uRot;
+uniform float uFeather;
+uniform float uInvert;
+uniform float uRatio;
+
+float sdBox(vec2 p, vec2 b) { vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+float dot2(vec2 v) { return dot(v, v); }
+float sdHeart(vec2 p) {
+  p.x = abs(p.x);
+  if (p.y + p.x > 1.0) return sqrt(dot2(p - vec2(0.25, 0.75))) - sqrt(2.0) / 4.0;
+  return sqrt(min(dot2(p - vec2(0.0, 1.0)), dot2(p - 0.5 * max(p.x + p.y, 0.0)))) * sign(p.x - p.y);
+}
+float sdStar5(vec2 p, float r, float rf) {
+  const vec2 k1 = vec2(0.809016994375, -0.587785252292);
+  const vec2 k2 = vec2(-k1.x, k1.y);
+  p.x = abs(p.x);
+  p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+  p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+  p.x = abs(p.x);
+  p.y -= r;
+  vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+  float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+  return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+
+void main() {
+  vec2 uv = vTexSamplingCoord;
+  vec4 c = texture2D(uTexSampler, uv);
+  if (uKind < 0.5) { gl_FragColor = c; return; }
+  // shape space: centred, square pixels (height = 1), rotated
+  vec2 p = uv - uCenter;
+  p.x *= uRatio;
+  float a = radians(uRot);
+  p = mat2(cos(a), sin(a), -sin(a), cos(a)) * p;
+  float r = uSize * 0.5;
+  float d;
+  if (uKind < 1.5) d = p.y;                                        // Split: one side of a line
+  else if (uKind < 2.5) d = abs(p.y) - r * 0.6;                    // Filmstrip: a band
+  else if (uKind < 3.5) d = length(p) - r;                         // Circle
+  else if (uKind < 4.5) d = sdBox(p, vec2(r * 1.0, r * 0.7));      // Rectangle
+  else if (uKind < 5.5) d = sdHeart(p / (r * 1.6) + vec2(0.0, 0.5)) * r * 1.6;   // Heart
+  else d = sdStar5(p, r, 0.45);                                    // Star
+  float f = 0.002 + uFeather * 0.18;
+  float inside = 1.0 - smoothstep(-f, f, d);
+  if (uInvert > 0.5) inside = 1.0 - inside;
+  gl_FragColor = vec4(c.rgb * inside, 1.0);
+}
+"""
+
+private class MaskProgram(private val ranges: List<MaskRange>, private val clock: TimelineClock, useHdr: Boolean) : SimpleGlProgram(useHdr, MASK_FRAGMENT) {
+    override fun setUniforms(presentationTimeUs: Long) {
+        val t = clock(presentationTimeUs)
+        val r = ranges.firstOrNull { t >= it.startMs && t < it.endMs }
+        program.setFloatUniform("uKind", (r?.kind ?: 0).toFloat())
+        program.setFloatsUniform("uCenter", floatArrayOf(r?.x ?: 0.5f, 1f - (r?.y ?: 0.5f)))     // y on screen goes down, in GL up
+        program.setFloatUniform("uSize", r?.size ?: 0.6f)
+        program.setFloatUniform("uRot", r?.rot ?: 0f)
+        program.setFloatUniform("uFeather", r?.feather ?: 0f)
+        program.setFloatUniform("uInvert", if (r?.invert == true) 1f else 0f)
+        program.setFloatUniform("uRatio", inW.toFloat() / inH.toFloat().coerceAtLeast(1f))
+    }
+}

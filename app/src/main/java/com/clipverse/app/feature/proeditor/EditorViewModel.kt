@@ -858,6 +858,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Mask of a clip. [key] merges a slider drag into one undo step. */
+    fun setClipMask(id: Long, key: String? = null, f: (Clip) -> Clip) = updateClip(id, key?.let { "mask$id-$it" }, f)
+
     fun setClipAnimMs(id: Long, slot: Int, ms: Long) = updateClip(id, "animms$id-$slot") { c ->
         val m = ms.coerceIn(ClipAnims.MIN_MS, ClipAnims.MAX_MS)
         when (slot) {

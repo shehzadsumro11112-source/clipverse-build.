@@ -312,6 +312,7 @@ fun ProEditorScreen(
     var blendTarget by remember { mutableStateOf<Pair<Boolean, Long>?>(null) }
     var clipFxId by remember { mutableStateOf<Long?>(null) }
     var animClipId by remember { mutableStateOf<Long?>(null) }      // clip whose Animations panel is open
+    var maskClipId by remember { mutableStateOf<Long?>(null) }      // clip whose Mask panel is open
     var animPreview by remember { mutableStateOf(0 to 0) }          // (slot, counter): play that part after a pick / slider move
     var beatDialog by remember { mutableStateOf(false) }
     var freezeDialog by remember { mutableStateOf(false) }
@@ -410,6 +411,7 @@ fun ProEditorScreen(
             override fun removeLut() = vm.setLut(null)
             override fun clipFx() = withTarget { clipFxId = it.id }
             override fun animations() = withTarget { animClipId = it.id }
+            override fun mask() = withTarget { maskClipId = it.id }
             override fun beatSync() { tab = null; beatDialog = true }
             override fun speed() = withTarget { dialog = EditorDialog.Speed(it.id) }
             override fun volume() = withTarget { dialog = EditorDialog.Volume(it.id) }
@@ -928,6 +930,19 @@ fun ProEditorScreen(
     if (audioVolumeDialog) {
         state.selectedTrack?.let { a -> AudioVolumeDialog(a.volume, onApply = { vm.setAudioVolume(it); audioVolumeDialog = false }, onDismiss = { audioVolumeDialog = false }) }
     }
+    maskClipId?.let { id ->
+        val c = state.clips.firstOrNull { it.id == id }
+        if (c != null) {
+            // show the masked clip while the panel is open
+            LaunchedEffect(id) {
+                val start = vm.state.value.clips.takeWhile { it.id != id }.sumOf { it.timelineMs }
+                val pos = controller.positionMs
+                if (pos < start || pos >= start + c.timelineMs) controller.seekToGlobal(start + minOf(500L, c.timelineMs / 2))
+            }
+            MaskSheet(clip = c, onChange = { key, f -> vm.setClipMask(id, key, f) }, onDismiss = { maskClipId = null })
+        } else { maskClipId = null }
+    }
+
     animClipId?.let { id ->
         val idx = state.clips.indexOfFirst { it.id == id }
         val c = state.clips.getOrNull(idx)
