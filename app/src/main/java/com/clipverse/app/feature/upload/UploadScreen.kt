@@ -74,6 +74,11 @@ import com.clipverse.app.feature.editor.EditorViewModel
 import com.clipverse.app.feature.editor.LONG_MAX_MS
 import com.clipverse.app.feature.editor.Stage
 import com.clipverse.app.feature.editor.sourceAt
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.Videocam
 import java.io.File
 import java.util.Locale
 
