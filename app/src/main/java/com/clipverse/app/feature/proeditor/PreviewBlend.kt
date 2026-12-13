@@ -113,7 +113,7 @@ class PreviewVideoBlend(
     fun liveFrame(): Bitmap? = latest
 
     @Volatile private var latest: Bitmap? = null
-    private var reader: ImageReader? = null
+    @Volatile private var reader: ImageReader? = null
     private var readerW = 0
     private var readerH = 0
     private val thread = HandlerThread("blend-grab").apply { start() }
@@ -142,9 +142,12 @@ class PreviewVideoBlend(
     @Synchronized
     private fun ensureReader(w: Int, h: Int) {
         if (reader != null && readerW == w && readerH == h) return
-        reader?.let { old -> runCatching { player.clearVideoSurface(old.surface) }; runCatching { old.close() } }
+        // The old reader is closed on the grab thread, AFTER a picture it may be reading: closing it from here while convert()
+        // reads its planes was a native crash (SIGSEGV in DirectByteBuffer.get, phone report: transition helper switched).
+        reader?.let { old -> runCatching { player.clearVideoSurface(old.surface) }; closeLater(old) }
         val r = ImageReader.newInstance(w, h, android.graphics.ImageFormat.YUV_420_888, 3)
         r.setOnImageAvailableListener({ rd ->
+            if (rd !== reader || released) return@setOnImageAvailableListener   // an old or closed reader: never touch its pictures
             val img = try { rd.acquireLatestImage() } catch (_: Exception) { null }
             if (img != null) {
                 try {
@@ -225,11 +228,19 @@ class PreviewVideoBlend(
         return bmp
     }
 
+    @Volatile private var released = false
+
+    private fun closeLater(r: ImageReader) {
+        if (!handler.post { runCatching { r.close() } }) runCatching { r.close() }
+    }
+
     fun release() {
+        released = true
         onFrame = null
         runCatching { player.removeListener(listener) }
-        reader?.let { runCatching { player.clearVideoSurface(it.surface) }; runCatching { it.close() } }
-        reader = null
-        thread.quitSafely()
+        val r: ImageReader?
+        synchronized(this) { r = reader; reader = null }
+        r?.let { runCatching { player.clearVideoSurface(it.surface) }; closeLater(it) }
+        thread.quitSafely()          // runs the close above first, then ends the thread
     }
 }
