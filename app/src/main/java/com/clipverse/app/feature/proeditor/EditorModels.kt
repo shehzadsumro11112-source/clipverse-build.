@@ -277,6 +277,13 @@ data class EditorState(
     val adjWarmth: Float = 0f,       // -1..1
     val adjTint: Float = 0f,         // -1..1
     val adjHue: Float = 0f,          // -1..1 (= -180..180 degrees)
+    // CapCut "Adjust" extras (0 = no change; old saves read 0): sharpen / fade / vignette / grain 0..1, highlights / shadows -1..1
+    val adjSharpen: Float = 0f,
+    val adjHighlights: Float = 0f,
+    val adjShadows: Float = 0f,
+    val adjFade: Float = 0f,
+    val adjVignette: Float = 0f,
+    val adjGrain: Float = 0f,
     val lutPath: String? = null,     // an imported .cube colour LUT
     val lutName: String = "",
     val fitMode: Int = 0,            // 0 fill (crop), else fit with a background, see fitNames
@@ -421,6 +428,8 @@ fun projectVideoEffects(state: EditorState, live: LiveGrade? = null): List<Effec
     if (state.adjBrightness != 0f) add(Brightness(state.adjBrightness))
     if (state.adjContrast != 0f) add(Contrast(state.adjContrast))
     if (state.adjSaturation != 0f) add(sat(state.adjSaturation * 100f))
+    if (state.adjSharpen != 0f || state.adjHighlights != 0f || state.adjShadows != 0f || state.adjFade != 0f || state.adjVignette != 0f || state.adjGrain != 0f)
+        add(AdjustExtraEffect(state.adjSharpen, state.adjHighlights, state.adjShadows, state.adjFade, state.adjVignette, state.adjGrain))
 }
 
 /** Version 33: which filter / strength a clip really has (its own, or the project one for old projects). */

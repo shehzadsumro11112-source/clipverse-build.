@@ -144,6 +144,8 @@ fun ProEditorScreen(
     var showMediaPicker by remember { mutableStateOf(false) }
     var pickForBin by remember { mutableStateOf(false) }          // landscape Media panel "Import": picked items go to the Media panel      // Version 32.1: ClipVerse's own picker (Videos / Photos tabs)
     var exportedFile by remember { mutableStateOf<File?>(null) }
+    var gifProgress by remember { mutableStateOf(-1) }               // >= 0 while "Save as GIF" runs
+    var gifJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var exportProgress by remember { mutableIntStateOf(0) }
     var exportReport by remember { mutableStateOf<ExportReport?>(null) }
     var lastExportQuality by remember { mutableStateOf<ExportQuality?>(null) }
@@ -261,6 +263,7 @@ fun ProEditorScreen(
     LaunchedEffect(
         liveFilter, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
         state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, clipsNoFilter,
+        state.adjSharpen, state.adjHighlights, state.adjShadows, state.adjFade, state.adjVignette, state.adjGrain,
         controller.blendVersion, controller.blendPreviewOn, transformClipId
     ) {
         controller.syncBlend(state.overlays, state.images)
@@ -1167,9 +1170,24 @@ fun ProEditorScreen(
                     }
                 }
             },
-            onClose = { exportedFile = null }
+            onClose = { exportedFile = null },
+            onGif = {
+                if (locked()) return@ExportDoneDialog
+                gifProgress = 0
+                gifJob = scope.launch {
+                    try {
+                        val gif = EditorFiles.newFile(context, "clip", "gif")
+                        GifMaker.mp4ToGif(context, f, gif) { gifProgress = it }
+                        val uri = GifMaker.saveToGallery(context, gif)
+                        vm.toast(if (uri != null) "GIF saved to your gallery (Pictures/ClipVerse)" else "The GIF could not be saved.")
+                    } catch (e: CancellationException) { vm.toast("GIF cancelled"); throw e }
+                    catch (e: Exception) { vm.toast("The GIF could not be made.") }
+                    finally { gifProgress = -1 }
+                }
+            }
         )
     }
+    if (gifProgress >= 0) ExportProgressDialog(gifProgress, onCancel = { gifJob?.cancel(); gifProgress = -1 })
 
     when (val d = dialog) {
         is EditorDialog.Trim -> state.clips.firstOrNull { it.id == d.clipId }?.let { c ->

@@ -825,7 +825,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             2 -> it.copy(adjSaturation = v.coerceIn(-1f, 1f))
             3 -> it.copy(adjWarmth = v.coerceIn(-1f, 1f))
             4 -> it.copy(adjTint = v.coerceIn(-1f, 1f))
-            else -> it.copy(adjHue = v.coerceIn(-1f, 1f))
+            5 -> it.copy(adjHue = v.coerceIn(-1f, 1f))
+            6 -> it.copy(adjSharpen = v.coerceIn(0f, 1f))
+            7 -> it.copy(adjHighlights = v.coerceIn(-1f, 1f))
+            8 -> it.copy(adjShadows = v.coerceIn(-1f, 1f))
+            9 -> it.copy(adjFade = v.coerceIn(0f, 1f))
+            10 -> it.copy(adjVignette = v.coerceIn(0f, 1f))
+            else -> it.copy(adjGrain = v.coerceIn(0f, 1f))
         }
     }
     /** Auto Enhance: measures a few frames and sets Brightness / Contrast / Saturation / Warmth (still editable). */
@@ -841,7 +847,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun resetAdjust() = mutate { it.copy(adjBrightness = 0f, adjContrast = 0f, adjSaturation = 0f, adjWarmth = 0f, adjTint = 0f, adjHue = 0f) }
+    fun resetAdjust() = mutate { it.copy(adjBrightness = 0f, adjContrast = 0f, adjSaturation = 0f, adjWarmth = 0f, adjTint = 0f, adjHue = 0f,
+        adjSharpen = 0f, adjHighlights = 0f, adjShadows = 0f, adjFade = 0f, adjVignette = 0f, adjGrain = 0f) }
 
     fun setFitMode(mode: Int) = mutate { it.copy(fitMode = mode.coerceIn(0, fitNames.lastIndex)) }
     fun setClipFx(id: Long, fx: Int) = updateClip(id) { it.copy(fx = fx.coerceIn(0, fxNames.lastIndex)) }

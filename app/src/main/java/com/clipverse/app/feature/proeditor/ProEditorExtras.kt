@@ -121,7 +121,7 @@ fun VoiceDialog(recording: Boolean, hasVoice: Boolean, onStart: () -> Unit, onSt
 
 /** After export: post to My World, save to the phone, or share to another app. The editor works for any project, not only ClipVerse posts. */
 @Composable
-fun ExportDoneDialog(isPro: Boolean, onPost: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, onClose: () -> Unit) {
+fun ExportDoneDialog(isPro: Boolean, onPost: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, onClose: () -> Unit, onGif: (() -> Unit)? = null) {
     AlertDialog(
         onDismissRequest = onClose, containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White,
         title = { Text("Your video is ready") },
@@ -131,6 +131,7 @@ fun ExportDoneDialog(isPro: Boolean, onPost: () -> Unit, onSave: () -> Unit, onS
                 ExportChoice("\uD83C\uDF0D  Post to My World", true, onPost)
                 ExportChoice((if (isPro) "" else "\uD83D\uDD12 ") + "\uD83D\uDCBE  Save to gallery", false, onSave)
                 ExportChoice((if (isPro) "" else "\uD83D\uDD12 ") + "\uD83D\uDCE4  Share to another app", false, onShare)
+                onGif?.let { ExportChoice((if (isPro) "" else "\uD83D\uDD12 ") + "\uD83C\uDF9E  Save as GIF", false, it) }
             }
         },
         confirmButton = {},

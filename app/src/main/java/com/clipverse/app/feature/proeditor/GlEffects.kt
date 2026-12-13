@@ -1255,3 +1255,59 @@ private class MaskProgram(private val ranges: List<MaskRange>, private val clock
         program.setFloatUniform("uRatio", inW.toFloat() / inH.toFloat().coerceAtLeast(1f))
     }
 }
+
+// =====================================================================================================
+// Adjust extras (CapCut): Sharpen, Highlights, Shadows, Fade, Vignette, Grain - one shader for all of them
+// =====================================================================================================
+
+class AdjustExtraEffect(
+    private val sharpen: Float, private val highlights: Float, private val shadows: Float,
+    private val fade: Float, private val vignette: Float, private val grain: Float
+) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
+        AdjustExtraProgram(floatArrayOf(sharpen, highlights, shadows, fade, vignette, grain), useHdr)
+}
+
+private const val ADJUST_FRAGMENT = GL_PRECISION + """
+uniform sampler2D uTexSampler;
+varying vec2 vTexSamplingCoord;
+uniform vec2 uPx;                 // one pixel
+uniform float uSharpen;
+uniform float uHighlights;
+uniform float uShadows;
+uniform float uFade;
+uniform float uVignette;
+uniform float uGrain;
+uniform float uTime;
+float rnd(vec2 v) { return fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() {
+  vec2 uv = vTexSamplingCoord;
+  vec3 c = texture2D(uTexSampler, uv).rgb;
+  if (uSharpen > 0.0) {                                        // unsharp mask
+    vec3 b = (texture2D(uTexSampler, uv + vec2(uPx.x, 0.0)).rgb + texture2D(uTexSampler, uv - vec2(uPx.x, 0.0)).rgb
+            + texture2D(uTexSampler, uv + vec2(0.0, uPx.y)).rgb + texture2D(uTexSampler, uv - vec2(0.0, uPx.y)).rgb) * 0.25;
+    c = c + (c - b) * uSharpen * 2.5;
+  }
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  c += uHighlights * 0.35 * smoothstep(0.45, 1.0, l);          // brighter / darker bright parts
+  c += uShadows * 0.35 * (1.0 - smoothstep(0.0, 0.55, l));     // brighter / darker dark parts
+  c = mix(c, vec3(0.5) + (c - 0.5) * 0.75 + 0.06, uFade * 0.7); // matte, washed-out look
+  vec2 d = uv - 0.5;
+  c *= 1.0 - uVignette * smoothstep(0.25, 0.85, length(d) * 1.25);
+  c += (rnd(uv * 731.0 + uTime) - 0.5) * uGrain * 0.22;
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+"""
+
+private class AdjustExtraProgram(private val v: FloatArray, useHdr: Boolean) : SimpleGlProgram(useHdr, ADJUST_FRAGMENT) {
+    override fun setUniforms(presentationTimeUs: Long) {
+        program.setFloatsUniform("uPx", floatArrayOf(1f / inW.coerceAtLeast(1), 1f / inH.coerceAtLeast(1)))
+        program.setFloatUniform("uSharpen", v[0])
+        program.setFloatUniform("uHighlights", v[1])
+        program.setFloatUniform("uShadows", v[2])
+        program.setFloatUniform("uFade", v[3])
+        program.setFloatUniform("uVignette", v[4])
+        program.setFloatUniform("uGrain", v[5])
+        program.setFloatUniform("uTime", (presentationTimeUs / 41_666L).toFloat() * 0.37f)   // grain moves ~24 times a second
+    }
+}

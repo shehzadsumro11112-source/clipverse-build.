@@ -229,7 +229,7 @@ fun ExportOptionsSheet(isPro: Boolean, onPick: (ExportQuality) -> Unit, onDismis
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Export", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text("Frame rate", color = Color(0xFF9A9AAE), fontSize = 13.sp)
-            ChipRow(listOf("Original" to 0, "30 fps" to 30, "24 fps" to 24), fps) { fps = it; onSettings(fps, high) }
+            ChipRow(listOf("Original" to 0, "24 fps" to 24, "30 fps" to 30, "60 fps" to 60), fps) { fps = it; onSettings(fps, high) }
             Text("Quality", color = Color(0xFF9A9AAE), fontSize = 13.sp)
             ChipRow(listOf("Standard" to 0, "High (bigger file)" to 1), if (high) 1 else 0) { high = it == 1; onSettings(fps, high) }
             ExportQuality.values().forEach { q ->

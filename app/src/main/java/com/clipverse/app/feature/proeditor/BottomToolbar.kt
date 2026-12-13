@@ -406,12 +406,18 @@ private fun CaptionOptions(state: EditorState, isPro: Boolean, actions: EditorAc
 /** Filters tab: 10 filters + intensity slider (Light <-> Strong). */
 @Composable
 fun AdjustOptions(state: EditorState, actions: EditorActions) {
-    listOf("Brightness" to state.adjBrightness, "Contrast" to state.adjContrast, "Saturation" to state.adjSaturation,
-        "Warmth" to state.adjWarmth, "Tint" to state.adjTint, "Hue" to state.adjHue).forEachIndexed { i, (name, v) ->
+    // CapCut order of the sliders; the last ones only go one way (0..1)
+    listOf(
+        "Brightness" to state.adjBrightness, "Contrast" to state.adjContrast, "Saturation" to state.adjSaturation,
+        "Warmth" to state.adjWarmth, "Tint" to state.adjTint, "Hue" to state.adjHue,
+        "Sharpen" to state.adjSharpen, "Highlights" to state.adjHighlights, "Shadows" to state.adjShadows,
+        "Fade" to state.adjFade, "Vignette" to state.adjVignette, "Grain" to state.adjGrain
+    ).forEachIndexed { i, (name, v) ->
+        val oneWay = i == 6 || i >= 9
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(name, color = Muted, fontSize = 12.sp, modifier = Modifier.width(78.dp))
             Slider(
-                value = v, onValueChange = { actions.setAdjust(i, it) }, valueRange = -1f..1f,
+                value = v, onValueChange = { actions.setAdjust(i, it) }, valueRange = if (oneWay) 0f..1f else -1f..1f,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                 colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
             )
