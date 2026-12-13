@@ -132,6 +132,7 @@ fun TimelineView(
                     awaitFirstDown(requireUnconsumed = false)
                     var scrubbing = false
                     var pannedPx = 0f
+                    var pannedY = 0f
                     val slop = viewConfiguration.touchSlop
                     do {
                         val event = awaitPointerEvent()
@@ -141,9 +142,13 @@ fun TimelineView(
                             if (z != 1f) zoom = (zoom * z).coerceIn(0.15f, 6f)
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                         } else {
-                            val dx = event.calculatePan().x
+                            val pan = event.calculatePan()
+                            val dx = pan.x
                             pannedPx += dx
-                            if (scrubbing || abs(pannedPx) > slop) {
+                            pannedY += pan.y
+                            // up / down first: this finger scrolls the tracks (the parent's vertical scroll), not the time
+                            if (!scrubbing && abs(pannedY) > slop && abs(pannedY) > abs(pannedPx)) break
+                            if (scrubbing || (abs(pannedPx) > slop && abs(pannedPx) >= abs(pannedY))) {
                                 if (!scrubbing) { scrubbing = true; onScrubStart() }
                                 onScrub((positionNow() - dx / ppmNow).toLong().coerceIn(0, totalMs))
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }

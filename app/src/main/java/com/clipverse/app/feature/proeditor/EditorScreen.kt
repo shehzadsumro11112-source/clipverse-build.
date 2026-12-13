@@ -1,5 +1,8 @@
 package com.clipverse.app.feature.proeditor
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.rememberUpdatedState
@@ -746,6 +749,10 @@ fun ProEditorScreen(
     }
 
     var bigPreview by remember { mutableStateOf(false) }          // landscape: the preview fills the screen (panels + timeline hidden)
+    // landscape: how much of the height the timeline gets (drag the bar above it); remembered
+    val tlPrefs = remember { context.getSharedPreferences("editor_layout", android.content.Context.MODE_PRIVATE) }
+    var tlFrac by remember { mutableFloatStateOf(tlPrefs.getFloat("tlFrac", 0.42f).coerceIn(0.25f, 0.72f)) }
+    var landColumnH by remember { mutableFloatStateOf(1f) }
     BackHandler(enabled = bigPreview && land) { bigPreview = false }
     if (land) {
         // ---------------------------------------------------------------- landscape: the design layout
@@ -755,12 +762,13 @@ fun ProEditorScreen(
                 .fillMaxSize()
                 .background(Brush.verticalGradient(listOf(Color(0xFF0B0B14), Color(0xFF12121D))))
                 .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
+                .onGloballyPositioned { landColumnH = it.size.height.toFloat().coerceAtLeast(1f) }
         ) {
             LandTopBar(
                 onBack = leave, canUndo = canUndo, canRedo = canRedo, onUndo = vm::undo, onRedo = vm::redo,
                 onExport = onExportTap, menu = menuItems
             )
-            BoxWithConstraints(Modifier.weight(if (bigPreview) 1f else 1.7f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
+            BoxWithConstraints(Modifier.weight(if (bigPreview) 1f else 1f - tlFrac).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 2.dp)) {
             // no black bars at the sides: the preview panel is only as wide as the video; the rest goes to Media / Properties
             val videoH = (maxHeight - 46.dp).coerceAtLeast(60.dp)
             val maxPreviewW = (maxWidth - 16.dp - 330.dp).coerceAtLeast(300.dp)
@@ -818,13 +826,44 @@ fun ProEditorScreen(
                 }
             }
             }
+            // drag this bar up / down: a bigger or smaller timeline (like CapCut)
             if (!bigPreview) Box(
-                Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp).lPanel()
+                Modifier.fillMaxWidth().height(14.dp).pointerInput(Unit) {
+                    detectVerticalDragGestures(onDragEnd = { tlPrefs.edit().putFloat("tlFrac", tlFrac).apply() }) { c, dy ->
+                        c.consume()
+                        tlFrac = (tlFrac - dy / landColumnH).coerceIn(0.25f, 0.72f)
+                    }
+                },
+                contentAlignment = Alignment.Center
+            ) { Box(Modifier.width(54.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x88FFFFFF))) }
+            if (!bigPreview) Box(
+                Modifier.weight(tlFrac).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp).lPanel()
                     .onGloballyPositioned { timelineBox = it.boundsInRoot() }
             ) {
                 Row(Modifier.fillMaxWidth().verticalScroll(tlScroll)) {
                     TrackLabels(state, Modifier.width(labelW))
                     timelineView(Modifier.weight(1f))
+                }
+                // scroll bar on the right: shows there are more tracks below, and can be dragged with the thumb
+                if (tlScroll.maxValue > 0) {
+                    val viewH = timelineBox?.height ?: 1f
+                    val contentH = viewH + tlScroll.maxValue
+                    val thumbH = (viewH * viewH / contentH).coerceAtLeast(with(density) { 36.dp.toPx() })
+                    val thumbY = (viewH - thumbH) * tlScroll.value / tlScroll.maxValue.toFloat()
+                    Box(
+                        Modifier.align(Alignment.TopEnd)
+                            .offset { androidx.compose.ui.unit.IntOffset(0, thumbY.roundToInt()) }
+                            .width(22.dp).height(with(density) { thumbH.toDp() })
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures { c, dy ->
+                                    c.consume()
+                                    val vh = timelineBox?.height ?: 1f
+                                    val ch = vh + tlScroll.maxValue
+                                    tlScroll.dispatchRawDelta(dy * ch / vh)
+                                }
+                            },
+                        contentAlignment = Alignment.TopEnd
+                    ) { Box(Modifier.padding(end = 3.dp).width(5.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x99B8A4FF))) }
                 }
                 // while dragging: the track that will get it lights up, and a line shows where it will go
                 val dragging = dragEntry

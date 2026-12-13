@@ -3,7 +3,7 @@ package com.clipverse.app.feature.proeditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -128,9 +128,10 @@ private fun dragMs(pxPerMs: Float, currentMs: Long, onStart: () -> Unit, onChang
     return Modifier.pointerInput(Unit) {
         var base = 0L
         var acc = 0f
-        detectDragGestures(onDragStart = { base = cur; acc = 0f; start() }) { c, drag ->
+        // only a SIDEWAYS drag moves the bar; an up / down drag is left to the timeline's vertical scroll
+        detectHorizontalDragGestures(onDragStart = { base = cur; acc = 0f; start() }) { c, dx ->
             c.consume()
-            acc += drag.x
+            acc += dx
             change(base + (acc / ppm).toLong())
         }
     }
