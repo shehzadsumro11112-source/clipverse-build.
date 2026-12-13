@@ -45,7 +45,10 @@ class PreviewController(context: Context) {
     var player: ExoPlayer by mutableStateOf(buildMainPlayer()); private set
     var onPlayerChanged: ((ExoPlayer) -> Unit)? = null
     private var effectsOn = false
+    /** true after the effect chain failed again and again: the preview then plays without it (shown to the user) */
+    var effectsFailed by mutableStateOf(false); private set
     private var errorRetries = 0
+    private var lastErrorAt = 0L
     private val audioPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private val voicePlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private var hasVoice = false
@@ -201,13 +204,29 @@ class PreviewController(context: Context) {
                 syncAudio()
             }
 
-            override fun onRenderedFirstFrame() { hasFrame = true; errorRetries = 0; if (surfaceDelay > 80L) surfaceDelay = maxOf(80L, surfaceDelay - 60L) }
+            override fun onRenderedFirstFrame() { hasFrame = true; if (android.os.SystemClock.uptimeMillis() - lastErrorAt > 5000L) errorRetries = 0; if (surfaceDelay > 80L) surfaceDelay = maxOf(80L, surfaceDelay - 60L) }
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                lastErrorAt = android.os.SystemClock.uptimeMillis()
                 com.clipverse.app.core.util.CrashReport.crumb("MAIN PLAYER ERROR ${error.errorCodeName}: " + generateSequence(error as Throwable) { it.cause }.take(4).joinToString(" <- ") { (it.javaClass.simpleName + ": " + (it.message ?: "")).take(120) })
+                // the deepest cause with where it happened (to find which effect fails)
+                generateSequence(error as Throwable) { it.cause }.last().let { root ->
+                    com.clipverse.app.core.util.CrashReport.crumb("  root: ${root.javaClass.simpleName}: ${root.message?.take(200)} @ " +
+                        root.stackTrace.take(6).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
+                }
                 // an effect-pipeline hiccup (e.g. the screen surface was still busy): only build the player again, keep every layer
                 val glError = generateSequence(error as Throwable) { it.cause }.any { it is androidx.media3.common.VideoFrameProcessingException }
+                // the same effect chain keeps failing: play WITHOUT the effects (the video must always play; export is not changed)
+                if (glError && effectsOn && clips.isNotEmpty() && errorRetries >= 4 && !effectsFailed) {
+                    effectsFailed = true
+                    com.clipverse.app.core.util.CrashReport.crumb("effects preview OFF after ${errorRetries} errors")
+                    currentEffects = listOf(keepPipelineEffect)
+                    val wasPlaying = player.playWhenReady
+                    val at = positionMs
+                    redrawHandler.postDelayed({ rebuildMainPlayer(at); pendingPlay = wasPlaying }, 300L)
+                    return
+                }
                 if (glError && effectsOn && clips.isNotEmpty() && errorRetries < 4) {
                     errorRetries++
                     val wasPlaying = player.playWhenReady
@@ -559,7 +578,6 @@ class PreviewController(context: Context) {
                 seekToGlobal(pendingTarget)
             }
             np.playWhenReady = pendingPlay
-            errorRetries = 0
         }, surfaceDelay)
     }
 
@@ -572,6 +590,7 @@ class PreviewController(context: Context) {
         val effects = effectsIn.ifEmpty { listOf(keepPipelineEffect) }
         com.clipverse.app.core.util.CrashReport.crumb("effects: " + effects.joinToString { it.javaClass.simpleName.ifEmpty { "anon" } })
         effectsOn = true
+        if (effects != currentEffects) { effectsFailed = false; errorRetries = 0 }
         currentEffects = effects
         val old = player
         if (clips.isEmpty() || old.mediaItemCount == 0) { old.setVideoEffects(effects); return }      // nothing prepared yet
