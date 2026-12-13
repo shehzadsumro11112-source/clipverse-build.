@@ -167,3 +167,52 @@ private fun MaskSlider(label: String, value: Float, range: ClosedFloatingPointRa
         )
     }
 }
+
+/** Retouch (beauty) for the selected clip: Smooth, Brighten, Rosy. Works on skin only (found by colour). */
+@Composable
+fun RetouchSheet(clip: Clip, onChange: (String?, (Clip) -> Clip) -> Unit, onDismiss: () -> Unit) {
+    val conf = LocalConfiguration.current
+    val body: @Composable (Modifier) -> Unit = { m ->
+        Column(m) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Retouch", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Reset", color = MCyan, fontSize = 13.sp, modifier = Modifier.clip(CircleShape)
+                    .clickable { onChange(null) { it.copy(beautySmooth = 0f, beautyBright = 0f, beautyRosy = 0f) } }.padding(8.dp))
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Filled.Check, "Done", tint = Color.White, modifier = Modifier.size(26.dp).clickable(onClick = onDismiss))
+            }
+            Text("Smooths and brightens skin. Eyes, hair and edges stay sharp.", color = MMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Column(Modifier.padding(horizontal = 14.dp)) {
+                MaskSlider("Smooth", clip.beautySmooth, 0f..1f) { v -> onChange("bs") { it.copy(beautySmooth = v) } }
+                MaskSlider("Brighten", clip.beautyBright, 0f..1f) { v -> onChange("bb") { it.copy(beautyBright = v) } }
+                MaskSlider("Rosy", clip.beautyRosy, 0f..1f) { v -> onChange("br") { it.copy(beautyRosy = v) } }
+                Text(
+                    "Auto", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(vertical = 8.dp).clip(RoundedCornerShape(16.dp)).background(MCyan)
+                        .clickable { onChange(null) { it.copy(beautySmooth = 0.55f, beautyBright = 0.35f, beautyRosy = 0.2f) } }
+                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
+    if (conf.screenWidthDp > conf.screenHeightDp) {
+        androidx.compose.ui.window.Popup(
+            alignment = Alignment.TopEnd, onDismissRequest = onDismiss,
+            properties = androidx.compose.ui.window.PopupProperties(focusable = true, dismissOnClickOutside = false)
+        ) {
+            Box(Modifier.width((conf.screenWidthDp * 0.40f).dp).height(conf.screenHeightDp.dp).background(MBg)) {
+                androidx.activity.compose.BackHandler(onBack = onDismiss)
+                body(Modifier.fillMaxSize().padding(top = 8.dp))
+            }
+        }
+    } else RetouchBottomSheet(onDismiss) { body(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RetouchBottomSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MBg, contentColor = Color.White, scrimColor = Color.Transparent
+    ) { content() }
+}

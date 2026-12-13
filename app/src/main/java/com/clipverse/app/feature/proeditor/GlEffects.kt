@@ -1372,3 +1372,71 @@ private class FxLibProgram(
         programs.values.forEach { p -> try { p?.delete() } catch (_: Exception) {} }
     }
 }
+
+// =====================================================================================================
+// Retouch (beauty): skin is found by its colour (YCbCr), then smoothed with an edge-keeping blur, brightened and warmed
+// =====================================================================================================
+
+data class BeautyRange(val startMs: Long, val endMs: Long, val smooth: Float, val bright: Float, val rosy: Float)
+
+fun beautyRangesOf(clips: List<Clip>): List<BeautyRange> {
+    var acc = 0L
+    val out = ArrayList<BeautyRange>()
+    for (c in clips) {
+        if (c.beautySmooth > 0f || c.beautyBright > 0f || c.beautyRosy > 0f)
+            out += BeautyRange(acc, acc + c.timelineMs, c.beautySmooth.coerceIn(0f, 1f), c.beautyBright.coerceIn(0f, 1f), c.beautyRosy.coerceIn(0f, 1f))
+        acc += c.timelineMs
+    }
+    return out
+}
+
+class BeautyEffect(private val ranges: List<BeautyRange>, private val clock: TimelineClock) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = BeautyProgram(ranges, clock, useHdr)
+}
+
+private const val BEAUTY_FRAGMENT = GL_PRECISION + """
+uniform sampler2D uTexSampler;
+varying vec2 vTexSamplingCoord;
+uniform vec2 uPx;
+uniform float uSmooth;
+uniform float uBright;
+uniform float uRosy;
+float skinOf(vec3 c) {
+  float cb = -0.168736 * c.r - 0.331264 * c.g + 0.5 * c.b + 0.5;
+  float cr = 0.5 * c.r - 0.418688 * c.g - 0.081312 * c.b + 0.5;
+  float a = smoothstep(0.26, 0.31, cb) * (1.0 - smoothstep(0.50, 0.55, cb));
+  float b = smoothstep(0.51, 0.55, cr) * (1.0 - smoothstep(0.69, 0.74, cr));
+  return a * b * smoothstep(0.12, 0.25, dot(c, vec3(0.299, 0.587, 0.114)));
+}
+void main() {
+  vec2 uv = vTexSamplingCoord;
+  vec3 c = texture2D(uTexSampler, uv).rgb;
+  if (uSmooth + uBright + uRosy <= 0.0) { gl_FragColor = vec4(c, 1.0); return; }
+  float m = skinOf(c);
+  if (uSmooth > 0.0 && m > 0.01) {
+    vec3 sum = c; float ws = 1.0;
+    for (int i = 0; i < 16; i++) {
+      float a = float(i) * 0.3927;
+      float r = mod(float(i), 2.0) < 0.5 ? 6.0 : 3.0;
+      vec3 s = texture2D(uTexSampler, uv + vec2(cos(a), sin(a)) * uPx * r * (0.5 + uSmooth)).rgb;
+      float w = exp(-dot(s - c, s - c) * 60.0);         // keeps edges (eyes, lips, hair) sharp
+      sum += s * w; ws += w;
+    }
+    c = mix(c, sum / ws, uSmooth * m);
+  }
+  c += uBright * 0.14 * m * (1.0 - c);
+  c += vec3(0.07, -0.015, 0.0) * uRosy * m;
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+"""
+
+private class BeautyProgram(private val ranges: List<BeautyRange>, private val clock: TimelineClock, useHdr: Boolean) : SimpleGlProgram(useHdr, BEAUTY_FRAGMENT) {
+    override fun setUniforms(presentationTimeUs: Long) {
+        val t = clock(presentationTimeUs)
+        val r = ranges.firstOrNull { t >= it.startMs && t < it.endMs }
+        program.setFloatsUniform("uPx", floatArrayOf(1f / inW.coerceAtLeast(1), 1f / inH.coerceAtLeast(1)))
+        program.setFloatUniform("uSmooth", r?.smooth ?: 0f)
+        program.setFloatUniform("uBright", r?.bright ?: 0f)
+        program.setFloatUniform("uRosy", r?.rosy ?: 0f)
+    }
+}

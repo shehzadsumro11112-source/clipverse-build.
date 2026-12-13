@@ -547,6 +547,7 @@ class ExportManager(context: Context) {
         }
         effects += Presentation.createForShortSide(short)
         fxRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += FxEffect(it) { us -> us / 1000L } }
+        beautyRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += BeautyEffect(it) { us -> us / 1000L } }   // retouch
         fxLibRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += FxLibEffect(it) { us -> us / 1000L } }   // effects library
         maskRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += ClipMaskEffect(it) { us -> us / 1000L } }   // clip masks
         animRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += ClipAnimEffect(it) { us -> us / 1000L } }   // clip In / Out animations

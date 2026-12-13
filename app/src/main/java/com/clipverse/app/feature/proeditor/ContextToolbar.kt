@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
@@ -122,6 +123,7 @@ fun clipToolbarItems(clip: Clip, a: EditorActions): List<CtxItem> = listOf(
     CtxItem("Animations", Icons.Filled.Animation) { a.animations() },
     CtxItem("Effects", Icons.Filled.AutoAwesome) { a.effects() },
     CtxItem("Mask", Icons.Filled.Crop) { a.mask() },
+    CtxItem("Retouch", Icons.Filled.Face) { a.retouch() },
     CtxItem("Trim", Icons.Filled.ContentCut) { a.trim() },
     CtxItem("Freeze", Icons.Filled.PauseCircle) { a.freeze() },
     CtxItem("Speed", Icons.Filled.Speed) { a.speed() },

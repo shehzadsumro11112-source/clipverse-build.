@@ -140,6 +140,7 @@ interface EditorActions {
     fun mask() {}
     fun effects() {}
     fun setCurve(v: Float) {}
+    fun retouch() {}
     // Audio
     fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects(); fun textToSpeech()
     // Text + Captions
