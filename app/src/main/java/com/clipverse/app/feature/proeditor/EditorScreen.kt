@@ -459,6 +459,9 @@ fun ProEditorScreen(
             override fun setCurve(v: Float) = vm.setTextCurve(v)
             override fun setColor(argb: Int?) = vm.setColor(argb)
             override fun autoCaptions(lang: CaptionLang) { vm.autoCaptions(lang) }
+            override fun autoLyrics(lang: CaptionLang) { vm.autoLyrics(lang) }
+            override fun translateCaptions(to: String) { vm.translateCaptions(to) }
+            override fun aiDub(voiceIndex: Int) { controller.pause(); vm.aiDub(voiceIndex) }
             override fun captionPosition(y: Float) = vm.setCaptionPosition(y)
             override fun captionSize(f: Float) = vm.setCaptionSize(f)
             override fun wordsPerCaption(n: Int) = vm.setWordsPerCaption(n)

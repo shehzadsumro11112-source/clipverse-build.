@@ -660,6 +660,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     else all.mapNotNull { l -> stripFillers(l.text).takeIf { it.isNotBlank() }?.let { l.copy(text = it) } }
                 }
                 if (lines.isEmpty()) { toast("No speech was found in the video"); return@launch }
+                captionLangName = lang.label
                 mutate { s ->
                     val oldStyle = s.texts.firstOrNull { it.kind == TextKind.CAPTION }
                     val items = buildCaptionItems(lines, s.totalMs, oldStyle?.styleIndex ?: 1, oldStyle?.y ?: 0.62f, oldStyle?.sizeFrac ?: 0.075f, capPrefs.getInt("wpc", 3))
@@ -671,6 +672,94 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 toast("Captions failed: ${e.message ?: "unknown error"}")
+            }
+        }
+    }
+
+    /** Language of the captions now on the timeline (for AI Dub): set by Auto Captions, Lyrics and Translate. */
+    private var captionLangName = "Urdu"
+
+    /** Auto lyrics: the words of the MUSIC track become captions (same look, word by word), timed with the song. */
+    fun autoLyrics(lang: CaptionLang) {
+        val s0 = _state.value
+        val a = s0.audio ?: run { toast("Add music first (Audio > Music Library)"); return }
+        viewModelScope.launch {
+            toast("Finding the lyrics... this can take a minute")
+            try {
+                val lines = captions.transcribeAudio(a, s0.totalMs, lang)
+                if (lines.isEmpty()) { toast("No singing was found in the music"); return@launch }
+                captionLangName = lang.label
+                mutate { s ->
+                    val oldStyle = s.texts.firstOrNull { it.kind == TextKind.CAPTION }
+                    val items = buildCaptionItems(lines, s.totalMs, oldStyle?.styleIndex ?: 1, oldStyle?.y ?: 0.62f, oldStyle?.sizeFrac ?: 0.075f, capPrefs.getInt("wpc", 3))
+                    s.copy(texts = s.texts.filterNot { it.kind == TextKind.CAPTION } + items)
+                }
+                toast("Lyrics added as captions")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { toast("Lyrics failed: ${e.message ?: "unknown error"}") }
+        }
+    }
+
+    /** Translates every caption into [to] (e.g. "English", "Urdu", "Roman Urdu", "Hindi"...). Times stay; one undo step. */
+    fun translateCaptions(to: String) {
+        val caps = _state.value.texts.filter { it.kind == TextKind.CAPTION }
+        if (caps.isEmpty()) { toast("Make captions first (Auto Captions)"); return }
+        val groups = caps.filter { it.groupId != 0L }.groupBy { it.groupId }
+        val keys = groups.keys.toList()
+        val words = keys.associateWith { wordsOf(groups.getValue(it)) }
+        val plain = caps.filter { it.groupId == 0L }
+        val texts = keys.map { k -> words.getValue(k).joinToString(" ") { it.text } } + plain.map { it.text }
+        viewModelScope.launch {
+            toast("Translating to $to...")
+            try {
+                val out = captions.translate(texts, to)
+                captionLangName = to
+                mutate { s ->
+                    val made = ArrayList<TextItem>()
+                    keys.forEachIndexed { i, gid ->
+                        val ws = words.getValue(gid)
+                        if (ws.isEmpty()) return@forEachIndexed
+                        val parts = out[i].trim().split(Regex("\\s+")).filter { it.isNotBlank() }.ifEmpty { ws.map { it.text } }
+                        val start = ws.first().startMs; val end = maxOf(ws.last().endMs, start + 200L)
+                        val step = (end - start) / parts.size
+                        val nw = parts.mapIndexed { k, t -> CapWord(t, start + step * k, if (k == parts.lastIndex) end else start + step * (k + 1)) }
+                        made += groupItems(nw, gid, groups.getValue(gid).first(), s.totalMs, null)
+                    }
+                    plain.forEachIndexed { j, t -> made += t.copy(text = out[keys.size + j]) }
+                    s.copy(texts = s.texts.filterNot { it.kind == TextKind.CAPTION } + made, selectedTextId = null)
+                }
+                toast("Captions translated to $to")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { toast("Translate failed: ${e.message ?: "unknown error"}") }
+        }
+    }
+
+    /**
+     * AI Dub: the captions (in their language now, e.g. after Translate) are spoken by [voiceIndex] as a new voice track,
+     * and the video's own sound is muted. AI voices fall back to the phone voice when today's AI characters are used up.
+     */
+    fun aiDub(voiceIndex: Int) {
+        val caps = _state.value.texts.filter { it.kind == TextKind.CAPTION }
+        if (caps.isEmpty()) { toast("Make captions first (Auto Captions), then Translate if you want another language"); return }
+        val lines = caps.groupBy { if (it.groupId != 0L) it.groupId else -it.id }.values
+            .map { g -> g.minOf { it.startMs } to (if (g.first().groupId != 0L) wordsOf(g).joinToString(" ") { it.text } else g.first().text) }
+            .sortedBy { it.first }
+        val text = lines.joinToString(". ") { it.second.trim() }.replace(Regex("\\.\\s*\\."), ".")
+        val sample = text.filter { !it.isWhitespace() }.take(40)
+        val locale = when {
+            sample.any { it in '\u0900'..'\u097F' } -> "hi-IN"
+            sample.any { it in '\u0600'..'\u06FF' } -> if (captionLangName == "Arabic") "ar-SA" else if (captionLangName == "Persian") "fa-IR" else "ur-PK"
+            sample.any { it in '\u0980'..'\u09FF' } -> "bn-IN"
+            else -> when (captionLangName) {
+                "Roman Urdu", "Hindi", "Urdu" -> "hi-IN"; "Spanish" -> "es-ES"; "Turkish" -> "tr-TR"; "French" -> "fr-FR"; "Indonesian" -> "id-ID"
+                else -> "en-US"
+            }
+        }
+        val first = lines.first().first.coerceAtLeast(0L)
+        addSpeechTrack(text, locale, voiceIndex, first) { ok ->
+            if (ok) {
+                mutate { s -> s.copy(clips = s.clips.map { it.copy(volume = 0f) }) }
+                toast("AI Dub added. The video's own voice is muted (Volume brings it back).")
             }
         }
     }

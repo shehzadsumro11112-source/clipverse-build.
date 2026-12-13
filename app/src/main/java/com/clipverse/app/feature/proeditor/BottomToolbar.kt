@@ -1,5 +1,6 @@
 package com.clipverse.app.feature.proeditor
 
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -147,6 +148,9 @@ interface EditorActions {
     fun addText(kind: TextKind)
     fun setStyle(i: Int); fun setFont(i: Int); fun setColor(argb: Int?)
     fun autoCaptions(lang: CaptionLang)
+    fun autoLyrics(lang: CaptionLang) {}
+    fun translateCaptions(to: String) {}
+    fun aiDub(voiceIndex: Int) {}
     fun captionPosition(y: Float); fun captionSize(f: Float); fun wordsPerCaption(n: Int)
     // Effects / Overlay
     fun openFilters(); fun toggleMirror(); fun transitions()
@@ -398,6 +402,37 @@ private fun CaptionOptions(state: EditorState, isPro: Boolean, actions: EditorAc
         ),
         isPro
     )
+    // AI tools (server): lyrics of the music, translate the captions, dub them with a voice
+    var aiPanel by remember { mutableStateOf(0) }          // 0 none, 1 translate languages, 2 dub voices
+    SectionLabel("AI tools")
+    ActionGrid(
+        listOf(
+            Act("Auto Lyrics", Icons.Filled.LibraryMusic) { actions.autoLyrics(lang) },
+            Act("Translate", Icons.Filled.Translate) { aiPanel = if (aiPanel == 1) 0 else 1 },
+            Act("AI Dub", Icons.Filled.RecordVoiceOver) { aiPanel = if (aiPanel == 2) 0 else 2 }
+        ),
+        isPro
+    )
+    if (aiPanel == 1) {
+        Text("Translate all captions to:", color = Muted, fontSize = 12.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("English", "Urdu", "Roman Urdu", "Hindi", "Arabic", "Punjabi", "Bengali", "Turkish", "Spanish", "French", "Indonesian", "Persian").forEach { l ->
+                Text(l, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF26263A))
+                        .clickable { aiPanel = 0; actions.translateCaptions(l) }.padding(horizontal = 14.dp, vertical = 9.dp))
+            }
+        }
+    }
+    if (aiPanel == 2) {
+        Text("The captions are spoken in their language and the video's own voice is muted.", color = Muted, fontSize = 12.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("AI Dream" to 0, "AI Adam" to 2, "AI Liam" to 3, "Phone voice (free)" to 1).forEach { (n, v) ->
+                Text(n, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (v == 1) Color(0xFF26263A) else Accent)
+                        .clickable { aiPanel = 0; actions.aiDub(v) }.padding(horizontal = 14.dp, vertical = 9.dp))
+            }
+        }
+    }
     SectionLabel("10 Caption Styles")
     StyleRow(captionStyles, (selected ?: state.texts.firstOrNull { it.kind == TextKind.CAPTION })?.styleIndex, actions::setStyle)
     SectionLabel("Words per caption")

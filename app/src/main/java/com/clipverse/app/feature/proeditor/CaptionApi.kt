@@ -50,6 +50,44 @@ class ServerCaptionProvider(private val context: Context, private val exporter: 
         out
     }
 
+    /** Auto lyrics: the words of the music track [a], placed on the timeline where the music plays. */
+    suspend fun transcribeAudio(a: AudioItem, totalMs: Long, lang: CaptionLang): List<CaptionLine> = withContext(Dispatchers.IO) {
+        val user = FirebaseAuth.getInstance().currentUser ?: throw IllegalStateException("Please log in first")
+        var token = user.getIdToken(true).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")
+        val lines = try { transcribeSource(a.uri, lang, token) } catch (e: AuthExpired) {
+            token = user.getIdToken(true).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")
+            transcribeSource(a.uri, lang, token)
+        }
+        val endSrc = a.inMs + a.barLengthMs(totalMs)
+        lines.mapNotNull { l ->
+            val s = maxOf(l.startMs, a.inMs); val e = minOf(l.endMs, endSrc)
+            if (e - s < 120L) null else l.copy(startMs = a.startMs + s - a.inMs, endMs = a.startMs + e - a.inMs)
+        }
+    }
+
+    /** Translates caption texts on the server (POST /api/translate, Groq / Gemini keys stay on the server). Same count, same order. */
+    suspend fun translate(texts: List<String>, to: String): List<String> = withContext(Dispatchers.IO) {
+        val user = FirebaseAuth.getInstance().currentUser ?: throw IllegalStateException("Please log in first")
+        val body = JSONObject().put("texts", JSONArray(texts)).put("to", to).toString()
+        fun call(token: String): Pair<Int, String> {
+            val reqFor = { host: String -> Request.Builder().url("$host/api/translate").header("Authorization", "Bearer $token")
+                .post(body.toRequestBody("application/json".toMediaType())).build() }
+            val resp = try { client.newCall(reqFor("https://clipverse.click")).execute() }
+                catch (e: java.io.IOException) { client.newCall(reqFor("https://clipverse-pwa-v7.vercel.app")).execute() }
+            return resp.use { it.code to (it.body?.string().orEmpty()) }
+        }
+        var (code, text) = call(user.getIdToken(false).await().token ?: throw IllegalStateException("Please log in first"))
+        if (code == 401) { val r = call(user.getIdToken(true).await().token ?: throw IllegalStateException("Please log in first")); code = r.first; text = r.second }
+        if (code == 404) throw IllegalStateException("The website must be updated first (V102 with api/translate.js)")
+        if (code !in 200..299) {
+            val msg = runCatching { JSONObject(text).optString("error") }.getOrDefault("")
+            throw IllegalStateException(msg.ifBlank { "Server error $code" })
+        }
+        val arr = JSONObject(text).optJSONArray("texts") ?: throw IllegalStateException("The server sent nothing")
+        if (arr.length() != texts.size) throw IllegalStateException("The translation came back incomplete")
+        (0 until arr.length()).map { arr.optString(it).ifBlank { texts[it] } }
+    }
+
     private suspend fun transcribeSource(uri: Uri, lang: CaptionLang, token: String): List<CaptionLine> {
         val file = exporter.extractAudio(uri, "captions_tmp_${System.currentTimeMillis()}")
         try {
