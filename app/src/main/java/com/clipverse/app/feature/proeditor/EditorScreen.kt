@@ -264,6 +264,9 @@ fun ProEditorScreen(
     LaunchedEffect(tab, playClipId) { if (tab == ToolTab.FILTERS && playClipId != null) vm.selectClip(playClipId) }
     // transitions / clip effects / masks / animations: their data is updated live; the chain only changes when a STAGE is added
     val liveClips = remember { LiveClips() }
+    var transitionOverlay by remember { mutableStateOf(true) }
+    val outAspectNow = outputAspect(state)
+    LaunchedEffect(outAspectNow) { controller.headFrames.outAspect = outAspectNow; controller.setHeads(state.clips) }
     val clipStructure = remember(state.clips) { liveClips.update(state.clips); liveClips.structure() }
     LaunchedEffect(
         liveFilter, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
@@ -273,8 +276,15 @@ fun ProEditorScreen(
     ) {
         controller.syncBlend(state.overlays, state.images)
         delay(120)          // a slider drag changes the look many times a second: build the new chain once it settles
-        controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames(), if (liveFilter) controller.liveGrade else null,
-            if (transformClipId != null) controller.liveClipXf else null, liveClips))
+        // Only transitions (no filter / effect / mask ...)? Then the player plays WITHOUT the effect pipeline and the transitions are
+        // drawn on top of it (TransitionOverlayView). Media3's effect pipeline can freeze the picture at a cut between two clips.
+        val xf = if (transformClipId != null) controller.liveClipXf else null
+        val base = previewEffects(state, { controller.positionMs }, controller.blendSources(), null, if (liveFilter) controller.liveGrade else null, xf, liveClips)
+        transitionOverlay = base.isEmpty()
+        controller.setEffects(
+            if (transitionOverlay) base
+            else previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames(), if (liveFilter) controller.liveGrade else null, xf, liveClips)
+        )
     }
     // Transform: the live values go to the GL effect; a paused picture is drawn again
     LaunchedEffect(transformClipId, xfLive) {
@@ -644,6 +654,7 @@ fun ProEditorScreen(
 
     val previewView: @Composable (Modifier) -> Unit = { m ->
         PreviewCard(
+            transitionOverlay = transitionOverlay,
             chromaOverlay = chromaOv,
             onChromaPick = { id, argb -> vm.setOverlayChromaPick(id, argb) },
             controller = controller, state = state,
@@ -1453,6 +1464,7 @@ private fun EditorMenuRow(items: List<Pair<String, () -> Unit>>) {
 @OptIn(UnstableApi::class)
 @Composable
 private fun PreviewCard(
+    transitionOverlay: Boolean = false,
     controller: PreviewController, state: EditorState, modifier: Modifier,
     chromaOverlay: OverlayClip?, onChromaPick: (Long, Int) -> Unit,
     onSelectOverlay: (Long) -> Unit, onOverlayGestureStart: () -> Unit,
@@ -1508,6 +1520,28 @@ private fun PreviewCard(
                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
+                }
+            }
+            // transitions drawn over the player (when the preview has no effect pipeline), from the pictures read ahead
+            if (transitionOverlay) {
+                var ov by remember { mutableStateOf<TransitionOverlayView?>(null) }
+                AndroidView(
+                    factory = { c -> TransitionOverlayView(c).also { ov = it } },
+                    onRelease = { it.release(); if (ov === it) ov = null },
+                    modifier = Modifier.fillMaxSize()
+                )
+                val cuts = remember(state.clips) { overlapCutsOf(state.clips) }
+                LaunchedEffect(cuts) {
+                    while (true) {
+                        withFrameNanos { }
+                        val v = ov ?: continue
+                        val t = controller.positionMs
+                        val c = cuts.firstOrNull { t >= it.startMs && t < it.endMs }
+                        val a = c?.let { controller.headFrames.tailBytes(it, t) }
+                        val b = c?.let { controller.headFrames.headBytes(it, t) }
+                        if (c == null || a == null || b == null) { v.hide(); continue }
+                        v.draw(c.kind, a, b, ((t - c.startMs).toFloat() / c.lenMs.toFloat()).coerceIn(0f, 1f))
+                    }
                 }
             }
             val density = LocalDensity.current

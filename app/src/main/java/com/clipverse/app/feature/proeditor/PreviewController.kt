@@ -373,7 +373,7 @@ class PreviewController(context: Context) {
 
     /** Call after the clips changed. */
     fun setHeads(all: List<Clip>) {
-        headFrames.update(overlapCutsOf(all))
+        headFrames.update(all)
         // the old live helper players stay off: their pictures come from headFrames now
         if (headAll.isNotEmpty() || activeHeads.isNotEmpty()) { headAll = emptyList(); refreshHeads(force = true) }
         return

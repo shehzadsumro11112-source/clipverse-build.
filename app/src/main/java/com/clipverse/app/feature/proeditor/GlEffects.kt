@@ -16,7 +16,7 @@ import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 
 /** Same vertex shader for every effect below (a full-frame quad). */
-private const val GL_VERTEX = """
+internal const val GL_VERTEX = """
 attribute vec4 aFramePosition;
 uniform mat4 uTransformationMatrix;
 uniform mat4 uTexTransformationMatrix;
@@ -28,7 +28,7 @@ void main() {
 }
 """
 
-private const val GL_PRECISION = """
+internal const val GL_PRECISION = """
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -736,7 +736,7 @@ class OverlapTransitionEffect(
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = OverlapProgram(context.applicationContext, cuts, clock, frames, itemStartMs, useHdr)
 }
 
-private const val OVERLAP_FRAGMENT = GL_PRECISION + """
+internal const val OVERLAP_FRAGMENT = GL_PRECISION + """
 uniform sampler2D uTexSampler;   // clip 1 (the end of it)
 uniform sampler2D uNext;         // clip 2 (the head of it)
 varying vec2 vTexSamplingCoord;
