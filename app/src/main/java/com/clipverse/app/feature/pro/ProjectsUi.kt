@@ -50,6 +50,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.clipverse.app.feature.proeditor.ProjectStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The saved projects, read again every time the Edit home comes back on screen. [version] changes after a remove. */
@@ -73,7 +74,7 @@ private fun mmss(ms: Long): String { val s = (ms / 1000L).coerceAtLeast(0L); ret
 
 /** One project card (CapCut style): thumbnail, ✂ name, length, ✕ to remove. */
 @Composable
-private fun ProjectCard(m: ProjectStore.Meta, size: androidx.compose.ui.unit.Dp, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun ProjectCard(m: ProjectStore.Meta, size: androidx.compose.ui.unit.Dp, onOpen: () -> Unit, onRemove: () -> Unit, onBackup: () -> Unit = {}) {
     Column(Modifier.width(size)) {
         Box(
             Modifier.size(size).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2A2540)).clickable(onClick = onOpen)
@@ -87,6 +88,10 @@ private fun ProjectCard(m: ProjectStore.Meta, size: androidx.compose.ui.unit.Dp,
                 Modifier.align(Alignment.TopEnd).padding(4.dp).size(22.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onRemove),
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Filled.Close, "Remove", tint = Color.White, modifier = Modifier.size(14.dp)) }
+            Box(
+                Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onBackup),
+                contentAlignment = Alignment.Center
+            ) { Icon(androidx.compose.material.icons.Icons.Filled.CloudUpload, "Backup", tint = Color.White, modifier = Modifier.size(13.dp)) }
             Row(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x66000000)).padding(horizontal = 5.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -111,10 +116,12 @@ fun ProjectsStrip(
 ) {
     val ctx = LocalContext.current
     var ask by remember { mutableStateOf<ProjectStore.Meta?>(null) }
+    var backup by remember { mutableStateOf<ProjectStore.Meta?>(null) }
+    backup?.let { BackupDialog(it) { backup = null } }
     if (compact) {
         if (projects.isEmpty()) return
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            projects.take(12).forEach { m -> ProjectCard(m, 74.dp, { onOpen(m.id) }, { ask = m }) }
+            projects.take(12).forEach { m -> ProjectCard(m, 74.dp, { onOpen(m.id) }, { ask = m }, { backup = m }) }
         }
     } else {
         if (projects.isEmpty()) {
@@ -127,7 +134,7 @@ fun ProjectsStrip(
                 Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { m ->
                         Column(Modifier.weight(1f)) {
-                            androidx.compose.foundation.layout.BoxWithConstraints { ProjectCard(m, maxWidth, { onOpen(m.id) }, { ask = m }) }
+                            androidx.compose.foundation.layout.BoxWithConstraints { ProjectCard(m, maxWidth, { onOpen(m.id) }, { ask = m }, { backup = m }) }
                             Text(
                                 java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.US).format(java.util.Date(m.savedAt)),
                                 color = muted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp)
@@ -152,5 +159,66 @@ fun ProjectsStrip(
             },
             dismissButton = { TextButton(onClick = { ask = null }) { Text("Cancel") } }
         )
+    }
+}
+
+/** ☁ on a project card: makes one backup file (edit + all its videos / photos / sounds) and opens Share, so it can be saved to Google Drive. */
+@Composable
+private fun BackupDialog(m: ProjectStore.Meta, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var progress by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(m.id) {
+        val f = withContext(Dispatchers.IO) { ProjectStore.exportBackup(ctx, m.id) { p -> progress = p } }
+        if (f == null) { failed = true; return@LaunchedEffect }
+        runCatching {
+            val u = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "application/zip"
+                putExtra(android.content.Intent.EXTRA_STREAM, u)
+                putExtra(android.content.Intent.EXTRA_SUBJECT, "ClipVerse project ${m.name}")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(android.content.Intent.createChooser(send, "Save backup to (Google Drive...)").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { failed = true; return@LaunchedEffect }
+        onClose()
+    }
+    AlertDialog(
+        onDismissRequest = { if (failed) onClose() },
+        title = { Text(if (failed) "Backup failed" else "Making backup...") },
+        text = {
+            Text(
+                if (failed) "The backup could not be made. Some videos of this project may be gone from the phone."
+                else "Project ${m.name}: $progress%\nNext, choose Google Drive to keep it safe. Restore it on any phone with \"Restore\"."
+            )
+        },
+        confirmButton = { if (failed) TextButton(onClick = onClose) { Text("OK") } }
+    )
+}
+
+/** "Restore" pill (Projects title row): opens a backup .zip from Drive / Files and adds it as a project. */
+@Composable
+fun RestoreBackupButton(onRestored: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var busy by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { u ->
+        if (u == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val id = withContext(Dispatchers.IO) { ProjectStore.importBackup(ctx, u) }
+            busy = false
+            if (id == null) android.widget.Toast.makeText(ctx, "This is not a ClipVerse backup file.", android.widget.Toast.LENGTH_LONG).show()
+            else { android.widget.Toast.makeText(ctx, "Project restored", android.widget.Toast.LENGTH_SHORT).show(); onRestored(id) }
+        }
+    }
+    Row(
+        Modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF6C4CF1)).clickable(enabled = !busy) { pick.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(androidx.compose.material.icons.Icons.Filled.CloudDownload, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(if (busy) "Restoring..." else "Restore", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }

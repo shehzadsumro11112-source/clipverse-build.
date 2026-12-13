@@ -190,6 +190,100 @@ object ProjectStore {
         }
     }
 
+    // ------------------------------------------------------------------ backup (save to Google Drive / any phone)
+
+    private fun walkStrings(e: JsonElement, f: (String) -> String?) {
+        when {
+            e.isJsonObject -> for ((k, v) in e.asJsonObject.entrySet().toList()) {
+                if (v.isJsonPrimitive && v.asJsonPrimitive.isString) f(v.asString)?.let { e.asJsonObject.addProperty(k, it) } else walkStrings(v, f)
+            }
+            e.isJsonArray -> { val a = e.asJsonArray; for (i in 0 until a.size()) { val v = a[i]; if (v.isJsonPrimitive && v.asJsonPrimitive.isString) f(v.asString)?.let { a.set(i, JsonPrimitive(it)) } else walkStrings(v, f) } }
+        }
+    }
+
+    private fun extOf(ctx: Context, u: Uri): String {
+        val fromPath = (u.lastPathSegment ?: "").substringAfterLast('.', "").lowercase().takeIf { it.length in 2..4 && it.all { c -> c.isLetterOrDigit() } }
+        if (fromPath != null) return fromPath
+        val mime = runCatching { ctx.contentResolver.getType(u) }.getOrNull() ?: return "bin"
+        return android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+    }
+
+    /**
+     * One backup file (.zip) with the edit AND every video, photo and sound it uses, so it can be kept in Google Drive
+     * and opened again on any phone (Restore). [onProgress] 0..100. Null = it could not be made.
+     */
+    fun exportBackup(ctx: Context, id: String, onProgress: (Int) -> Unit = {}): File? = runCatching {
+        val f = File(dir(ctx, id), "project.json")
+        val tree = com.google.gson.JsonParser.parseString(synchronized(lock) { f.readText() })
+        val name = tree.asJsonObject.get("name")?.asString ?: id
+        val media = LinkedHashMap<String, String>()        // uri -> name inside the zip
+        walkStrings(tree) { v ->
+            if (v.startsWith("content://") || v.startsWith("file://")) {
+                media.getOrPut(v) { "cvmedia/${media.size}.${extOf(ctx, Uri.parse(v))}" }
+            } else null
+        }
+        tree.asJsonObject.addProperty("sourcePath", "")
+        val outDir = File(ctx.cacheDir, "backup").apply { deleteRecursively(); mkdirs() }
+        val out = File(outDir, "ClipVerse-project-" + name.filter { it.isLetterOrDigit() || it == '-' } + ".zip")
+        val sizes = media.keys.map { u -> runCatching { ctx.contentResolver.openAssetFileDescriptor(Uri.parse(u), "r")?.use { it.length } }.getOrNull()?.coerceAtLeast(1L) ?: 1L }
+        val total = sizes.sum().coerceAtLeast(1L)
+        var done = 0L
+        java.util.zip.ZipOutputStream(out.outputStream().buffered()).use { zip ->
+            zip.setLevel(1)
+            zip.putNextEntry(java.util.zip.ZipEntry("project.json")); zip.write(tree.toString().toByteArray()); zip.closeEntry()
+            val buf = ByteArray(256 * 1024)
+            media.entries.forEachIndexed { i, (u, entry) ->
+                val input = runCatching { ctx.contentResolver.openInputStream(Uri.parse(u)) }.getOrNull() ?: return@forEachIndexed
+                input.use { ins ->
+                    zip.putNextEntry(java.util.zip.ZipEntry(entry))
+                    while (true) {
+                        val n = ins.read(buf); if (n < 0) break
+                        zip.write(buf, 0, n); done += n
+                        onProgress((done * 100 / total).toInt().coerceIn(0, 99))
+                    }
+                    zip.closeEntry()
+                }
+                if (i == media.size - 1) onProgress(100)
+            }
+        }
+        out
+    }.onFailure { com.clipverse.app.core.util.CrashReport.crumb("backup failed: ${it.message}") }.getOrNull()
+
+    /** Restores a backup .zip made by [exportBackup] as a new project. Returns its id, or null when the file is not a ClipVerse backup. */
+    fun importBackup(ctx: Context, zipUri: Uri): String? = runCatching {
+        val id = newId()
+        val mediaDir = File(File(ctx.filesDir, "imported"), id).apply { mkdirs() }
+        var json: String? = null
+        ctx.contentResolver.openInputStream(zipUri)!!.use { raw ->
+            java.util.zip.ZipInputStream(raw.buffered()).use { zip ->
+                while (true) {
+                    val e = zip.nextEntry ?: break
+                    val n = e.name
+                    when {
+                        n == "project.json" -> json = zip.readBytes().toString(Charsets.UTF_8)
+                        n.startsWith("cvmedia/") && !n.contains("..") && !e.isDirectory ->
+                            File(mediaDir, n.removePrefix("cvmedia/").substringAfterLast('/')).outputStream().use { zip.copyTo(it) }
+                    }
+                }
+            }
+        }
+        val tree = com.google.gson.JsonParser.parseString(json ?: error("no project.json"))
+        walkStrings(tree) { v -> if (v.startsWith("cvmedia/")) Uri.fromFile(File(mediaDir, v.removePrefix("cvmedia/"))).toString() else null }
+        val o = tree.asJsonObject
+        o.addProperty("id", id)
+        o.addProperty("saved", System.currentTimeMillis())
+        val saved = gson.fromJson(tree, Saved::class.java) ?: error("bad project")
+        if (saved.state.clips.isEmpty()) error("empty project")
+        val source = saved.state.clips.first().uri.path ?: ""
+        o.addProperty("sourcePath", source)
+        synchronized(lock) {
+            val d = dir(ctx, id).apply { mkdirs() }
+            File(d, "project.json").writeText(tree.toString())
+        }
+        save(ctx, id, source, saved.state)            // makes the thumbnail (keeps the name)
+        id
+    }.onFailure { com.clipverse.app.core.util.CrashReport.crumb("restore failed: ${it.message}") }.getOrNull()
+
     private fun migrateOldDraft(ctx: Context) {
         val old = File(File(ctx.filesDir, "proeditor"), "draft.json")
         if (!old.exists()) return

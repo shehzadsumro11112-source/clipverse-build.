@@ -251,7 +251,10 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
             }
 
             // projects (CapCut style): every edit is saved by itself; tap = open where you left it, ✕ = remove
-            Text("Projects (${projects.size})", color = HubInk, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 10.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Projects (${projects.size})", color = HubInk, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                RestoreBackupButton { projectsVersion++ }
+            }
             ProjectsStrip(projects, onOpen = onOpenProject, onRemoved = { projectsVersion++ }, ink = HubInk, muted = HubMuted, compact = false)
             Spacer(Modifier.height(20.dp))
         }

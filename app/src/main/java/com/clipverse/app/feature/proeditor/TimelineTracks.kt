@@ -75,7 +75,7 @@ object TimelineLayout {
     const val ImageMaxLanes = 3
 
     private val Lane: Dp get() = AudioH + Gap
-    const val MaxOverlays = 3
+    const val MaxOverlays = 6
     fun imageTop(overlayRows: Int): Dp = RowsTop + Lane * overlayRows
     fun audioTop(overlayRows: Int, imageLanes: Int = 0): Dp =
         imageTop(overlayRows) + if (imageLanes > 0) LaneH * imageLanes + Gap else 0.dp
