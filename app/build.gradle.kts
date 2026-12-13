@@ -130,6 +130,11 @@ dependencies {
     // Slice 1D: upload (trim/compress with Media3 Transformer, resumable upload to Bunny with OkHttp)
     implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.media3.effect)
+    // in-app camera (Record a video): preview + video recording with pause / resume
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-video:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
     implementation(libs.okhttp)
     // Pro editor drafts (the edit is saved as JSON)
     implementation("com.google.code.gson:gson:2.11.0")

@@ -239,6 +239,7 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
     LaunchedEffect(Unit) {
         com.clipverse.app.core.pro.PendingVideo.uri?.let { com.clipverse.app.core.pro.PendingVideo.uri = null; vm.pick(it) }
     }
+    var showCamera by remember { mutableStateOf(false) }
     val camera = rememberLauncherForActivityResult(CaptureVideoContract()) { ok ->
         val u = camUri
         if (ok && u != null) { if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) }
@@ -319,9 +320,11 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
         PremiumChoice(
             icon = androidx.compose.material.icons.Icons.Filled.Videocam,
             title = "Record a video",
-            sub = "Open the camera",
+            sub = "ClipVerse camera: timer, flash, record in parts",
             accent = 1,
-            onClick = {
+            onClick = { showCamera = true }
+        )
+        val systemCamera: () -> Unit = {
                 try {
                     val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
                     val f = File(dir, "rec_${System.currentTimeMillis()}.mp4")
@@ -332,7 +335,16 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
                     Toast.makeText(ctx, "The camera could not be opened.", Toast.LENGTH_SHORT).show()
                 }
             }
-        )
+        if (showCamera) androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showCamera = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            CameraScreen(
+                onDone = { u -> showCamera = false; if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) },
+                onClose = { showCamera = false },
+                onFallback = { showCamera = false; systemCamera() }
+            )
+        }
         if (!editorMode) {
             Spacer(Modifier.height(14.dp))
             PremiumChoice(
