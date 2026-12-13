@@ -366,12 +366,21 @@ class PreviewController(context: Context) {
     var headVersion by mutableIntStateOf(0); private set
 
     /** Picture 2 of every overlap for the effect (null when the phone cannot run the helper pipeline: the cut then simply cuts). */
-    fun overlapFrames(): OverlapFrames? = if (blendPreviewOn && !overlayPreviewOff) object : OverlapFrames {
-        override fun headFrame(cut: OverlapCut, timelineMs: Long): android.graphics.Bitmap? = headSrc[-cut.nextId]?.frame(0L)
-    } else null
+    fun overlapFrames(): OverlapFrames? = headFrames
+
+    /** Transition pictures read ahead in the background (no live helper player any more, see PreviewHeadFrames). */
+    val headFrames = PreviewHeadFrames(context).also { it.playheadMs = { positionMs } }
 
     /** Call after the clips changed. */
     fun setHeads(all: List<Clip>) {
+        headFrames.update(overlapCutsOf(all))
+        // the old live helper players stay off: their pictures come from headFrames now
+        if (headAll.isNotEmpty() || activeHeads.isNotEmpty()) { headAll = emptyList(); refreshHeads(force = true) }
+        return
+    }
+
+    @Suppress("unused")
+    private fun setHeadsLive(all: List<Clip>) {
         headAll = overlapCutsOf(all).map { c ->
             OverlayClip(
                 id = -c.nextId, uri = c.uri, sourceDurationMs = 0L, startMs = c.nextRawMs,
@@ -697,6 +706,7 @@ class PreviewController(context: Context) {
         player.release(); audioPlayer.release(); voicePlayer.release()
         extraSlots.values.forEach { it.player.release() }; extraSlots.clear()
         headSrc.values.forEach { it.release() }; headSrc.clear()
+        headFrames.close()
         stills.values.forEach { it.release() }; stills.clear()
         overlaySlots.values.forEach { it.player.release() }; overlaySlots.clear()
     }
