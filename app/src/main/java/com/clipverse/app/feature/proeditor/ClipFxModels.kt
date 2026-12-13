@@ -39,8 +39,9 @@ fun clipMotionEffect(clips: List<Clip>, live: LiveClipXf? = null, clock: Timelin
             val t = clock(presentationTimeUs)
             var acc = 0L
             var look = ClipKf(0L)
-            for ((i, c) in clips.withIndex()) {
-                if (t < acc + c.timelineMs || i == clips.lastIndex) {
+            val cs = clips.toList()          // one snapshot per frame (the preview's list can change while it plays)
+            for ((i, c) in cs.withIndex()) {
+                if (t < acc + c.timelineMs || i == cs.lastIndex) {
                     // Transform open on this clip: the live pinch / drag values (no effect rebuild while the fingers move)
                     look = if (live != null && live.clipId == c.id) ClipKf(0L, live.scale, live.x, live.y)
                     else clipKfLook(c.keyframes, (t - acc).coerceAtLeast(0L))
@@ -78,7 +79,57 @@ fun motionKeyframes(kind: Int, durMs: Long): List<ClipKf> = when (kind) {
 
 /** Effects the preview shows: zoom / move keyframes, project look (filter, crop, fit, colour) and clip effects. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSource> = emptyList(), overlap: OverlapFrames? = null, live: LiveGrade? = null, liveXf: LiveClipXf? = null): List<androidx.media3.common.Effect> = buildList {
+/**
+ * Preview only: the clip-based effect data (transitions, clip effects, masks, animations ...) lives HERE and is read by the GPU
+ * every frame. A new transition / split / trim only updates it - the effect chain (and so the player) stays the same.
+ * Changing the chain means a new player, and a new player taking the screen while the old one still lets go of it was the
+ * cause of the dead Play button after adding a transition (emulator: "EGL surface 0x3003 / already connected").
+ */
+class LiveClips {
+    @Volatile var clips: List<Clip> = emptyList(); private set
+    @Volatile var cuts: List<OverlapCut> = emptyList(); private set
+    @Volatile var fx: List<FxRange> = emptyList(); private set
+    @Volatile var beauty: List<BeautyRange> = emptyList(); private set
+    @Volatile var fxLib: List<FxLibRange> = emptyList(); private set
+    @Volatile var mask: List<MaskRange> = emptyList(); private set
+    @Volatile var anim: List<AnimRange> = emptyList(); private set
+    /** once a project had a transition, the transition stage stays in the chain (removing / adding one again = no new player) */
+    @Volatile var hadCuts = false; private set
+    @Volatile var hadMotion = false; private set
+
+    fun update(all: List<Clip>) {
+        clips = all
+        cuts = overlapCutsOf(all); if (cuts.isNotEmpty()) hadCuts = true
+        fx = fxRangesOf(all); beauty = beautyRangesOf(all); fxLib = fxLibRangesOf(all); mask = maskRangesOf(all); anim = animRangesOf(all)
+        if (all.any { it.keyframes.isNotEmpty() }) hadMotion = true
+    }
+
+    /** Which stages the chain needs: when only this changes, the chain is built again. */
+    fun structure(): String = listOf(hadCuts, hadMotion, fx.isNotEmpty(), beauty.isNotEmpty(), fxLib.isNotEmpty(), mask.isNotEmpty(), anim.isNotEmpty()).joinToString("") { if (it) "1" else "0" }
+}
+
+/** A list that always shows what [src] returns now (iteration works on a snapshot, so a change mid-frame is safe). */
+private class LiveList<T>(private val src: () -> List<T>) : AbstractList<T>() {
+    override val size: Int get() = src().size
+    override fun get(index: Int): T = src()[index]
+    override fun iterator(): Iterator<T> = src().iterator()
+}
+
+fun previewEffects(state: EditorState, clock: TimelineClock, blend: List<BlendSource> = emptyList(), overlap: OverlapFrames? = null, live: LiveGrade? = null, liveXf: LiveClipXf? = null, liveClips: LiveClips? = null): List<androidx.media3.common.Effect> = buildList {
+    if (liveClips != null) {
+        // live version: the stages are chosen by liveClips.structure(), their data is read every frame
+        val L = liveClips
+        if (L.hadCuts && overlap != null) add(OverlapTransitionEffect(LiveList { L.cuts }, clock, overlap))
+        if (liveXf != null || L.hadMotion) add(clipMotionEffect(LiveList { L.clips }, liveXf, clock))
+        addAll(projectVideoEffects(state, live))
+        if (L.fx.isNotEmpty()) add(FxEffect(LiveList { L.fx }, clock))
+        if (L.beauty.isNotEmpty()) add(BeautyEffect(LiveList { L.beauty }, clock))
+        if (L.fxLib.isNotEmpty()) add(FxLibEffect(LiveList { L.fxLib }, clock))
+        if (L.mask.isNotEmpty()) add(ClipMaskEffect(LiveList { L.mask }, clock))
+        if (L.anim.isNotEmpty()) add(ClipAnimEffect(LiveList { L.anim }, clock))
+        blend.forEach { add(BlendEffect(it)) }
+        return@buildList
+    }
     // Version 20: the real overlap blend works on the plain main pictures, so it comes first (filters / crop apply to the blended result)
     overlapCutsOf(state.clips).let { if (it.isNotEmpty() && overlap != null) add(OverlapTransitionEffect(it, clock, overlap)) }
     if (liveXf != null || state.clips.any { it.keyframes.isNotEmpty() }) add(clipMotionEffect(state.clips, liveXf, clock))

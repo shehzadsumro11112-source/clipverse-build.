@@ -43,12 +43,20 @@ class TransitionPlayTest {
     private var custom: List<androidx.media3.common.Effect>? = null
     private var kinds = intArrayOf(2, 5, 9)
 
+    private val live = com.clipverse.app.feature.proeditor.LiveClips()
+    private var lastStructure = ""
+    /** Like the editor: the clip data goes to [live]; the effect chain is set again only when its structure changes. */
     private fun apply(st: EditorState) = main {
         c.setClips(st.clips); if (withHeads) c.setHeads(st.clips)
         c.syncBlend(emptyList(), emptyList())
+        live.update(st.clips)
         val cu = custom
         if (cu != null) c.setEffects(cu)
-        else if (withEffects) c.setEffects(previewEffects(st, { c.positionMs }, c.blendSources(), c.overlapFrames(), null))
+        else if (withEffects && live.structure() != lastStructure) {
+            lastStructure = live.structure()
+            c.setEffects(previewEffects(st, { c.positionMs }, c.blendSources(), c.overlapFrames(), null, null, live))
+        }
+        c.redrawPaused()
     }
 
     /** Press Play; the playhead must move within 8 s (the emulator draws with a software GPU, so the first frame is slow). */

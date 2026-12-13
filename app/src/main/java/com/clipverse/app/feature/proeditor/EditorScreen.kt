@@ -219,7 +219,7 @@ fun ProEditorScreen(
     }
     LaunchedEffect(Unit) { vm.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
     LaunchedEffect(Unit) { com.clipverse.app.core.ads.ExportAd.preload(context) }      // Version 24: the export ad is loaded in advance
-    LaunchedEffect(state.clips) { controller.setClips(state.clips); controller.setHeads(state.clips) }
+    LaunchedEffect(state.clips) { controller.setClips(state.clips); controller.setHeads(state.clips); controller.redrawPaused() }
     // a template picked on the Templates page
     LaunchedEffect(state.clips.isNotEmpty()) {
         val t = com.clipverse.app.core.pro.PendingTemplate.template
@@ -249,7 +249,6 @@ fun ProEditorScreen(
     // Version 33: every clip has its OWN filter. Changing a filter / strength only changes the data the shader reads (gradeRanges);
     // the video effect chain is rebuilt only for other changes, so the video keeps playing from the same frame.
     val gradeRanges = remember(state.clips, state.filterIndex, state.filterIntensity) { gradeRangesOf(state) }
-    val clipsNoFilter = remember(state.clips) { state.clips.map { it.copy(filter = 0, filterAmt = 1f) } }
     val liveFilter = gradeRanges.isNotEmpty() || filterPanelOpen
     LaunchedEffect(gradeRanges) { controller.setGradeRanges(gradeRanges) }
     // while the Filters panel is open, the clip under the playhead is the one that gets the filter
@@ -260,16 +259,19 @@ fun ProEditorScreen(
         found ?: state.clips.lastOrNull()?.id
     }
     LaunchedEffect(tab, playClipId) { if (tab == ToolTab.FILTERS && playClipId != null) vm.selectClip(playClipId) }
+    // transitions / clip effects / masks / animations: their data is updated live; the chain only changes when a STAGE is added
+    val liveClips = remember { LiveClips() }
+    val clipStructure = remember(state.clips) { liveClips.update(state.clips); liveClips.structure() }
     LaunchedEffect(
         liveFilter, state.mirror, state.rotation, state.crop, state.adjBrightness, state.adjContrast, state.adjSaturation,
-        state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, clipsNoFilter,
+        state.adjWarmth, state.adjTint, state.adjHue, state.lutPath, state.fitMode, clipStructure,
         state.adjSharpen, state.adjHighlights, state.adjShadows, state.adjFade, state.adjVignette, state.adjGrain,
         controller.blendVersion, controller.blendPreviewOn, transformClipId
     ) {
         controller.syncBlend(state.overlays, state.images)
         delay(120)          // a slider drag changes the look many times a second: build the new chain once it settles
         controller.setEffects(previewEffects(state, { controller.positionMs }, controller.blendSources(), controller.overlapFrames(), if (liveFilter) controller.liveGrade else null,
-            if (transformClipId != null) controller.liveClipXf else null))
+            if (transformClipId != null) controller.liveClipXf else null, liveClips))
     }
     // Transform: the live values go to the GL effect; a paused picture is drawn again
     LaunchedEffect(transformClipId, xfLive) {

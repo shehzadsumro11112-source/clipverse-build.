@@ -201,18 +201,21 @@ class PreviewController(context: Context) {
                 syncAudio()
             }
 
-            override fun onRenderedFirstFrame() { hasFrame = true; errorRetries = 0 }
+            override fun onRenderedFirstFrame() { hasFrame = true; errorRetries = 0; if (surfaceDelay > 250L) surfaceDelay -= 50L }
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 com.clipverse.app.core.util.CrashReport.crumb("MAIN PLAYER ERROR ${error.errorCodeName}: " + generateSequence(error as Throwable) { it.cause }.take(4).joinToString(" <- ") { (it.javaClass.simpleName + ": " + (it.message ?: "")).take(120) })
                 // an effect-pipeline hiccup (e.g. the screen surface was still busy): only build the player again, keep every layer
                 val glError = generateSequence(error as Throwable) { it.cause }.any { it is androidx.media3.common.VideoFrameProcessingException }
-                if (glError && effectsOn && clips.isNotEmpty() && errorRetries < 3) {
+                if (glError && effectsOn && clips.isNotEmpty() && errorRetries < 4) {
                     errorRetries++
                     val wasPlaying = player.playWhenReady
                     val at = positionMs
-                    redrawHandler.postDelayed({ val r = errorRetries; rebuildMainPlayer(at); errorRetries = r; pendingPlay = wasPlaying }, 150L)
+                    // "EGL surface / already connected": the old pipeline still holds the screen -> wait longer each time
+                    val egl = generateSequence(error as Throwable) { it.cause }.any { (it.message ?: "").contains("EGL surface", true) }
+                    if (egl) surfaceDelay = minOf(1200L, surfaceDelay * 2)
+                    redrawHandler.postDelayed({ val r = errorRetries; rebuildMainPlayer(at); errorRetries = r; pendingPlay = wasPlaying }, if (egl) surfaceDelay else 150L)
                     return
                 }
                 if (blendSources().isNotEmpty()) disableBlendPreview(error.errorCodeName)     // first suspect: the blend shader / surface
@@ -509,6 +512,8 @@ class PreviewController(context: Context) {
     private var pendingTarget = 0L
     private var pendingPlay = false
     private var swapToken = 0
+    /** how long a new main player waits before it takes the screen (grows after an "EGL surface busy" error, max 1.2 s) */
+    private var surfaceDelay = 250L
 
     /**
      * New main player at timeline position [targetMs]. The old one lets go of the surface and is released first; the new one gets
@@ -546,7 +551,7 @@ class PreviewController(context: Context) {
             }
             np.playWhenReady = pendingPlay
             errorRetries = 0
-        }, 80L)
+        }, surfaceDelay)
     }
 
     fun setEffects(effectsIn: List<Effect>) {
@@ -595,16 +600,22 @@ class PreviewController(context: Context) {
         player.playWhenReady = true
         player.play()
         // Watchdog: if nothing is playing after 2.5 s, load the main playlist again and start, once (the layers stay on).
+        // Also when the player SAYS it plays but the playhead does not move (emulator: READY + playing, frames stuck in the pipeline).
         val my = ++playWatch
+        val startPos = globalPosition()
         redrawHandler.postDelayed({
-            if (my != playWatch || player.isPlaying || !player.playWhenReady || clips.isEmpty()) return@postDelayed
-            val stuck = player.playerError != null || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING
+            if (my != playWatch || !player.playWhenReady || clips.isEmpty()) return@postDelayed
+            val now = globalPosition()
+            val frozen = player.isPlaying && kotlin.math.abs(now - startPos) < 150L && now < totalMs - 300L
+            if (player.isPlaying && !frozen) return@postDelayed
+            val stuck = frozen || player.playerError != null || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING
             if (!stuck) return@postDelayed
+            if (frozen) com.clipverse.app.core.util.CrashReport.crumb("play watchdog: playhead frozen at $positionMs -> new player")
             errorRetries = 0
             rebuildMainPlayer(positionMs)
             player.playWhenReady = true
             player.play()
-        }, 2500L)
+        }, 3000L)
     }
 
     /** One line about the players, for tests and error reports. */
