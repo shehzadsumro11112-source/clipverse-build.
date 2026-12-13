@@ -26,7 +26,7 @@ class HeadFramesTest {
         val cuts = overlapCutsOf(clips)
         val hf = PreviewHeadFrames(ctx)
         val t0 = System.currentTimeMillis()
-        hf.update(cuts)
+        hf.update(clips)
         var ok = false
         while (System.currentTimeMillis() - t0 < 20000) {
             if (cuts.all { hf.headFrame(it, it.startMs + 300) != null }) { ok = true; break }
