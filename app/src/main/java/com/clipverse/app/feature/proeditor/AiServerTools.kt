@@ -30,7 +30,34 @@ import java.util.concurrent.TimeUnit
  * stabilize, smooth slow-mo (ffmpeg) and voice only / remove vocals (demucs). The server holds no keys; it checks the login.
  */
 object AiServer {
-    private const val BASE = "https://clipverse.duckdns.org/ai"
+    /** The new ARM server (voice tools, faster) first, then the video server. Each says in /ai/health which tools it has. */
+    private val HOSTS = listOf("https://clipverse-ai.duckdns.org/ai", "https://clipverse.duckdns.org/ai")
+    private var hostCache: Pair<Long, List<Pair<String, Set<String>>>>? = null
+
+    /** The first server that is up and has [op]. */
+    private fun hostFor(op: String): String {
+        val now = System.currentTimeMillis()
+        val list = hostCache?.takeIf { now - it.first < 3 * 60_000L }?.second ?: run {
+            val quick = client.newBuilder().connectTimeout(6, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build()
+            HOSTS.mapNotNull { h ->
+                runCatching {
+                    quick.newCall(Request.Builder().url("$h/health").build()).execute().use { r ->
+                        if (!r.isSuccessful) null else {
+                            val ops = JSONObject(r.body?.string().orEmpty()).optJSONArray("ops")
+                            h to (0 until (ops?.length() ?: 0)).map { ops!!.getString(it) }.toSet()
+                        }
+                    }
+                }.getOrNull()
+            }.also { hostCache = now to it }
+        }
+        list.firstOrNull { op in it.second }?.let { return it.first }
+        hostCache = null
+        throw IllegalStateException(
+            if (list.isEmpty()) "The AI server cannot be reached. Please try again later."
+            else if (op == "vocals" || op == "novocals") "Voice tools need the new ClipVerse AI server (not set up yet)."
+            else "This tool is not on the AI server yet."
+        )
+    }
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
 
@@ -69,6 +96,8 @@ object AiServer {
      */
     suspend fun process(input: File, op: String, ssSec: Double, durSec: Double, factor: Int, out: File, status: (String) -> Unit) =
         withContext(Dispatchers.IO) {
+            status("Connecting...")
+            val BASE = hostFor(op)
             var tok = token(false)
             val url = "$BASE/jobs?op=$op&ss=${"%.3f".format(java.util.Locale.US, ssSec)}&dur=${"%.3f".format(java.util.Locale.US, durSec)}&factor=$factor"
             fun post(t: String) = client.newCall(
