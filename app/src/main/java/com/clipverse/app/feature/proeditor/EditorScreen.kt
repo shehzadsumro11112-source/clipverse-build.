@@ -1,5 +1,6 @@
 package com.clipverse.app.feature.proeditor
 
+import androidx.compose.material.icons.filled.StayCurrentLandscape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -523,10 +524,23 @@ fun ProEditorScreen(
 
     // ================================================================ UI
     // The editor opens in landscape (Media | Preview | Properties + timeline, like the design); the rest of the app stays portrait.
+    // Layout button: landscape (the design) or portrait (CapCut style). The choice is remembered.
+    val layoutPrefs = remember { context.getSharedPreferences("editor_layout", android.content.Context.MODE_PRIVATE) }
+    var portraitMode by remember { mutableStateOf(layoutPrefs.getBoolean("portrait", false)) }
+    val switchLayout: () -> Unit = {
+        portraitMode = !portraitMode
+        layoutPrefs.edit().putBoolean("portrait", portraitMode).apply()
+    }
+    LaunchedEffect(portraitMode) {
+        activityOf(context)?.requestedOrientation =
+            if (portraitMode) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
     DisposableEffect(Unit) {
         val act = activityOf(context)
         val before = act?.requestedOrientation ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        act?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        act?.requestedOrientation = if (portraitMode) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val bars = act?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, w.decorView) }
         bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
@@ -764,6 +778,11 @@ fun ProEditorScreen(
     val tlPrefs = remember { context.getSharedPreferences("editor_layout", android.content.Context.MODE_PRIVATE) }
     var tlFrac by remember { mutableFloatStateOf(tlPrefs.getFloat("tlFrac", 0.42f).coerceIn(0.25f, 0.72f)) }
     var landColumnH by remember { mutableFloatStateOf(1f) }
+    // portrait layout: its own timeline size + scroll (the landscape ones are not touched)
+    var pTlFrac by remember { mutableFloatStateOf(tlPrefs.getFloat("pTlFrac", 0.34f).coerceIn(0.22f, 0.62f)) }
+    var portColumnH by remember { mutableFloatStateOf(1f) }
+    var pTlViewH by remember { mutableFloatStateOf(1f) }
+    val pTlScroll = rememberScrollState()
     BackHandler(enabled = bigPreview && land) { bigPreview = false }
     if (land) {
         // ---------------------------------------------------------------- landscape: the design layout
@@ -777,7 +796,7 @@ fun ProEditorScreen(
         ) {
             LandTopBar(
                 onBack = leave, canUndo = canUndo, canRedo = canRedo, onUndo = vm::undo, onRedo = vm::redo,
-                onExport = onExportTap, menu = menuItems
+                onExport = onExportTap, menu = menuItems, onSwitchLayout = switchLayout
             )
             BoxWithConstraints(Modifier.weight(if (bigPreview) 1f else 1f - tlFrac).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 2.dp)) {
             // no black bars at the sides: the preview panel is only as wide as the video; the rest goes to Media / Properties
@@ -915,12 +934,14 @@ fun ProEditorScreen(
         Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFF0B0B14), Color(0xFF12121D))))
-            .statusBarsPadding()
+            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
+            .onGloballyPositioned { portColumnH = it.size.height.toFloat().coerceAtLeast(1f) }
     ) {
-        // ---------------------------------------------------------------- portrait (only for a moment while the phone turns)
-        TopBar(onBack = leave, onExport = onExportTap)
+        // ---------------------------------------------------------------- portrait (CapCut style; chosen with the layout button)
+        TopBar(onBack = leave, onExport = onExportTap, onSwitchLayout = switchLayout)
         EditorMenuRow(menuItems)
-        previewView(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 150.dp))
+        val showTl = overlayTool?.second != 3 && !filterPanelOpen          // hidden while Chroma key / Filters are open (more room)
+        previewView(Modifier.weight(if (showTl) 1f - pTlFrac else 1f).fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 150.dp))
         PlaybackRow(
             positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
             canUndo = canUndo, canRedo = canRedo,
@@ -928,8 +949,42 @@ fun ProEditorScreen(
             onPrev = onPrevClip, onNext = onNextClip,
             onPlayLong = { playReport = controller.debugInfo() + "\n\n" + com.clipverse.app.core.util.CrashReport.recentCrumbs(45) }
         )
-        if (overlayTool?.second != 3 && !filterPanelOpen) timelineView(Modifier.fillMaxWidth())   // hidden while Chroma key / Filters are open (more room)
-        Spacer(Modifier.height(14.dp))
+        if (showTl) {
+            // drag this bar up / down: a bigger or smaller timeline
+            Box(
+                Modifier.fillMaxWidth().height(14.dp).pointerInput(Unit) {
+                    detectVerticalDragGestures(onDragEnd = { tlPrefs.edit().putFloat("pTlFrac", pTlFrac).apply() }) { c, dy ->
+                        c.consume()
+                        pTlFrac = (pTlFrac - dy / portColumnH).coerceIn(0.22f, 0.62f)
+                    }
+                },
+                contentAlignment = Alignment.Center
+            ) { Box(Modifier.width(54.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x88FFFFFF))) }
+            Box(Modifier.weight(pTlFrac).fillMaxWidth().onGloballyPositioned { pTlViewH = it.size.height.toFloat() }) {
+                Box(Modifier.fillMaxWidth().verticalScroll(pTlScroll)) { timelineView(Modifier.fillMaxWidth()) }
+                // scroll bar on the right: shows there are more tracks below, and can be dragged
+                if (pTlScroll.maxValue > 0) {
+                    val viewH = pTlViewH.coerceAtLeast(1f)
+                    val contentH = viewH + pTlScroll.maxValue
+                    val thumbH = (viewH * viewH / contentH).coerceAtLeast(with(density) { 36.dp.toPx() })
+                    val thumbY = (viewH - thumbH) * pTlScroll.value / pTlScroll.maxValue.toFloat()
+                    Box(
+                        Modifier.align(Alignment.TopEnd)
+                            .offset { androidx.compose.ui.unit.IntOffset(0, thumbY.roundToInt()) }
+                            .width(22.dp).height(with(density) { thumbH.toDp() })
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures { c, dy ->
+                                    c.consume()
+                                    val vh = pTlViewH.coerceAtLeast(1f)
+                                    pTlScroll.dispatchRawDelta(dy * (vh + pTlScroll.maxValue) / vh)
+                                }
+                            },
+                        contentAlignment = Alignment.TopEnd
+                    ) { Box(Modifier.padding(end = 3.dp).width(5.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x99B8A4FF))) }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         when {
             transformClipId != null -> transformPanel()
             filterPanelOpen -> FilterPanel(state = state, actions = actions, startOnAdjust = tab == ToolTab.ADJUST, onDone = { tab = null })
@@ -1385,7 +1440,7 @@ fun ProEditorScreen(
 // ==================================================================== top bar
 
 @Composable
-private fun TopBar(onBack: () -> Unit, onExport: () -> Unit) {
+private fun TopBar(onBack: () -> Unit, onExport: () -> Unit, onSwitchLayout: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color(0xFF151526), Color(0xFF0F0F1A))))
@@ -1403,6 +1458,13 @@ private fun TopBar(onBack: () -> Unit, onExport: () -> Unit) {
             "ClipVerse Editor", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, softWrap = false, modifier = Modifier.weight(1f)
         )
+        if (onSwitchLayout != null) {
+            Icon(
+                Icons.Filled.StayCurrentLandscape, "Landscape editor", tint = Color.White,
+                modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onSwitchLayout).padding(7.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         Row(
             Modifier.clip(RoundedCornerShape(12.dp))
                 .background(Brush.horizontalGradient(listOf(GradA, GradB)))

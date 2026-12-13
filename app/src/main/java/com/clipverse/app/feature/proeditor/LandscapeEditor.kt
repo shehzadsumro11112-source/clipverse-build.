@@ -1,5 +1,6 @@
 package com.clipverse.app.feature.proeditor
 
+import androidx.compose.material.icons.filled.StayCurrentPortrait
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -113,7 +114,8 @@ internal fun LandLogo(modifier: Modifier) {
 @Composable
 internal fun LandTopBar(
     onBack: () -> Unit, canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit, onRedo: () -> Unit, onExport: () -> Unit,
-    menu: List<Pair<String, () -> Unit>>
+    menu: List<Pair<String, () -> Unit>>,
+    onSwitchLayout: (() -> Unit)? = null      // the portrait (CapCut style) layout
 ) {
     Row(
         Modifier.fillMaxWidth().height(50.dp)
@@ -136,6 +138,10 @@ internal fun LandTopBar(
                 if (i < menu.lastIndex) Box(Modifier.width(1.dp).height(13.dp).background(Color(0xFF3A3A52)))
             }
         }
+        if (onSwitchLayout != null) Icon(
+            Icons.Filled.StayCurrentPortrait, "Portrait editor", tint = Color(0xFFCFCFE2),
+            modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onSwitchLayout).padding(7.dp)
+        )
         Icon(
             Icons.AutoMirrored.Filled.Undo, "Undo", tint = Color(0xFFCFCFE2),
             modifier = Modifier.size(36.dp).alpha(if (canUndo) 1f else 0.3f).clip(CircleShape).clickable(enabled = canUndo, onClick = onUndo).padding(7.dp)
