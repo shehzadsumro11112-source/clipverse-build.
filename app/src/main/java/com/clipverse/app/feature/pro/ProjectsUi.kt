@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
@@ -91,7 +93,7 @@ private fun ProjectCard(m: ProjectStore.Meta, size: androidx.compose.ui.unit.Dp,
             Box(
                 Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onBackup),
                 contentAlignment = Alignment.Center
-            ) { Icon(androidx.compose.material.icons.Icons.Filled.CloudUpload, "Backup", tint = Color.White, modifier = Modifier.size(13.dp)) }
+            ) { Icon(Icons.Filled.CloudUpload, "Backup", tint = Color.White, modifier = Modifier.size(13.dp)) }
             Row(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x66000000)).padding(horizontal = 5.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -217,7 +219,7 @@ fun RestoreBackupButton(onRestored: (String) -> Unit) {
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(androidx.compose.material.icons.Icons.Filled.CloudDownload, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Icon(Icons.Filled.CloudDownload, null, tint = Color.White, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(5.dp))
         Text(if (busy) "Restoring..." else "Restore", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
