@@ -49,7 +49,8 @@ class TransitionOverlayView(context: Context) : TextureView(context), TextureVie
 
     init {
         isOpaque = false
-        alpha = 0f
+        // (alpha stays 1: a TextureView with alpha 0 is never drawn, so its surface would never be created.
+        //  "Hidden" = the GL surface is cleared to fully transparent.)
         surfaceTextureListener = this
     }
 
@@ -62,7 +63,20 @@ class TransitionOverlayView(context: Context) : TextureView(context), TextureVie
 
     /** No transition on screen: the player shows through. */
     fun hide() {
-        if (shown) { shown = false; alpha = 0f }
+        if (!shown) return
+        shown = false
+        latest = null
+        gl.post { clear() }
+    }
+
+    private fun clear() {
+        if (surface == EGL14.EGL_NO_SURFACE || shown) return
+        runCatching {
+            GLES20.glViewport(0, 0, vw, vh)
+            GLES20.glClearColor(0f, 0f, 0f, 0f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            EGL14.eglSwapBuffers(display, surface)
+        }
     }
 
     fun release() {
@@ -115,10 +129,11 @@ class TransitionOverlayView(context: Context) : TextureView(context), TextureVie
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
             }
             keyA = ""; keyB = ""
+            clear()
         } catch (e: Throwable) {
             broken = true
             com.clipverse.app.core.util.CrashReport.crumb("transition overlay: GL setup failed ${e.message}")
-            main.post { alpha = 0f }
+            main.post { visibility = INVISIBLE }
         }
     }
 
@@ -178,11 +193,11 @@ class TransitionOverlayView(context: Context) : TextureView(context), TextureVie
             }
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             EGL14.eglSwapBuffers(display, surface)
-            if (!shown) { shown = true; main.post { if (shown) alpha = 1f } }
+            shown = true
         } catch (e: Throwable) {
             broken = true
             com.clipverse.app.core.util.CrashReport.crumb("transition overlay: draw failed ${e.message}")
-            main.post { alpha = 0f }
+            main.post { visibility = INVISIBLE }
         }
     }
 
