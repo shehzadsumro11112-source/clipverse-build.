@@ -53,10 +53,19 @@ void main() { gl_Position = uTransformationMatrix * aFramePosition; vTexSampling
         fun a(n: String) = ctx.assets.open("anim/$n").bufferedReader().use { it.readText() }
         val failed = ArrayList<String>()
         for (id in ClipAnims.all) {
-            try { GlProgram(vs, a("HEAD.glsl") + a("$id.glsl") + a("TAIL.glsl")).delete() }
+            try { GlProgram(vs, a("HEAD.glsl") + ctx.assets.open("trans/$id.glsl").bufferedReader().use { it.readText() } + a("TAIL.glsl")).delete() }
             catch (e: Throwable) { failed += "$id: ${e.message?.take(200)}" }
         }
         say("ANIM SHADERS: ${ClipAnims.all.size - failed.size}/${ClipAnims.all.size} compiled" + (if (failed.isEmpty()) "" else "\n" + failed.joinToString("\n")))
+        // the 480 GL transitions (two pictures)
+        fun t(n: String) = ctx.assets.open("trans/$n").bufferedReader().use { it.readText() }
+        val tFailed = ArrayList<String>()
+        for (id in com.clipverse.app.feature.proeditor.GlTransitions.ids) {
+            try { GlProgram(vs, t("HEAD.glsl") + t("$id.glsl") + t("TAIL.glsl")).delete() }
+            catch (e: Throwable) { tFailed += "$id: ${e.message?.take(200)}" }
+        }
+        say("TRANSITION SHADERS: ${com.clipverse.app.feature.proeditor.GlTransitions.ids.size - tFailed.size}/${com.clipverse.app.feature.proeditor.GlTransitions.ids.size} compiled" + (if (tFailed.isEmpty()) "" else "\n" + tFailed.joinToString("\n")))
+        failed.addAll(tFailed)
         EGL14.eglMakeCurrent(dpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         EGL14.eglDestroySurface(dpy, surf); EGL14.eglDestroyContext(dpy, ectx)
         assertTrue("shaders failed:\n" + failed.joinToString("\n"), failed.isEmpty())
@@ -86,6 +95,37 @@ void main() { gl_Position = uTransformationMatrix * aFramePosition; vTexSampling
         assertTrue("end is not dark ($last vs $mid)", last >= 0 && last < mid * 0.35)
         assertTrue("middle of the In animation not between ($inMid)", inMid > first && inMid < mid * 1.05)
     }
+
+    private fun rgb(b: Bitmap): DoubleArray {
+        val s = Bitmap.createScaledBitmap(b, 32, 32, true); val m = DoubleArray(3)
+        for (y in 0 until 32) for (x in 0 until 32) { val p = s.getPixel(x, y); m[0] += (p shr 16 and 255); m[1] += (p shr 8 and 255); m[2] += (p and 255) }
+        return m.map { it / 1024.0 }.toDoubleArray()
+    }
+
+    /** A GL transition between two different clips is really in the exported file (the middle of the cut is neither clip alone). */
+    private fun transitionCheck(id: String) {
+        val kind = com.clipverse.app.feature.proeditor.GlTransitions.kindOf(id)
+        val a = Clip(id = 1, uri = asset("mainaudio.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 4000, width = 640, height = 360, transition = kind, transitionMs = 1000)
+        val b = Clip(id = 2, uri = asset("gsnoaudio.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 4000, width = 360, height = 640)
+        val clips = com.clipverse.app.feature.proeditor.normalizeOverlaps(listOf(a, b))
+        val cut = com.clipverse.app.feature.proeditor.overlapCutsOf(clips).firstOrNull()
+        val out = File(ctx.cacheDir, "tr_$id.mp4"); out.delete()
+        val em = ExportManager(ctx)
+        var err: Throwable? = null
+        try { runBlocking { em.exportToFile(EditorState(clips = clips), ExportQuality.P720, false, out) { } } } catch (t: Throwable) { err = t }
+        val r = MediaMetadataRetriever().apply { setDataSource(out.absolutePath) }
+        fun at(ms: Long) = r.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST)?.let { rgb(it) }
+        val c = cut!!
+        val fa = at(c.startMs - 400); val fm = at(c.startMs + c.lenMs / 2); val fb = at(c.endMs + 400)
+        r.release()
+        fun d(x: DoubleArray?, y: DoubleArray?) = if (x == null || y == null) -1.0 else (0..2).sumOf { kotlin.math.abs(x[it] - y[it]) } / 3.0
+        say("TRANSITION EXPORT $id kind=$kind cut=${c.startMs}+${c.lenMs} err=$err size=${out.length()} mid-vs-A=%.1f mid-vs-B=%.1f A-vs-B=%.1f mode=${em.report?.mode}".format(d(fm, fa), d(fm, fb), d(fa, fb)))
+        assertTrue("export failed: $err", err == null && out.length() > 1000)
+        assertTrue("the middle of the cut looks like one clip alone", d(fm, fa) > 4.0 && d(fm, fb) > 4.0)
+    }
+
+    @Test fun e_transitionCube() = transitionCheck("Cube")
+    @Test fun f_transitionCrossZoom() = transitionCheck("CrossZoom")
 
     @Test fun b_exportFade() = exportCheck("Fade", "Fade")
     @Test fun c_exportCircleOpenFilmBurn() = exportCheck("CircleOpen", "FilmBurn")

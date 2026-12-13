@@ -120,8 +120,8 @@ fun CutMarker(transition: Int, onClick: () -> Unit, modifier: Modifier = Modifie
             Modifier.width(18.dp).height(StripHeight - 6.dp).clip(RoundedCornerShape(6.dp)).background(Color.White),
             contentAlignment = Alignment.Center
         ) {
-            if (transition in 1..transitionIcons.lastIndex) {
-                Icon(transitionIcons[transition], transitionNames[transition], tint = Color(0xFF7C3AED), modifier = Modifier.size(14.dp))
+            if (hasTransition(transition)) {
+                Icon(transitionIcons.getOrElse(transition) { Icons.Filled.AutoAwesome }, transitionNameOf(transition), tint = Color(0xFF7C3AED), modifier = Modifier.size(14.dp))
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Box(Modifier.width(2.5.dp).height(16.dp).background(Color(0xFF111111)))
@@ -207,7 +207,7 @@ private fun TransitionPanel(
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("clipverse_transitions", android.content.Context.MODE_PRIVATE)
     val saved = remember {
         mutableStateListOf<Int>().apply {
-            runCatching { prefs.getString("saved", "").orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..transitionNames.lastIndex }.distinct() }
+            runCatching { prefs.getString("saved", "").orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.filter { hasTransition(it) }.distinct() }
                 .getOrDefault(emptyList()).let { addAll(it) }
         }
     }
@@ -216,12 +216,14 @@ private fun TransitionPanel(
     var dur by remember(leftClip.id) { mutableFloatStateOf(startMs / 1000f) }
 
     val all = transitionNames.indices.toList()
+    val glAll = GlTransitions.ids.map { GlTransitions.kindOf(it) }
     val shown: List<Int> = when {
-        searchOpen && query.isNotBlank() -> all.filter { transitionNames[it].contains(query.trim(), ignoreCase = true) }
+        searchOpen && query.isNotBlank() -> (all + glAll).filter { it != 0 && transitionNameOf(it).contains(query.trim(), ignoreCase = true) }
         tab == 0 -> aiPicks
         tab == 2 -> newYearPicks
         tab == 3 -> listOf(0) + saved.toList()
-        else -> all
+        tab >= 10 -> listOf(0) + GlTransitions.tabs.getOrNull(tab - 10)?.second.orEmpty().map { GlTransitions.kindOf(it) }
+        else -> all + GlTransitions.trending.map { GlTransitions.kindOf(it) }      // Trending: ClipVerse's own + the most popular GL ones
     }
 
     Column(modifier) {
@@ -240,6 +242,7 @@ private fun TransitionPanel(
                 Icon(if (tab == 3) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, "Saved", tint = if (tab == 3) Color.White else Muted,
                     modifier = Modifier.size(20.dp).clickable { tab = 3; searchOpen = false; query = "" })
                 TabText("Trending", tab == 1) { tab = 1; searchOpen = false; query = "" }
+                GlTransitions.tabs.forEachIndexed { i, (name, _) -> TabText(name, tab == 10 + i) { tab = 10 + i; searchOpen = false; query = "" } }
                 TabText("New Year", tab == 2) { tab = 2; searchOpen = false; query = "" }
             }
             Icon(Icons.Filled.Check, "Done", tint = Color.White, modifier = Modifier.padding(start = 8.dp).size(26.dp).clickable(onClick = onDismiss))
@@ -308,7 +311,7 @@ private fun TransitionPanel(
                             )
                         }
                         Text(
-                            transitionNames[kind], fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                            transitionNameOf(kind), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                             color = if (selected) Color.White else Color(0xFFBDBDC6), modifier = Modifier.padding(top = 4.dp)
                         )
                     }
@@ -368,6 +371,10 @@ private fun TransitionThumb(kind: Int, leftClip: Clip, rightClip: Clip?) {
         }
         return
     }
+    GlTransitions.idOf(kind)?.let { id ->       // GL transition: its ready-made picture
+        AssetThumb("trans/thumbs/$id.webp", transitionNameOf(kind), Modifier.fillMaxSize())
+        return
+    }
     val r = rightClip ?: leftClip
     val aMs = (leftClip.endMs - 1).coerceAtLeast(leftClip.startMs)
     @Composable fun A(m: Modifier) = FrameThumb(leftClip.uri, aMs, leftClip.startMs, m)
@@ -413,7 +420,7 @@ private fun MatchingPanel(leftClip: Clip, onApply: (Int) -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF2F2F33)).padding(12.dp)
     ) {
-        Text("Matching effects for ${transitionNames[leftClip.transition]}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("Matching effects for ${transitionNameOf(leftClip.transition)}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         Text("Added to the clip before the cut", fontSize = 11.sp, color = Muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (listOf(0) + ids).forEach { fx ->

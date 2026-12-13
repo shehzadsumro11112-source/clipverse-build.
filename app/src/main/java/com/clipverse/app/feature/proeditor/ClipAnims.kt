@@ -2,12 +2,12 @@ package com.clipverse.app.feature.proeditor
 
 /*
  * Clip animations (CapCut "Animations": In / Out / Combo) built from the open GL Transitions collection
- * (gl-transitions.com, MIT): every animation is a small GPU program in assets/anim/<id>.glsl that runs on the phone.
+ * (gl-transitions.com, MIT): every animation is a small GPU program (assets/trans/<id>.glsl + assets/anim/HEAD.glsl) that runs on the phone.
  *   In    : the clip opens from black over its first animInMs
  *   Out   : the clip closes to black over its last animOutMs
  *   Combo : the same animation at the start and the end
  * Ids are the gl-transitions names and are saved in projects, so never rename one (only add).
- * Licenses / authors: assets/anim/LICENSES.txt
+ * Licenses / authors: assets/anim/LICENSES.txt (the GPU code itself is shared with the transitions: assets/trans/<id>.glsl)
  */
 object ClipAnims {
     /** Panel tabs (CapCut order) and the animations in each. */

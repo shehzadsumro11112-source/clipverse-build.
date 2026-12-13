@@ -887,7 +887,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setTransition(clipId: Long, kind: Int, all: Boolean) = mutate { s ->
         val last = s.clips.lastIndex
         s.copy(clips = s.clips.mapIndexed { i, c ->
-            if (i < last && (all || c.id == clipId)) c.copy(transition = kind.coerceIn(0, transitionNames.lastIndex)) else c
+            if (i < last && (all || c.id == clipId)) c.copy(transition = if (hasTransition(kind)) kind else 0) else c
         })
     }
 

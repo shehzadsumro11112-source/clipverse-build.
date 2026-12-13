@@ -181,6 +181,7 @@ private class BlendProgram(private val source: BlendSource, useHdr: Boolean) : S
     private var place: BlendPlace? = null
 
     override fun beforeDraw(presentationTimeUs: Long) {
+        if (skipBefore) { skipBefore = false; return }
         if (tex == 0) {
             // the layer texture must exist even while no layer is visible (the shader always has the sampler bound)
             val ids = IntArray(1)
@@ -533,7 +534,7 @@ fun transitionCutsOf(clips: List<Clip>): List<CutTransition> {
     for (i in 0 until clips.size - 1) {
         val c = clips[i]
         acc += c.timelineMs
-        if (c.transition in 1..transitionNames.lastIndex) {
+        if (hasTransition(c.transition)) {
             val d = if (c.transitionMs > 0L) c.transitionMs else TRANSITION_DEFAULT_MS
             val half = minOf(d / 2, (c.timelineMs * 0.45f).toLong(), (clips[i + 1].timelineMs * 0.45f).toLong())
             if (half >= 40L) out += CutTransition(acc, half, c.transition)
@@ -673,7 +674,7 @@ data class OverlapCut(
 
 /** How long clip [prev]'s transition wants to overlap, or 0 for none. */
 fun overlapWantedMs(prev: Clip): Long =
-    if (prev.transition in 1..transitionNames.lastIndex)
+    if (hasTransition(prev.transition))
         (if (prev.transitionMs > 0L) prev.transitionMs else TRANSITION_DEFAULT_MS).coerceIn(TRANSITION_MIN_MS, TRANSITION_MAX_MS)
     else 0L
 
@@ -712,7 +713,7 @@ fun overlapCutsOf(clips: List<Clip>): List<OverlapCut> {
         val c = clips[i]
         acc += c.timelineMs
         val n = clips[i + 1]
-        if (n.ovSrcMs > 0L && c.transition in 1..transitionNames.lastIndex) {
+        if (n.ovSrcMs > 0L && hasTransition(c.transition)) {
             val len = (n.ovSrcMs / n.speed).toLong()
             if (len > 0L) out += OverlapCut(acc - len, len, c.transition, n.id, n.uri, n.startMs - n.ovSrcMs, n.speed, n.width, n.height)
         }
@@ -733,7 +734,7 @@ interface OverlapFrames {
 class OverlapTransitionEffect(
     private val cuts: List<OverlapCut>, private val clock: TimelineClock, private val frames: OverlapFrames?, private val itemStartMs: Long = -1L
 ) : GlEffect {
-    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = OverlapProgram(cuts, clock, frames, itemStartMs, useHdr)
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = OverlapProgram(context.applicationContext, cuts, clock, frames, itemStartMs, useHdr)
 }
 
 private const val OVERLAP_FRAGMENT = GL_PRECISION + """
@@ -866,6 +867,7 @@ void main() {
 """
 
 private class OverlapProgram(
+    private val context: Context,
     private val cuts: List<OverlapCut>, private val clock: TimelineClock, private val frames: OverlapFrames?, private val itemStartMs: Long, useHdr: Boolean
 ) : SimpleGlProgram(useHdr, OVERLAP_FRAGMENT) {
     private var tex = 0
@@ -911,9 +913,59 @@ private class OverlapProgram(
         haveB = uploaded != null
     }
 
+    // ---- GL Transitions (kind >= GlTransitions.BASE): one small program each, compiled the first time it is needed
+    private val glProgs = HashMap<Int, GlProgram?>()
+    private fun glProgram(kind: Int): GlProgram? = glProgs.getOrPut(kind) {
+        val id = GlTransitions.idOf(kind) ?: return@getOrPut null
+        try {
+            fun a(n: String) = context.assets.open("trans/$n").bufferedReader().use { it.readText() }
+            GlProgram(GL_VERTEX, a("HEAD.glsl") + a("$id.glsl") + a("TAIL.glsl")).also { p ->
+                p.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+                p.setFloatsUniform("uTransformationMatrix", GlUtil.create4x4IdentityMatrix())
+                p.setFloatsUniform("uTexTransformationMatrix", GlUtil.create4x4IdentityMatrix())
+            }
+        } catch (e: Throwable) {
+            com.clipverse.app.core.util.CrashReport.crumb("transition shader FAILED $id: ${e.message?.take(160)}")
+            null
+        }
+    }
+
+    private fun cover(): FloatArray {
+        val fa = inW.toFloat() / inH.toFloat().coerceAtLeast(1f)
+        val ba = bmpW.toFloat() / bmpH.toFloat().coerceAtLeast(1f)
+        return if (ba > fa) floatArrayOf(fa / ba, 1f) else floatArrayOf(1f, ba / fa)
+    }
+
+    override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+        // the cut of THIS frame is only known after beforeDraw (the base drawFrame then skips its own call)
+        beforeDraw(presentationTimeUs)
+        val cc = cut
+        val gp = if (cc != null && haveB && tex != 0 && GlTransitions.isGl(cc.kind)) glProgram(cc.kind) else null
+        if (gp == null) { skipBefore = true; super.drawFrame(inputTexId, presentationTimeUs); return }
+        try {
+            gp.use()
+            gp.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            runCatching { gp.setSamplerTexIdUniform("uNext", tex, 1) }
+            runCatching { gp.setFloatUniform("progress", p) }
+            runCatching { gp.setFloatUniform("ratio", inW.toFloat() / inH.toFloat().coerceAtLeast(1f)) }
+            runCatching { gp.setFloatsUniform("uCover", cover()) }
+            gp.bindAttributesAndUniforms()
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        } catch (e: Exception) {
+            throw VideoFrameProcessingException(e, presentationTimeUs)
+        }
+    }
+
+    private var skipBefore = false
+
+    override fun release() {
+        super.release()
+        glProgs.values.forEach { p -> try { p?.delete() } catch (_: Exception) {} }
+    }
+
     override fun setUniforms(presentationTimeUs: Long) {
         program.setSamplerTexIdUniform("uNext", tex, 1)
-        val on = cut != null && haveB && tex != 0
+        val on = cut != null && haveB && tex != 0 && cut!!.kind in 1..transitionNames.lastIndex
         program.setFloatUniform("uOn", if (on) 1f else 0f)
         program.setFloatUniform("uKind", (cut?.kind ?: 0).toFloat())
         program.setFloatUniform("uP", p)
@@ -1056,7 +1108,7 @@ private class ClipAnimProgram(
 
     private fun programOf(id: String): GlProgram? = programs.getOrPut(id) {
         try {
-            val p = build(asset("HEAD.glsl") + asset("$id.glsl") + asset("TAIL.glsl"))
+            val p = build(asset("HEAD.glsl") + context.assets.open("trans/$id.glsl").bufferedReader().use { it.readText() } + asset("TAIL.glsl"))
             com.clipverse.app.core.util.CrashReport.crumb("anim shader ok: $id")
             p
         } catch (e: Throwable) {

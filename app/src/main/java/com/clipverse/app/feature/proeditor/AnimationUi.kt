@@ -77,15 +77,24 @@ private val ACyan = Color(0xFF00C8E0)
 private val ASheetBg = Color(0xFF242424)
 private val AMuted = Color(0xFF9A9AA6)
 
-private object AnimThumbs {
+/** Small pictures shipped in assets (animations and transitions), decoded once. */
+object AssetThumbs {
     private val cache = HashMap<String, ImageBitmap?>()
-    fun cached(id: String): ImageBitmap? = synchronized(cache) { cache[id] }
-    fun load(ctx: android.content.Context, id: String): ImageBitmap? {
-        synchronized(cache) { if (cache.containsKey(id)) return cache[id] }
-        val b = runCatching { ctx.assets.open("anim/thumbs/$id.webp").use { BitmapFactory.decodeStream(it) }?.asImageBitmap() }.getOrNull()
-        synchronized(cache) { cache[id] = b }
+    fun cached(path: String): ImageBitmap? = synchronized(cache) { cache[path] }
+    fun load(ctx: android.content.Context, path: String): ImageBitmap? {
+        synchronized(cache) { if (cache.containsKey(path)) return cache[path] }
+        val b = runCatching { ctx.assets.open(path).use { BitmapFactory.decodeStream(it) }?.asImageBitmap() }.getOrNull()
+        synchronized(cache) { cache[path] = b }
         return b
     }
+}
+
+/** An asset picture filling its box (loads in the background). */
+@Composable
+fun AssetThumb(path: String, contentDescription: String?, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val bmp by produceState(AssetThumbs.cached(path), path) { if (value == null) value = withContext(Dispatchers.IO) { AssetThumbs.load(ctx, path) } }
+    bmp?.let { Image(it, contentDescription, contentScale = ContentScale.Crop, modifier = modifier) }
 }
 
 @Composable
@@ -216,7 +225,6 @@ private fun AnimationPanel(clip: Clip, onPick: (Int, String?) -> Unit, onDuratio
 
 @Composable
 private fun AnimTile(id: String?, selected: Boolean, onClick: () -> Unit) {
-    val ctx = LocalContext.current
     Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(0.82f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF333333))
@@ -226,8 +234,7 @@ private fun AnimTile(id: String?, selected: Boolean, onClick: () -> Unit) {
             if (id == null) {
                 Icon(Icons.Filled.Block, "None", tint = Color.White, modifier = Modifier.size(26.dp))
             } else {
-                val bmp by produceState(AnimThumbs.cached(id), id) { if (value == null) value = withContext(Dispatchers.IO) { AnimThumbs.load(ctx, id) } }
-                bmp?.let { Image(it, ClipAnims.nameOf(id), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                AssetThumb("anim/thumbs/$id.webp", ClipAnims.nameOf(id), Modifier.fillMaxSize())
             }
         }
         Text(
