@@ -1,5 +1,6 @@
 package com.clipverse.app.feature.proeditor
 
+import androidx.compose.foundation.layout.Spacer
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -154,9 +155,42 @@ fun MediaPickerSheet(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
+        val land = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         Column(Modifier.fillMaxSize().background(Color(0xFF0B0B0F))) {
+            // landscape: ONE slim bar (close, album, Videos / Photos, Add) so the grid gets almost the whole screen
+            if (land) Row(
+                Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White) }
+                Box {
+                    Row(Modifier.clickable { menu = true }.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(album ?: "Recent", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(" \u25BE", color = Color.White, fontSize = 14.sp)
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Recent") }, onClick = { album = null; menu = false })
+                        albums.forEach { a -> DropdownMenuItem(text = { Text(a) }, onClick = { album = a; menu = false }) }
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                listOf("Videos" to true, "Photos" to false).forEach { (t, v) ->
+                    val on = tabVideos == v
+                    Text(
+                        t, color = if (on) PickCyan else Color(0xFF8A8A94), fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) PickCyan.copy(alpha = 0.15f) else Color.Transparent)
+                            .clickable { tabVideos = v }.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text(if (picked.isEmpty()) "Select videos and photos" else "${picked.size} selected", color = Color(0xFFB0B0BA), fontSize = 13.sp, maxLines = 1)
+                Spacer(Modifier.width(10.dp))
+                Button(onClick = { onPicked(picked.toList()) }, enabled = picked.isNotEmpty(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), modifier = Modifier.height(36.dp)) {
+                    Text(if (picked.isEmpty()) "Add" else "Add (${picked.size})")
+                }
+            }
             // top bar: close + album menu
-            Box(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp)) {
+            if (!land) Box(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp)) {
                 IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterStart)) {
                     Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
                 }
@@ -172,7 +206,7 @@ fun MediaPickerSheet(
                 }
             }
             // the two tabs
-            Row(Modifier.fillMaxWidth()) {
+            if (!land) Row(Modifier.fillMaxWidth()) {
                 TabLabel("Videos", tabVideos, Modifier.weight(1f)) { tabVideos = true }
                 TabLabel("Photos", !tabVideos, Modifier.weight(1f)) { tabVideos = false }
             }
@@ -188,7 +222,8 @@ fun MediaPickerSheet(
                         color = Color(0xFF8A8A94), fontSize = 16.sp, modifier = Modifier.align(Alignment.Center)
                     )
                     else -> LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        // small tiles: 3 across in portrait, 6-8 across in landscape (no big empty black area)
+                        columns = if (land) GridCells.Adaptive(118.dp) else GridCells.Fixed(3),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(1.dp),
                         horizontalArrangement = Arrangement.spacedBy(1.dp),
@@ -210,8 +245,8 @@ fun MediaPickerSheet(
             }
             // bottom: the picked clips as a small strip (the order = the order they are added in), then "n selected" + Add (n)
             // the Add button is the FIRST thing in this bar, so it can never be hidden behind the phone's navigation bar
-            Column(Modifier.fillMaxWidth().background(Color(0xFF14141A)).navigationBarsPadding().padding(bottom = 44.dp)) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!land || picked.isNotEmpty()) Column(Modifier.fillMaxWidth().background(Color(0xFF14141A)).navigationBarsPadding().padding(bottom = if (land) 0.dp else 44.dp)) {
+                if (!land) Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (picked.isEmpty()) "Select videos and photos" else "${picked.size} selected",
                         color = Color(0xFFB0B0BA), fontSize = 15.sp, modifier = Modifier.weight(1f)
@@ -221,7 +256,7 @@ fun MediaPickerSheet(
                     }
                 }
                 if (picked.isNotEmpty()) LazyRow(
-                    Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    Modifier.fillMaxWidth().padding(top = if (land) 4.dp else 0.dp, bottom = 4.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -273,15 +308,15 @@ private fun PickCell(item: PickItem, number: Int, loader: ImageLoader, onTap: ()
         )
         if (number > 0) Box(Modifier.fillMaxSize().background(Color(0x55000000)))            // picked: a little darker, like CapCut
         Box(
-            Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape)
+            Modifier.align(Alignment.TopEnd).padding(5.dp).size(22.dp).clip(CircleShape)
                 .then(if (number > 0) Modifier.background(PickCyan) else Modifier.border(2.dp, Color.White, CircleShape)),
             contentAlignment = Alignment.Center
         ) {
             if (number > 0) Text(number.toString(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         if (item.durationMs > 0L) Text(
-            clock(item.durationMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+            clock(item.durationMs), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp)
         )
     }
 }
