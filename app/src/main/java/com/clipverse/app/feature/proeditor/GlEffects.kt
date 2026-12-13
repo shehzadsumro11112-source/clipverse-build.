@@ -181,7 +181,6 @@ private class BlendProgram(private val source: BlendSource, useHdr: Boolean) : S
     private var place: BlendPlace? = null
 
     override fun beforeDraw(presentationTimeUs: Long) {
-        if (skipBefore) { skipBefore = false; return }
         if (tex == 0) {
             // the layer texture must exist even while no layer is visible (the shader always has the sampler bound)
             val ids = IntArray(1)
@@ -880,6 +879,7 @@ private class OverlapProgram(
     private var off = Long.MIN_VALUE
 
     override fun beforeDraw(presentationTimeUs: Long) {
+        if (skipBefore) { skipBefore = false; return }
         if (tex == 0) {
             val ids = IntArray(1)
             GLES20.glGenTextures(1, ids, 0)
