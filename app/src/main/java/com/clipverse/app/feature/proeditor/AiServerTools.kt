@@ -143,7 +143,7 @@ object SegmentCut {
         var muxer: MediaMuxer? = null
         try {
             ex.setDataSource(ctx, uri, null)
-            muxer = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_FORMAT_MPEG_4)
+            muxer = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             val r = MediaMetadataRetriever()
             val rot = try { r.setDataSource(ctx, uri); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0 } finally { runCatching { r.release() } }
             muxer.setOrientationHint(rot)
