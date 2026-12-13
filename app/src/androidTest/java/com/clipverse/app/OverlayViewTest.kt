@@ -48,7 +48,7 @@ class OverlayViewTest {
         val b = "b" to jpeg(Color.GREEN, Color.YELLOW, flip = false)   // clip 2: green top, yellow bottom
         val results = ArrayList<String>()
         var ok = true
-        for ((label, kind) in listOf("classic Zoom Swipe" to 2, "GL fade" to GlTransitions.kindOf("fade"), "GL CrossZoom" to GlTransitions.kindOf("CrossZoom"))) {
+        for ((label, kind) in listOf("classic Zoom Swipe" to 2, "GL fade" to GlTransitions.kindOf("Fade"), "GL CrossZoom" to GlTransitions.kindOf("CrossZoom"))) {
             for (p in listOf(0f, 1f)) {
                 inst.runOnMainSync { v.draw(kind, a, b, p) }
                 Thread.sleep(700)
