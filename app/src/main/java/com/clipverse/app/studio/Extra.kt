@@ -283,12 +283,12 @@ fun Project.keepOnly(clip: Clip, keep: List<Part>): Float {
     return removed
 }
 
-/** Cuts every picture clip with media on unlocked video tracks at [times]. Returns the number of cuts made. */
+/** Cuts the main video (V1) at [times]; layers above stay whole. Returns the number of cuts made. */
 fun Project.cutAt(times: List<Float>): Int {
     var made = 0
     for (t in times.sorted()) {
         val under = clips.filter {
-            isVideoTrack(it.track) && !locked[it.track] && it.assetId != -1 && t > it.start + 0.3f && t < it.end - 0.3f
+            it.track == V1 && !locked[it.track] && it.assetId != -1 && t > it.start + 0.3f && t < it.end - 0.3f
         }
         for (c in under) if (split(c, t) != null) made++
     }
