@@ -195,9 +195,11 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Edit Profile: bio always; photo / cover only when a new picture was chosen; [removePhoto] clears the photo. */
-    fun saveProfile(bio: String, newPhoto: Uri?, newCover: Uri?, removePhoto: Boolean, onDone: () -> Unit) {
+    fun saveProfile(newName: String, bio: String, newPhoto: Uri?, newCover: Uri?, removePhoto: Boolean, onDone: () -> Unit) {
         val me = auth.user.value ?: return
         if (saving) return
+        val cleanName = newName.trim().replace(Regex("\\s+"), " ").take(40)
+        if (cleanName.length < 2) { message = "Name must be at least 2 letters."; return }
         saving = true
         viewModelScope.launch {
             try {
@@ -208,7 +210,7 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
                     else -> null
                 }
                 val cover = if (newCover != null) ImageUtil.toCover(ctx, newCover) else null
-                val name = user?.name.orEmpty().ifBlank { me.name }.ifBlank { "User" }
+                val name = cleanName
                 profiles.saveProfile(me.uid, name, bio.trim().take(200), photo, cover).fold(
                     onSuccess = {
                         user = profiles.loadUser(me.uid)

@@ -77,8 +77,12 @@ class FirestoreProfileRepository(
         cover: String?
     ): Result<Unit> = try {
         val ref = db.collection("users").document(uid)
-        val exists = ref.get().await().exists()
+        val snap = ref.get().await()
+        val exists = snap.exists()
+        val oldName = snap.getString("name").orEmpty().ifBlank { snap.getString("displayName").orEmpty() }
         val data = hashMapOf<String, Any>("name" to name, "bio" to bio)
+        val renamed = exists && name != oldName
+        if (renamed) data["displayName"] = name
         if (photo != null) {
             data["photo"] = photo
             data["photoURL"] = photo
@@ -91,6 +95,22 @@ class FirestoreProfileRepository(
             data["createdAt"] = FieldValue.serverTimestamp()
         }
         ref.set(data, SetOptions.merge()).await()
+        if (renamed) {
+            // the new name also on the login account (new uploads / comments) and on the person's own videos (best effort)
+            runCatching {
+                com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                    ?.takeIf { it.uid == uid }
+                    ?.updateProfile(com.google.firebase.auth.userProfileChangeRequest { displayName = name })?.await()
+            }
+            runCatching {
+                val mine = db.collection("videos").whereEqualTo("uid", uid).limit(300).get().await().documents
+                mine.chunked(400).forEach { part ->
+                    val b = db.batch()
+                    part.forEach { d -> b.update(d.reference, "user", name) }
+                    b.commit().await()
+                }
+            }
+        }
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
