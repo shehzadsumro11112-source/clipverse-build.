@@ -8,7 +8,7 @@ const val AUDIO = 2
 
 /**
  * Track order from top to bottom: 0=T1, 1=V4, 2=V3, 3=V2, 4=V1, 5=A1 … 8=A4.
- * T1 is EDIUS's title track: it is drawn over all V tracks, and clips on it play without sound.
+ * T1 is the title track: it is drawn over all V tracks, and clips on it play without sound.
  */
 val TRACK_NAMES = arrayOf("T1", "V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4")
 

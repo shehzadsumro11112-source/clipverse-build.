@@ -172,7 +172,7 @@ fun mixAudio(
     for (i in 0 until count * 2) acc[i] = 0f
     val frame = FloatArray(2)
     for (clip in scene.clips) {
-        // EDIUS: a video on the title track (T1) plays without its sound
+        // a video on the title track (T1) plays without its sound
         if (clip.muted || clip.frozen || isTitleTrack(clip.track)) continue
         val first = Math.round(clip.start.toDouble() * SAMPLE_RATE)
         val source = sources(clip.assetId) ?: continue

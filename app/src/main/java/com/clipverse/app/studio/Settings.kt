@@ -10,9 +10,9 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/* EDIUS-style Settings menu: System Settings, User Settings, Project Settings. Every item changes something real. */
+/* ClipVerse Studio Settings menu: System Settings, User Settings, Project Settings. Every item changes something real. */
 
-/** Settings kept for every project (EDIUS: User Settings / System Settings). */
+/** Settings kept for every project (User Settings / System Settings). */
 internal object StudioPrefs {
     private fun p(c: Context) = c.getSharedPreferences("studio_settings", Context.MODE_PRIVATE)
     fun still(c: Context) = p(c).getFloat("still", 4f)

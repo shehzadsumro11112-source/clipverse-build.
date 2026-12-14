@@ -432,8 +432,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• On the Recorder: drag to move, pinch or drag a corner to size\n" +
                 "• ⛶: big screen with arrows, size and front / back buttons\n" +
                 "• ↻ Portrait (top left) turns the editor upright\n" +
-                "• T1 is the title track (like EDIUS): new titles go there, it shows over V4–V1, its videos play without sound\n" +
-                "• Settings: System / User / Project Settings, like EDIUS\n" +
+                "• T1 is the title track: new titles go there, it shows over V4–V1, its videos play without sound\n" +
+                "• Settings: System / User / Project Settings\n" +
                 "• Hollywood VFX: Settings › System Settings › Effects (fire, sparks, explosions from your phone)\n" +
                 "• ◆ Keyframes: set time, move a slider\n" +
                 "• ⌖ Tracker: select a clip, then tap the object\n" +

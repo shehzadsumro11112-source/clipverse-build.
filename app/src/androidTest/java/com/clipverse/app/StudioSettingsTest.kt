@@ -22,7 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** EDIUS-style settings, the T1 title track and Hollywood VFX import, on the emulator. */
+/** ClipVerse Studio settings, the T1 title track and Hollywood VFX import, on the emulator. */
 @RunWith(AndroidJUnit4::class)
 class StudioSettingsTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
