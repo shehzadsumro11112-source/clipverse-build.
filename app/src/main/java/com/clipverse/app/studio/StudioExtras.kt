@@ -807,7 +807,14 @@ private fun StudioActivity.stockSearch() {
         askQuery(if (video) "Search stock videos" else "Search stock photos") { query ->
             busy("Stock") { status ->
                 status("Searching…")
-                val found = StockApi.search(video, query)
+                val found = try {
+                    StockApi.search(video, query)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw IllegalStateException(if (e.message?.contains("404") == true)
+                        "Stock is not switched on at the ClipVerse server yet (api/stock is missing there)." else e.message ?: "Stock search failed.")
+                }
                 val app = applicationContext
                 results("Pixabay: $query", found.map { item ->
                     item.thumb to {

@@ -44,8 +44,22 @@ class GlFx(private val context: Context) {
     }
     private val draw = Paint(Paint.FILTER_BITMAP_FLAG)
 
+    // what the calling thread had bound (the export draws into the video encoder with its own GL context)
+    private var oldDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var oldDraw: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var oldRead: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var oldContext: EGLContext = EGL14.EGL_NO_CONTEXT
+
+    private fun remember() {
+        oldDisplay = EGL14.eglGetCurrentDisplay()
+        oldDraw = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)
+        oldRead = EGL14.eglGetCurrentSurface(EGL14.EGL_READ)
+        oldContext = EGL14.eglGetCurrentContext()
+    }
+
     private fun current(): Boolean {
         if (broken) return false
+        remember()
         if (display == EGL14.EGL_NO_DISPLAY) {
             display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
             val version = IntArray(2)
@@ -75,12 +89,15 @@ class GlFx(private val context: Context) {
 
     private fun fail(why: String): Boolean {
         Log.w("StudioGl", why)
+        if (display != EGL14.EGL_NO_DISPLAY) detach()
         broken = true
         return false
     }
 
+    /** Gives the thread back exactly what it had before. */
     private fun detach() {
-        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        if (oldContext == EGL14.EGL_NO_CONTEXT) EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        else EGL14.eglMakeCurrent(oldDisplay, oldDraw, oldRead, oldContext)
     }
 
     private fun asset(path: String) = context.assets.open(path).bufferedReader().use { it.readText() }
@@ -216,6 +233,7 @@ class GlFx(private val context: Context) {
         "ratio" to floatArrayOf(from.width.toFloat() / from.height)))
 
     fun release() {
+        remember()
         if (display != EGL14.EGL_NO_DISPLAY && !broken && EGL14.eglMakeCurrent(display, surface, surface, glContext)) {
             for (p in programs.values) if (p != 0) GLES20.glDeleteProgram(p)
             GLES20.glDeleteTextures(3, textures, 0)
