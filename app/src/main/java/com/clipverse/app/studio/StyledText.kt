@@ -100,7 +100,8 @@ fun drawStyledText(canvas: Canvas, frame: RectF, clip: Clip, time: Float) {
     val space = paint.measureText(" ")
     for (line in lines) {
         var at = x - lineWidth(line) / 2
-        for ((index, word) in line) {
+        for (position in visualOrder(line.map { it.second })) {
+            val (index, word) = line[position]
             val w = paint.measureText(word)
             val spoken = index == current
             if (spoken && active != 0) {

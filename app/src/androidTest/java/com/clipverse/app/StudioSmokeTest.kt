@@ -109,6 +109,8 @@ class StudioSmokeTest {
 
     @Test
     fun showsCaptionsAndAiWindows() {
+        // without this the "restore your last editing" question covers the picture
+        File(context.filesDir, "studio/projects").deleteRecursively()
         ActivityScenario.launch<StudioActivity>(Intent(context, StudioActivity::class.java)).use { scenario ->
             Thread.sleep(4000)
             scenario.onActivity {
@@ -118,6 +120,12 @@ class StudioSmokeTest {
             }
             Thread.sleep(2000)
             shell("screencap -p /sdcard/captions.png")
+            scenario.onActivity {
+                it.timeline.playhead = 2.8f
+                it.changed()
+            }
+            Thread.sleep(2000)
+            shell("screencap -p /sdcard/urdu.png")
             scenario.onActivity { it.aiMenu(0) }
             Thread.sleep(2000)
             shell("screencap -p /sdcard/auto_captions.png")

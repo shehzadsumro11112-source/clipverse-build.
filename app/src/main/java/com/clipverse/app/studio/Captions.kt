@@ -46,6 +46,31 @@ fun captionGroups(spoken: List<Spoken>, perGroup: Int): List<Caption> {
     return out
 }
 
+private fun rightToLeft(c: Char) = c in '\u0590'..'\u08FF' || c in '\uFB1D'..'\uFDFF' || c in '\uFE70'..'\uFEFF'
+
+/**
+ * The order in which the words of one line stand on screen, from left to right (indexes into [words]).
+ * Words are drawn one by one for the highlight, so Urdu has to be turned around here.
+ */
+fun visualOrder(words: List<String>): List<Int> {
+    // true = right to left, false = left to right, null = only numbers or signs
+    val direction = words.map { w ->
+        val first = w.firstOrNull { it.isLetter() || rightToLeft(it) }
+        if (first == null) null else rightToLeft(first)
+    }
+    val base = direction.firstOrNull { it != null } ?: false
+    val runs = ArrayList<Pair<Boolean, ArrayList<Int>>>()
+    var last = base
+    for (i in words.indices) {
+        val d = direction[i] ?: last
+        if (runs.isEmpty() || runs.last().first != d) runs.add(d to ArrayList())
+        runs.last().second.add(i)
+        last = d
+    }
+    val inOrder = if (base) runs.asReversed() else runs
+    return inOrder.flatMap { (rtl, run) -> if (rtl) run.asReversed() else run }
+}
+
 /** Word start times spread evenly (used after the text was translated or edited). */
 fun evenTimes(text: String, duration: Float): List<Float> {
     val n = wordsIn(text).size
