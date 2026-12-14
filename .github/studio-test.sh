@@ -17,17 +17,19 @@ for test in $tests StudioSmokeTest#opensAndDraws StudioSmokeTest#opensAndDraws; 
     class=${test%#*}
     t=${test#*#}
     echo "===== $class#$t" | tee -a test.log
-    adb logcat -c || true
-    out=$(timeout 600 adb shell am instrument -w -r -e class com.clipverse.app.$class#$t com.clipverse.app.test/androidx.test.runner.AndroidJUnitRunner)
-    echo "$out" >> test.log
-    if ! echo "$out" | grep -q '^OK ('; then
-      failed=$((failed + 1))
+    for try in 1 2; do
+      adb logcat -c || true
+      out=$(timeout 600 adb shell am instrument -w -r -e class com.clipverse.app.$class#$t com.clipverse.app.test/androidx.test.runner.AndroidJUnitRunner)
+      echo "$out" >> test.log
+      echo "$out" | grep -q '^OK (' && break
       # a stuck test must not keep running behind the next one
       timeout 60 adb shell am force-stop com.clipverse.app || true
-      echo "FAILED $class#$t"
-      { echo "===== $class#$t"; echo "$out" | grep -E 'stack=|shortMsg|at com.clipverse' | head -30; timeout 60 adb logcat -d -b crash | tail -80;
+      echo "FAILED $class#$t (try $try)"
+      { echo "===== $class#$t (try $try)"; echo "$out" | grep -E 'stack=|shortMsg|at com.clipverse' | head -30; timeout 60 adb logcat -d -b crash | tail -80;
         timeout 60 adb logcat -d | grep -E 'FATAL|DEBUG |Fatal signal|lowmemory|lmkd|Killing [0-9]+:com.clipverse|clipverse.*(died|crash)|Force stopping com.clipverse|Crash of app|ANR in com.clipverse' | tail -60; } | tee -a crash.txt
-    fi
+      # the emulator sometimes kills the app with Google Play services; a real fault fails twice
+      if [ $try = 2 ]; then failed=$((failed + 1)); else echo "===== $class#$t again" | tee -a test.log; sleep 5; fi
+    done
 done
 for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu touch big portrait portrait_effects portrait_big picker picker_land vfx settings timeline_mix matte failed; do adb pull /sdcard/$f.png $f.png || true; done
 for f in samples.png looks.png nastaleeq.png report.txt; do adb shell run-as com.clipverse.app ls files/$f >/dev/null 2>&1 && adb exec-out run-as com.clipverse.app cat files/$f > $f; done
