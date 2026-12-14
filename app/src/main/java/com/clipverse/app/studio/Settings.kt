@@ -217,7 +217,14 @@ internal fun StudioActivity.addVfx(uris: List<Uri>, mode: Int, at: Float) {
         val files = ArrayList<File>()
         for ((n, uri) in uris.withIndex()) {
             status("Copying effect ${n + 1} of ${uris.size}…")
-            val ext = if ((contentResolver.getType(uri) ?: "").startsWith("image/")) "png" else "mp4"
+            // a file address has no type of its own: go by its ending
+            val type = contentResolver.getType(uri) ?: android.webkit.MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension((uri.lastPathSegment ?: "").substringAfterLast('.', "").lowercase()) ?: ""
+            val ext = when {
+                type == "image/gif" -> "gif"
+                type.startsWith("image/") -> "png"
+                else -> "mp4"
+            }
             val file = File(vfxFolder(app), (if (mode == 0) "screen_" else "chroma_") + stamp() + "_$n.$ext")
             withContext(Dispatchers.IO) {
                 contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
