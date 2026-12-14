@@ -57,6 +57,13 @@
             android:windowSoftInputMode="adjustPan"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
 
+        <activity
+            android:name=".studio.StudioPickerActivity"
+            android:exported="false"
+            android:theme="@style/StudioTheme"
+            android:screenOrientation="behind"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+
         <!-- NATIVE app: this is the launcher screen. -->
         <activity
             android:name=".MainActivity"

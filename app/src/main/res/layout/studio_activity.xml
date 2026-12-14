@@ -8,6 +8,7 @@
 
     <!-- Menu bar -->
     <HorizontalScrollView
+        android:id="@+id/menuBar"
         android:layout_width="match_parent"
         android:layout_height="24dp"
         android:background="@color/studio_bar"
@@ -37,6 +38,7 @@
                 android:textSize="13dp"
                 android:textStyle="bold" />
 
+            <TextView android:id="@+id/menuRotate" style="@style/StudioMenu" android:text="▯ Portrait" android:textColor="@color/studio_gold" />
             <TextView android:id="@+id/menuFile" style="@style/StudioMenu" android:text="File" />
             <TextView android:id="@+id/menuEdit" style="@style/StudioMenu" android:text="Edit" />
             <TextView android:id="@+id/menuView" style="@style/StudioMenu" android:text="View" />
@@ -74,6 +76,8 @@
             android:layout_width="wrap_content"
             android:layout_height="match_parent">
 
+            <TextView android:id="@+id/tbSize" style="@style/StudioBtn" android:text="✥ Move / Size" android:textColor="@color/studio_gold" />
+            <TextView android:id="@+id/tbLayer" style="@style/StudioBtn" android:text="＋ Video on top" android:textColor="@color/studio_gold" />
             <TextView android:id="@+id/tbNew" style="@style/StudioBtn" android:text="New" />
             <TextView android:id="@+id/tbOpen" style="@style/StudioBtn" android:text="Open" />
             <TextView android:id="@+id/tbSave" style="@style/StudioBtn" android:text="Save" />
@@ -109,6 +113,7 @@
         android:orientation="horizontal">
 
         <LinearLayout
+            android:id="@+id/binPanel"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1.05"
@@ -155,6 +160,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/playerPanel"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginLeft="1dp"
@@ -188,6 +194,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/recorderPanel"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginLeft="1dp"
@@ -218,10 +225,14 @@
                 <TextView android:id="@+id/recStop" style="@style/StudioCtl" android:text="■" />
                 <TextView android:id="@+id/recForward" style="@style/StudioCtl" android:text="|▶" />
                 <TextView android:id="@+id/recEnd" style="@style/StudioCtl" android:text="▶|" />
+                <TextView android:id="@+id/recBig" style="@style/StudioCtl" android:text="⛶" android:textColor="@color/studio_gold" />
             </LinearLayout>
+
+            <include layout="@layout/studio_place_bar" />
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/effectsPanel"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginLeft="1dp"
@@ -251,6 +262,7 @@
 
     <!-- Timeline -->
     <LinearLayout
+        android:id="@+id/timelineHead"
         android:layout_width="match_parent"
         android:layout_height="22dp"
         android:layout_marginTop="1dp"
@@ -299,6 +311,7 @@
 
     <!-- Bottom toolbar -->
     <LinearLayout
+        android:id="@+id/bottomBar"
         android:layout_width="match_parent"
         android:layout_height="27dp"
         android:background="@color/studio_bar">

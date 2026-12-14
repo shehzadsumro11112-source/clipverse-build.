@@ -56,17 +56,19 @@ class StudioActivity : Activity(), TimelineView.Listener {
     private var playerInPoint = -1f
     private var playerOutPoint = -1f
     private var playerPlaying = false
-    private var recorderPlaying = false
+    internal var recorderPlaying = false
+        private set
+    internal var bigPreview = false
+    internal var playerScreen = false     // portrait: the Player is shown instead of the Recorder
+    internal var effectsTab = false       // portrait: the Effects are shown instead of the Asset Bin
+    internal var toolbarHidden = false
+    private var builtPortrait = false
     private var playEnd = -1f
     private var playStartedAt = 0L
     internal val handler = Handler(Looper.getMainLooper())
     private val audio = AudioPlayer()
     internal val background = Executors.newSingleThreadExecutor()
     internal val thumbs = HashMap<Int, Bitmap>()
-    private var dragBefore: State? = null
-    private var dragStartX = 0f
-    private var dragStartY = 0f
-    private var dragKeys: List<Key> = emptyList()
     internal var pickingClipId = -1
     internal var trackingClipId = -1
     private var autosaveReady = false
@@ -121,16 +123,29 @@ class StudioActivity : Activity(), TimelineView.Listener {
             }
         }
 
-        player = view(R.id.player)
-        recorder = view(R.id.recorder)
-        timeline = view(R.id.timeline)
-        playerSeek = view(R.id.playerSeek)
-        recorderSeek = view(R.id.recorderSeek)
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
 
         AudioCache.cleanUp(applicationContext)
         project.loadDemo()
         for (a in project.assets) prepareAudio(a)
+        openGroups.add("Keyers")
+        bindScreen()
+        select(project.assets[0])
+        timeline.playhead = 2f
+        updateModeButtons()
+        refreshRecorder()
+        if (getSharedPreferences("studio", 0).getBoolean("portrait", false)) turnScreen(true)
+        offerAutosave(savedInstanceState != null)
+    }
+
+    /** Connects the views of the landscape or portrait layout. */
+    private fun bindScreen() {
+        builtPortrait = isPortraitNow()
+        player = view(R.id.player)
+        recorder = view(R.id.recorder)
+        timeline = view(R.id.timeline)
+        playerSeek = view(R.id.playerSeek)
+        recorderSeek = view(R.id.recorderSeek)
         timeline.project = project
         timeline.listener = this
         timeline.thumbFor = { asset -> thumbOf(asset) }
@@ -139,15 +154,31 @@ class StudioActivity : Activity(), TimelineView.Listener {
         setupButtons()
         setupSeekBars()
         setupRecorderTouch()
+        setupPlacing()
         setupSearch()
-        openGroups.add("Keyers")
-        showBin(VIDEO)
+        showBin(binTab)
         showEffects()
-        select(project.assets[0])
-        timeline.playhead = 2f
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (isPortraitNow() == builtPortrait) return
+        stopAll()
+        val oldPlayer = player
+        val oldRecorder = recorder
+        val oldTimeline = timeline
+        setContentView(R.layout.studio_activity)
+        oldPlayer.shutdown()
+        oldRecorder.shutdown()
+        view<TimelineView>(R.id.timeline).copyFrom(oldTimeline)
+        bindScreen()
+        recorder.safeArea = oldRecorder.safeArea
+        playerAsset?.let { showPlayerTitle(it) }
+        showProjectName()
         updateModeButtons()
+        refreshPlayer()
         refreshRecorder()
-        offerAutosave(savedInstanceState != null)
+        window.decorView.requestApplyInsets()
     }
 
     /** The work is saved on its own whenever the app is left; offer it at the next start. */
@@ -235,6 +266,10 @@ class StudioActivity : Activity(), TimelineView.Listener {
     }
 
     override fun onBackPressed() {
+        if (bigPreview) {
+            setBig(false)
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle("Exit editor?")
             .setMessage("Your work is kept automatically for next time.")
@@ -263,7 +298,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 1 -> openProject()
                 2 -> saveProject()
                 3 -> saveProjectAs()
-                4 -> openPicker()
+                4 -> openGallery(false)
                 5 -> export()
                 6 -> snapshot()
                 7 -> pickSubtitles()
@@ -299,7 +334,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
             "Replace with Bin Clip", "Split", "Delete", "Separate Audio", "Freeze Frame", "Layouter",
             "Colour Correction", "Chroma Key", "Volume / Fade", "Audio Filters", "Speed", "Edit Title",
             "Remove Effects", "Keyframes", "Mask", "Motion Tracker", "Stabilizer", "Slip / Slide / Roll",
-            "Close Gaps", "Multicam") }) {
+            "Close Gaps", "Multicam", "Move / Size (Big Screen)", "Add Video / Photo on Top") }) {
             when (it) {
                 0 -> addSelected(0)
                 1 -> addSelected(1)
@@ -323,7 +358,9 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 19 -> stabilizeClip()
                 20 -> trimDialog()
                 21 -> closeGaps()
-                else -> multicam()
+                22 -> multicam()
+                23 -> setBig(true)
+                else -> openGallery(true)
             }
         }
         menu(R.id.menuMarker, { arrayOf("Add / Remove at Playhead", "Previous Marker", "Next Marker", "Clear All Markers", "Marker List") }) {
@@ -400,7 +437,9 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• Green screen: put it on V2, select it, open Chroma Key\n" +
                 "• Effects panel: tap a group to open it\n" +
                 "• Long-press a transition and drop it between two clips\n" +
-                "• Drag a selected title or small picture on the Recorder\n" +
+                "• On the Recorder: drag to move, pinch or drag a corner to size\n" +
+                "• ⛶: big screen with arrows, size and front / back buttons\n" +
+                "• ▯ Portrait (top left) turns the editor upright\n" +
                 "• ◆ Keyframes: set time, move a slider\n" +
                 "• ⌖ Tracker: select a clip, then tap the object\n" +
                 "• ⊞ Multicam: tap a camera while it plays\n" +
@@ -443,7 +482,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
         click(R.id.tabVideo) { showBin(VIDEO) }
         click(R.id.tabPhoto) { showBin(PHOTO) }
         click(R.id.tabAudio) { showBin(AUDIO) }
-        click(R.id.btnImport) { openPicker() }
+        click(R.id.btnImport) { if (binTab == AUDIO) openPicker() else openGallery(false) }
 
         click(R.id.tbNew) { confirmNew() }
         click(R.id.tbOpen) { openProject() }
@@ -542,7 +581,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
         watch(R.id.effectSearch) { showEffects() }
     }
 
-    /** Drag titles and small pictures, or pick the chroma key colour. */
+    /** Picks the chroma key colour or the object to follow. Moving pictures is in Screen.kt. */
     private fun setupRecorderTouch() {
         recorder.onTouchFrame = touch@{ x, y, action ->
             if (trackingClipId >= 0) {
@@ -554,41 +593,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 }
                 return@touch
             }
-            if (pickingClipId >= 0) {
-                if (action == MotionEvent.ACTION_UP) pickColour(x, y)
-                return@touch
-            }
-            val clip = project.clip(timeline.selectedId) ?: return@touch
-            if (project.locked[clip.track]) return@touch
-            val title = clip.assetId == -1
-            if (!title && (!isVideoTrack(clip.track) || clip.lookAt(timeline.playhead - clip.start).scale >= 0.99f)) return@touch
-            if (action == MotionEvent.ACTION_DOWN) {
-                dragBefore = project.state()
-                dragStartX = x - clip.x
-                dragStartY = y - clip.y
-                dragKeys = clip.keys
-            }
-            if (title) {
-                clip.posX = x
-                clip.posY = y
-            } else {
-                if (dragKeys.isEmpty()) {
-                    clip.x = x - dragStartX
-                    clip.y = y - dragStartY
-                } else {
-                    // an animated picture: move its whole path
-                    val now = keyAt(dragKeys, timeline.playhead - clip.start)
-                    val dx = x - dragStartX - clip.x - now.x
-                    val dy = y - dragStartY - clip.y - now.y
-                    clip.keys = dragKeys.map { it.copy(x = it.x + dx, y = it.y + dy) }
-                }
-            }
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                val before = dragBefore
-                if (before != null && !before.sameAs(project.state())) project.remember(before)
-                dragBefore = null
-            }
-            refreshRecorder()
+            if (pickingClipId >= 0 && action == MotionEvent.ACTION_UP) pickColour(x, y)
         }
     }
 
@@ -822,6 +827,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
     private fun toggleToolbar() {
         val bar = view<View>(R.id.toolbar)
         val show = bar.visibility != View.VISIBLE
+        toolbarHidden = !show
         bar.visibility = if (show) View.VISIBLE else View.GONE
         view<View>(R.id.statusBar).visibility = if (show) View.VISIBLE else View.GONE
     }
@@ -925,9 +931,13 @@ class StudioActivity : Activity(), TimelineView.Listener {
         label.setPadding(dp(4), 0, 0, 0)
         row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        row.setOnClickListener { select(asset) }
+        row.setOnClickListener {
+            select(asset)
+            showScreen(true)
+        }
         row.setOnLongClickListener { v ->
             select(asset)
+            showScreen(false)
             v.startDrag(ClipData.newPlainText("asset", asset.name), View.DragShadowBuilder(v), asset.id, 0)
             true
         }
@@ -971,6 +981,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
         timeline.selectedId = clip.id
         timeline.playhead = clip.start
         timeline.keepPlayheadVisible()
+        showScreen(false)
         changed()
         toast("Added to " + TRACK_NAMES[clip.track])
     }
@@ -1136,6 +1147,10 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_GALLERY || requestCode == PICK_LAYER) {
+            galleryResult(requestCode == PICK_LAYER, resultCode, data)
+            return
+        }
         if (resultCode != RESULT_OK || data == null) return
         val single = data.data
         if (requestCode == 3 && single != null) keepCapture(single)
@@ -1162,11 +1177,12 @@ class StudioActivity : Activity(), TimelineView.Listener {
         }
     }
 
-    internal fun importFile(uri: Uri, fileName: String? = null, kind: Int? = null) {
+    internal fun importFile(uri: Uri, fileName: String? = null, kind: Int? = null, then: ((Asset?) -> Unit)? = null) {
         val mime = contentResolver.getType(uri) ?: ""
         // an imported GIF stays animated
         if (mime == "image/gif") {
             addGif(uri, fileName ?: "GIF")
+            then?.invoke(null)
             return
         }
         val type = kind ?: if (mime.startsWith("audio")) AUDIO else if (mime.startsWith("image")) PHOTO else VIDEO
@@ -1204,6 +1220,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
             runOnUiThread {
                 if (duration <= 0f) {
                     toast("Could not read $name")
+                    then?.invoke(null)
                 } else {
                     val asset = project.addAsset(name, type, Math.max(MIN_CLIP, duration), if (type == AUDIO) 7 else 6)
                     asset.uri = uri.toString()
@@ -1213,6 +1230,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
                     prepareAudio(asset)
                     showBin(type)
                     select(asset)
+                    then?.invoke(asset)
                 }
             }
         }).start()
@@ -1265,11 +1283,14 @@ class StudioActivity : Activity(), TimelineView.Listener {
     override fun onSeek(time: Float) {
         stopAll()
         timeline.playhead = time
+        showScreen(false)
         refreshRecorder()
     }
 
     override fun onSelect(clipId: Int) {
         stopAll()
+        showScreen(false)
+        recorder.invalidate()
         val clip = project.clip(clipId) ?: return
         val asset = project.asset(clip.assetId) ?: return
         select(asset)

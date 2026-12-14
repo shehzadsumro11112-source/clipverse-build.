@@ -95,7 +95,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -122,7 +122,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Run the Studio test on an emulator
         uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 45
+        timeout-minutes: 60
         with:
           api-level: 34
           arch: x86_64
@@ -140,7 +140,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu failed samples looks; do [ -s "$f.png" ] && gh release upload studio-apk "$f.png" --repo "$GITHUB_REPOSITORY" --clobber || true; done
+          for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu touch big portrait portrait_effects portrait_big picker failed samples looks; do [ -s "$f.png" ] && gh release upload studio-apk "$f.png" --repo "$GITHUB_REPOSITORY" --clobber || true; done
           for f in test.log report.txt crash.txt; do
             [ -f "$f" ] && gh release upload studio-apk "$f" --repo "$GITHUB_REPOSITORY" --clobber || true
           done

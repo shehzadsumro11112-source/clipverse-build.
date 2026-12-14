@@ -21,6 +21,50 @@ class PreviewView(context: Context, attrs: AttributeSet?) : View(context, attrs)
 
     var safeArea = false
 
+    /** A clip's place on this screen, in frame fractions. */
+    class LayerBox(val id: Int, val box: RectF)
+
+    /** Lets pictures and titles be picked, moved, sized and turned with the fingers. */
+    interface Editor {
+        /** Track indexes of the clips that may be touched, top layer first. */
+        fun touchable(scene: Scene, time: Float): List<Clip>
+        fun selected(): Int
+        fun select(clipId: Int)
+        /** A gesture starts on the clip whose middle is at ([cx], [cy]) in a [w] x [h] frame. */
+        fun begin(clipId: Int, cx: Float, cy: Float, w: Float, h: Float): Boolean
+        /** Movement since [begin], in the same pixels. */
+        fun change(dx: Float, dy: Float, factor: Float, turn: Float)
+        fun end()
+    }
+
+    /** Set on the Recorder. */
+    var editor: Editor? = null
+
+    /** True while a colour or an object is being picked: touches then go to [onTouchFrame]. */
+    var picking: () -> Boolean = { false }
+
+    var boxes: List<LayerBox> = emptyList()
+        private set
+
+    private val main = Handler(android.os.Looper.getMainLooper())
+    private var held: RectF? = null      // box of the clip under the fingers
+    private var live: RectF? = null      // and where it has got to
+    private var active = false
+    private var moved = false
+    private var corner = false
+    private var downX = 0f
+    private var downY = 0f
+    private var baseDx = 0f
+    private var baseDy = 0f
+    private var baseFactor = 1f
+    private var baseTurn = 0f
+    private var dx = 0f
+    private var dy = 0f
+    private var factor = 1f
+    private var turn = 0f
+    private var spread = 0f
+    private var angle = 0f
+
     var time = 0f
         private set
     private var scene: Scene? = null
@@ -89,6 +133,29 @@ class PreviewView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             next = (next + 1) % buffers.size
         }
         postInvalidate()
+        findBoxes(s, at, w, h)
+    }
+
+    /** Where each picture and title is, for touching them. */
+    private fun findBoxes(s: Scene, at: Float, w: Int, h: Int) {
+        val e = editor ?: return
+        if (active) return
+        val found = ArrayList<LayerBox>()
+        try {
+            for (clip in e.touchable(s, at)) {
+                renderer.boundsOf(s, clip, at, Math.max(2, w / 2), Math.max(2, h / 2))?.let { found.add(LayerBox(clip.id, it)) }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ClipVerse", "boxes failed", e)
+        } catch (e: OutOfMemoryError) {
+            renderer.release()
+        }
+        main.post {
+            if (!active) {
+                boxes = found
+                invalidate()
+            }
+        }
     }
 
     /**
@@ -112,7 +179,7 @@ class PreviewView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             } finally {
                 own.release()
             }
-            post { done(result) }
+            main.post { done(result) }
         })
     }
 
@@ -163,6 +230,7 @@ class PreviewView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             }
             paint.style = Paint.Style.FILL
         }
+        drawSelection(canvas)
         paint.typeface = Typeface.MONOSPACE
         paint.textSize = 9 * d
         val label = timecode(time)
@@ -172,9 +240,196 @@ class PreviewView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         canvas.drawText(label, frame.left + 6 * d, frame.bottom - 6 * d, paint)
     }
 
+    /** Shows a clip's box at a new place before the picture itself is ready. */
+    fun showBox(id: Int, cx: Float, cy: Float, w: Float, h: Float) {
+        boxes = boxes.map { if (it.id == id) LayerBox(id, RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)) else it }
+        invalidate()
+    }
+
+    private fun onScreen(box: RectF) = RectF(frame.left + box.left * frame.width(), frame.top + box.top * frame.height(),
+        frame.left + box.right * frame.width(), frame.top + box.bottom * frame.height())
+
+    private fun drawSelection(canvas: Canvas) {
+        val e = editor ?: return
+        val box = live ?: boxes.firstOrNull { it.id == e.selected() }?.box ?: return
+        val d = resources.displayMetrics.density
+        val r = onScreen(box)
+        canvas.save()
+        if (live != null && turn != 0f) canvas.rotate(turn, r.centerX(), r.centerY())
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f * d
+        paint.color = 0xFFE5B94E.toInt()
+        canvas.drawRect(r, paint)
+        paint.style = Paint.Style.FILL
+        for (x in floatArrayOf(r.left, r.right)) for (y in floatArrayOf(r.top, r.bottom)) {
+            // keep the handles on the screen, so a full-size picture can still be grabbed
+            val px = Math.max(5 * d, Math.min(width - 5 * d, x))
+            val py = Math.max(5 * d, Math.min(height - 5 * d, y))
+            canvas.drawCircle(px, py, 5 * d, paint)
+        }
+        canvas.restore()
+    }
+
+    private fun onCorner(r: RectF, x: Float, y: Float): Boolean {
+        val d = resources.displayMetrics.density
+        val reach = 18 * d
+        for (cx in floatArrayOf(r.left, r.right)) for (cy in floatArrayOf(r.top, r.bottom)) {
+            val px = Math.max(5 * d, Math.min(width - 5 * d, cx))
+            val py = Math.max(5 * d, Math.min(height - 5 * d, cy))
+            val near = Math.hypot((x - px).toDouble(), (y - py).toDouble())
+            if (near < reach && near < Math.hypot((x - r.centerX()).toDouble(), (y - r.centerY()).toDouble())) return true
+        }
+        return false
+    }
+
+    /** Chooses what a finger at ([x], [y]) takes hold of. */
+    private fun grabAt(x: Float, y: Float): LayerBox? {
+        val e = editor ?: return null
+        val chosen = boxes.firstOrNull { it.id == e.selected() }
+        val slack = 6 * resources.displayMetrics.density
+        fun inside(b: LayerBox) = onScreen(b.box).apply { inset(-slack, -slack) }.contains(x, y)
+        if (chosen != null) {
+            corner = onCorner(onScreen(chosen.box), x, y)
+            if (corner || inside(chosen)) return chosen
+        }
+        corner = false
+        // another layer under the finger, else keep hold of the chosen one (handy when it is tiny)
+        val other = boxes.firstOrNull { inside(it) }
+        if (other != null) e.select(other.id)
+        return other ?: chosen
+    }
+
+    private fun startGesture(x: Float, y: Float): Boolean {
+        val e = editor ?: return false
+        val target = grabAt(x, y) ?: return false
+        val r = onScreen(target.box)
+        if (!e.begin(target.id, r.centerX() - frame.left, r.centerY() - frame.top, frame.width(), frame.height())) return false
+        held = RectF(target.box)
+        live = RectF(target.box)
+        active = true
+        moved = false
+        downX = x
+        downY = y
+        baseDx = 0f
+        baseDy = 0f
+        baseFactor = 1f
+        baseTurn = 0f
+        dx = 0f
+        dy = 0f
+        factor = 1f
+        turn = 0f
+        invalidate()
+        return true
+    }
+
+    private fun apply() {
+        val start = held ?: return
+        val w = start.width() * factor
+        val h = start.height() * factor
+        val cx = start.centerX() + dx / frame.width()
+        val cy = start.centerY() + dy / frame.height()
+        live = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        editor?.change(dx, dy, factor, turn)
+        invalidate()
+    }
+
+    private fun finish() {
+        if (!active) return
+        active = false
+        val last = live
+        val e = editor
+        // keep the box where it was let go until the new picture is ready
+        if (last != null && e != null) boxes = boxes.map { if (it.id == e.selected()) LayerBox(it.id, last) else it }
+        held = null
+        live = null
+        turn = 0f
+        e?.end()
+        invalidate()
+    }
+
+    /** Distance and angle between the first two fingers. */
+    private fun measure(event: MotionEvent): Pair<Float, Float> {
+        val ax = event.getX(1) - event.getX(0)
+        val ay = event.getY(1) - event.getY(0)
+        return Pair(Math.hypot(ax.toDouble(), ay.toDouble()).toFloat(), Math.toDegrees(Math.atan2(ay.toDouble(), ax.toDouble())).toFloat())
+    }
+
+    private fun editTouch(event: MotionEvent) {
+        val d = resources.displayMetrics.density
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                finish()
+                startGesture(event.x, event.y)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount == 2) {
+                val middleX = (event.getX(0) + event.getX(1)) / 2
+                val middleY = (event.getY(0) + event.getY(1)) / 2
+                if (!active && !startGesture(middleX, middleY)) return
+                val m = measure(event)
+                spread = Math.max(1f, m.first)
+                angle = m.second
+                corner = false
+                moved = true
+                downX = middleX
+                downY = middleY
+                baseDx = dx
+                baseDy = dy
+                baseFactor = factor
+                baseTurn = turn
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!active) return
+                if (event.pointerCount >= 2) {
+                    val m = measure(event)
+                    factor = baseFactor * (m.first / spread)
+                    var twist = m.second - angle
+                    while (twist > 180f) twist -= 360f
+                    while (twist < -180f) twist += 360f
+                    // small twists are ignored, so pinching does not tilt the picture by accident
+                    turn = baseTurn + if (Math.abs(twist) < 8f) 0f else twist - Math.signum(twist) * 8f
+                    dx = baseDx + (event.getX(0) + event.getX(1)) / 2 - downX
+                    dy = baseDy + (event.getY(0) + event.getY(1)) / 2 - downY
+                } else {
+                    val mx = event.x - downX
+                    val my = event.y - downY
+                    if (!moved && Math.hypot(mx.toDouble(), my.toDouble()) < 4 * d) return
+                    moved = true
+                    if (corner) {
+                        val start = held ?: return
+                        val r = onScreen(start)
+                        val before = Math.hypot((downX - r.centerX()).toDouble(), (downY - r.centerY()).toDouble())
+                        val now = Math.hypot((event.x - r.centerX()).toDouble(), (event.y - r.centerY()).toDouble())
+                        factor = baseFactor * (now / Math.max(1.0, before)).toFloat()
+                    } else {
+                        dx = baseDx + mx
+                        dy = baseDy + my
+                    }
+                }
+                apply()
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (active && event.pointerCount == 2) {
+                // carry on with the finger that stays
+                val stays = if (event.actionIndex == 0) 1 else 0
+                downX = event.getX(stays)
+                downY = event.getY(stays)
+                baseDx = dx
+                baseDy = dy
+                baseFactor = factor
+                baseTurn = turn
+                corner = false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> finish()
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val callback = onTouchFrame ?: return false
         if (frame.width() <= 0) return false
+        if (editor != null && !picking()) {
+            parent.requestDisallowInterceptTouchEvent(true)
+            editTouch(event)
+            return true
+        }
+        val callback = onTouchFrame ?: return false
         val x = Math.max(0f, Math.min(1f, (event.x - frame.left) / frame.width()))
         val y = Math.max(0f, Math.min(1f, (event.y - frame.top) / frame.height()))
         parent.requestDisallowInterceptTouchEvent(true)

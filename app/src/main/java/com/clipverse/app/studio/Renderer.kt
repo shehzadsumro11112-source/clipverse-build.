@@ -93,6 +93,8 @@ class Renderer(private val context: Context, private val maxSide: Int) {
     private var matteLayer: Bitmap? = null
     private var gl: GlFx? = null
     private var fxBase: Bitmap? = null
+    private var probe: Bitmap? = null
+    private var probePixels = IntArray(0)
     private val gifs = HashMap<Int, GifFrames?>()
     private var fromLayer: Bitmap? = null
     private var toLayer: Bitmap? = null
@@ -127,6 +129,32 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         }
         canvas.restore()
         trimReaders()
+    }
+
+    /**
+     * Where [clip] can be seen in a [w] x [h] frame at [time], in frame fractions; null when nothing of
+     * it shows. Found by drawing it alone, so keyed, cropped, turned and text clips all work.
+     */
+    fun boundsOf(scene: Scene, clip: Clip, time: Float, w: Int, h: Int): RectF? {
+        useProxy = scene.proxy
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.isFilterBitmap = true
+        var target = probe
+        if (target == null || target.width != w || target.height != h) {
+            target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            probe = target
+        }
+        val picture: Bitmap = target
+        picture.eraseColor(0)
+        // a see-through or blended picture still has a place on the screen
+        val solid = clip.copy(blend = "Normal", opacity = 1f, shadow = false,
+            keys = clip.keys.map { it.copy(opacity = 1f) })
+        drawClip(Canvas(picture), RectF(0f, 0f, w.toFloat(), h.toFloat()), scene, solid, time, 1f)
+        if (probePixels.size < w * h) probePixels = IntArray(w * h)
+        picture.getPixels(probePixels, 0, w, 0, 0, w, h)
+        val box = opaqueBox(probePixels, w, h) ?: return null
+        return RectF(box[0] / w.toFloat(), box[1] / h.toFloat(), box[2] / w.toFloat(), box[3] / h.toFloat())
     }
 
     /** One of the app's GPU transitions; false when it cannot run here. */

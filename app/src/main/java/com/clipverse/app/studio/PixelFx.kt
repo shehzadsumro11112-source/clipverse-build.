@@ -4,7 +4,7 @@ package com.clipverse.app.studio
 
 val VIDEO_FX = arrayOf("Blur", "Sharpen", "Mosaic", "Mirror", "Flip", "Old Film", "Emboss", "Sketch", "Negative", "Vignette", "Strobe",
     "Monotone", "Soft Focus", "Video Noise", "Median", "Motion Blur", "Raster Wave", "Loop Slide", "Block Color",
-    "Posterize")
+    "Posterize", "Cinema Bars", "Film Grain", "Film Burn")
 
 private fun clamp(v: Int) = if (v < 0) 0 else if (v > 255) 255 else v
 
@@ -296,6 +296,50 @@ fun applyFx(name: String, amount: Float, time: Float, px: IntArray, temp: IntArr
             for (i in 0 until n) {
                 val c = px[i]
                 px[i] = argb(c ushr 24, table[(c shr 16) and 255], table[(c shr 8) and 255], table[c and 255])
+            }
+        }
+        "Cinema Bars" -> {
+            // black bars above and below; the amount sets how thick
+            val bar = (h * (0.04f + amount * 0.16f)).toInt()
+            px.fill(-16777216, 0, bar * w)
+            px.fill(-16777216, n - bar * w, n)
+        }
+        "Film Grain" -> {
+            // grain keeps the same size in preview and export, and changes 24 times a second
+            val cell = Math.max(1, w / 640)
+            val frameSeed = (time * 24).toInt() * 7919
+            val strength = (amount * 80).toInt()
+            for (y in 0 until h) for (x in 0 until w) {
+                val i = y * w + x
+                var k = (x / cell) * 374761393 + (y / cell) * 668265263 + frameSeed
+                k = (k xor (k ushr 13)) * 1274126177
+                val v = (((k ushr 16) and 255) - 128) * strength / 128
+                val c = px[i]
+                px[i] = argb(c ushr 24, ((c shr 16) and 255) + v, ((c shr 8) and 255) + v, (c and 255) + v)
+            }
+        }
+        "Film Burn" -> {
+            // two warm flares drifting in from the edges
+            val x1 = w * (0.1f + 0.15f * Math.sin(time * 1.7).toFloat())
+            val y1 = h * (0.3f + 0.3f * Math.sin(time * 0.9 + 1).toFloat())
+            val x2 = w * (0.95f + 0.1f * Math.sin(time * 1.3 + 2).toFloat())
+            val y2 = h * (0.75f + 0.2f * Math.cos(time * 1.1).toFloat())
+            val reach = Math.max(w, h) * 0.45f
+            val flicker = 0.75f + 0.25f * Math.sin(time * 11.0).toFloat()
+            val power = amount * flicker
+            for (y in 0 until h) for (x in 0 until w) {
+                val i = y * w + x
+                val a = Math.max(0f, 1f - Math.hypot((x - x1).toDouble(), (y - y1).toDouble()).toFloat() / reach)
+                val b = Math.max(0f, 1f - Math.hypot((x - x2).toDouble(), (y - y2).toDouble()).toFloat() / reach)
+                val glow = (a * a + b * b) * power
+                if (glow <= 0f) continue
+                val c = px[i]
+                // screen blend with orange light
+                val r = (c shr 16) and 255
+                val g = (c shr 8) and 255
+                val bl = c and 255
+                val k = Math.min(1f, glow)
+                px[i] = argb(c ushr 24, r + ((255 - r) * k).toInt(), g + ((255 - g) * k * 0.55f).toInt(), bl + ((255 - bl) * k * 0.15f).toInt())
             }
         }
         "Strobe" -> {

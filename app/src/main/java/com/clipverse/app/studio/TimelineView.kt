@@ -98,6 +98,16 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         Math.max(0, Math.min(TRACKS - 1, ((y - rulerH + trackScroll) / trackH()).toInt()))
 
     /** Zoom compared with the starting zoom, in percent. */
+    /** Keeps the place, zoom and selection when the screen is turned. */
+    fun copyFrom(old: TimelineView) {
+        playhead = old.playhead
+        selectedId = old.selectedId
+        snapping = old.snapping
+        ripple = old.ripple
+        pxPerSec = old.pxPerSec
+        scrollSec = old.scrollSec
+    }
+
     fun scalePercent() = Math.round(pxPerSec / (26f * density) * 100)
 
     fun zoom(factor: Float) {

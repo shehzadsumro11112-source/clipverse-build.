@@ -382,3 +382,78 @@ fun motionAt(clip: Clip, time: Float): Motion {
     }
     return m
 }
+
+// ---------- film looks ----------
+
+val MOVIE_LOOKS = arrayOf("Day for Night", "Code Green", "Two-Strip Colour", "Cross Process", "War Film",
+    "Cold Horror", "Western Dust", "Red Only", "Silent Film", "Dream")
+
+/** Colour of one pixel (0..1 in, 0xRRGGBB out) in one of the [MOVIE_LOOKS]. */
+fun movieColor(name: String, r: Float, g: Float, b: Float): Int {
+    val l = 0.2126f * r + 0.7152f * g + 0.0722f * b
+    fun curve(v: Float, amount: Float) = v + (v * v * (3f - 2f * v) - v) * amount
+    fun mix(a: Float, b2: Float, t: Float) = a + (b2 - a) * t
+    var x = r
+    var y = g
+    var z = b
+    when (name) {
+        "Day for Night" -> {
+            x = mix(r, l, 0.6f) * 0.32f
+            y = mix(g, l, 0.5f) * 0.45f
+            z = mix(b, l, 0.3f) * 0.72f + 0.02f
+        }
+        "Code Green" -> {
+            val v = curve(l, 0.6f)
+            x = v * 0.35f
+            y = v * 1.05f + 0.02f
+            z = v * 0.45f
+        }
+        "Two-Strip Colour" -> {
+            val cyan = (g + b) / 2f
+            x = curve(r, 0.3f)
+            y = curve(mix(g, cyan, 0.75f), 0.3f)
+            z = curve(mix(b, cyan, 0.75f), 0.3f)
+        }
+        "Cross Process" -> {
+            x = curve(r, 0.7f)
+            y = curve(g, 0.4f) + 0.03f
+            z = b * 0.75f + 0.12f
+        }
+        "War Film" -> {
+            x = curve(mix(r, l, 0.55f), 0.5f) * 0.96f
+            y = curve(mix(g, l, 0.55f), 0.5f)
+            z = curve(mix(b, l, 0.6f), 0.5f) * 0.86f
+        }
+        "Cold Horror" -> {
+            val d = l * l * 0.35f + l * 0.65f
+            x = mix(r, d, 0.7f) * 0.82f
+            y = mix(g, d, 0.6f) * 0.93f
+            z = mix(b, d, 0.6f) * 0.98f + 0.015f
+        }
+        "Western Dust" -> {
+            x = mix(r, l, 0.3f) * 1.1f + 0.06f
+            y = mix(g, l, 0.3f) * 0.98f + 0.04f
+            z = mix(b, l, 0.45f) * 0.72f + 0.03f
+        }
+        "Red Only" -> {
+            val redness = Math.max(0f, Math.min(1f, (r - Math.max(g, b) * 1.25f) * 5f))
+            val v = curve(l, 0.35f)
+            x = mix(v, r, redness)
+            y = mix(v, g, redness)
+            z = mix(v, b, redness)
+        }
+        "Silent Film" -> {
+            val v = curve(l, 0.8f) * 0.92f + 0.05f
+            x = v * 1.07f
+            y = v * 0.97f
+            z = v * 0.8f
+        }
+        "Dream" -> {
+            x = 1f - (1f - r) * (1f - r * 0.35f) + 0.03f
+            y = 1f - (1f - g) * (1f - g * 0.28f) + 0.01f
+            z = 1f - (1f - b) * (1f - b * 0.4f) + 0.05f
+        }
+    }
+    fun byte(v: Float) = Math.max(0, Math.min(255, Math.round(v * 255f)))
+    return (byte(x) shl 16) or (byte(y) shl 8) or byte(z)
+}

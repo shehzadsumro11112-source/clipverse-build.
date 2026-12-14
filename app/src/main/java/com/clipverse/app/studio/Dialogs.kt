@@ -27,6 +27,8 @@ private val GROUPS = arrayOf(
     "Layouter & Blend" to (arrayOf("Layouter…", "PiP Top Left", "PiP Top Right", "PiP Bottom Left",
         "PiP Bottom Right", "Left Half", "Right Half", "Full Screen") + BLENDS),
     "Transitions" to (TRANSITIONS + arrayOf("GPU Transitions…", "No Transition")),
+    "Movie" to arrayOf("Movie Filters…", "Cinema Bars", "Film Grain", "Film Burn", "Old Film", "Vignette",
+        "Light Leak", "Lens Flare", "VHS", "Super 8", "Double Exposure", "Clear Movie Effects"),
     "Looks & Beauty" to arrayOf("Filters…", "Import LUT (.cube)…", "Retouch…", "Auto Enhance", "Clip Effects…",
         "Clip Animations…", "Background Remove…"),
     "Stickers & Media" to arrayOf("Emoji Stickers…", "GIF from Phone…", "Search GIFs…", "Stock Video / Photo…", "Templates…"),
@@ -85,6 +87,10 @@ internal fun StudioActivity.showEffects() {
 private fun StudioActivity.effectTapped(group: String, name: String) {
     if (name in EXTRA_MENU) {
         extraTool(name)
+        return
+    }
+    if (group == "Movie") {
+        movieTapped(name)
         return
     }
     when (group) {
@@ -264,7 +270,7 @@ internal fun StudioActivity.speedDialog() {
     liveDialog(form, "Speed", before)
 }
 
-private fun StudioActivity.fxDialog(clip: Clip, name: String) {
+internal fun StudioActivity.fxDialog(clip: Clip, name: String) {
     showClip(clip, clip.duration / 2)
     val before = project.state()
     clip.fx = name

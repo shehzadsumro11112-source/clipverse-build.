@@ -52,6 +52,48 @@ val EXTRA_MENU = arrayOf(
     "Smooth Slow-mo (AI)…", "Auto Reframe…", "Voice Effects…", "Duplicate Clip"
 )
 
+/** The film group of the Effects panel. */
+internal fun StudioActivity.movieTapped(name: String) {
+    val gpu = mapOf("Light Leak" to "LightLeak", "Lens Flare" to "LensFlareFx", "VHS" to "VHSPro", "Super 8" to "Super8")
+    val clip = selectedVideoClip() ?: return
+    if (project.asset(clip.assetId) == null) {
+        toast("Select a video or photo clip, not a title")
+        return
+    }
+    val id = gpu[name]
+    when {
+        name == "Movie Filters…" -> list("Movie Filters", MOVIE_LOOKS) { i ->
+            project.remember()
+            clip.grade = MOVIE_LOOKS[i]
+            clip.gradeAmount = 1f
+            done(clip, MOVIE_LOOKS[i] + " applied")
+            filterStrength(clip)
+        }
+        id != null -> {
+            project.remember()
+            clip.fxLib = id
+            clip.fxLibAmount = 1f
+            done(clip, "$name applied")
+        }
+        name == "Double Exposure" -> {
+            project.remember()
+            clip.blend = "Screen"
+            clip.opacity = 0.85f
+            done(clip, "Double Exposure: it mixes with the video on the layer below")
+        }
+        name == "Clear Movie Effects" -> {
+            project.remember()
+            clip.grade = ""
+            clip.fx = "None"
+            clip.fxLib = ""
+            clip.blend = "Normal"
+            clip.opacity = 1f
+            done(clip, "Movie effects removed")
+        }
+        else -> fxDialog(clip, name)
+    }
+}
+
 internal fun StudioActivity.extraMenu(index: Int) = extraTool(EXTRA_MENU[index])
 
 internal fun StudioActivity.extraTool(name: String) {
