@@ -10,13 +10,15 @@ for class in StudioSmokeTest StudioToolsTest; do
   for t in $(grep -A1 '@Test' app/src/androidTest/java/com/clipverse/app/$class.kt | grep -o 'fun [A-Za-z0-9_]*' | cut -d' ' -f2); do
     echo "===== $class#$t" | tee -a test.log
     adb logcat -c || true
-    out=$(timeout 900 adb shell am instrument -w -r -e class com.clipverse.app.$class#$t com.clipverse.app.test/androidx.test.runner.AndroidJUnitRunner)
+    out=$(timeout 600 adb shell am instrument -w -r -e class com.clipverse.app.$class#$t com.clipverse.app.test/androidx.test.runner.AndroidJUnitRunner)
     echo "$out" >> test.log
     if ! echo "$out" | grep -q '^OK ('; then
       failed=$((failed + 1))
+      # a stuck test must not keep running behind the next one
+      timeout 60 adb shell am force-stop com.clipverse.app || true
       echo "FAILED $class#$t"
-      { echo "===== $class#$t"; echo "$out" | grep -E 'stack=|shortMsg|at com.clipverse' | head -30; adb logcat -d -b crash | tail -80;
-        adb logcat -d | grep -E 'AndroidRuntime|DEBUG |libc |Fatal signal|lowmemory|am_kill|am_crash|ANR in|StudioGl' | tail -80; } | tee -a crash.txt
+      { echo "===== $class#$t"; echo "$out" | grep -E 'stack=|shortMsg|at com.clipverse' | head -30; timeout 60 adb logcat -d -b crash | tail -80;
+        timeout 60 adb logcat -d | grep -E 'AndroidRuntime|DEBUG |libc |Fatal signal|lowmemory|am_kill|am_crash|ANR in|StudioGl' | tail -80; } | tee -a crash.txt
     fi
   done
 done

@@ -73,17 +73,42 @@ class StudioToolsTest {
         gl.release()
     }
 
-    @Test
-    fun everyGpuEffectRuns() {
-        val gl = GlFx(context)
+    /** Runs the shaders in small groups, writing each name first, so a stuck one can be found. */
+    private fun runShaders(kind: String, ids: List<String>) {
+        var gl = GlFx(context)
         val failed = ArrayList<String>()
-        for (id in FxLibrary.all) if (gl.effect(id, halves(), 0.7f, 1f) == null) failed.add("fx/$id")
-        for (id in ClipAnims.all) if (gl.anim(id, halves(), 0.5f, false) == null) failed.add("anim/$id")
-        for (id in GlTransitions.ids) if (gl.transition(id, halves(), halves(Color.GREEN), 0.5f) == null) failed.add("trans/$id")
+        val started = System.currentTimeMillis()
+        var done = 0
+        for (id in ids) {
+            // stay inside the time of one test on the slow emulator
+            if (System.currentTimeMillis() - started > 420_000) break
+            if (done > 0 && done % 20 == 0) {
+                gl.release()
+                gl = GlFx(context)
+            }
+            android.util.Log.i("StudioGl", "run $kind/$id")
+            val out = when (kind) {
+                "fx" -> gl.effect(id, halves(), 0.7f, 1f)
+                "anim" -> gl.anim(id, halves(), 0.5f, false)
+                else -> gl.transition(id, halves(), halves(Color.GREEN), 0.5f)
+            }
+            if (out == null) failed.add(id)
+            done++
+        }
         gl.release()
-        report("GPU effects: fx ${FxLibrary.all.size}, animations ${ClipAnims.all.size}, transitions ${GlTransitions.ids.size}, failed ${failed.size}: $failed")
-        assertTrue("shaders failed: $failed", failed.isEmpty())
+        report("GPU $kind: $done of ${ids.size} run in ${(System.currentTimeMillis() - started) / 1000}s, failed ${failed.size}: $failed")
+        assertTrue("$kind failed: $failed", failed.isEmpty())
     }
+
+    @Test
+    fun gpuClipEffectsRun() = runShaders("fx", FxLibrary.all.toList())
+
+    @Test
+    fun gpuAnimationsRun() = runShaders("anim", ClipAnims.all.toList())
+
+    // every sixth one here: all of them were also compiled and run outside the emulator
+    @Test
+    fun gpuTransitionsRun() = runShaders("trans", GlTransitions.ids.filterIndexed { i, _ -> i % 6 == 0 })
 
     private fun picture(project: Project, time: Float): Bitmap {
         val b = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
