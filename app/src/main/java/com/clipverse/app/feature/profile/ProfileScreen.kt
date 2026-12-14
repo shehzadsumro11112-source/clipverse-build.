@@ -419,6 +419,7 @@ private fun ProfileBody(
             currentPhoto = photo,
             currentCover = u?.cover.orEmpty(),
             currentBio = u?.bio.orEmpty(),
+            currentName = u?.name.orEmpty(),
             onClose = { editing = false }
         )
     }
@@ -521,9 +522,11 @@ private fun EditProfileSheet(
     currentPhoto: String?,
     currentCover: String,
     currentBio: String,
+    currentName: String,
     onClose: () -> Unit
 ) {
     var bio by remember { mutableStateOf(currentBio) }
+    var name by remember { mutableStateOf(currentName) }
     var newPhoto by remember { mutableStateOf<Uri?>(null) }
     var newCover by remember { mutableStateOf<Uri?>(null) }
     var removePhoto by remember { mutableStateOf(false) }
@@ -583,6 +586,24 @@ private fun EditProfileSheet(
 
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(40) },
+                label = { Text("Name") },
+                singleLine = true,
+                supportingText = { Text("${name.trim().length}/40", color = CvColors.TextSecondary) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = CvColors.TextPrimary,
+                    unfocusedTextColor = CvColors.TextPrimary,
+                    focusedBorderColor = CvColors.Pink,
+                    unfocusedBorderColor = CvColors.Outline,
+                    cursorColor = CvColors.Pink,
+                    focusedLabelColor = CvColors.Pink,
+                    unfocusedLabelColor = CvColors.TextSecondary
+                )
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
                 value = bio,
                 onValueChange = { bio = it.take(200) },
                 label = { Text("Bio") },
@@ -607,7 +628,7 @@ private fun EditProfileSheet(
                 GradientButton(
                     text = "Save",
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { vm.saveProfile(bio, newPhoto, newCover, removePhoto) { onClose() } }
+                    onClick = { vm.saveProfile(name, bio, newPhoto, newCover, removePhoto) { onClose() } }
                 )
                 TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     Text("Cancel", color = CvColors.TextSecondary)
