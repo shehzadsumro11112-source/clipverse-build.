@@ -243,7 +243,7 @@ internal fun StudioActivity.setupPlacing() {
     click(R.id.screenRecorder) { showScreen(false) }
     click(R.id.tabBin) { showLower(false) }
     click(R.id.tabEffects) { showLower(true) }
-    findViewById<TextView>(R.id.menuRotate)?.text = if (isPortraitNow()) "▭ Landscape" else "▯ Portrait"
+    findViewById<TextView>(R.id.menuRotate)?.text = if (isPortraitNow()) "↻ Landscape" else "↻ Portrait"
     showScreen(playerScreen)
     showLower(effectsTab)
     setBig(bigPreview)

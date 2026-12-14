@@ -38,7 +38,7 @@
                 android:textSize="13dp"
                 android:textStyle="bold" />
 
-            <TextView android:id="@+id/menuRotate" style="@style/StudioMenu" android:text="▯ Portrait" android:textColor="@color/studio_gold" />
+            <TextView android:id="@+id/menuRotate" style="@style/StudioMenu" android:text="↻ Portrait" android:textColor="@color/studio_gold" />
             <TextView android:id="@+id/menuFile" style="@style/StudioMenu" android:text="File" />
             <TextView android:id="@+id/menuEdit" style="@style/StudioMenu" android:text="Edit" />
             <TextView android:id="@+id/menuView" style="@style/StudioMenu" android:text="View" />

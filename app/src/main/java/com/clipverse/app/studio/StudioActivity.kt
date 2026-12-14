@@ -439,7 +439,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• Long-press a transition and drop it between two clips\n" +
                 "• On the Recorder: drag to move, pinch or drag a corner to size\n" +
                 "• ⛶: big screen with arrows, size and front / back buttons\n" +
-                "• ▯ Portrait (top left) turns the editor upright\n" +
+                "• ↻ Portrait (top left) turns the editor upright\n" +
                 "• ◆ Keyframes: set time, move a slider\n" +
                 "• ⌖ Tracker: select a clip, then tap the object\n" +
                 "• ⊞ Multicam: tap a camera while it plays\n" +
@@ -1178,7 +1178,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
     }
 
     internal fun importFile(uri: Uri, fileName: String? = null, kind: Int? = null, then: ((Asset?) -> Unit)? = null) {
-        val mime = contentResolver.getType(uri) ?: ""
+        val mime = contentResolver.getType(uri) ?: android.webkit.MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension((uri.lastPathSegment ?: "").substringAfterLast('.', "").lowercase()) ?: ""
         // an imported GIF stays animated
         if (mime == "image/gif") {
             addGif(uri, fileName ?: "GIF")
