@@ -281,6 +281,56 @@ class StudioTouchTest {
         }
     }
 
+    /** Landscape with the phone's 3 buttons at the side: pick a video with real taps and press Add. */
+    @Test
+    fun pickerAddWorksInLandscape() {
+        val device = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
+        shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton")
+        Thread.sleep(3000)
+        // a real 3 second video in the phone's gallery
+        val source = Project()
+        source.add(source.addAsset("pictures", VIDEO, 3f, 1), V1, 0f)
+        val file = File(context.filesDir, "picker_source.mp4")
+        val done = java.util.concurrent.CountDownLatch(1)
+        Exporter(context, source.scene(false), 640, 360, { _, _ -> }, { _ -> done.countDown() }, 0f, 3f, false, file, true).start()
+        assertTrue(done.await(8, java.util.concurrent.TimeUnit.MINUTES) && file.length() > 0)
+        val values = ContentValues()
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, "picker_land_${System.currentTimeMillis()}.mp4")
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/ClipVerseTest")
+        val video = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)!!
+        context.contentResolver.openOutputStream(video)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+        try {
+            ActivityScenario.launch<StudioActivity>(Intent(context, StudioActivity::class.java)).use { scenario ->
+                Thread.sleep(3000)
+                var before = 0
+                scenario.onActivity {
+                    before = it.project.clips.size
+                    it.findViewById<View>(com.clipverse.app.R.id.tbLayer).performClick()
+                }
+                val until = androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("00:0[2-4]")))
+                val tile = device.wait(until, 20000)
+                assertNotNull("the video is not in the picker", tile)
+                tile!!.click()
+                val add = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("Add (1)")), 10000)
+                assertNotNull("no Add (1) button", add)
+                Thread.sleep(1000)
+                shell("screencap -p /sdcard/picker_land.png")
+                report("picker Add at ${add!!.visibleBounds} on a ${device.displayWidth}x${device.displayHeight} screen")
+                // a real tap on the screen, the same as a finger
+                device.click(add.visibleBounds.centerX(), add.visibleBounds.centerY())
+                waitFor(scenario, "video added from the picker") { a ->
+                    a.project.clips.size > before && a.project.clips.any { c -> a.project.asset(c.assetId)?.uri == video.toString() }
+                }
+                report("OK  picker Add in landscape with 3-button navigation")
+            }
+        } finally {
+            context.contentResolver.delete(video, null, null)
+            shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
+            Thread.sleep(2000)
+        }
+    }
+
     @Test
     fun pickerShowsTheVideos() {
         val values = ContentValues()

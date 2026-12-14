@@ -25,7 +25,8 @@ class StudioPickerActivity : ComponentActivity() {
                     onSystemPicker = {
                         setResult(USE_PHONE_PICKER)
                         finish()
-                    }
+                    },
+                    fullScreen = true
                 )
             }
         }

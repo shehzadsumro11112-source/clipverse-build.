@@ -1,6 +1,16 @@
 package com.clipverse.app.feature.proeditor
 
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -123,7 +133,9 @@ fun MediaPickerSheet(
     onPicked: (List<Uri>) -> Unit,
     onDismiss: () -> Unit,
     onSystemPicker: () -> Unit,
-    maxItems: Int = 20
+    maxItems: Int = 20,
+    // Studio editor: full screen, and nothing under the phone's back / home buttons (they sit at the side in landscape)
+    fullScreen: Boolean = false
 ) {
     val ctx = LocalContext.current
     var access by remember { mutableStateOf(hasAccess(ctx)) }
@@ -156,7 +168,20 @@ fun MediaPickerSheet(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
         val land = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        Column(Modifier.fillMaxSize().background(Color(0xFF0B0B0F))) {
+        val dialogView = LocalView.current
+        if (fullScreen) LaunchedEffect(Unit) {
+            (dialogView.parent as? DialogWindowProvider)?.window?.let { w ->
+                WindowCompat.setDecorFitsSystemWindows(w, false)
+                WindowCompat.getInsetsController(w, w.decorView).apply {
+                    hide(WindowInsetsCompat.Type.systemBars())
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            }
+        }
+        Column(
+            Modifier.fillMaxSize().background(Color(0xFF0B0B0F))
+                .then(if (fullScreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)) else Modifier)
+        ) {
             // landscape: ONE slim bar (close, album, Videos / Photos, Add) so the grid gets almost the whole screen
             if (land) Row(
                 Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(horizontal = 6.dp),
