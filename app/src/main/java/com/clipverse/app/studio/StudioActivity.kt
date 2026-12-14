@@ -389,6 +389,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
             }
         }
         menu(R.id.menuAi, { AI_MENU }) { aiMenu(it) }
+        menu(R.id.menuExtra, { EXTRA_MENU }) { extraMenu(it) }
         menu(R.id.menuHelp, { arrayOf("How to use", "About") }) {
             if (it == 0) message("How to use",
                 "• ＋ Import: add videos, photos and audio\n" +
@@ -403,6 +404,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• ◆ Keyframes: set time, move a slider\n" +
                 "• ⌖ Tracker: select a clip, then tap the object\n" +
                 "• ⊞ Multicam: tap a camera while it plays\n" +
+                "• ★ More: filters, effects, stickers, GIF, stock, AutoCut, Beat Sync\n" +
                 "• Save keeps the project inside the app")
             else message("About", "ClipVerse Editor Premium Pro\nVersion 4.3\nNo watermark")
         }
@@ -1138,6 +1140,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
         val single = data.data
         if (requestCode == 3 && single != null) keepCapture(single)
         if (requestCode == 4 && single != null) importSubtitles(single)
+        if (requestCode == PICK_LUT && single != null) importLut(single)
+        if (requestCode == PICK_GIF && single != null) addGif(single, "GIF")
         if (requestCode != 1) return
         val uris = ArrayList<Uri>()
         val many = data.clipData
@@ -1158,9 +1162,14 @@ class StudioActivity : Activity(), TimelineView.Listener {
         }
     }
 
-    private fun importFile(uri: Uri, fileName: String? = null) {
+    internal fun importFile(uri: Uri, fileName: String? = null, kind: Int? = null) {
         val mime = contentResolver.getType(uri) ?: ""
-        val type = if (mime.startsWith("audio")) AUDIO else if (mime.startsWith("image")) PHOTO else VIDEO
+        // an imported GIF stays animated
+        if (mime == "image/gif") {
+            addGif(uri, fileName ?: "GIF")
+            return
+        }
+        val type = kind ?: if (mime.startsWith("audio")) AUDIO else if (mime.startsWith("image")) PHOTO else VIDEO
         var name = fileName ?: "Imported"
         try {
             val cursor = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)

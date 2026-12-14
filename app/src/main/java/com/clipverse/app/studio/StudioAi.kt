@@ -57,10 +57,10 @@ internal fun StudioActivity.aiMenu(index: Int) {
 val AI_MENU = arrayOf("Auto Captions", "Translate Captions", "Text to Speech", "AI Dub", "Sound Effects",
     "Music Library", "AI Voice Tools", "Text Styles")
 
-private fun studioFolder(context: Context, name: String) = File(context.filesDir, "studio/$name").apply { mkdirs() }
+internal fun studioFolder(context: Context, name: String) = File(context.filesDir, "studio/$name").apply { mkdirs() }
 
 /** A waiting window with Cancel around slow work. [work] can change the message with the function it gets. */
-private fun StudioActivity.busy(title: String, work: suspend ((String) -> Unit) -> Unit) {
+internal fun StudioActivity.busy(title: String, work: suspend ((String) -> Unit) -> Unit) {
     stopAll()
     val box = LinearLayout(this)
     box.orientation = LinearLayout.VERTICAL
@@ -91,12 +91,12 @@ private fun StudioActivity.busy(title: String, work: suspend ((String) -> Unit) 
     dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener { job.cancel() }
 }
 
-private fun StudioActivity.list(title: String, names: Array<String>, pick: (Int) -> Unit) {
+internal fun StudioActivity.list(title: String, names: Array<String>, pick: (Int) -> Unit) {
     AlertDialog.Builder(this).setTitle(title).setItems(names) { _, i -> pick(i) }.setNegativeButton("Cancel", null).show()
 }
 
 /** Buttons in rows of [perRow], one of them selected. */
-private fun Form.grid(names: Array<String>, selected: Int, perRow: Int, onPick: (Int) -> Unit) {
+internal fun Form.grid(names: Array<String>, selected: Int, perRow: Int, onPick: (Int) -> Unit) {
     val rows = ArrayList<LinearLayout>()
     for (from in names.indices step perRow) {
         val part = names.copyOfRange(from, Math.min(names.size, from + perRow))
@@ -110,7 +110,7 @@ private fun Form.grid(names: Array<String>, selected: Int, perRow: Int, onPick: 
     }
 }
 
-private fun StudioActivity.sheet(title: String, action: String, form: Form, onAction: () -> Unit) {
+internal fun StudioActivity.sheet(title: String, action: String, form: Form, onAction: () -> Unit) {
     val scroll = ScrollView(this)
     scroll.addView(form.box)
     AlertDialog.Builder(this).setTitle(title).setView(scroll)

@@ -112,6 +112,7 @@ class ClipDsp {
     private var compressorLevel = 0f
     private var gateLevel = 0f
     private var gateGain = 1f
+    private val noise = NoiseGate()
 
     private fun prepare(c: Clip) {
         val now = "${c.bass} ${c.treble} ${c.lowCut} ${c.highCut}"
@@ -131,6 +132,7 @@ class ClipDsp {
 
     /** Processes one stereo frame in place. */
     fun run(c: Clip, frame: FloatArray) {
+        if (c.denoise) noise.run(frame)
         prepare(c)
         for (f in filters) {
             frame[0] = f.run(frame[0], 0)
@@ -206,11 +208,14 @@ fun mixAudio(
             val pos = (clip.offset + local * clip.speed) * SAMPLE_RATE
             val index = pos.toInt()
             if (index < 0 || index >= source.frames - 1) continue
-            val part = (pos - index).toFloat()
-            for (ch in 0..1) {
-                val a = source.sample(index, ch)
-                val b = source.sample(index + 1, ch)
-                frame[ch] = a + (b - a) * part
+            if (clip.pitch != 1f) pitchedFrame(source, clip.offset.toDouble() * SAMPLE_RATE, startFrame + i - first, clip.speed, clip.pitch, frame)
+            else {
+                val part = (pos - index).toFloat()
+                for (ch in 0..1) {
+                    val a = source.sample(index, ch)
+                    val b = source.sample(index + 1, ch)
+                    frame[ch] = a + (b - a) * part
+                }
             }
             effects?.run(clip, frame)
             val t = local.toFloat()

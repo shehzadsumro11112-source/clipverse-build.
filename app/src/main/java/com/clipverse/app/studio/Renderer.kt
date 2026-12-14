@@ -1,5 +1,6 @@
 package com.clipverse.app.studio
 
+import com.clipverse.app.feature.proeditor.GifFrames
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -90,6 +91,11 @@ class Renderer(private val context: Context, private val maxSide: Int) {
     private var temp = IntArray(0)
     private var scratch = IntArray(0)   // second copy for masks, matte picture for track mattes
     private var matteLayer: Bitmap? = null
+    private var gl: GlFx? = null
+    private var fxBase: Bitmap? = null
+    private val gifs = HashMap<Int, GifFrames?>()
+    private var fromLayer: Bitmap? = null
+    private var toLayer: Bitmap? = null
     private val content = RectF()
     private var useProxy = false
 
@@ -123,7 +129,36 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         trimReaders()
     }
 
+    /** One of the app's GPU transitions; false when it cannot run here. */
+    private fun glTransition(canvas: Canvas, frame: RectF, scene: Scene, clip: Clip, previous: Clip, time: Float, p: Float): Boolean {
+        val w = Math.max(2, Math.round(frame.width()))
+        val h = Math.max(2, Math.round(frame.height()))
+        fun sized(old: Bitmap?) = if (old != null && old.width == w && old.height == h) old
+            else Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val from = sized(fromLayer)
+        val to = sized(toLayer)
+        fromLayer = from
+        toLayer = to
+        val area = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        from.eraseColor(-16777216)
+        to.eraseColor(-16777216)
+        drawClip(Canvas(from), area, scene, previous, time, 1f)
+        drawClip(Canvas(to), area, scene, clip, time, 1f)
+        val result = engine().transition(clip.transition.removePrefix("gl:"), from, to, p) ?: return false
+        canvas.drawBitmap(result, null, frame, Paint(Paint.FILTER_BITMAP_FLAG))
+        return true
+    }
+
+    private fun engine(): GlFx = gl ?: GlFx(context).also { gl = it }
+
     private fun transition(canvas: Canvas, frame: RectF, scene: Scene, clip: Clip, previous: Clip?, time: Float, p: Float) {
+        if (clip.transition.startsWith("gl:")) {
+            // the GPU transitions replace the whole picture, so they belong to the main track; elsewhere they dissolve
+            if (clip.track == V1 && previous != null && glTransition(canvas, frame, scene, clip, previous, time, p)) return
+            if (previous != null) drawClip(canvas, frame, scene, previous, time, 1f)
+            drawClip(canvas, frame, scene, clip, time, p)
+            return
+        }
         when (clip.transition) {
             "Fade" -> {
                 if (p < 0.5f && previous != null) drawClip(canvas, frame, scene, previous, time, 1f - p * 2)
@@ -268,6 +303,22 @@ class Renderer(private val context: Context, private val maxSide: Int) {
     }
 
     private fun drawClip(canvas: Canvas, frame: RectF, scene: Scene, clip: Clip, time: Float, alpha: Float) {
+        val move = motionAt(clip, time)
+        if (move.still) {
+            drawStill(canvas, frame, scene, clip, time, alpha)
+            return
+        }
+        val x = if (clip.assetId == -1) frame.left + frame.width() * clip.posX else frame.centerX()
+        val y = if (clip.assetId == -1) frame.top + frame.height() * clip.posY else frame.centerY()
+        canvas.save()
+        canvas.translate(move.dx * frame.width(), move.dy * frame.height())
+        canvas.rotate(move.turn, x, y)
+        canvas.scale(move.scale, move.scale, x, y)
+        drawStill(canvas, frame, scene, clip, time, alpha * move.alpha)
+        canvas.restore()
+    }
+
+    private fun drawStill(canvas: Canvas, frame: RectF, scene: Scene, clip: Clip, time: Float, alpha: Float) {
         val amount = Math.max(0f, Math.min(1f, alpha))
         if (clip.assetId == -1) {
             val moved = clip.motion == "Fade"
@@ -287,7 +338,7 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         }
         val asset = scene.assets[clip.assetId] ?: return
         if (asset.type == AUDIO) return
-        if (clip.hasEffects()) {
+        if (clip.hasEffects() || clip.animIn.isNotEmpty() || clip.animOut.isNotEmpty()) {
             drawLayered(canvas, frame, scene, clip, time, amount)
             return
         }
@@ -313,13 +364,48 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         if (asset.uri == null) {
             Art.draw(canvas, frame, asset, clip.sourceTime(time))
         } else if (asset.type == PHOTO) {
-            drawPicture(canvas, frame, photo(asset), 0)
+            val gif = gifOf(asset)
+            if (gif != null) drawPicture(canvas, frame, gif.frameAt(Math.round((time - clip.start) * clip.speed * 1000).toLong(), maxSide), 0)
+            else drawPicture(canvas, frame, photo(asset), 0)
         } else {
             val small = asset.proxy
             val uri = if (useProxy && small != null && java.io.File(small).exists())
                 android.net.Uri.fromFile(java.io.File(small)).toString() else asset.uri ?: ""
             val reader = reader(clip, uri)
             drawPicture(canvas, frame, reader.frameAt(clip.sourceTime(time)), reader.rotation)
+        }
+    }
+
+    /** The app's GPU effect and clip animations, applied to the finished layer [picture]. */
+    private fun gpu(picture: Bitmap, clip: Clip, time: Float) {
+        val local = time - clip.start
+        // the bottom track covers the whole frame; layers above keep their see-through areas
+        val opaque = clip.track == V1 && clip.key == "None" && clip.maskShape == "None"
+        var base = fxBase
+        if (base == null || base.width != picture.width || base.height != picture.height) {
+            base = Bitmap.createBitmap(picture.width, picture.height, Bitmap.Config.ARGB_8888)
+            fxBase = base
+        }
+        val input: Bitmap = base
+        val target = Canvas(picture)
+        val cut = Paint()
+        cut.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        val mask = if (opaque || clip.assetId == -1) null else picture.copy(Bitmap.Config.ARGB_8888, false)
+        fun step(run: (Bitmap) -> Bitmap?) {
+            input.eraseColor(-16777216)
+            Canvas(input).drawBitmap(picture, 0f, 0f, null)
+            val result = run(input) ?: return
+            picture.eraseColor(0)
+            target.drawBitmap(result, 0f, 0f, null)
+        }
+        if (clip.fxLib.isNotEmpty()) step { engine().effect(clip.fxLib, it, local, clip.fxLibAmount) }
+        val length = Math.min(ANIM_SECONDS, clip.duration / 2f)
+        if (clip.animIn.isNotEmpty() && local < length) step { engine().anim(clip.animIn, it, Math.max(0f, local / length), false) }
+        val left = clip.duration - local
+        if (clip.animOut.isNotEmpty() && left < length) step { engine().anim(clip.animOut, it, Math.min(1f, Math.max(0f, 1f - left / length)), true) }
+        if (mask != null) {
+            target.drawBitmap(mask, 0f, 0f, cut)
+            mask.recycle()
         }
     }
 
@@ -343,7 +429,8 @@ class Renderer(private val context: Context, private val maxSide: Int) {
             drawMedia(inner, area, clip, asset, time)
         }
         val grade = clip.hasGrade()
-        if (clip.key != "None" || clip.fx != "None" || clip.maskShape != "None" || grade) {
+        val beauty = clip.smooth > 0f || clip.bright > 0f || clip.rosy > 0f
+        if (clip.key != "None" || clip.fx != "None" || clip.maskShape != "None" || grade || beauty || clip.grade.isNotEmpty()) {
             val n = w * h
             if (pixels.size < n) {
                 pixels = IntArray(n)
@@ -354,7 +441,9 @@ class Renderer(private val context: Context, private val maxSide: Int) {
             if (clip.key == "Chroma") chromaKey(pixels, n, clip.keyColor, clip.keyTolerance, clip.keySoft, clip.keySpill)
             else if (clip.key == "Luma") lumaKey(pixels, n, clip.keyTolerance, clip.keySoft, clip.keyInvert)
             else if (clip.key == "Matte") matte(scene, clip, time, w, h)
+            if (beauty) retouch(pixels, temp, w, h, clip.smooth, clip.bright, clip.rosy)
             if (grade) applyLut(pixels, n, gradeLut(clip))
+            if (clip.grade.isNotEmpty()) StudioLooks.apply(clip.grade, clip.gradeAmount, pixels, w, h)
             if (clip.fx != "None") applyFx(clip.fx, clip.fxAmount, time - clip.start, pixels, temp, w, h)
             if (clip.maskShape != "None") {
                 var mx = clip.maskX
@@ -368,6 +457,7 @@ class Renderer(private val context: Context, private val maxSide: Int) {
             }
             picture.setPixels(pixels, 0, w, 0, 0, w, h)
         }
+        if (clip.fxLib.isNotEmpty() || clip.animIn.isNotEmpty() || clip.animOut.isNotEmpty()) gpu(picture, clip, time)
 
         val cw = content.width()
         val ch = content.height()
@@ -541,6 +631,16 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         return photos[asset.id]
     }
 
+    /** An animated GIF picture, or null for every other picture. */
+    private fun gifOf(asset: Asset): GifFrames? {
+        if (!gifs.containsKey(asset.id)) {
+            val uri = asset.uri ?: ""
+            gifs[asset.id] = if (uri.startsWith("file:") && uri.endsWith(".gif", true))
+                android.net.Uri.parse(uri).path?.let { GifFrames.open(java.io.File(it)) } else null
+        }
+        return gifs[asset.id]
+    }
+
     private fun reader(clip: Clip, uri: String): VideoReader {
         used.add(clip.id)
         var r = readers[clip.id]
@@ -571,7 +671,13 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         for (r in readers.values) r.release()
         readers.clear()
         photos.clear()
+        gifs.clear()
         layer = null
         matteLayer = null
+        fxBase = null
+        fromLayer = null
+        toLayer = null
+        gl?.release()
+        gl = null
     }
 }

@@ -26,7 +26,12 @@ private val GROUPS = arrayOf(
     "Keyers" to arrayOf("Chroma Key…", "Luminance Key…", "Track Matte", "Remove Key"),
     "Layouter & Blend" to (arrayOf("Layouter…", "PiP Top Left", "PiP Top Right", "PiP Bottom Left",
         "PiP Bottom Right", "Left Half", "Right Half", "Full Screen") + BLENDS),
-    "Transitions" to (TRANSITIONS + arrayOf("No Transition")),
+    "Transitions" to (TRANSITIONS + arrayOf("GPU Transitions…", "No Transition")),
+    "Looks & Beauty" to arrayOf("Filters…", "Import LUT (.cube)…", "Retouch…", "Auto Enhance", "Clip Effects…",
+        "Clip Animations…", "Background Remove…"),
+    "Stickers & Media" to arrayOf("Emoji Stickers…", "GIF from Phone…", "Search GIFs…", "Stock Video / Photo…", "Templates…"),
+    "Smart Tools" to arrayOf("AutoCut (Silence)", "Beat Sync…", "Reverse Clip", "Speed Curves…", "Smooth Slow-mo (AI)…",
+        "Auto Reframe…", "Voice Effects…", "Duplicate Clip"),
     "Titles" to arrayOf("Center Title", "Lower Third", "Gold Title", "✎ Edit Title", "Text Styles…", "Auto Captions…"),
     "Audio Filters" to arrayOf("Volume / Fade…", "EQ / Comp / Gate…", "Normalize", "Mute / Unmute",
         "Audio Mixer…", "Volume Keyframes…", "Crossfade…"),
@@ -67,7 +72,7 @@ internal fun StudioActivity.showEffects() {
         for (name in matches) {
             val item = row(name, false)
             item.setOnClickListener { effectTapped(group, name) }
-            if (group == "Transitions" && name != "No Transition") {
+            if (group == "Transitions" && name in TRANSITIONS) {
                 item.setOnLongClickListener { v ->
                     v.startDrag(ClipData.newPlainText("transition", name), View.DragShadowBuilder(v), name, 0)
                     true
@@ -78,6 +83,10 @@ internal fun StudioActivity.showEffects() {
 }
 
 private fun StudioActivity.effectTapped(group: String, name: String) {
+    if (name in EXTRA_MENU) {
+        extraTool(name)
+        return
+    }
     when (group) {
         "Colour" -> when (name) {
             "3-Way Colour…" -> threeWayDialog()

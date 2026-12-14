@@ -150,7 +150,18 @@ data class Clip(
     var curve4: Float = 1f,
     var crossfade: Float = 0f,   // audio crossfade with the clip before, seconds
     var look: String = "",       // text style of a title or caption ("" = plain title)
-    var wordTimes: List<Float> = emptyList()   // captions: when each word starts, seconds from the clip start
+    var wordTimes: List<Float> = emptyList(),  // captions: when each word starts, seconds from the clip start
+    var grade: String = "",      // colour filter name, or "lut:<file>" (.cube)
+    var gradeAmount: Float = 1f,
+    var smooth: Float = 0f,      // retouch of skin
+    var bright: Float = 0f,
+    var rosy: Float = 0f,
+    var pitch: Float = 1f,       // voice effect: pitch without changing the length
+    var denoise: Boolean = false,
+    var fxLib: String = "",      // GPU effect of the app (assets/fx)
+    var fxLibAmount: Float = 1f,
+    var animIn: String = "",     // clip animations
+    var animOut: String = ""
 ) {
     val end: Float get() = start + duration
 
@@ -163,9 +174,10 @@ data class Clip(
             tiltX != 0f || tiltY != 0f
 
     fun hasEffects() = hasLayout() || key != "None" || fx != "None" || filter != "None" || brightness != 0f ||
-            contrast != 1f || saturation != 1f || hue != 0f || red != 1f || green != 1f || blue != 1f || maskShape != "None" || hasGrade()
+            contrast != 1f || saturation != 1f || hue != 0f || red != 1f || green != 1f || blue != 1f || maskShape != "None" || hasGrade() ||
+            grade.isNotEmpty() || fxLib.isNotEmpty() || smooth > 0f || bright > 0f || rosy > 0f
 
-    fun hasAudioEffects() = pan != 0f || bass != 0f || treble != 0f || compressor > 0f || gate > 0f || lowCut || highCut
+    fun hasAudioEffects() = pan != 0f || bass != 0f || treble != 0f || compressor > 0f || gate > 0f || lowCut || highCut || denoise
 
     /** Puts every effect back to normal, keeping position in time and title text. */
     fun cleared() = Clip(
