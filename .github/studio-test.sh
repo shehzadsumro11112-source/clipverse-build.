@@ -7,7 +7,7 @@ failed=0
 : > test.log
 : > crash.txt
 tests=""
-for class in StudioSmokeTest StudioToolsTest StudioTouchTest StudioSettingsTest; do
+for class in StudioSmokeTest StudioToolsTest StudioTouchTest StudioSettingsTest StudioTimelineTest; do
   for t in $(grep -A1 '@Test' app/src/androidTest/java/com/clipverse/app/$class.kt | grep -o 'fun [A-Za-z0-9_]*' | cut -d' ' -f2); do
     tests="$tests $class#$t"
   done
@@ -29,7 +29,7 @@ for test in $tests StudioSmokeTest#opensAndDraws StudioSmokeTest#opensAndDraws; 
         timeout 60 adb logcat -d | grep -E 'FATAL|DEBUG |Fatal signal|lowmemory|lmkd|Killing [0-9]+:com.clipverse|clipverse.*(died|crash)|Force stopping com.clipverse|Crash of app|ANR in com.clipverse' | tail -60; } | tee -a crash.txt
     fi
 done
-for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu touch big portrait portrait_effects portrait_big picker picker_land vfx settings failed; do adb pull /sdcard/$f.png $f.png || true; done
+for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu touch big portrait portrait_effects portrait_big picker picker_land vfx settings timeline_mix matte failed; do adb pull /sdcard/$f.png $f.png || true; done
 for f in samples.png looks.png nastaleeq.png report.txt; do adb shell run-as com.clipverse.app ls files/$f >/dev/null 2>&1 && adb exec-out run-as com.clipverse.app cat files/$f > $f; done
 cat report.txt || true
 echo "failed tests: $failed"

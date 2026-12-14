@@ -7,14 +7,18 @@ const val PHOTO = 1
 const val AUDIO = 2
 
 /**
- * Track order from top to bottom: 0=T1, 1=V4, 2=V3, 3=V2, 4=V1, 5=A1 … 8=A4.
+ * Track order from top to bottom: 0=T1, 1=V8 … 8=V1, 9=A1 … 16=A8.
  * T1 is the title track: it is drawn over all V tracks, and clips on it play without sound.
+ * A new project shows T1, V4–V1 and A1–A4; V5–V8 and A5–A8 are added with "Add Track" (see [Project.present]).
  */
-val TRACK_NAMES = arrayOf("T1", "V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4")
+val TRACK_NAMES = arrayOf("T1", "V8", "V7", "V6", "V5", "V4", "V3", "V2", "V1",
+    "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8")
 
 const val T1 = 0
-const val VIDEO_TRACKS = 5
-const val AUDIO_TRACKS = 4
+const val VIDEO_TRACKS = 9
+const val AUDIO_TRACKS = 8
+/** Tracks every project has: T1, V4–V1, A1–A4. */
+fun baseTrack(track: Int) = track == 0 || track in 5..12
 const val TRACKS = VIDEO_TRACKS + AUDIO_TRACKS
 const val V1 = VIDEO_TRACKS - 1
 const val A1 = VIDEO_TRACKS
@@ -127,6 +131,10 @@ data class Clip(
     // keyframes (lists are replaced, never changed in place, so undo copies stay correct)
     var keys: List<Key> = emptyList(),
     var volumeKeys: List<Point> = emptyList(),
+    // opacity line drawn on the timeline (MIX): value 0..1 at seconds from the clip start
+    var mixKeys: List<Point> = emptyList(),
+    // a video clip and its sound on an A track share a link number (0 = not linked)
+    var link: Int = 0,
     // mask
     var maskShape: String = "None",
     var maskX: Float = 0.5f,
@@ -196,11 +204,13 @@ data class Clip(
 /** Everything undo/redo has to restore. */
 class State(
     val clips: List<Clip>, val volume: FloatArray, val muted: BooleanArray,
-    val pan: FloatArray, val master: Float, val hidden: BooleanArray, val markers: List<Float>
+    val pan: FloatArray, val master: Float, val hidden: BooleanArray, val markers: List<Float>,
+    val present: BooleanArray = BooleanArray(TRACKS) { baseTrack(it) }
 ) {
     fun sameAs(o: State) =
         clips == o.clips && volume.contentEquals(o.volume) && muted.contentEquals(o.muted) &&
-                pan.contentEquals(o.pan) && master == o.master && hidden.contentEquals(o.hidden) && markers == o.markers
+                pan.contentEquals(o.pan) && master == o.master && hidden.contentEquals(o.hidden) && markers == o.markers &&
+                present.contentEquals(o.present)
 }
 
 /** A read-only copy of the timeline that background threads can use safely. */
@@ -236,7 +246,9 @@ class Project {
     val trackPan = FloatArray(AUDIO_TRACKS)
     var master = 1f
     val hidden = BooleanArray(TRACKS)
-    val locked = BooleanArray(TRACKS)
+    /** A track that is not present is not shown and nothing can be put on it (it is kept locked). */
+    val present = BooleanArray(TRACKS) { baseTrack(it) }
+    val locked = BooleanArray(TRACKS) { !baseTrack(it) }
     val markers = ArrayList<Float>()
     var inPoint = -1f
     var outPoint = -1f
@@ -359,9 +371,78 @@ class Project {
         }
     }
 
+    /** Deletes the clip and its linked sound (or picture). */
     fun delete(clip: Clip, ripple: Boolean) {
-        clips.remove(clip)
-        if (ripple) shift(clip.track, clip.end - 0.001f, -clip.duration)
+        for (c in listOf(clip) + partners(clip)) {
+            clips.remove(c)
+            if (ripple) shift(c.track, c.end - 0.001f, -c.duration)
+        }
+    }
+
+    // ---------- linked picture and sound ----------
+
+    fun partners(clip: Clip): List<Clip> =
+        if (clip.link == 0) emptyList() else clips.filter { it.link == clip.link && it.id != clip.id }
+
+    fun newLink(): Int {
+        var top = 0
+        for (c in clips) if (c.link > top) top = c.link
+        return top + 1
+    }
+
+    /**
+     * Moves the clips linked to [leaderId] to the same place, length and part of the source.
+     * A partner that would sit on another clip goes to a free track of its kind.
+     */
+    fun followLinks(leaderId: Int) {
+        val leader = clip(leaderId) ?: return
+        for (p in partners(leader)) {
+            p.start = leader.start
+            p.duration = leader.duration
+            p.offset = leader.offset
+            p.speed = leader.speed
+            p.frozen = leader.frozen
+            if (freeStart(p.track, p.start, p.duration, p.id) != p.start) {
+                val kind = if (isVideoTrack(p.track)) (1 until A1) else (A1 until TRACKS)
+                kind.firstOrNull { !locked[it] && freeStart(it, p.start, p.duration, p.id) == p.start }?.let { p.track = it }
+            }
+        }
+    }
+
+    /** The video's sound goes to a free A track and stays linked to it. Null when there is no sound or no room. */
+    fun soundBelow(clip: Clip): Clip? {
+        if (isTitleTrack(clip.track)) return null
+        val sound = separateAudio(clip) ?: return null
+        val group = newLink()
+        clip.link = group
+        sound.link = group
+        return sound
+    }
+
+    fun unlink(clip: Clip): Boolean {
+        val group = clip.link
+        if (group == 0) return false
+        for (c in clips) if (c.link == group) c.link = 0
+        return true
+    }
+
+    /**
+     * Links a video clip with the sound of the same media under it (or a sound clip with its picture).
+     * Returns the partner, or null when there is none.
+     */
+    fun linkWithPartner(clip: Clip): Clip? {
+        if (clip.assetId == -1) return null
+        val wantVideo = !isVideoTrack(clip.track)
+        val partner = clips.filter {
+            it.id != clip.id && it.link == 0 && it.assetId == clip.assetId && isVideoTrack(it.track) == wantVideo &&
+                it.start < clip.end && clip.start < it.end
+        }.sortedBy { Math.abs(it.start - clip.start) }.firstOrNull() ?: return null
+        unlink(clip)
+        val group = newLink()
+        clip.link = group
+        partner.link = group
+        followLinks(clip.id)
+        return partner
     }
 
     /** Video and audio are limited by their source length; photos, titles and freeze frames are not. */
@@ -416,7 +497,23 @@ class Project {
         }
     }
 
+    /** Splits the clip and its linked partner at the same time; the right halves are linked together. */
     fun split(clip: Clip, time: Float): Clip? {
+        val partners = partners(clip)
+        val second = splitOne(clip, time) ?: return null
+        if (clip.link != 0) {
+            val group = newLink()
+            second.link = group
+            for (p in partners) {
+                val other = splitOne(p, time)
+                if (other != null) other.link = group
+            }
+            if (partners.isEmpty()) second.link = 0
+        }
+        return second
+    }
+
+    private fun splitOne(clip: Clip, time: Float): Clip? {
         if (time <= clip.start + 0.1f || time >= clip.end - 0.1f) return null
         val first = time - clip.start
         val second = clip.copy(
@@ -450,6 +547,7 @@ class Project {
 
     /** Holds the picture at [time] for [seconds]; the rest of the clip continues afterwards. */
     fun freeze(clip: Clip, time: Float, seconds: Float): Clip? {
+        unlink(clip)
         val a = asset(clip.assetId) ?: return null
         if (a.type != VIDEO || clip.frozen || time < clip.start || time >= clip.end) return null
         val source = clip.sourceTime(time)
@@ -471,6 +569,7 @@ class Project {
     /** Swaps the media of a clip and keeps its effects. */
     fun replace(clip: Clip, asset: Asset): Boolean {
         if (clip.assetId == -1 || (asset.type == AUDIO) != !isVideoTrack(clip.track)) return false
+        unlink(clip)
         clip.assetId = asset.id
         clip.offset = 0f
         clip.frozen = false
@@ -636,7 +735,7 @@ class Project {
     }
 
     fun state() = State(clips.map { it.copy() }, trackVolume.copyOf(), trackMuted.copyOf(),
-        trackPan.copyOf(), master, hidden.copyOf(), ArrayList(markers))
+        trackPan.copyOf(), master, hidden.copyOf(), ArrayList(markers), present.copyOf())
 
     fun restore(state: State) {
         clips.clear()
@@ -648,9 +747,35 @@ class Project {
         }
         master = state.master
         for (i in 0 until TRACKS) hidden[i] = state.hidden[i]
+        for (i in 0 until TRACKS) setPresent(i, state.present[i])
         markers.clear()
         markers.addAll(state.markers)
     }
+
+    /** Shows or removes a track; a removed track is kept locked so nothing lands on it. */
+    fun setPresent(track: Int, on: Boolean) {
+        if (present[track] == on) return
+        present[track] = on
+        locked[track] = !on
+        hidden[track] = false
+    }
+
+    /** Tracks shown on the timeline, top to bottom. */
+    fun shownTracks(): IntArray = (0 until TRACKS).filter { present[it] }.toIntArray()
+
+    /**
+     * Adds a video track above the top one, an audio track below the last one, or both.
+     * Returns the tracks added (empty when all 8 are there).
+     */
+    fun addTracks(video: Boolean, audio: Boolean): List<Int> {
+        val added = ArrayList<Int>()
+        if (video) (V1 downTo 1).firstOrNull { !present[it] }?.let { setPresent(it, true); added.add(it) }
+        if (audio) (A1 until TRACKS).firstOrNull { !present[it] }?.let { setPresent(it, true); added.add(it) }
+        return added
+    }
+
+    /** Added tracks (V5–V8, A5–A8) that are empty and can be removed. */
+    fun removableTracks(): List<Int> = (0 until TRACKS).filter { present[it] && !baseTrack(it) && clips.none { c -> c.track == it } }
 
     /** Call with the state from before a change. */
     fun remember(before: State = state()) {
@@ -686,7 +811,8 @@ class Project {
         }
         for (i in 0 until TRACKS) {
             hidden[i] = false
-            locked[i] = false
+            present[i] = baseTrack(i)
+            locked[i] = !present[i]
         }
     }
 
@@ -705,7 +831,10 @@ class Project {
         for (a in other.assets) restoreAsset(a)
         for (c in other.clips) restoreClip(c)
         restore(other.state())
-        for (i in 0 until TRACKS) locked[i] = other.locked[i]
+        for (i in 0 until TRACKS) {
+            present[i] = other.present[i]
+            locked[i] = other.locked[i] || !present[i]
+        }
         inPoint = other.inPoint
         outPoint = other.outPoint
         aspect = other.aspect
@@ -736,4 +865,12 @@ class Project {
         add(music, A1, 0f)
         add(voice, A1 + 1, 3f)
     }
+}
+
+/** Track names of a saved project, from its number of tracks. */
+fun oldTrackNames(count: Int): List<String> = when (count) {
+    5 -> listOf("V3", "V2", "V1", "A1", "A2")
+    8 -> listOf("V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4")
+    9 -> listOf("T1", "V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4")
+    else -> TRACK_NAMES.toList()
 }

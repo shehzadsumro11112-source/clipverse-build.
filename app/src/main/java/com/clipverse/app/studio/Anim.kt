@@ -50,9 +50,13 @@ fun withPoint(points: List<Point>, point: Point): List<Point> =
 fun Clip.lookAt(local: Float): Key =
     if (keys.isEmpty()) Key(local, x, y, scale, rotation, opacity) else keyAt(keys, local)
 
+/** The opacity line (MIX) at [local] seconds: 1 = fully seen, 0 = gone. */
+fun Clip.mixAt(local: Float) = if (mixKeys.isEmpty()) 1f else Math.max(0f, Math.min(1f, pointAt(mixKeys, local).x))
+
 fun Clip.moveKeys(delta: Float) {
     keys = keys.map { it.copy(t = it.t + delta) }
     volumeKeys = volumeKeys.map { it.copy(t = it.t + delta) }
+    mixKeys = mixKeys.map { it.copy(t = it.t + delta) }
     maskKeys = maskKeys.map { it.copy(t = it.t + delta) }
     shake = shake.map { it.copy(t = it.t + delta) }
     wordTimes = wordTimes.map { it + delta }
@@ -61,6 +65,7 @@ fun Clip.moveKeys(delta: Float) {
 fun Clip.stretchKeys(factor: Float) {
     keys = keys.map { it.copy(t = it.t * factor) }
     volumeKeys = volumeKeys.map { it.copy(t = it.t * factor) }
+    mixKeys = mixKeys.map { it.copy(t = it.t * factor) }
     maskKeys = maskKeys.map { it.copy(t = it.t * factor) }
     shake = shake.map { it.copy(t = it.t * factor) }
     wordTimes = wordTimes.map { it * factor }

@@ -24,6 +24,7 @@ internal object StudioPrefs {
     fun safeArea(c: Context) = p(c).getBoolean("safe", false)
     fun newAspect(c: Context) = p(c).getFloat("newAspect", 0f)       // 0 = keep the last project's frame
     fun newFps(c: Context) = p(c).getInt("newFps", 30)
+    fun linkSound(c: Context) = p(c).getBoolean("linkSound", true)
     fun set(c: Context, key: String, value: Any) {
         val e = p(c).edit()
         when (value) {
@@ -103,11 +104,17 @@ private fun StudioActivity.timelineSettings() {
     val form = Form(this)
     var snap = timeline.snapping
     var ripple = timeline.ripple
+    var link = StudioPrefs.linkSound(this)
     form.label("Snap to events (clip edges, playhead, markers)")
     form.choices(arrayOf("On", "Off"), if (snap) 0 else 1) { snap = it == 0 }
     form.label("Ripple mode (deleting / trimming pulls later clips)")
     form.choices(arrayOf("On", "Off"), if (ripple) 0 else 1) { ripple = it == 0 }
-    sheet("Timeline", "OK", form) { applyModes(snap, ripple) }
+    form.label("A video's sound goes to its own A track, linked to the picture")
+    form.choices(arrayOf("On", "Off"), if (link) 0 else 1) { link = it == 0 }
+    sheet("Timeline", "OK", form) {
+        StudioPrefs.set(this, "linkSound", link)
+        applyModes(snap, ripple)
+    }
 }
 
 private fun StudioActivity.durationSettings() {

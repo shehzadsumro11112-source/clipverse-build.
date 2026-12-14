@@ -226,6 +226,8 @@
             android:layout_height="12dp"
             android:layout_marginRight="4dp" />
 
+        <TextView android:id="@+id/btnMix" style="@style/StudioBtn" android:text="MIX" android:textColor="@color/studio_gold" />
+        <TextView android:id="@+id/btnTrack" style="@style/StudioBtn" android:text="＋ Track" android:textColor="@color/studio_gold" />
         <TextView android:id="@+id/btnZoomOut" style="@style/StudioBtn" android:text="Zoom −" />
         <TextView android:id="@+id/btnZoomIn" style="@style/StudioBtn" android:text="Zoom ＋" />
         <TextView android:id="@+id/btnAdd" style="@style/StudioBtn" android:text="Add" />

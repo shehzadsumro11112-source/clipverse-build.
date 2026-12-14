@@ -59,33 +59,54 @@ class StudioSettingsTest {
         return f
     }
 
-    @Test
-    fun oldProjectsMoveUnderTheTitleTrack() {
-        // a project saved by the editor with V4..A4 (no T1)
-        val old = Project()
-        val video = old.addAsset("clip", VIDEO, 5f, 1)
-        old.add(video, V1, 0f)
-        old.clips.add(Clip(old.newClipId(), -1, 1, 0f, 2f, title = "Hello", titleStyle = "Center Title"))
-        val json = JSONObject(ProjectJson.encode(old))
-        json.put("tracks", 8)
+    /** A project saved with an older track layout, written by hand the way that version wrote it. */
+    private fun oldJson(count: Int, videoTrack: String, titleTrack: String, lockedTrack: String): String {
+        val p = Project()
+        val video = p.addAsset("clip", VIDEO, 5f, 1)
+        p.add(video, V1, 0f)
+        p.clips.add(Clip(p.newClipId(), -1, TRACK_NAMES.indexOf(titleTrack), 0f, 2f, title = "Hello", titleStyle = "Center Title"))
+        val json = JSONObject(ProjectJson.encode(p))
+        val names = oldTrackNames(count)
+        json.put("tracks", count)
+        json.remove("present")
         val clips = json.getJSONArray("clips")
-        for (i in 0 until clips.length()) clips.getJSONObject(i).put("track", clips.getJSONObject(i).getInt("track") - 1)
-        val hidden = json.getJSONArray("hidden")
-        hidden.remove(0)
-        val locked = json.getJSONArray("locked")
-        locked.remove(0)
-        locked.put(3, true)   // V1 was locked in the old file
-        val loaded = Project()
-        ProjectJson.decode(json.toString(), loaded)
-        val tracks = loaded.clips.map { TRACK_NAMES[it.track] }.sorted()
-        report("old project tracks now: $tracks, V1 locked=${loaded.locked[V1]}")
-        assertEquals(listOf("V1", "V4"), tracks)
-        assertTrue(loaded.locked[V1] && !loaded.locked[T1])
-        // and a new one keeps its places
-        val again = Project()
-        ProjectJson.decode(ProjectJson.encode(loaded), again)
-        assertEquals(tracks, again.clips.map { TRACK_NAMES[it.track] }.sorted())
-        report("OK  old projects open with T1 added")
+        clips.getJSONObject(0).put("track", names.indexOf(videoTrack))
+        clips.getJSONObject(1).put("track", names.indexOf(titleTrack))
+        val hidden = org.json.JSONArray()
+        val locked = org.json.JSONArray()
+        for (n in names) {
+            hidden.put(false)
+            locked.put(n == lockedTrack)
+        }
+        json.put("hidden", hidden)
+        json.put("locked", locked)
+        val audio = count - names.count { it.startsWith("V") || it.startsWith("T") }
+        for (key in listOf("volume", "pan")) json.put(key, org.json.JSONArray().also { a -> repeat(audio) { a.put(if (key == "volume") 1.0 else 0.0) } })
+        json.put("muted", org.json.JSONArray().also { a -> repeat(audio) { a.put(false) } })
+        return json.toString()
+    }
+
+    @Test
+    fun oldProjectsKeepTheirTracks() {
+        for ((count, title) in listOf(Pair(8, "V4"), Pair(9, "T1"), Pair(5, "V3"))) {
+            val loaded = Project()
+            ProjectJson.decode(oldJson(count, "V1", title, "V1"), loaded)
+            val tracks = loaded.clips.map { TRACK_NAMES[it.track] }.sorted()
+            report("old project ($count tracks) now: $tracks, V1 locked=${loaded.locked[V1]}")
+            assertEquals(listOf(title, "V1").sorted(), tracks)
+            assertTrue(loaded.locked[V1] && !loaded.locked[T1] && loaded.shownTracks().size == 9)
+            // and saving and opening again keeps the places
+            val again = Project()
+            ProjectJson.decode(ProjectJson.encode(loaded), again)
+            assertEquals(tracks, again.clips.map { TRACK_NAMES[it.track] }.sorted())
+        }
+        // an added track is saved too
+        val p = Project()
+        p.addTracks(true, true)
+        val back = Project()
+        ProjectJson.decode(ProjectJson.encode(p), back)
+        assertTrue(back.present[TRACK_NAMES.indexOf("V5")] && back.present[TRACK_NAMES.indexOf("A5")] && back.shownTracks().size == 11)
+        report("OK  old projects keep their tracks; added tracks are saved")
     }
 
     @Test
@@ -177,7 +198,7 @@ class StudioSettingsTest {
                     report("VFX green on " + TRACK_NAMES[keyed.track] + " key " + Integer.toHexString(keyed.keyColor) +
                         ", black on " + TRACK_NAMES[screen.track])
                     assertTrue(Color.green(keyed.keyColor) > 180 && Color.red(keyed.keyColor) < 50)
-                    assertTrue(keyed.scale == 1f && screen.scale == 1f && keyed.track in 1 until V1 && screen.track in 1 until V1)
+                    assertTrue(keyed.scale == 1f && screen.scale == 1f && keyed.track in 1 until V1 && screen.track in 1 until V1 && it.project.present[keyed.track] && it.project.present[screen.track])
                     it.timeline.playhead = 1f
                     it.changed()
                 }

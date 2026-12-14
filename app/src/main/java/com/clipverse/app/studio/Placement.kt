@@ -54,7 +54,9 @@ fun Clip.applyPlacement(start: Clip, from: Placement, to: Placement) {
  */
 fun Project.shiftLayer(clip: Clip, step: Int): Boolean {
     val from = clip.track
-    val to = from + step
+    // tracks that are not added (V5–V8) are skipped
+    var to = from + step
+    while (to in 0 until VIDEO_TRACKS && !present[to]) to += step
     if (to < 0 || to >= VIDEO_TRACKS || from >= VIDEO_TRACKS || locked[from] || locked[to]) return false
     fun overlap(a: Clip, b: Clip) = a.start < b.end - 0.001f && b.start < a.end - 0.001f
     val inWay = clips.filter { it.track == to && overlap(it, clip) }

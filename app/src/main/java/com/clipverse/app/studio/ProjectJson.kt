@@ -30,6 +30,7 @@ object ProjectJson {
         root.put("muted", flags(project.trackMuted))
         root.put("hidden", flags(project.hidden))
         root.put("locked", flags(project.locked))
+        root.put("present", flags(project.present))
         root.put("markers", floats(project.markers))
         root.put("master", project.master.toDouble())
         root.put("in", project.inPoint.toDouble())
@@ -63,12 +64,14 @@ object ProjectJson {
             project.restoreAsset(a)
         }
         val clips = root.getJSONArray("clips")
-        // projects saved before 4.2 had V3..A2 (3 video tracks), before 5.3 V4..A4 (4): every track moves down
-        val oldVideo = if (root.has("tracks")) root.getInt("tracks") - AUDIO_TRACKS else 3
-        val shift = Math.max(0, VIDEO_TRACKS - oldVideo)
+        // older projects had fewer tracks: each track keeps its name (V1 stays V1, A2 stays A2)
+        val names = oldTrackNames(if (root.has("tracks")) root.getInt("tracks") else 5)
+        fun place(old: Int) = if (old in names.indices) TRACK_NAMES.indexOf(names[old]) else -1
         for (i in 0 until clips.length()) {
             val clip = clipFrom(clips.getJSONObject(i))
-            clip.track += shift
+            val track = place(clip.track)
+            if (track < 0) continue
+            clip.track = track
             project.restoreClip(clip)
         }
         for (i in 0 until Math.min(AUDIO_TRACKS, root.getJSONArray("volume").length())) {
@@ -76,9 +79,13 @@ object ProjectJson {
             project.trackPan[i] = root.getJSONArray("pan").getDouble(i).toFloat()
             project.trackMuted[i] = root.getJSONArray("muted").getBoolean(i)
         }
-        for (i in 0 until Math.min(TRACKS - shift, root.getJSONArray("hidden").length())) {
-            project.hidden[i + shift] = root.getJSONArray("hidden").getBoolean(i)
-            project.locked[i + shift] = root.getJSONArray("locked").getBoolean(i)
+        val present = root.optJSONArray("present")
+        if (present != null) for (i in 0 until Math.min(TRACKS, present.length())) project.setPresent(i, present.getBoolean(i))
+        for (i in 0 until Math.min(names.size, root.getJSONArray("hidden").length())) {
+            val track = place(i)
+            if (track < 0) continue
+            project.hidden[track] = root.getJSONArray("hidden").getBoolean(i)
+            project.locked[track] = root.getJSONArray("locked").getBoolean(i) || !project.present[track]
         }
         val markers = root.getJSONArray("markers")
         for (i in 0 until markers.length()) project.markers.add(markers.getDouble(i).toFloat())
@@ -189,6 +196,8 @@ object ProjectJson {
         o.put("frozen", c.frozen)
         o.put("keys", keysJson(c.keys))
         o.put("volumeKeys", pointsJson(c.volumeKeys))
+        o.put("mixKeys", pointsJson(c.mixKeys))
+        o.put("link", c.link)
         o.put("maskShape", c.maskShape)
         o.put("maskX", c.maskX.toDouble())
         o.put("maskY", c.maskY.toDouble())
@@ -291,6 +300,8 @@ object ProjectJson {
         c.frozen = o.optBoolean("frozen", c.frozen)
         c.keys = keysFrom(o.optJSONArray("keys"))
         c.volumeKeys = pointsFrom(o.optJSONArray("volumeKeys"))
+        c.mixKeys = pointsFrom(o.optJSONArray("mixKeys"))
+        c.link = o.optInt("link", 0)
         c.maskShape = o.optString("maskShape", c.maskShape)
         c.maskX = f("maskX", c.maskX)
         c.maskY = f("maskY", c.maskY)
@@ -348,3 +359,4 @@ object ProjectJson {
         }
     }
 }
+

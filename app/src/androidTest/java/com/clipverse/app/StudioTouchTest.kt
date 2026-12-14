@@ -120,7 +120,7 @@ class StudioTouchTest {
                     val over = it.project.addAsset("button", PHOTO, 8f, 6)
                     over.uri = button.toString()
                     it.project.add(under, V1, 0f)
-                    val layer = it.project.add(over, 2, 0f)
+                    val layer = it.project.add(over, TRACK_NAMES.indexOf("V3"), 0f)
                     layer.key = "Chroma"
                     layer.keyColor = Color.GREEN
                     id = layer.id

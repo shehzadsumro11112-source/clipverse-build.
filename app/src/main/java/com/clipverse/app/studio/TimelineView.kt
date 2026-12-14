@@ -32,6 +32,12 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
     var selectedId = -1
     var snapping = true
     var ripple = false
+    /** MIX: the opacity line on video clips and the volume line on sound clips, edited with a finger. */
+    var mixMode = false
+        set(value) {
+            field = value
+            invalidate()
+        }
 
     private val density = resources.displayMetrics.density
     private var pxPerSec = 26f * density
@@ -50,6 +56,9 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
     private val TRIM_START = 4
     private val TRIM_END = 5
     private val HEADER = 6
+    private val LINE = 7
+    private var linePoint = -1       // index of the point being dragged
+    private val holdToDelete = Runnable { deletePoint() }
     private var mode = 0
     private var downX = 0f
     private var downY = 0f
@@ -70,17 +79,39 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         }
     })
 
+    // only the tracks the project has are shown (V5–V8 and A5–A8 come with "Add Track")
+    private var rows = IntArray(0)
+    private val rowOf = IntArray(TRACKS)
+    private fun updateRows() {
+        val shown = project.shownTracks()
+        if (shown.contentEquals(rows)) return
+        rows = shown
+        java.util.Arrays.fill(rowOf, -1)
+        for ((row, track) in rows.withIndex()) rowOf[track] = row
+    }
+    private fun rowCount() = Math.max(1, rows.size)
+
     // tracks stay big enough for a finger; the ones that do not fit are reached by swiping
-    private fun trackH() = Math.max((height - rulerH) / TRACKS.toFloat(), 21 * density)
+    private fun trackH() = Math.max((height - rulerH) / Math.min(rowCount(), 9).toFloat(), 21 * density)
     private var trackScroll = -1f
     private var downTrackScroll = 0f
     private var revealedId = -1
-    private fun maxTrackScroll() = Math.max(0f, TRACKS * trackH() - (height - rulerH))
+    private fun maxTrackScroll() = Math.max(0f, rowCount() * trackH() - (height - rulerH))
     private fun limitTrackScroll(value: Float) = Math.max(0f, Math.min(maxTrackScroll(), value))
-    private fun topOf(track: Int) = rulerH + track * trackH() - trackScroll
+    /** Top of a track's row; a track that is not shown is placed far below the view. */
+    private fun topOf(track: Int) =
+        if (rowOf[track] < 0) height + 1000 * density else rulerH + rowOf[track] * trackH() - trackScroll
+
+    /** Brings a track into view (after "Add Track" or when its clip is picked). */
+    fun showTrack(track: Int) {
+        updateRows()
+        if (track in 0 until TRACKS && rowOf[track] >= 0) reveal(track)
+        invalidate()
+    }
 
     private fun reveal(track: Int) {
-        val top = track * trackH()
+        if (rowOf[track] < 0) return
+        val top = rowOf[track] * trackH()
         if (top < trackScroll) trackScroll = limitTrackScroll(top)
         else if (top + trackH() > trackScroll + height - rulerH)
             trackScroll = limitTrackScroll(top + trackH() - (height - rulerH))
@@ -94,8 +125,11 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
     }
     private fun xOf(sec: Float) = headerW + (sec - scrollSec) * pxPerSec
     private fun secOf(x: Float) = Math.max(0f, scrollSec + (x - headerW) / pxPerSec)
-    private fun trackOf(y: Float) =
-        Math.max(0, Math.min(TRACKS - 1, ((y - rulerH + trackScroll) / trackH()).toInt()))
+    private fun trackOf(y: Float): Int {
+        updateRows()
+        if (rows.isEmpty()) return V1
+        return rows[Math.max(0, Math.min(rows.size - 1, ((y - rulerH + trackScroll) / trackH()).toInt()))]
+    }
 
     /** Zoom compared with the starting zoom, in percent. */
     /** Keeps the place, zoom and selection when the screen is turned. */
@@ -106,6 +140,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         ripple = old.ripple
         pxPerSec = old.pxPerSec
         scrollSec = old.scrollSec
+        mixMode = old.mixMode
     }
 
     fun scalePercent() = Math.round(pxPerSec / (26f * density) * 100)
@@ -132,9 +167,10 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
     }
 
     override fun onDraw(canvas: Canvas) {
+        updateRows()
         val th = trackH()
-        // first time: show V3..A2 as before, V4 and A3, A4 are one swipe away
-        if (trackScroll < 0f) trackScroll = th
+        // first time: start at V4 (T1 is one swipe up)
+        if (trackScroll < 0f) trackScroll = Math.max(0, rowOf[V1 - 3]) * th
         trackScroll = limitTrackScroll(trackScroll)
         if (selectedId != revealedId) {
             revealedId = selectedId
@@ -146,7 +182,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
 
         canvas.save()
         canvas.clipRect(0f, rulerH, width.toFloat(), height.toFloat())
-        for (i in 0 until TRACKS) {
+        for (i in rows) {
             paint.color = if (isTitleTrack(i)) 0xFF2B2634.toInt() else if (isVideoTrack(i)) 0xFF26282D.toInt() else 0xFF232A27.toInt()
             canvas.drawRect(headerW, topOf(i) + 1, width.toFloat(), topOf(i) + th, paint)
         }
@@ -160,7 +196,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         canvas.clipRect(headerW, rulerH, width.toFloat(), height.toFloat())
         for (c in project.clips) drawClip(canvas, c, th)
         for (c in project.clips) if (c.transition != "None" && isVideoTrack(c.track)) drawTransitionMark(canvas, c, th)
-        for (i in 0 until TRACKS) {
+        for (i in rows) {
             if (project.hidden[i] || project.locked[i]) {
                 paint.color = if (project.hidden[i]) 0x99000000.toInt() else 0x33FF4B4B
                 canvas.drawRect(headerW, topOf(i) + 1, width.toFloat(), topOf(i) + th, paint)
@@ -180,13 +216,13 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
 
         canvas.save()
         canvas.clipRect(0f, rulerH, headerW, height.toFloat())
-        for (i in 0 until TRACKS) drawHeader(canvas, i, topOf(i), th)
+        for (i in rows) drawHeader(canvas, i, topOf(i), th)
         canvas.restore()
 
         // scroll bar at the right edge
         if (maxTrackScroll() > 0f) {
             val view = height - rulerH
-            val bar = view * view / (TRACKS * th)
+            val bar = view * view / (rowCount() * th)
             val from = rulerH + (view - bar) * (trackScroll / maxTrackScroll())
             paint.style = Paint.Style.FILL
             paint.color = 0x88E5B94E.toInt()
@@ -294,6 +330,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
     }
 
     private fun drawClip(canvas: Canvas, c: Clip, th: Float) {
+        if (rowOf[c.track] < 0) return
         val left = xOf(c.start) + 1
         val top = topOf(c.track) + 2
         val right = xOf(c.end) - 1
@@ -350,6 +387,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         if (c.keys.isNotEmpty() || c.volumeKeys.isNotEmpty()) name += "  [◆]"
         if (c.maskShape != "None") name += "  [mask]"
         if (c.crossfade > 0f) name = "✕ " + name
+        if (c.link != 0) name = "∞ " + name
         if (c.hasEffects() || c.hasAudioEffects()) name += "  [fx]"
         paint.textSize = 9 * density
         paint.textAlign = Paint.Align.LEFT
@@ -357,6 +395,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         paint.setShadowLayer(2 * density, 0f, 0f, 0xFF000000.toInt())
         canvas.drawText(name, textStart, (top + bottom) / 2 + 3 * density, paint)
         paint.clearShadowLayer()
+        if (mixMode) drawLine(canvas, c, top, bottom)
         canvas.restore()
 
         if (c.id == selectedId) {
@@ -372,7 +411,118 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         }
     }
 
+    // ---------- MIX line ----------
+
+    private fun isSound(c: Clip) = !isVideoTrack(c.track)
+    /** Line value at the top of the clip: 1 for opacity, 2 (200%) for volume. */
+    private fun topValue(c: Clip) = if (isSound(c)) 2f else 1f
+    private fun linePoints(c: Clip) = if (isSound(c)) c.volumeKeys else c.mixKeys
+    private fun setLinePoints(c: Clip, points: List<Point>) {
+        if (isSound(c)) c.volumeKeys = points else c.mixKeys = points
+    }
+    private fun lineValue(c: Clip, local: Float): Float {
+        val points = linePoints(c)
+        return if (points.isEmpty()) 1f else pointAt(points, local).x
+    }
+    private fun yOfValue(c: Clip, value: Float, top: Float, bottom: Float) =
+        bottom - (bottom - top) * Math.max(0f, Math.min(1f, value / topValue(c)))
+
+    private fun drawLine(canvas: Canvas, c: Clip, top: Float, bottom: Float) {
+        val inner = 2 * density
+        val t = top + inner
+        val b = bottom - inner
+        if (isSound(c)) {
+            // 100% guide
+            paint.color = 0x44FFFFFF
+            val mid = yOfValue(c, 1f, t, b)
+            canvas.drawRect(xOf(c.start), mid, xOf(c.end), mid + density * 0.6f, paint)
+        }
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.6f * density
+        paint.color = if (isSound(c)) 0xFFFFD56A.toInt() else 0xFF4DC3FF.toInt()
+        val points = linePoints(c)
+        shape.reset()
+        if (points.isEmpty()) {
+            val y = yOfValue(c, 1f, t, b)
+            shape.moveTo(xOf(c.start), y)
+            shape.lineTo(xOf(c.end), y)
+        } else {
+            shape.moveTo(xOf(c.start), yOfValue(c, points[0].x, t, b))
+            for (pt in points) shape.lineTo(xOf(c.start + pt.t), yOfValue(c, pt.x, t, b))
+            shape.lineTo(xOf(c.end), yOfValue(c, points.last().x, t, b))
+        }
+        canvas.drawPath(shape, paint)
+        paint.style = Paint.Style.FILL
+        val r = 3.2f * density
+        val ends = if (points.isEmpty()) listOf(Point(0f, 1f), Point(c.duration, 1f)) else points
+        for (pt in ends) canvas.drawCircle(xOf(c.start + pt.t), yOfValue(c, pt.x, t, b), r, paint)
+    }
+
+    /** A finger on a clip in MIX mode: takes hold of a point, or makes one on the line. */
+    private fun grabLine(c: Clip, x: Float, y: Float): Boolean {
+        val top = topOf(c.track) + 2 + 2 * density
+        val bottom = topOf(c.track) + trackH() - 1 - 2 * density
+        var points = linePoints(c)
+        if (points.isEmpty()) points = listOf(Point(0f, 1f), Point(c.duration, 1f))
+        val reach = 18 * density
+        var best = -1
+        var bestD = reach
+        for ((i, pt) in points.withIndex()) {
+            val d = Math.hypot((xOf(c.start + pt.t) - x).toDouble(), (yOfValue(c, pt.x, top, bottom) - y).toDouble()).toFloat()
+            if (d < bestD) {
+                bestD = d
+                best = i
+            }
+        }
+        if (best < 0) {
+            // a new point on the line where the finger is
+            val local = Math.max(0f, Math.min(c.duration, secOf(x) - c.start))
+            val value = lineValue(c, local)
+            if (Math.abs(yOfValue(c, value, top, bottom) - y) > reach) return false
+            points = withPoint(points, Point(local, value))
+            best = points.indexOfFirst { Math.abs(it.t - local) < 0.0001f }
+        }
+        before = project.state()
+        setLinePoints(c, points)
+        linePoint = best
+        return true
+    }
+
+    private fun dragLine(c: Clip, x: Float, y: Float) {
+        val points = linePoints(c).toMutableList()
+        if (linePoint !in points.indices) return
+        val top = topOf(c.track) + 2 + 2 * density
+        val bottom = topOf(c.track) + trackH() - 1 - 2 * density
+        var value = topValue(c) * (bottom - y) / Math.max(1f, bottom - top)
+        value = Math.max(0f, Math.min(topValue(c), value))
+        if (isSound(c) && Math.abs(value - 1f) < 0.06f) value = 1f
+        val low = if (linePoint == 0) 0f else points[linePoint - 1].t + 0.02f
+        val high = if (linePoint == points.size - 1) c.duration else points[linePoint + 1].t - 0.02f
+        val t = Math.max(low, Math.min(high, secOf(x) - c.start))
+        points[linePoint] = Point(t, value)
+        setLinePoints(c, points)
+        invalidate()
+    }
+
+    /** Holding a point still deletes it. */
+    private fun deletePoint() {
+        if (mode != LINE || moved) return
+        val c = project.clip(selectedId) ?: return
+        val points = linePoints(c).toMutableList()
+        if (linePoint !in points.indices) return
+        points.removeAt(linePoint)
+        // two points left at full value: the same as no line
+        setLinePoints(c, if (points.all { it.x == 1f }) emptyList() else points)
+        val old = before
+        if (old != null) project.remember(old)
+        before = null
+        mode = NONE
+        listener?.onChanged()
+        invalidate()
+    }
+
     private fun drawTransitionMark(canvas: Canvas, c: Clip, th: Float) {
+        if (rowOf[c.track] < 0) return
         val x = xOf(c.start)
         val y = topOf(c.track) + th / 2
         val r = Math.min(7 * density, th * 0.45f)
@@ -449,6 +599,12 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                 if (y < rulerH || Math.abs(x - xOf(playhead)) < 7 * density && hit == null) {
                     mode = SCRUB
                     seekTo(x)
+                } else if (hit != null && mixMode && !project.locked[hit.track] && grabLine(hit, x, y)) {
+                    mode = LINE
+                    selectedId = hit.id
+                    revealedId = hit.id
+                    listener?.onSelect(hit.id)
+                    postDelayed(holdToDelete, 600)
                 } else if (hit != null) {
                     mode = when {
                         project.locked[hit.track] -> NONE
@@ -472,6 +628,13 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                 if (Math.abs(x - downX) > slop || Math.abs(y - downY) > slop) moved = true
                 if (mode == SCRUB) {
                     seekTo(x)
+                } else if (mode == LINE) {
+                    if (moved) removeCallbacks(holdToDelete)
+                    val c = project.clip(selectedId)
+                    if (c != null && moved) {
+                        dragLine(c, x, y)
+                        listener?.onSeek(Math.max(c.start, Math.min(c.end - 0.04f, secOf(x))))
+                    }
                 } else if (mode == PAN && moved) {
                     scrollSec = Math.max(0f, downScroll - (x - downX) / pxPerSec)
                     trackScroll = limitTrackScroll(downTrackScroll - (y - downY))
@@ -499,12 +662,22 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                         val track = trackOf(y)
                         if (isVideoTrack(track) == isVideoTrack(c.track) && !project.locked[track]) c.track = track
                     }
+                    project.followLinks(c.id)
                     invalidate()
                 }
             }
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(holdToDelete)
                 val old = before
-                if (mode == HEADER) {
+                if (mode == LINE) {
+                    val c = project.clip(selectedId)
+                    if (c != null && old != null) {
+                        // a line back at full value everywhere is removed
+                        if (linePoints(c).all { it.x == 1f }) setLinePoints(c, emptyList())
+                        if (!old.sameAs(project.state())) project.remember(old)
+                        listener?.onChanged()
+                    }
+                } else if (mode == HEADER) {
                     if (y >= rulerH && x < headerW && Math.abs(y - downY) < slop * 2) {
                         val what = if (x > 24 * density && x < 47 * density) 0 else if (x >= 47 * density) 1 else -1
                         if (what >= 0) listener?.onTrackButton(trackOf(y), what)
@@ -514,6 +687,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                     if (c != null) {
                         if (mode == CLIP) c.start = project.freeStart(c.track, c.start, c.duration, c.id)
                         else if (ripple) closeAfterTrim(c)
+                        project.followLinks(c.id)
                         project.remember(old)
                         listener?.onChanged()
                     }
@@ -527,6 +701,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(holdToDelete)
                 cancelEdit()
                 mode = NONE
             }
@@ -539,6 +714,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         val change = c.duration - (oldEnd - oldStart)
         c.start = oldStart
         project.shift(c.track, oldEnd - 0.001f, change, c.id)
+        for (p in project.partners(c)) project.shift(p.track, oldEnd - 0.001f, change, p.id)
     }
 
     private fun cancelEdit() {

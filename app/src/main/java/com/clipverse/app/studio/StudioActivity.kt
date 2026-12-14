@@ -340,7 +340,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
             "Replace with Bin Clip", "Split", "Delete", "Separate Audio", "Freeze Frame", "Layouter",
             "Colour Correction", "Chroma Key", "Volume / Fade", "Audio Filters", "Speed", "Edit Title",
             "Remove Effects", "Keyframes", "Mask", "Motion Tracker", "Stabilizer", "Slip / Slide / Roll",
-            "Close Gaps", "Multicam", "Move / Size (Big Screen)", "Add Video / Photo on Top") }) {
+            "Close Gaps", "Multicam", "Move / Size (Big Screen)", "Add Video / Photo on Top",
+            "Unlink Picture / Sound", "Link Picture / Sound", "Color Matte…", "Create Still Image", "MIX Line (Opacity / Volume)") }) {
             when (it) {
                 0 -> addSelected(0)
                 1 -> addSelected(1)
@@ -366,7 +367,12 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 21 -> closeGaps()
                 22 -> multicam()
                 23 -> setBig(true)
-                else -> openGallery(true)
+                24 -> openGallery(true)
+                25 -> unlinkSelected()
+                26 -> linkSelected()
+                27 -> colorMatte()
+                28 -> createStill()
+                else -> toggleMix()
             }
         }
         menu(R.id.menuMarker, { arrayOf("Add / Remove at Playhead", "Previous Marker", "Next Marker", "Clear All Markers", "Marker List") }) {
@@ -384,7 +390,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
             }
         }
         menu(R.id.menuSequence, { arrayOf("Play / Pause", "Go to Start", "Go to End", "Set In Point",
-            "Set Out Point", "Clear In / Out", "Play In to Out", "Audio Mixer") }) {
+            "Set Out Point", "Clear In / Out", "Play In to Out", "Audio Mixer") + TRACK_MENU }) {
             when (it) {
                 0 -> toggleRecorder()
                 1 -> seek(0f)
@@ -397,7 +403,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
                     changed()
                 }
                 6 -> playRange()
-                else -> mixerDialog()
+                7 -> mixerDialog()
+                else -> trackMenu(it - 8)
             }
         }
         menu(R.id.menuSettings, { SETTINGS_MENU }) { settingsMenu(it) }
@@ -433,6 +440,10 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• On the Recorder: drag to move, pinch or drag a corner to size\n" +
                 "• ⛶: big screen with arrows, size and front / back buttons\n" +
                 "• ↻ Portrait (top left) turns the editor upright\n" +
+                "• A video's sound goes to its own A track, linked (∞): Clip › Unlink / Link Picture / Sound\n" +
+                "• MIX (timeline): drag the line on a clip to fade the picture or the sound; hold a point to delete it\n" +
+                "• ＋ Track: add video / audio tracks (up to 8 each)\n" +
+                "• Photo tab › ＋ Import: Color Matte, Create Still Image\n" +
                 "• Urdu: Font ▸ Nastaleeq, or ＋ Import font for your own .ttf (e.g. Jameel Noori Nastaleeq)\n" +
                 "• Auto Captions › The spoken word: Pop (grows) makes each word grow as it is spoken\n" +
                 "• T1 is the title track: new titles go there, it shows over V4–V1, its videos play without sound\n" +
@@ -483,6 +494,12 @@ class StudioActivity : Activity(), TimelineView.Listener {
         click(R.id.btnImport) {
             if (binTab == AUDIO) list("Import audio", arrayOf("Music / audio file from this phone", "\uD83C\uDFAC Music from a video (Gallery)")) {
                 if (it == 0) openPicker() else extractMusic()
+            } else if (binTab == PHOTO) list("Add a picture", arrayOf("Photo / video from this phone", "Color Matte…", "Create Still Image (Recorder frame)")) {
+                when (it) {
+                    0 -> openGallery(false)
+                    1 -> colorMatte()
+                    else -> createStill()
+                }
             } else openGallery(false)
         }
 
@@ -527,6 +544,9 @@ class StudioActivity : Activity(), TimelineView.Listener {
         for (id in intArrayOf(R.id.recBack, R.id.barBack)) click(id) { seek(timeline.playhead - 1f / 30f) }
         for (id in intArrayOf(R.id.recForward, R.id.barForward)) click(id) { seek(timeline.playhead + 1f / 30f) }
 
+        click(R.id.btnMix) { toggleMix() }
+        click(R.id.btnTrack) { showTrackMenu() }
+        findViewById<View>(R.id.btnMix)?.isSelected = timeline.mixMode
         click(R.id.btnZoomIn) {
             timeline.zoom(1.35f)
             updateStatus()
@@ -988,6 +1008,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
     // ---------- editing ----------
 
     internal fun changed() {
+        // a linked picture and sound stay together, whatever was changed
+        project.followLinks(timeline.selectedId)
         if (timeline.playhead > project.length()) timeline.playhead = project.length()
         if (project.clip(timeline.selectedId) == null) timeline.selectedId = -1
         refreshRecorder()
@@ -1011,12 +1033,25 @@ class StudioActivity : Activity(), TimelineView.Listener {
             2 -> project.overwrite(asset, track, timeline.playhead, from, length)
             else -> project.add(asset, track, timeline.playhead, from, length)
         }
+        soundBelow(clip)
         timeline.selectedId = clip.id
         timeline.playhead = clip.start
         timeline.keepPlayheadVisible()
         showScreen(false)
         changed()
         toast("Added to " + TRACK_NAMES[clip.track])
+    }
+
+    /**
+     * User Settings › Timeline: a video's sound goes to its own A track, linked to the picture.
+     * Shows where it went, or why it stayed in the video.
+     */
+    internal fun soundBelow(clip: Clip) {
+        val asset = project.asset(clip.assetId) ?: return
+        if (asset.type != VIDEO || !asset.hasAudio || !isVideoTrack(clip.track) || !StudioPrefs.linkSound(this)) return
+        val sound = project.soundBelow(clip)
+        if (sound == null) toast("No free audio track here: the sound stays in the video")
+        else timeline.showTrack(sound.track)
     }
 
     internal fun selectedClip(): Clip? {
@@ -1093,7 +1128,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
         stopAll()
         project.remember()
         val start = project.freeStart(source.track, timeline.playhead, source.duration)
-        val clip = source.copy(id = project.newClipId(), start = start)
+        val clip = source.copy(id = project.newClipId(), start = start, link = 0)
         project.clips.add(clip)
         timeline.selectedId = clip.id
         changed()
@@ -1116,7 +1151,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
         val clip = selectedClip() ?: return
         stopAll()
         val before = project.state()
-        val sound = project.separateAudio(clip)
+        val sound = project.soundBelow(clip)
         if (sound == null) {
             toast("Needs a video clip with sound and a free audio track")
             return
@@ -1360,6 +1395,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
         project.remember()
         // ripple mode inserts and pushes the rest, otherwise the next free place is used
         val clip = if (timeline.ripple) project.insert(asset, track, time) else project.add(asset, track, time)
+        soundBelow(clip)
         timeline.selectedId = clip.id
         changed()
     }

@@ -148,7 +148,7 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         val picture: Bitmap = target
         picture.eraseColor(0)
         // a see-through or blended picture still has a place on the screen
-        val solid = clip.copy(blend = "Normal", opacity = 1f, shadow = false,
+        val solid = clip.copy(blend = "Normal", opacity = 1f, shadow = false, mixKeys = emptyList(),
             keys = clip.keys.map { it.copy(opacity = 1f) })
         drawClip(Canvas(picture), RectF(0f, 0f, w.toFloat(), h.toFloat()), scene, solid, time, 1f)
         if (probePixels.size < w * h) probePixels = IntArray(w * h)
@@ -330,7 +330,10 @@ class Renderer(private val context: Context, private val maxSide: Int) {
             0f, 0f, 0f, 1f, 0f))
     }
 
-    private fun drawClip(canvas: Canvas, frame: RectF, scene: Scene, clip: Clip, time: Float, alpha: Float) {
+    private fun drawClip(canvas: Canvas, frame: RectF, scene: Scene, clip: Clip, time: Float, fullAlpha: Float) {
+        // the opacity line (MIX) drawn on the timeline
+        val alpha = fullAlpha * clip.mixAt(time - clip.start)
+        if (alpha <= 0.001f) return
         val move = motionAt(clip, time)
         if (move.still) {
             drawStill(canvas, frame, scene, clip, time, alpha)

@@ -512,6 +512,7 @@ internal fun StudioActivity.mixerDialog() {
     val side = { v: Float -> if (Math.abs(v) < 0.03f) "Centre" else if (v < 0) "L " + Math.round(-v * 100) else "R " + Math.round(v * 100) }
     form.slider("Master", 0f, 2f, project.master, percent) { project.master = snap(it, 1f) }
     for (i in 0 until AUDIO_TRACKS) {
+        if (!project.present[A1 + i]) continue
         val name = "A" + (i + 1)
         form.slider("$name volume", 0f, 2f, project.trackVolume[i], percent) { project.trackVolume[i] = snap(it, 1f) }
         form.slider("$name pan", -1f, 1f, project.trackPan[i], side) { project.trackPan[i] = snap(it, 0f) }

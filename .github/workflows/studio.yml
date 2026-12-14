@@ -158,7 +158,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu touch big portrait portrait_effects portrait_big picker picker_land vfx settings failed samples looks nastaleeq; do [ -s "$f.png" ] && gh release upload studio-apk "$f.png" --repo "$GITHUB_REPOSITORY" --clobber || true; done
+          for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu touch big portrait portrait_effects portrait_big picker picker_land vfx settings timeline_mix matte failed samples looks nastaleeq; do [ -s "$f.png" ] && gh release upload studio-apk "$f.png" --repo "$GITHUB_REPOSITORY" --clobber || true; done
           for f in test.log report.txt crash.txt; do
             [ -f "$f" ] && gh release upload studio-apk "$f" --repo "$GITHUB_REPOSITORY" --clobber || true
           done
