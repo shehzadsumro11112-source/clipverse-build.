@@ -90,6 +90,24 @@ jobs:
           gh release upload studio-apk ClipVerse-debug.apk --repo "$GITHUB_REPOSITORY" --clobber
           echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/studio-apk/ClipVerse-debug.apk" >> "$GITHUB_STEP_SUMMARY"
 
+      # A smaller APK for phones (arm64 only, about 60 MB less): the same app and the same signing key.
+      - name: Phone APK (arm64 only)
+        if: success() && hashFiles('keystore.properties') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          cp app/build/outputs/apk/debug/*.apk full.apk
+          zip -q -d full.apk 'lib/x86/*' 'lib/x86_64/*' 'lib/armeabi-v7a/*' || true
+          if "$BT/zipalign" 2>&1 | grep -q -- " -P "; then "$BT/zipalign" -f -P 16 4 full.apk aligned.apk; else "$BT/zipalign" -f -p 4 full.apk aligned.apk; fi
+          prop() { grep "^$1=" keystore.properties | cut -d= -f2-; }
+          export KSP="$(prop storePassword)" KP="$(prop keyPassword)"
+          "$BT/apksigner" sign --ks "$(prop storeFile)" --ks-key-alias "$(prop keyAlias)" --ks-pass env:KSP --key-pass env:KP --out ClipVerse-phone.apk aligned.apk
+          "$BT/apksigner" verify ClipVerse-phone.apk
+          ls -l ClipVerse-phone.apk
+          gh release view studio-apk --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create studio-apk --repo "$GITHUB_REPOSITORY" --prerelease --title "Studio APK" --notes "Latest debug APK" --target "$GITHUB_SHA"
+          gh release upload studio-apk ClipVerse-phone.apk --repo "$GITHUB_REPOSITORY" --clobber
+
   studio-test:
     needs: build
     permissions:
