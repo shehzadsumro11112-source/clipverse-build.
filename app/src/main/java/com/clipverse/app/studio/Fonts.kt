@@ -67,13 +67,14 @@ object Fonts {
 
     /** Copies a font file from the phone; returns its font name, or null when it is not a font Android can use. */
     fun import(context: Context, uri: Uri): String? {
-        var name = "Font"
+        // a file address has no name column: then the name comes from the address itself
+        var name = uri.lastPathSegment?.substringAfterLast('/') ?: "Font"
         try {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst() && !c.isNull(0)) name = c.getString(0)
             }
         } catch (e: Exception) {
-            name = uri.lastPathSegment?.substringAfterLast('/') ?: name
+            // keep the name from the address
         }
         val ext = name.substringAfterLast('.', "ttf").lowercase().let { if (it == "otf") "otf" else "ttf" }
         val base = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().take(48).ifEmpty { "Font" }

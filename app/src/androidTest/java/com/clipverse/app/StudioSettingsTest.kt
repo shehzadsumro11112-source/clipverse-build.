@@ -121,7 +121,7 @@ class StudioSettingsTest {
             caption(NASTALEEQ, false, "Karaoke", 0.5f), caption(imported, true, "Gold Luxe", 0.7f), caption("Sans", true, "Hormozi", 0.88f))
         val at = listOf(0.2f, 0.7f, 0.7f, 1.2f, 1.7f)
         for ((i, clip) in rows.withIndex()) drawStyledText(canvas, RectF(0f, 0f, 1080f, 900f), clip, at[i])
-        File(context.filesDir, "urdu.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(context.filesDir, "nastaleeq.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
 
         // the popping word really changes the picture
         fun picture(clip: Clip, time: Float): IntArray {
