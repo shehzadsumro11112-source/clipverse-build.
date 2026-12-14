@@ -2,6 +2,8 @@
 
 package com.clipverse.app.studio
 
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import com.clipverse.app.R
 import android.app.Activity
 import android.app.AlertDialog
@@ -72,6 +74,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
     internal val openGroups = HashSet<String>()
     internal var projectName = ""
     internal var exporter: Exporter? = null
+    internal val jobs = MainScope()   // AI and audio work, stopped when the screen closes
     internal var pendingAction: (() -> Unit)? = null
     internal var voice: VoiceRecorder? = null
     internal var stopVoice: (() -> Unit)? = null
@@ -222,6 +225,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
     }
 
     override fun onDestroy() {
+        jobs.cancel()
         super.onDestroy()
         exporter?.cancelled = true
         audio.stop()
@@ -384,6 +388,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 else -> message("Phone Export Info", encoderReport())
             }
         }
+        menu(R.id.menuAi, { AI_MENU }) { aiMenu(it) }
         menu(R.id.menuHelp, { arrayOf("How to use", "About") }) {
             if (it == 0) message("How to use",
                 "• ＋ Import: add videos, photos and audio\n" +
@@ -1114,7 +1119,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     // ---------- import ----------
 
-    private fun openPicker() {
+    internal fun openPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
         intent.addCategory(Intent.CATEGORY_OPENABLE)
         intent.type = "*/*"

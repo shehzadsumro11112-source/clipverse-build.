@@ -45,6 +45,7 @@
             <TextView android:id="@+id/menuSequence" style="@style/StudioMenu" android:text="Sequence" />
             <TextView android:id="@+id/menuSettings" style="@style/StudioMenu" android:text="Settings" />
             <TextView android:id="@+id/menuTools" style="@style/StudioMenu" android:text="Tools" />
+            <TextView android:id="@+id/menuAi" style="@style/StudioMenu" android:text="✨ AI" android:textColor="#E5B94E" />
             <TextView android:id="@+id/menuHelp" style="@style/StudioMenu" android:text="Help" />
 
             <TextView

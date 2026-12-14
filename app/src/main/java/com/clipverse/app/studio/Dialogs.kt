@@ -27,7 +27,7 @@ private val GROUPS = arrayOf(
     "Layouter & Blend" to (arrayOf("Layouter…", "PiP Top Left", "PiP Top Right", "PiP Bottom Left",
         "PiP Bottom Right", "Left Half", "Right Half", "Full Screen") + BLENDS),
     "Transitions" to (TRANSITIONS + arrayOf("No Transition")),
-    "Titles" to arrayOf("Center Title", "Lower Third", "Gold Title", "✎ Edit Title"),
+    "Titles" to arrayOf("Center Title", "Lower Third", "Gold Title", "✎ Edit Title", "Text Styles…", "Auto Captions…"),
     "Audio Filters" to arrayOf("Volume / Fade…", "EQ / Comp / Gate…", "Normalize", "Mute / Unmute",
         "Audio Mixer…", "Volume Keyframes…", "Crossfade…"),
     "Speed & Time" to arrayOf("0.5x Slow", "1x Normal", "2x Fast", "Custom Speed…", "Freeze Frame",
@@ -128,7 +128,12 @@ private fun StudioActivity.effectTapped(group: String, name: String) {
             val clip = selectedVideoClip() ?: return
             applyTransition(clip, if (name == "No Transition") "None" else name)
         }
-        "Titles" -> if (name == "✎ Edit Title") editSelectedTitle() else addTitle(name)
+        "Titles" -> when (name) {
+            "✎ Edit Title" -> editSelectedTitle()
+            "Text Styles…" -> textStylePicker()
+            "Auto Captions…" -> autoCaptions()
+            else -> addTitle(name)
+        }
         "Audio Filters" -> when (name) {
             "Volume / Fade…" -> clipAudioDialog()
             "EQ / Comp / Gate…" -> audioFilterDialog()
@@ -461,7 +466,7 @@ private fun StudioActivity.titleDialog(clip: Clip, before: State) {
     form.label("Font")
     form.choices(FONTS, FONTS.indexOf(clip.font)) { clip.font = FONTS[it]; refreshRecorder() }
     form.label("Colour")
-    form.swatches(clip.color) { clip.color = it; refreshRecorder() }
+    form.swatches(clip.color) { clip.color = it; clip.look = ""; refreshRecorder() }
     form.slider("Size", 0.05f, 0.4f, clip.size, percent) { clip.size = it; refreshRecorder() }
     form.slider("Position X", 0f, 1f, clip.posX, percent) { clip.posX = it; refreshRecorder() }
     form.slider("Position Y", 0f, 1f, clip.posY, percent) { clip.posY = it; refreshRecorder() }

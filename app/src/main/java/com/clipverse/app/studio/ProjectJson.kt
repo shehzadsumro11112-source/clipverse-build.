@@ -169,6 +169,8 @@ object ProjectJson {
         o.put("motion", c.motion)
         o.put("outline", c.outline)
         o.put("boxed", c.boxed)
+        o.put("look", c.look)
+        o.put("wordTimes", org.json.JSONArray().also { a -> c.wordTimes.forEach { a.put(it.toDouble()) } })
         o.put("frozen", c.frozen)
         o.put("keys", keysJson(c.keys))
         o.put("volumeKeys", pointsJson(c.volumeKeys))
@@ -257,6 +259,8 @@ object ProjectJson {
         c.motion = o.optString("motion", c.motion)
         c.outline = o.optBoolean("outline", c.outline)
         c.boxed = o.optBoolean("boxed", c.boxed)
+        c.look = o.optString("look", c.look)
+        o.optJSONArray("wordTimes")?.let { a -> c.wordTimes = (0 until a.length()).map { a.optDouble(it, 0.0).toFloat() } }
         c.frozen = o.optBoolean("frozen", c.frozen)
         c.keys = keysFrom(o.optJSONArray("keys"))
         c.volumeKeys = pointsFrom(o.optJSONArray("volumeKeys"))

@@ -482,6 +482,11 @@ class Renderer(private val context: Context, private val maxSide: Int) {
     }
 
     private fun drawTitle(canvas: Canvas, frame: RectF, clip: Clip, time: Float) {
+        // styled titles and captions with word highlight have their own drawing
+        if (clip.look.isNotEmpty() || clip.wordTimes.isNotEmpty()) {
+            drawStyledText(canvas, frame, clip, time)
+            return
+        }
         val text = Paint(Paint.ANTI_ALIAS_FLAG)
         text.typeface = typefaceFor(clip.font)
         text.textAlign = Paint.Align.CENTER

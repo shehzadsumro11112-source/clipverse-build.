@@ -55,6 +55,7 @@ fun Clip.moveKeys(delta: Float) {
     volumeKeys = volumeKeys.map { it.copy(t = it.t + delta) }
     maskKeys = maskKeys.map { it.copy(t = it.t + delta) }
     shake = shake.map { it.copy(t = it.t + delta) }
+    wordTimes = wordTimes.map { it + delta }
 }
 
 fun Clip.stretchKeys(factor: Float) {
@@ -62,6 +63,7 @@ fun Clip.stretchKeys(factor: Float) {
     volumeKeys = volumeKeys.map { it.copy(t = it.t * factor) }
     maskKeys = maskKeys.map { it.copy(t = it.t * factor) }
     shake = shake.map { it.copy(t = it.t * factor) }
+    wordTimes = wordTimes.map { it * factor }
 }
 
 // ---------- colour grading ----------

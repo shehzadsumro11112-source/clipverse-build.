@@ -88,10 +88,26 @@ class ServerCaptionProvider(private val context: Context, private val exporter: 
         (0 until arr.length()).map { arr.optString(it).ifBlank { texts[it] } }
     }
 
+    /** A sound file that is already made (Studio mixes its own timeline). Times are inside that file. */
+    suspend fun transcribeFile(file: java.io.File, lang: CaptionLang): List<CaptionLine> = withContext(Dispatchers.IO) {
+        val user = FirebaseAuth.getInstance().currentUser ?: throw IllegalStateException("Please log in first")
+        var token = user.getIdToken(false).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")
+        try { transcribeBytes(file.readBytes(), lang, token) } catch (e: AuthExpired) {
+            token = user.getIdToken(true).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")
+            transcribeBytes(file.readBytes(), lang, token)
+        }
+    }
+
     private suspend fun transcribeSource(uri: Uri, lang: CaptionLang, token: String): List<CaptionLine> {
         val file = exporter.extractAudio(uri, "captions_tmp_${System.currentTimeMillis()}")
         try {
-            val bytes = file.readBytes()
+            return transcribeBytes(file.readBytes(), lang, token)
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun transcribeBytes(bytes: ByteArray, lang: CaptionLang, token: String): List<CaptionLine> {
             if (bytes.isEmpty()) throw IllegalStateException("This video has no sound")
             if (bytes.size > 3_200_000) throw IllegalStateException("Video is too long for auto captions (max about 3 minutes per clip)")
             val body = JSONObject()
@@ -128,8 +144,5 @@ class ServerCaptionProvider(private val context: Context, private val exporter: 
                     if (t.isEmpty()) null else CaptionLine(t, (o.optDouble("start", 0.0) * 1000).toLong(), (o.optDouble("end", 0.0) * 1000).toLong())
                 }
             }
-        } finally {
-            file.delete()
-        }
     }
 }

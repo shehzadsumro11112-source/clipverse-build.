@@ -148,7 +148,9 @@ data class Clip(
     var curve2: Float = 0.5f,
     var curve3: Float = 0.75f,
     var curve4: Float = 1f,
-    var crossfade: Float = 0f    // audio crossfade with the clip before, seconds
+    var crossfade: Float = 0f,   // audio crossfade with the clip before, seconds
+    var look: String = "",       // text style of a title or caption ("" = plain title)
+    var wordTimes: List<Float> = emptyList()   // captions: when each word starts, seconds from the clip start
 ) {
     val end: Float get() = start + duration
 
@@ -168,7 +170,8 @@ data class Clip(
     /** Puts every effect back to normal, keeping position in time and title text. */
     fun cleared() = Clip(
         id, assetId, track, start, duration, offset, speed, title = title, titleStyle = titleStyle,
-        font = font, color = color, size = size, posX = posX, posY = posY, frozen = frozen
+        font = font, color = color, size = size, posX = posX, posY = posY, frozen = frozen,
+        look = look, wordTimes = wordTimes
     )
 }
 
