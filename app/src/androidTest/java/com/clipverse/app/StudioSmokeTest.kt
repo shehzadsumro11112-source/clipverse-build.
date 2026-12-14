@@ -14,6 +14,7 @@ import com.clipverse.app.studio.Clip
 import com.clipverse.app.studio.Exporter
 import com.clipverse.app.studio.SOUND_OF_ALL
 import com.clipverse.app.studio.aiMenu
+import com.clipverse.app.studio.AI_MENU
 import com.clipverse.app.studio.captionClips
 import com.clipverse.app.studio.drawStyledText
 import com.clipverse.app.studio.putCaptions
@@ -157,7 +158,7 @@ class StudioSmokeTest {
             shell("screencap -p /sdcard/auto_captions.png")
             shell("input keyevent 4")
             Thread.sleep(1000)
-            scenario.onActivity { it.aiMenu(2) }
+            scenario.onActivity { it.aiMenu(AI_MENU.indexOf("Text to Speech")) }
             Thread.sleep(2000)
             shell("screencap -p /sdcard/tts.png")
         }

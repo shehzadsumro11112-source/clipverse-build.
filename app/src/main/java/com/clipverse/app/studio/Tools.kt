@@ -164,19 +164,21 @@ private fun StudioActivity.needPro() {
 private fun StudioActivity.chooseFormat(from: Float, to: Float) {
     val pro = ProAccess.isPro
     val a = project.aspect
-    val sizes = arrayOf(frameSize(a, 720), frameSize(a, 1080), frameSize(a, 1440, 2560), frameSize(a, 2160), intArrayOf(0, 0))
+    val sizes = arrayOf(frameSize(a, 720), frameSize(a, 1080), frameSize(a, 1440, 2560), frameSize(a, 2160), intArrayOf(0, 0), frameSize(a, 480))
     // say before the export starts when the phone's encoders do not list a size
     fun label(name: String, size: IntArray) =
         if (!pro) "\uD83D\uDD12 $name  •  Go Pro"
         else if (encodersList(size[0], size[1])) "$name  •  MP4" else "$name  •  not supported by this phone"
     val options = arrayOf("720p HD  •  MP4", label("1080p Full HD", sizes[1]),
         label("2K 1440p", sizes[2]), label("4K 2160p", sizes[3]),
-        if (pro) "Audio only  •  WAV" else "\uD83D\uDD12 Audio only  •  Go Pro")
+        if (pro) "Audio only  •  WAV" else "\uD83D\uDD12 Audio only  •  Go Pro",
+        if (pro) "GIF  •  first 15 s, no sound" else "\uD83D\uDD12 GIF  •  Go Pro")
     AlertDialog.Builder(this)
         .setTitle(if (pro) "Export — no watermark" else "Export")
         .setItems(options) { _: DialogInterface, which: Int ->
             if (which > 0 && !pro) needPro()
             else if (which == 4) withStorage { startExport(sizes[which], from, to, true) }
+            else if (which == 5) withStorage { startExport(sizes[which], from, Math.min(to, from + 15f), false, gif = true) }
             else chooseTarget(sizes[which], from, to)
         }
         .setNegativeButton("Cancel", null)
@@ -202,9 +204,9 @@ private fun StudioActivity.chooseTarget(size: IntArray, from: Float, to: Float) 
         .show()
 }
 
-private fun StudioActivity.startExport(size: IntArray, from: Float, to: Float, audioOnly: Boolean, post: Boolean = false) {
+private fun StudioActivity.startExport(size: IntArray, from: Float, to: Float, audioOnly: Boolean, post: Boolean = false, gif: Boolean = false) {
     // a video for My World is written inside the app instead of the gallery
-    val postFile: File? = if (!post) null else {
+    val postFile: File? = if (gif) File(studioCache(this), "gif_" + stamp() + ".mp4") else if (!post) null else {
         val folder = File(filesDir, "studio/post")
         folder.listFiles()?.forEach { it.delete() }
         folder.mkdirs()
@@ -225,7 +227,7 @@ private fun StudioActivity.startExport(size: IntArray, from: Float, to: Float, a
     box.addView(bar)
     box.addView(status)
     val dialog = AlertDialog.Builder(this)
-        .setTitle(if (audioOnly) "Exporting audio…" else "Exporting " + Math.min(size[0], size[1]) + "p…")
+        .setTitle(if (audioOnly) "Exporting audio…" else if (gif) "Making the GIF video…" else "Exporting " + Math.min(size[0], size[1]) + "p…")
         .setView(box)
         .setNegativeButton("Cancel", null)
         .create()
@@ -247,7 +249,8 @@ private fun StudioActivity.startExport(size: IntArray, from: Float, to: Float, a
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 if (!isDestroyed) {
                     dialog.dismiss()
-                    if (error == null && postFile != null) {
+                    if (error == null && gif && postFile != null) makeGif(postFile)
+                    else if (error == null && postFile != null) {
                         // the app opens its post screen with this video
                         UploadManager.reset()
                         StudioBridge.post = postFile.absolutePath

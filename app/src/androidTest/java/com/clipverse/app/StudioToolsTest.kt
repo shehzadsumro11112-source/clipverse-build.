@@ -295,6 +295,25 @@ class StudioToolsTest {
             assertTrue(out.length() > 10000)
             report("OK  export with effects, ${out.length() / 1024} KB")
 
+            // the GoPro tools: music out of a gallery video, and a GIF of the export
+            var sounds = 0
+            scenario.onActivity {
+                sounds = it.project.clips.count { c -> it.project.asset(c.assetId)?.name?.startsWith("♪") == true }
+                it.extractFrom(listOf(Uri.fromFile(out)), 0f)
+            }
+            waitFor(scenario, "music from a video") { a -> a.project.clips.count { c -> a.project.asset(c.assetId)?.name?.startsWith("♪") == true } > sounds }
+            scenario.onActivity {
+                val c = it.project.clips.last { c -> it.project.asset(c.assetId)?.name?.startsWith("♪") == true }
+                report("OK  music from a video: ${c.duration} s on " + com.clipverse.app.studio.TRACK_NAMES[c.track])
+                assertTrue("${c.duration}", c.duration in 2.5f..3.6f && !isVideoTrack(c.track))
+            }
+            val gifOut = File(context.filesDir, "tools_out.gif")
+            kotlinx.coroutines.runBlocking { com.clipverse.app.feature.proeditor.GifMaker.mp4ToGif(context, out, gifOut) }
+            val head = String(gifOut.readBytes().copyOf(4), Charsets.US_ASCII)
+            report("GIF from export: $head ${gifOut.length() / 1024} KB")
+            assertTrue(head == "GIF8" && gifOut.length() > 5000)
+            report("OK  GIF export")
+
             scenario.onActivity { it.stickerDialog() }
             Thread.sleep(1500)
             shell("screencap -p /sdcard/stickers.png")

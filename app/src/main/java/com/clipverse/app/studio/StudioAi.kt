@@ -42,20 +42,22 @@ private val TRANSLATE_TO = arrayOf("English", "Urdu", "Roman Urdu", "Hindi", "Ar
     "Spanish", "French", "Indonesian", "Persian")
 
 internal fun StudioActivity.aiMenu(index: Int) {
-    when (index) {
-        0 -> autoCaptions()
-        1 -> translateCaptions()
-        2 -> textToSpeech()
-        3 -> aiDub()
-        4 -> soundEffects()
-        5 -> musicLibrary()
-        6 -> voiceTools()
+    when (AI_MENU[index]) {
+        "Auto Captions" -> autoCaptions()
+        "Auto Lyrics (song)" -> autoCaptions(SOUND_OF_TRACKS, "Auto Lyrics")
+        "Translate Captions" -> translateCaptions()
+        "Text to Speech" -> textToSpeech()
+        "AI Dub" -> aiDub()
+        "Sound Effects" -> soundEffects()
+        "Music Library" -> musicLibrary()
+        "Music from a Video (Gallery)" -> extractMusic()
+        "AI Voice Tools" -> voiceTools()
         else -> textStylePicker()
     }
 }
 
-val AI_MENU = arrayOf("Auto Captions", "Translate Captions", "Text to Speech", "AI Dub", "Sound Effects",
-    "Music Library", "AI Voice Tools", "Text Styles")
+val AI_MENU = arrayOf("Auto Captions", "Auto Lyrics (song)", "Translate Captions", "Text to Speech", "AI Dub", "Sound Effects",
+    "Music Library", "Music from a Video (Gallery)", "AI Voice Tools", "Text Styles")
 
 internal fun studioFolder(context: Context, name: String) = File(context.filesDir, "studio/$name").apply { mkdirs() }
 
@@ -123,7 +125,8 @@ internal fun StudioActivity.sheet(title: String, action: String, form: Form, onA
 /** The language the captions are in now, for the voice of AI Dub. */
 private fun StudioActivity.captionPrefs() = getSharedPreferences("studio_captions", Context.MODE_PRIVATE)
 
-internal fun StudioActivity.autoCaptions() {
+/** [startSource] chooses what is listened to first; Auto Lyrics starts with the music tracks. */
+internal fun StudioActivity.autoCaptions(startSource: Int = SOUND_OF_VIDEO, title: String = "Auto Captions") {
     if (project.length() <= 0f) {
         toast("Add a video first")
         return
@@ -132,7 +135,7 @@ internal fun StudioActivity.autoCaptions() {
     val sources = intArrayOf(SOUND_OF_VIDEO, SOUND_OF_TRACKS, SOUND_OF_ALL)
     val words = intArrayOf(2, 3, 4, 6)
     var language = 0
-    var source = 0
+    var source = Math.max(0, sources.indexOf(startSource))
     var perGroup = 1
     var highlight = true
     var look = 1
@@ -140,14 +143,14 @@ internal fun StudioActivity.autoCaptions() {
     form.label("Language")
     form.choices(languages.map { it.label }.toTypedArray(), language) { language = it }
     form.label("Listen to")
-    form.choices(arrayOf("Video sound", "Audio tracks", "Everything"), source) { source = it }
+    form.choices(arrayOf("Video sound", "Audio tracks (music)", "Everything"), source) { source = it }
     form.label("Words in one caption")
     form.choices(words.map { it.toString() }.toTypedArray(), perGroup) { perGroup = it }
     form.label("Highlight the spoken word")
     form.choices(arrayOf("On", "Off"), 0) { highlight = it == 0 }
     form.label("Style")
     form.grid(captionStyles.map { it.name }.toTypedArray(), look, 3) { look = it }
-    sheet("Auto Captions", "Make Captions", form) {
+    sheet(title, if (title == "Auto Captions") "Make Captions" else "Make Lyrics", form) {
         makeCaptions(languages[language], sources[source], words[perGroup], highlight, captionStyles[look].name)
     }
 }
@@ -329,7 +332,7 @@ private suspend fun StudioActivity.speak(text: String, locale: String, voiceInde
 }
 
 /** A sound file of the app as a bin item and a clip at [at] on an audio track. */
-private suspend fun StudioActivity.placeSound(file: File, name: String, at: Float, wanted: Float? = null): Clip {
+internal suspend fun StudioActivity.placeSound(file: File, name: String, at: Float, wanted: Float? = null): Clip {
     val length = withContext(Dispatchers.IO) { MusicLibrary.durationOf(file) } / 1000f
     if (length <= 0f) throw IllegalStateException("The sound could not be read.")
     val asset = project.addAsset(name, AUDIO, Math.max(MIN_CLIP, length), 8)
@@ -340,7 +343,7 @@ private suspend fun StudioActivity.placeSound(file: File, name: String, at: Floa
     return project.addSound(asset, at, wanted ?: asset.duration) ?: throw IllegalStateException("All audio tracks are locked.")
 }
 
-private fun StudioActivity.showAdded(clip: Clip) {
+internal fun StudioActivity.showAdded(clip: Clip) {
     timeline.selectedId = clip.id
     showBin(AUDIO)
     project.asset(clip.assetId)?.let { select(it) }
@@ -476,12 +479,13 @@ internal fun StudioActivity.musicLibrary() {
     val at = timeline.playhead
     busy("Music Library") {
         val tracks = withContext(Dispatchers.IO) { MusicLibrary.list(applicationContext) }
-        val names = arrayOf("＋ Import music from this phone") +
+        val names = arrayOf("＋ Import music from this phone", "\uD83C\uDFAC Music from a video (Gallery)") +
                 tracks.map { it.name + "  (" + timecode(it.durationMs / 1000f).substring(3, 8) + ")" }.toTypedArray()
         list("Music Library", names) { i ->
             if (i == 0) openPicker()
+            else if (i == 1) extractMusic()
             else busy("Music Library") {
-                val track = tracks[i - 1]
+                val track = tracks[i - 2]
                 val copy = withContext(Dispatchers.IO) {
                     val target = File(studioFolder(applicationContext, "music"), track.file.name)
                     if (!target.exists() || target.length() != track.file.length()) track.file.copyTo(target, true)

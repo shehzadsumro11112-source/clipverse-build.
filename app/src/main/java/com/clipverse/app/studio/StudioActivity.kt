@@ -430,6 +430,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
         menu(R.id.menuHelp, { arrayOf("How to use", "About") }) {
             if (it == 0) message("How to use",
                 "• ＋ Import: add videos, photos and audio\n" +
+                "• Audio tab → ＋ Import → Music from a video: takes a gallery video's music\n" +
                 "• Long-press a clip and drag it to the timeline\n" +
                 "• Drag a clip to move it; drag its gold edges to trim\n" +
                 "• Track icons: lock, and show / mute\n" +
@@ -482,7 +483,11 @@ class StudioActivity : Activity(), TimelineView.Listener {
         click(R.id.tabVideo) { showBin(VIDEO) }
         click(R.id.tabPhoto) { showBin(PHOTO) }
         click(R.id.tabAudio) { showBin(AUDIO) }
-        click(R.id.btnImport) { if (binTab == AUDIO) openPicker() else openGallery(false) }
+        click(R.id.btnImport) {
+            if (binTab == AUDIO) list("Import audio", arrayOf("Music / audio file from this phone", "\uD83C\uDFAC Music from a video (Gallery)")) {
+                if (it == 0) openPicker() else extractMusic()
+            } else openGallery(false)
+        }
 
         click(R.id.tbNew) { confirmNew() }
         click(R.id.tbOpen) { openProject() }
@@ -1147,6 +1152,10 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_EXTRACT || requestCode == PICK_EXTRACT_SYSTEM) {
+            extractResult(requestCode, resultCode, data)
+            return
+        }
         if (requestCode == PICK_GALLERY || requestCode == PICK_LAYER) {
             galleryResult(requestCode == PICK_LAYER, resultCode, data)
             return
