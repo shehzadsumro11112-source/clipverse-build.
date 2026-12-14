@@ -132,18 +132,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: |
-            adb install -r -g app/build/outputs/apk/debug/*.apk
-            adb install -r -g app/build/outputs/apk/androidTest/debug/*.apk
-            adb shell settings put secure immersive_mode_confirmations confirmed
-            timeout 1800 adb shell am instrument -w -r -e class com.clipverse.app.StudioSmokeTest,com.clipverse.app.StudioToolsTest com.clipverse.app.test/androidx.test.runner.AndroidJUnitRunner | tee test.log || true
-            adb logcat -d -s AndroidRuntime:E TestRunner:I | tail -120 || true
-            adb exec-out run-as com.clipverse.app cat files/looks.png > looks.png || true
-            adb exec-out run-as com.clipverse.app cat files/report.txt > report.txt || true
-            cat report.txt || true
-            for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu failed; do adb pull /sdcard/$f.png $f.png || true; done
-            adb exec-out run-as com.clipverse.app cat files/samples.png > samples.png || true
-            grep -q "^OK (" test.log
+          script: bash .github/studio-test.sh
       # Artifact storage can be full, so the screenshots go next to the APK.
       - name: Save screenshots
         if: always()
@@ -151,6 +140,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for f in *.png test.log report.txt; do
+          for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu failed samples looks; do [ -s "$f.png" ] && gh release upload studio-apk "$f.png" --repo "$GITHUB_REPOSITORY" --clobber || true; done
+          for f in test.log report.txt crash.txt; do
             [ -f "$f" ] && gh release upload studio-apk "$f" --repo "$GITHUB_REPOSITORY" --clobber || true
           done
