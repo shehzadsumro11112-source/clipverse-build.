@@ -1,0 +1,176 @@
+package com.clipverse.app
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.clipverse.app.studio.*
+import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** EDIUS-style settings, the T1 title track and Hollywood VFX import, on the emulator. */
+@RunWith(AndroidJUnit4::class)
+class StudioSettingsTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+
+    private fun shell(command: String) {
+        val out = instrumentation.uiAutomation.executeShellCommand(command)
+        FileInputStream(out.fileDescriptor).use { it.readBytes() }
+        out.close()
+    }
+
+    private fun report(line: String) = File(context.filesDir, "report.txt").appendText(line + "\n")
+
+    private fun waitFor(scenario: ActivityScenario<StudioActivity>, what: String, check: (StudioActivity) -> Boolean) {
+        for (i in 0 until 200) {
+            var ok = false
+            scenario.onActivity { ok = check(it) }
+            if (ok) return
+            Thread.sleep(200)
+        }
+        throw AssertionError("timed out: $what")
+    }
+
+    private fun png(name: String, back: Int, spot: Int): File {
+        val b = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.drawColor(back)
+        val p = Paint()
+        p.color = spot
+        c.drawCircle(320f, 180f, 80f, p)
+        val f = File(context.filesDir, name)
+        f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return f
+    }
+
+    @Test
+    fun oldProjectsMoveUnderTheTitleTrack() {
+        // a project saved by the editor with V4..A4 (no T1)
+        val old = Project()
+        val video = old.addAsset("clip", VIDEO, 5f, 1)
+        old.add(video, V1, 0f)
+        old.clips.add(Clip(old.newClipId(), -1, 1, 0f, 2f, title = "Hello", titleStyle = "Center Title"))
+        val json = JSONObject(ProjectJson.encode(old))
+        json.put("tracks", 8)
+        val clips = json.getJSONArray("clips")
+        for (i in 0 until clips.length()) clips.getJSONObject(i).put("track", clips.getJSONObject(i).getInt("track") - 1)
+        val hidden = json.getJSONArray("hidden")
+        hidden.remove(0)
+        val locked = json.getJSONArray("locked")
+        locked.remove(0)
+        locked.put(3, true)   // V1 was locked in the old file
+        val loaded = Project()
+        ProjectJson.decode(json.toString(), loaded)
+        val tracks = loaded.clips.map { TRACK_NAMES[it.track] }.sorted()
+        report("old project tracks now: $tracks, V1 locked=${loaded.locked[V1]}")
+        assertEquals(listOf("V1", "V4"), tracks)
+        assertTrue(loaded.locked[V1] && !loaded.locked[T1])
+        // and a new one keeps its places
+        val again = Project()
+        ProjectJson.decode(ProjectJson.encode(loaded), again)
+        assertEquals(tracks, again.clips.map { TRACK_NAMES[it.track] }.sorted())
+        report("OK  old projects open with T1 added")
+    }
+
+    @Test
+    fun settingsTitleTrackAndVfx() {
+        context.getSharedPreferences("studio_settings", 0).edit().clear().commit()
+        try {
+            ActivityScenario.launch<StudioActivity>(Intent(context, StudioActivity::class.java)).use { scenario ->
+                Thread.sleep(3000)
+                // User Settings › Duration
+                StudioPrefs.set(context, "still", 7f)
+                StudioPrefs.set(context, "title", 5f)
+                scenario.onActivity {
+                    it.project.clips.clear()
+                    it.project.add(it.project.assets.first { a -> a.type == VIDEO }, V1, 0f)
+                    it.timeline.playhead = 0.5f
+                    it.addTitle("Center Title")
+                    val title = it.project.clips.last()
+                    report("new title on " + TRACK_NAMES[title.track] + ", " + title.duration + " s")
+                    assertEquals(T1, title.track)
+                    assertEquals(5f, title.duration, 0.01f)
+                    it.importFile(Uri.fromFile(png("still.png", Color.YELLOW, Color.BLUE)), "still test")
+                }
+                waitFor(scenario, "photo import") { a -> a.project.assets.any { it.name == "still test" } }
+                scenario.onActivity {
+                    val d = it.project.assets.first { a -> a.name == "still test" }.duration
+                    report("photo duration with the setting: $d s")
+                    assertEquals(7f, d, 0.01f)
+                }
+
+                // Hollywood VFX: green screen is keyed with its own green, black background is blended with Screen
+                val green = png("vfx_green.png", Color.rgb(20, 200, 40), Color.RED)
+                val black = png("vfx_black.png", Color.BLACK, Color.rgb(255, 160, 40))
+                scenario.onActivity { it.addVfx(listOf(Uri.fromFile(green)), 1, 0f) }
+                waitFor(scenario, "green VFX") { a -> a.project.clips.any { it.key == "Chroma" } }
+                scenario.onActivity { it.addVfx(listOf(Uri.fromFile(black)), 0, 0f) }
+                waitFor(scenario, "black VFX") { a -> a.project.clips.any { it.blend == "Screen" } }
+                scenario.onActivity {
+                    val keyed = it.project.clips.first { c -> c.key == "Chroma" }
+                    val screen = it.project.clips.first { c -> c.blend == "Screen" }
+                    report("VFX green on " + TRACK_NAMES[keyed.track] + " key " + Integer.toHexString(keyed.keyColor) +
+                        ", black on " + TRACK_NAMES[screen.track])
+                    assertTrue(Color.green(keyed.keyColor) > 180 && Color.red(keyed.keyColor) < 50)
+                    assertTrue(keyed.scale == 1f && screen.scale == 1f && keyed.track in 1 until V1 && screen.track in 1 until V1)
+                    it.timeline.playhead = 1f
+                    it.changed()
+                }
+                Thread.sleep(2500)
+                shell("screencap -p /sdcard/vfx.png")
+
+                // Project Settings › Frame rate reaches the export
+                var project: Project? = null
+                scenario.onActivity {
+                    it.project.fps = 24
+                    project = it.project
+                }
+                val out = File(context.filesDir, "fps24.mp4")
+                val done = CountDownLatch(1)
+                var error: String? = "not finished"
+                Exporter(context, project!!.scene(false), 320, 180, { _, _ -> }, { e -> error = e; done.countDown() },
+                    0f, 2f, false, out, false, project!!.fps).start()
+                assertTrue(done.await(5, TimeUnit.MINUTES))
+                assertEquals(null, error)
+                val ex = MediaExtractor()
+                ex.setDataSource(out.absolutePath)
+                var frames = 0
+                for (i in 0 until ex.trackCount) if (ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)!!.startsWith("video/")) {
+                    ex.selectTrack(i)
+                    while (ex.sampleTime >= 0) {
+                        frames++
+                        ex.advance()
+                    }
+                }
+                ex.release()
+                report("2 s export at 24 fps: $frames frames")
+                assertTrue("$frames", frames in 46..50)
+
+                // the settings windows
+                scenario.onActivity { it.settingsMenu(1) }
+                Thread.sleep(1200)
+                shell("screencap -p /sdcard/settings.png")
+                shell("input keyevent 4")
+                Thread.sleep(800)
+                report("OK  settings, T1 title track, Hollywood VFX, frame rate")
+            }
+        } finally {
+            context.getSharedPreferences("studio_settings", 0).edit().clear().commit()
+        }
+    }
+}

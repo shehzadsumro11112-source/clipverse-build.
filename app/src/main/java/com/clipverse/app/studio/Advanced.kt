@@ -331,8 +331,8 @@ internal fun StudioActivity.markerList() {
         .show()
 }
 
-private val ASPECT_NAMES = arrayOf("16:9  (YouTube)", "9:16  (Shorts / Reels)", "1:1  (Square)", "4:5  (Feed)", "4:3", "21:9  (Cinema)")
-private val ASPECTS = floatArrayOf(16f / 9f, 9f / 16f, 1f, 4f / 5f, 4f / 3f, 21f / 9f)
+internal val ASPECT_NAMES = arrayOf("16:9  (YouTube)", "9:16  (Shorts / Reels)", "1:1  (Square)", "4:5  (Feed)", "4:3", "21:9  (Cinema)")
+internal val ASPECTS = floatArrayOf(16f / 9f, 9f / 16f, 1f, 4f / 5f, 4f / 3f, 21f / 9f)
 
 internal fun StudioActivity.aspectDialog() {
     AlertDialog.Builder(this)

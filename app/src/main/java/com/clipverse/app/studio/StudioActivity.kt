@@ -158,6 +158,9 @@ class StudioActivity : Activity(), TimelineView.Listener {
         setupSearch()
         showBin(binTab)
         showEffects()
+        timeline.snapping = StudioPrefs.snap(this)
+        timeline.ripple = StudioPrefs.ripple(this)
+        applyPreviewPrefs()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -240,6 +243,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
         stopVoice?.invoke()
         pauseMulticam?.invoke()
         stopAll()
+        handler.removeCallbacks(autosaveTick)
         if (autosaveReady) try {
             ProjectStore.save(this, AUTOSAVE, project)
         } catch (e: Exception) {
@@ -251,6 +255,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     override fun onResume() {
         super.onResume()
+        startAutosave()
         refreshPlayer()
         refreshRecorder()
     }
@@ -394,21 +399,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 else -> mixerDialog()
             }
         }
-        menu(R.id.menuSettings, { arrayOf("Snap: " + onOff(timeline.snapping), "Ripple Mode: " + onOff(timeline.ripple),
-            "Safe Area Guides: " + onOff(recorder.safeArea), "Project Frame (16:9, 9:16…)",
-            "Proxy Mode: " + onOff(project.useProxy), "Create Proxy Files") }) {
-            when (it) {
-                0 -> toggleSnap()
-                1 -> toggleRipple()
-                2 -> toggleSafeArea()
-                3 -> aspectDialog()
-                4 -> {
-                    project.useProxy = !project.useProxy
-                    changed()
-                }
-                else -> createProxies()
-            }
-        }
+        menu(R.id.menuSettings, { SETTINGS_MENU }) { settingsMenu(it) }
         menu(R.id.menuTools, { arrayOf("Voice Over (Record)", "Video Scopes", "Audio Mixer", "Save Snapshot (JPG)", "Chroma Key", "Multicam",
             "Motion Tracker", "Stabilizer", "Capture from Camera", "Create Proxy Files", "Phone Export Info") }) {
             when (it) {
@@ -441,6 +432,9 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• On the Recorder: drag to move, pinch or drag a corner to size\n" +
                 "• ⛶: big screen with arrows, size and front / back buttons\n" +
                 "• ↻ Portrait (top left) turns the editor upright\n" +
+                "• T1 is the title track (like EDIUS): new titles go there, it shows over V4–V1, its videos play without sound\n" +
+                "• Settings: System / User / Project Settings, like EDIUS\n" +
+                "• Hollywood VFX: Settings › System Settings › Effects (fire, sparks, explosions from your phone)\n" +
                 "• ◆ Keyframes: set time, move a slider\n" +
                 "• ⌖ Tracker: select a clip, then tap the object\n" +
                 "• ⊞ Multicam: tap a camera while it plays\n" +
@@ -682,7 +676,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
     }
 
     private fun newGenerated(name: String, scene: Int) {
-        val asset = project.addAsset(name, PHOTO, 5f, scene)
+        val asset = project.addAsset(name, PHOTO, StudioPrefs.still(this), scene)
         showBin(PHOTO)
         select(asset)
         toast("Added to the Photo bin")
@@ -819,14 +813,45 @@ class StudioActivity : Activity(), TimelineView.Listener {
         updateStatus()
     }
 
-    private fun toggleSnap() {
-        timeline.snapping = !timeline.snapping
+    private fun toggleSnap() = applyModes(!timeline.snapping, timeline.ripple)
+
+    private fun toggleRipple() = applyModes(timeline.snapping, !timeline.ripple)
+
+    /** Snap and Ripple, kept for the next time (User Settings › Timeline). */
+    internal fun applyModes(snap: Boolean, ripple: Boolean) {
+        timeline.snapping = snap
+        timeline.ripple = ripple
+        StudioPrefs.set(this, "snap", snap)
+        StudioPrefs.set(this, "ripple", ripple)
         updateModeButtons()
     }
 
-    private fun toggleRipple() {
-        timeline.ripple = !timeline.ripple
-        updateModeButtons()
+    internal fun applyPreviewPrefs() {
+        recorder.safeArea = StudioPrefs.safeArea(this)
+        recorder.showTimecode = StudioPrefs.timecode(this)
+        player.showTimecode = recorder.showTimecode
+        recorder.invalidate()
+        player.invalidate()
+    }
+
+    private val autosaveTick = object : Runnable {
+        override fun run() {
+            val minutes = StudioPrefs.autosaveMinutes(this@StudioActivity)
+            if (minutes <= 0) return
+            if (autosaveReady && exporter == null && !recorderPlaying) try {
+                ProjectStore.save(this@StudioActivity, AUTOSAVE, project)
+            } catch (e: Exception) {
+                android.util.Log.e("ClipVerse", "autosave failed", e)
+            }
+            handler.postDelayed(this, minutes * 60000L)
+        }
+    }
+
+    /** User Settings › Project File: saves every few minutes while the editor is open. */
+    internal fun startAutosave() {
+        handler.removeCallbacks(autosaveTick)
+        val minutes = StudioPrefs.autosaveMinutes(this)
+        if (minutes > 0) handler.postDelayed(autosaveTick, minutes * 60000L)
     }
 
     private fun toggleToolbar() {
@@ -838,8 +863,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
     }
 
     private fun toggleSafeArea() {
-        recorder.safeArea = !recorder.safeArea
-        recorder.invalidate()
+        StudioPrefs.set(this, "safe", !recorder.safeArea)
+        applyPreviewPrefs()
     }
 
     private fun toggleMarker() {
@@ -1152,6 +1177,10 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_VFX) {
+            vfxResult(resultCode, data)
+            return
+        }
         if (requestCode == PICK_EXTRACT || requestCode == PICK_EXTRACT_SYSTEM) {
             extractResult(requestCode, resultCode, data)
             return
@@ -1208,7 +1237,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
         }
         toast("Importing $name…")
         Thread(Runnable {
-            var duration = if (type == PHOTO) 4f else 0f
+            val still = StudioPrefs.still(this)
+            var duration = if (type == PHOTO) still else 0f
             var thumb: Bitmap? = null
             var hasAudio = type == AUDIO
             try {
@@ -1225,7 +1255,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 }
                 thumb = makeThumb(type, uri.toString())
             } catch (e: Exception) {
-                duration = if (type == PHOTO) 4f else 0f
+                duration = if (type == PHOTO) still else 0f
             }
             runOnUiThread {
                 if (duration <= 0f) {

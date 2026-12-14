@@ -27,7 +27,7 @@ private val GROUPS = arrayOf(
     "Layouter & Blend" to (arrayOf("Layouter…", "PiP Top Left", "PiP Top Right", "PiP Bottom Left",
         "PiP Bottom Right", "Left Half", "Right Half", "Full Screen") + BLENDS),
     "Transitions" to (TRANSITIONS + arrayOf("GPU Transitions…", "No Transition")),
-    "Movie" to arrayOf("Movie Filters…", "Cinema Bars", "Film Grain", "Film Burn", "Old Film", "Vignette",
+    "Movie" to arrayOf("Import Hollywood VFX…", "My VFX Library", "Movie Filters…", "Cinema Bars", "Film Grain", "Film Burn", "Old Film", "Vignette",
         "Light Leak", "Lens Flare", "VHS", "Super 8", "Double Exposure", "Clear Movie Effects"),
     "Looks & Beauty" to arrayOf("Filters…", "Import LUT (.cube)…", "Retouch…", "Auto Enhance", "Clip Effects…",
         "Clip Animations…", "Background Remove…"),
@@ -446,10 +446,11 @@ internal fun StudioActivity.addTitle(style: String) {
     stopAll()
     val before = project.state()
     val at = timeline.playhead
+    val length = StudioPrefs.title(this)
     // the top track that is empty here, otherwise the next gap
-    val track = free.firstOrNull { project.freeStart(it, at, 3f) == at } ?: free[0]
-    val start = project.freeStart(track, at, 3f)
-    val clip = Clip(project.newClipId(), -1, track, start, 3f, title = "My Title", titleStyle = style)
+    val track = free.firstOrNull { project.freeStart(it, at, length) == at } ?: free[0]
+    val start = project.freeStart(track, at, length)
+    val clip = Clip(project.newClipId(), -1, track, start, length, title = "My Title", titleStyle = style)
     when (style) {
         "Lower Third" -> {
             clip.size = 0.09f

@@ -55,6 +55,14 @@ val EXTRA_MENU = arrayOf(
 /** The film group of the Effects panel. */
 internal fun StudioActivity.movieTapped(name: String) {
     val gpu = mapOf("Light Leak" to "LightLeak", "Lens Flare" to "LensFlareFx", "VHS" to "VHSPro", "Super 8" to "Super8")
+    if (name == "Import Hollywood VFX…") {
+        importVfx()
+        return
+    }
+    if (name == "My VFX Library") {
+        settingsVfxLibrary()
+        return
+    }
     val clip = selectedVideoClip() ?: return
     if (project.asset(clip.assetId) == null) {
         toast("Select a video or photo clip, not a title")

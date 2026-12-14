@@ -6,10 +6,14 @@ const val VIDEO = 0
 const val PHOTO = 1
 const val AUDIO = 2
 
-/** Track order from top to bottom: 0=V4, 1=V3, 2=V2, 3=V1, 4=A1, 5=A2, 6=A3, 7=A4 */
-val TRACK_NAMES = arrayOf("V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4")
+/**
+ * Track order from top to bottom: 0=T1, 1=V4, 2=V3, 3=V2, 4=V1, 5=A1 … 8=A4.
+ * T1 is EDIUS's title track: it is drawn over all V tracks, and clips on it play without sound.
+ */
+val TRACK_NAMES = arrayOf("T1", "V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4")
 
-const val VIDEO_TRACKS = 4
+const val T1 = 0
+const val VIDEO_TRACKS = 5
 const val AUDIO_TRACKS = 4
 const val TRACKS = VIDEO_TRACKS + AUDIO_TRACKS
 const val V1 = VIDEO_TRACKS - 1
@@ -20,6 +24,7 @@ const val MIN_CLIP = 0.3f
 val SPEEDS = floatArrayOf(0.5f, 1f, 2f)
 
 fun isVideoTrack(track: Int) = track < VIDEO_TRACKS
+fun isTitleTrack(track: Int) = track == T1
 
 fun timecode(seconds: Float): String {
     val frames = Math.round(seconds * 30)
@@ -237,6 +242,7 @@ class Project {
     /** frame width divided by height */
     var aspect = 16f / 9f
     var useProxy = false
+    var fps = 30            // frame rate of the export (Project Settings)
     val markerNotes = HashMap<Float, String>()
     private val undoStack = ArrayList<State>()
     private val redoStack = ArrayList<State>()
@@ -703,6 +709,7 @@ class Project {
         outPoint = other.outPoint
         aspect = other.aspect
         useProxy = other.useProxy
+        fps = other.fps
         markerNotes.putAll(other.markerNotes)
     }
 

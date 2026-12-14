@@ -127,6 +127,10 @@ internal fun StudioActivity.confirmNew() {
         .setPositiveButton("Clear") { _: DialogInterface, _: Int ->
             stopAll()
             project.reset()
+            // System Settings › Project Preset
+            StudioPrefs.newAspect(this).let { if (it > 0f) project.aspect = it }
+            project.fps = StudioPrefs.newFps(this)
+            refreshPlayer()
             projectName = ""
             showProjectName()
             timeline.selectedId = -1
@@ -263,7 +267,7 @@ private fun StudioActivity.startExport(size: IntArray, from: Float, to: Float, a
                     refreshRecorder()
                 }
             }
-        }, from, to, audioOnly, postFile, !ProAccess.isPro)
+        }, from, to, audioOnly, postFile, !ProAccess.isPro, project.fps)
     exporter = job
     dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
         job.cancelled = true

@@ -20,6 +20,7 @@ class PreviewView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     var onTouchFrame: ((Float, Float, Int) -> Unit)? = null
 
     var safeArea = false
+    var showTimecode = true
 
     /** A clip's place on this screen, in frame fractions. */
     class LayerBox(val id: Int, val box: RectF)
@@ -231,6 +232,7 @@ class PreviewView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             paint.style = Paint.Style.FILL
         }
         drawSelection(canvas)
+        if (!showTimecode) return
         paint.typeface = Typeface.MONOSPACE
         paint.textSize = 9 * d
         val label = timecode(time)

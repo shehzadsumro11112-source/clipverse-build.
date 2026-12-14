@@ -36,6 +36,7 @@ object ProjectJson {
         root.put("out", project.outPoint.toDouble())
         root.put("aspect", project.aspect.toDouble())
         root.put("useProxy", project.useProxy)
+        root.put("fps", project.fps)
         val notes = JSONArray()
         for ((time, text) in project.markerNotes) {
             val o = JSONObject()
@@ -62,8 +63,9 @@ object ProjectJson {
             project.restoreAsset(a)
         }
         val clips = root.getJSONArray("clips")
-        // projects saved before 4.2 had only V3..A2: every track moves down one place
-        val shift = if (root.has("tracks")) 0 else 1
+        // projects saved before 4.2 had V3..A2 (3 video tracks), before 5.3 V4..A4 (4): every track moves down
+        val oldVideo = if (root.has("tracks")) root.getInt("tracks") - AUDIO_TRACKS else 3
+        val shift = Math.max(0, VIDEO_TRACKS - oldVideo)
         for (i in 0 until clips.length()) {
             val clip = clipFrom(clips.getJSONObject(i))
             clip.track += shift
@@ -86,6 +88,7 @@ object ProjectJson {
         // the entries below are missing in projects saved by version 3.0
         project.aspect = root.optDouble("aspect", 16.0 / 9.0).toFloat()
         project.useProxy = root.optBoolean("useProxy", false)
+        project.fps = root.optInt("fps", 30)
         val notes = root.optJSONArray("notes")
         if (notes != null) for (i in 0 until notes.length()) {
             val o = notes.getJSONObject(i)

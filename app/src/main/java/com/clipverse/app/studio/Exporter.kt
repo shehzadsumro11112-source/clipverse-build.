@@ -27,7 +27,6 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-private const val FPS = 30
 
 /** Sends bitmaps to the video encoder's input surface with exact frame times. */
 private class EncoderSurface(surface: Surface, private val width: Int, private val height: Int, turned: Boolean) {
@@ -119,7 +118,8 @@ class Exporter(
     private val to: Float = scene.length(),
     private val audioOnly: Boolean = false,
     private val keep: File? = null,    // write here instead of the gallery (proxy files, posting)
-    private val watermark: Boolean = false   // free users: "ClipVerse" in the top right corner
+    private val watermark: Boolean = false,   // free users: "ClipVerse" in the top right corner
+    private val FPS: Int = 30                 // Project Settings → Frame rate
 ) : Thread("export") {
 
     @Volatile var cancelled = false

@@ -76,7 +76,7 @@ fun Project.layerTrack(start: Float, duration: Float): Int {
     val free = (V1 downTo 0).filter { !locked[it] && busy(it).isEmpty() }
     // titles and captions stay above; a new picture only has to be above the other pictures
     val top = (0 until VIDEO_TRACKS).firstOrNull { t -> busy(t).any { it.assetId != -1 } } ?: VIDEO_TRACKS
-    return free.firstOrNull { it < top } ?: free.firstOrNull() ?: -1
+    return free.firstOrNull { it < top && it != T1 } ?: free.firstOrNull { it != T1 } ?: free.firstOrNull() ?: -1
 }
 
 /**

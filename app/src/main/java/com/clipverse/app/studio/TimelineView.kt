@@ -147,7 +147,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         canvas.save()
         canvas.clipRect(0f, rulerH, width.toFloat(), height.toFloat())
         for (i in 0 until TRACKS) {
-            paint.color = if (isVideoTrack(i)) 0xFF26282D.toInt() else 0xFF232A27.toInt()
+            paint.color = if (isTitleTrack(i)) 0xFF2B2634.toInt() else if (isVideoTrack(i)) 0xFF26282D.toInt() else 0xFF232A27.toInt()
             canvas.drawRect(headerW, topOf(i) + 1, width.toFloat(), topOf(i) + th, paint)
         }
         canvas.restore()
