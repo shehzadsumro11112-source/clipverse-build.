@@ -194,6 +194,8 @@ private fun StudioActivity.makeCaptions(lang: CaptionLang, source: Int, perGroup
         usage.edit().putString("day", today).putInt("n", (if (usage.getString("day", "") == today) usage.getInt("n", 0) else 0) + 1).apply()
         captionPrefs().edit().putString("language", lang.label).apply()
         timeline.playhead = captions.first().start
+        // selecting one scrolls the timeline to the caption track, which may be out of sight
+        timeline.selectedId = project.captionClips().firstOrNull { it.track == track }?.id ?: -1
         changed()
         toast("${captions.size} captions added to " + TRACK_NAMES[track])
     }

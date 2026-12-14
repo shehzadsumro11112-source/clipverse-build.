@@ -14,6 +14,7 @@ import com.clipverse.app.studio.Clip
 import com.clipverse.app.studio.Exporter
 import com.clipverse.app.studio.SOUND_OF_ALL
 import com.clipverse.app.studio.aiMenu
+import com.clipverse.app.studio.captionClips
 import com.clipverse.app.studio.drawStyledText
 import com.clipverse.app.studio.putCaptions
 import com.clipverse.app.studio.speechScene
@@ -92,6 +93,30 @@ class StudioSmokeTest {
         }
     }
 
+    /** A picture of Urdu and English captions in a few styles, to look at. */
+    @Test
+    fun drawsCaptionSamples() {
+        val sheet = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(0xFF2A4A6A.toInt())
+        val urdu = "\u0622\u067e \u06a9\u06cc\u0633\u06d2 \u06c1\u06cc\u06ba"
+        val styles = listOf("Yellow Pop", "Karaoke", "Hormozi", "Gold Luxe")
+        for ((row, look) in styles.withIndex()) {
+            for ((column, text) in listOf(urdu, "aap kaise hain").withIndex()) {
+                val clip = Clip(1, -1, 0, 0f, 2f, title = text, look = look, wordTimes = listOf(0f, 0.6f, 1.2f),
+                    size = 0.09f, posX = 0.25f + 0.5f * column, posY = 0.14f + 0.24f * row)
+                drawStyledText(canvas, RectF(0f, 0f, 1280f, 720f), clip, 0.1f)
+            }
+        }
+        // the same Urdu words drawn whole by Android, to compare the word order
+        val whole = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        whole.color = -1
+        whole.textSize = 40f
+        whole.textAlign = android.graphics.Paint.Align.CENTER
+        canvas.drawText(urdu, 320f, 705f, whole)
+        File(context.filesDir, "samples.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test
     fun mixesSpeechForCaptions() {
         val project = Project()
@@ -115,6 +140,7 @@ class StudioSmokeTest {
             Thread.sleep(4000)
             scenario.onActivity {
                 assertTrue(it.project.putCaptions(captions, "Yellow Pop", true) >= 0)
+                it.timeline.selectedId = it.project.captionClips().first().id
                 it.timeline.playhead = 0.8f
                 it.changed()
             }

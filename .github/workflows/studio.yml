@@ -135,9 +135,11 @@ jobs:
           script: |
             adb install -r -g app/build/outputs/apk/debug/*.apk
             adb install -r -g app/build/outputs/apk/androidTest/debug/*.apk
+            adb shell settings put secure immersive_mode_confirmations confirmed
             timeout 900 adb shell am instrument -w -r -e class com.clipverse.app.StudioSmokeTest com.clipverse.app.test/androidx.test.runner.AndroidJUnitRunner | tee test.log || true
             adb logcat -d -s AndroidRuntime:E TestRunner:I | tail -120 || true
             for f in studio captions urdu auto_captions tts; do adb pull /sdcard/$f.png $f.png || true; done
+            adb exec-out run-as com.clipverse.app cat files/samples.png > samples.png || true
             grep -q "^OK (" test.log
       # Artifact storage can be full, so the screenshots go next to the APK.
       - name: Save screenshots
