@@ -300,6 +300,15 @@ class StudioTouchTest {
         values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/ClipVerseTest")
         val video = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)!!
         context.contentResolver.openOutputStream(video)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+        // the phone reads the video's length a little later; the picker shows that length on the tile
+        for (i in 0 until 120) {
+            var length = 0L
+            context.contentResolver.query(video, arrayOf(MediaStore.Video.Media.DURATION), null, null, null)?.use { c ->
+                if (c.moveToFirst()) length = c.getLong(0)
+            }
+            if (length > 0) break
+            Thread.sleep(500)
+        }
         try {
             ActivityScenario.launch<StudioActivity>(Intent(context, StudioActivity::class.java)).use { scenario ->
                 Thread.sleep(3000)
@@ -309,7 +318,7 @@ class StudioTouchTest {
                     it.findViewById<View>(com.clipverse.app.R.id.tbLayer).performClick()
                 }
                 val until = androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("00:0[2-4]")))
-                val tile = device.wait(until, 20000)
+                val tile = device.wait(until, 40000)
                 assertNotNull("the video is not in the picker", tile)
                 tile!!.click()
                 val add = device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("Add (1)")), 10000)
