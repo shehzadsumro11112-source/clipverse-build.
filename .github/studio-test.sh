@@ -30,7 +30,7 @@ for test in $tests StudioSmokeTest#opensAndDraws StudioSmokeTest#opensAndDraws; 
     fi
 done
 for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu touch big portrait portrait_effects portrait_big picker picker_land vfx settings failed; do adb pull /sdcard/$f.png $f.png || true; done
-for f in samples.png looks.png report.txt; do adb shell run-as com.clipverse.app ls files/$f >/dev/null 2>&1 && adb exec-out run-as com.clipverse.app cat files/$f > $f; done
+for f in samples.png looks.png urdu.png report.txt; do adb shell run-as com.clipverse.app ls files/$f >/dev/null 2>&1 && adb exec-out run-as com.clipverse.app cat files/$f > $f; done
 cat report.txt || true
 echo "failed tests: $failed"
 test $failed -eq 0

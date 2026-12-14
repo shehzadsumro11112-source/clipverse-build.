@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -85,6 +86,55 @@ class StudioSettingsTest {
         ProjectJson.decode(ProjectJson.encode(loaded), again)
         assertEquals(tracks, again.clips.map { TRACK_NAMES[it.track] }.sorted())
         report("OK  old projects open with T1 added")
+    }
+
+    @Test
+    fun urduCaptionsPopInNastaleeq() {
+        Fonts.init(context)
+        val urdu = "\u06c1\u0645 \u063a\u0631\u06cc\u0628 \u0644\u0648\u06af \u06c1\u06cc\u06ba"   // ہم غریب لوگ ہیں
+        val nastaleeq = Fonts.special(NASTALEEQ, false)
+        assertTrue("Nastaleeq font did not load", nastaleeq != null)
+        val p = Paint()
+        p.textSize = 60f
+        val plainWidth = p.measureText(urdu)
+        p.typeface = nastaleeq
+        assertTrue("Nastaleeq draws like the normal font", Math.abs(p.measureText(urdu) - plainWidth) > 3f)
+
+        // a font file from the phone (here: a copy of the Nastaleeq font) and a file that is not a font
+        val fontFile = File(context.filesDir, "Jameel Test.ttf")
+        context.assets.open("fonts/NotoNastaliqUrdu.ttf").use { input -> fontFile.outputStream().use { input.copyTo(it) } }
+        val imported = Fonts.import(context, Uri.fromFile(fontFile))
+        report("imported font: $imported")
+        assertEquals(FONT_FILE + "Jameel Test", imported)
+        assertTrue(Fonts.special(imported!!, false) != null && Fonts.all(context).contains(imported))
+        assertEquals(null, Fonts.import(context, Uri.fromFile(png("not_a_font.png", Color.RED, Color.BLUE))))
+
+        // captions: Nastaleeq with the spoken word growing, and the same with colour only
+        val sheet = Bitmap.createBitmap(1080, 900, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(0xFF1E2B44.toInt())
+        val times = listOf(0f, 0.5f, 1f, 1.5f)
+        fun caption(font: String, pop: Boolean, look: String, y: Float) =
+            Clip(1, -1, T1, 0f, 2f, title = urdu, look = look, wordTimes = times, size = 0.07f, posY = y, font = font, pop = pop)
+        val rows = listOf(
+            caption(NASTALEEQ, true, "Yellow Pop", 0.12f), caption(NASTALEEQ, true, "Yellow Pop", 0.3f),
+            caption(NASTALEEQ, false, "Karaoke", 0.5f), caption(imported, true, "Gold Luxe", 0.7f), caption("Sans", true, "Hormozi", 0.88f))
+        val at = listOf(0.2f, 0.7f, 0.7f, 1.2f, 1.7f)
+        for ((i, clip) in rows.withIndex()) drawStyledText(canvas, RectF(0f, 0f, 1080f, 900f), clip, at[i])
+        File(context.filesDir, "urdu.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+        // the popping word really changes the picture
+        fun picture(clip: Clip, time: Float): IntArray {
+            val b = Bitmap.createBitmap(540, 300, Bitmap.Config.ARGB_8888)
+            drawStyledText(Canvas(b), RectF(0f, 0f, 540f, 300f), clip.copy(posY = 0.5f), time)
+            return IntArray(540 * 300).also { b.getPixels(it, 0, 540, 0, 0, 540, 300) }
+        }
+        val first = picture(rows[0], 0.3f)
+        val second = picture(rows[0], 0.8f)
+        val noPop = picture(rows[0].copy(pop = false), 0.3f)
+        assertTrue("pop does not move", !first.contentEquals(second))
+        assertTrue("pop looks like colour", !first.contentEquals(noPop))
+        report("OK  Nastaleeq font, font import, popping captions")
     }
 
     @Test

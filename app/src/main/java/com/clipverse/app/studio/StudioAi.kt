@@ -137,25 +137,44 @@ internal fun StudioActivity.autoCaptions(startSource: Int = SOUND_OF_VIDEO, titl
     var language = 0
     var source = Math.max(0, sources.indexOf(startSource))
     var perGroup = 1
-    var highlight = true
+    var highlight = 0          // 0 colour, 1 pop (the spoken word grows), 2 off
     var look = 1
+    var font = NASTALEEQ       // Urdu is first, so Nastaleeq
+    var fontChosen = false
     val form = Form(this)
+    lateinit var fontButton: android.widget.TextView
     form.label("Language")
-    form.choices(languages.map { it.label }.toTypedArray(), language) { language = it }
+    form.choices(languages.map { it.label }.toTypedArray(), language) {
+        language = it
+        // Urdu letters look right in Nastaleeq; the others stay in the normal font unless a font was chosen
+        if (!fontChosen) {
+            font = if (languages[it] == CaptionLang.URDU) NASTALEEQ else "Sans"
+            fontButton.text = "Font: " + Fonts.label(font) + "  ▸"
+        }
+    }
     form.label("Listen to")
     form.choices(arrayOf("Video sound", "Audio tracks (music)", "Everything"), source) { source = it }
     form.label("Words in one caption")
     form.choices(words.map { it.toString() }.toTypedArray(), perGroup) { perGroup = it }
-    form.label("Highlight the spoken word")
-    form.choices(arrayOf("On", "Off"), 0) { highlight = it == 0 }
+    form.label("The spoken word")
+    form.choices(arrayOf("Colour", "Pop (grows)", "Off"), highlight) { highlight = it }
+    form.label("Font")
+    fontButton = form.button("Font: " + Fonts.label(font) + "  ▸") {
+        fontPicker(font) { picked ->
+            font = picked
+            fontChosen = true
+            fontButton.text = "Font: " + Fonts.label(font) + "  ▸"
+        }
+    }
     form.label("Style")
     form.grid(captionStyles.map { it.name }.toTypedArray(), look, 3) { look = it }
     sheet(title, if (title == "Auto Captions") "Make Captions" else "Make Lyrics", form) {
-        makeCaptions(languages[language], sources[source], words[perGroup], highlight, captionStyles[look].name)
+        makeCaptions(languages[language], sources[source], words[perGroup], highlight != 2, captionStyles[look].name, font, highlight == 1)
     }
 }
 
-private fun StudioActivity.makeCaptions(lang: CaptionLang, source: Int, perGroup: Int, highlight: Boolean, look: String) {
+private fun StudioActivity.makeCaptions(lang: CaptionLang, source: Int, perGroup: Int, highlight: Boolean, look: String,
+    font: String = "Sans", pop: Boolean = false) {
     // the same rule as the other editor: free plan = 1 auto caption a day
     val usage = getSharedPreferences("caption_usage", Context.MODE_PRIVATE)
     val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
@@ -191,8 +210,8 @@ private fun StudioActivity.makeCaptions(lang: CaptionLang, source: Int, perGroup
         val captions = captionGroups(heard, perGroup)
         if (captions.isEmpty()) throw IllegalStateException("No speech was found.")
         val before = project.state()
-        val track = project.putCaptions(captions, look, highlight)
-        if (track < 0) throw IllegalStateException("No video track has room for the captions. Free one track (V4 is best).")
+        val track = project.putCaptions(captions, look, highlight, font = font, pop = pop)
+        if (track < 0) throw IllegalStateException("No video track has room for the captions. Free one track (T1 is best).")
         project.remember(before)
         usage.edit().putString("day", today).putInt("n", (if (usage.getString("day", "") == today) usage.getInt("n", 0) else 0) + 1).apply()
         captionPrefs().edit().putString("language", lang.label).apply()

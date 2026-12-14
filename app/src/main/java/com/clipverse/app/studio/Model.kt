@@ -156,6 +156,7 @@ data class Clip(
     var crossfade: Float = 0f,   // audio crossfade with the clip before, seconds
     var look: String = "",       // text style of a title or caption ("" = plain title)
     var wordTimes: List<Float> = emptyList(),  // captions: when each word starts, seconds from the clip start
+    var pop: Boolean = false,    // captions: the spoken word grows instead of changing colour
     var grade: String = "",      // colour filter name, or "lut:<file>" (.cube)
     var gradeAmount: Float = 1f,
     var smooth: Float = 0f,      // retouch of skin

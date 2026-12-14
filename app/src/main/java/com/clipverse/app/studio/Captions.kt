@@ -93,7 +93,8 @@ fun Project.captionClips(): List<Clip> =
  * Replaces the old automatic captions with [list] on the first video track that has room for all of them.
  * Returns the track, or -1 (then nothing is changed).
  */
-fun Project.putCaptions(list: List<Caption>, look: String, highlight: Boolean, size: Float = 0.075f, posY: Float = 0.8f): Int {
+fun Project.putCaptions(list: List<Caption>, look: String, highlight: Boolean, size: Float = 0.075f, posY: Float = 0.8f,
+    font: String = "Sans", pop: Boolean = false): Int {
     if (list.isEmpty()) return -1
     fun old(c: Clip) = c.assetId == -1 && c.titleStyle == CAPTION_STYLE && !locked[c.track]
     val track = (0 until VIDEO_TRACKS).firstOrNull { t ->
@@ -102,7 +103,8 @@ fun Project.putCaptions(list: List<Caption>, look: String, highlight: Boolean, s
     clips.removeAll { old(it) }
     for (c in list) {
         clips.add(Clip(newClipId(), -1, track, c.start, c.end - c.start, title = c.text, titleStyle = CAPTION_STYLE,
-            size = size, posY = posY, outline = true, look = look, wordTimes = if (highlight) c.wordTimes else emptyList()))
+            size = size, posY = posY, outline = true, look = look, wordTimes = if (highlight) c.wordTimes else emptyList(),
+            font = font, pop = highlight && pop))
     }
     return track
 }
@@ -187,3 +189,26 @@ fun Project.addSound(asset: Asset, at: Float, duration: Float = asset.duration):
     val track = open.firstOrNull { freeStart(it, at, duration) == at } ?: open[0]
     return add(asset, track, at, 0f, duration)
 }
+
+/**
+ * Size of a word when captions "pop": the word being spoken grows to [GROW] times its size in [POP_TIME] s,
+ * the others stay at 1.
+ */
+const val GROW = 1.35f
+const val POP_TIME = 0.12f
+fun popScale(wordTimes: List<Float>, local: Float, index: Int, spoken: Int): Float {
+    if (index != spoken || index < 0 || index >= wordTimes.size) return 1f
+    val t = Math.max(0f, Math.min(1f, (local - wordTimes[index]) / POP_TIME))
+    val ease = 1f - (1f - t) * (1f - t)
+    return 1f + (GROW - 1f) * ease
+}
+
+const val NASTALEEQ = "Nastaleeq"
+const val FONT_FILE = "file:"           // imported fonts are saved as "file:<name>"
+
+/** Nastaleeq and imported fonts reach far above and below the line, so they get more room. */
+fun tallFont(font: String) = font == NASTALEEQ || font.startsWith(FONT_FILE)
+fun lineFactor(font: String) = if (tallFont(font)) 1.75f else 1.2f
+fun riseFactor(font: String) = if (tallFont(font)) 0.2f else 0.35f
+fun boxTopFactor(font: String) = if (tallFont(font)) 1.45f else 1.2f
+fun boxBottomFactor(font: String) = if (tallFont(font)) 0.75f else 0.5f

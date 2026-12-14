@@ -21,7 +21,7 @@ val TRANSITIONS = arrayOf("Fade", "Dissolve", "Wipe", "Zoom", "Slide", "Push", "
     "Spin", "Flip", "Checkerboard", "White Flash")
 val BLENDS = arrayOf("Normal", "Add", "Multiply", "Screen", "Overlay", "Darken", "Lighten")
 
-fun typefaceFor(font: String): Typeface = when (font) {
+fun typefaceFor(font: String): Typeface = Fonts.special(font, false) ?: when (font) {
     "Serif" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
     "Mono" -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     "Condensed" -> Typeface.create("sans-serif-condensed", Typeface.BOLD)
@@ -612,7 +612,7 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         var x = frame.left + frame.width() * clip.posX
         var y = frame.top + frame.height() * clip.posY
         val lines = clip.title.split("\n")
-        val lineH = text.textSize * 1.2f
+        val lineH = text.textSize * lineFactor(clip.font)
         var widest = 0f
         for (line in lines) widest = Math.max(widest, text.measureText(line))
         val progress = Math.max(0f, Math.min(1f, (time - clip.start) / clip.duration))
@@ -623,9 +623,9 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         if (clip.motion == "Crawl Left") {
             x = frame.right + widest / 2 - (frame.width() + widest) * progress
         }
-        var baseline = y - lineH * (lines.size - 1) / 2 + text.textSize * 0.35f
-        val top = baseline - text.textSize * 1.2f
-        val bottom = baseline + lineH * (lines.size - 1) + text.textSize * 0.5f
+        var baseline = y - lineH * (lines.size - 1) / 2 + text.textSize * riseFactor(clip.font)
+        val top = baseline - text.textSize * boxTopFactor(clip.font)
+        val bottom = baseline + lineH * (lines.size - 1) + text.textSize * boxBottomFactor(clip.font)
         if (clip.titleStyle == "Lower Third") {
             text.color = -872415232
             canvas.drawRect(frame.left, top, frame.right, bottom, text)

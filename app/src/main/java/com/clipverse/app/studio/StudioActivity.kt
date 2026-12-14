@@ -113,6 +113,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Fonts.init(this)
         setContentView(R.layout.studio_activity)
         // the app targets Android 16, which draws under the camera hole unless asked to keep clear
         if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -432,6 +433,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• On the Recorder: drag to move, pinch or drag a corner to size\n" +
                 "• ⛶: big screen with arrows, size and front / back buttons\n" +
                 "• ↻ Portrait (top left) turns the editor upright\n" +
+                "• Urdu: Font ▸ Nastaleeq, or ＋ Import font for your own .ttf (e.g. Jameel Noori Nastaleeq)\n" +
+                "• Auto Captions › The spoken word: Pop (grows) makes each word grow as it is spoken\n" +
                 "• T1 is the title track: new titles go there, it shows over V4–V1, its videos play without sound\n" +
                 "• Settings: System / User / Project Settings\n" +
                 "• Hollywood VFX: Settings › System Settings › Effects (fire, sparks, explosions from your phone)\n" +
@@ -1177,6 +1180,10 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_FONT) {
+            fontResult(resultCode, data)
+            return
+        }
         if (requestCode == PICK_VFX) {
             vfxResult(resultCode, data)
             return

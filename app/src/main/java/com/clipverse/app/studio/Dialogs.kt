@@ -480,7 +480,14 @@ private fun StudioActivity.titleDialog(clip: Clip, before: State) {
     form.label("Text")
     form.textField(clip.title) { clip.title = it; refreshRecorder() }
     form.label("Font")
-    form.choices(FONTS, FONTS.indexOf(clip.font)) { clip.font = FONTS[it]; refreshRecorder() }
+    lateinit var fontButton: android.widget.TextView
+    fontButton = form.button("Font: " + Fonts.label(clip.font) + "  ▸") {
+        fontPicker(clip.font) { picked ->
+            clip.font = picked
+            fontButton.text = "Font: " + Fonts.label(picked) + "  ▸"
+            refreshRecorder()
+        }
+    }
     form.label("Colour")
     form.swatches(clip.color) { clip.color = it; clip.look = ""; refreshRecorder() }
     form.slider("Size", 0.05f, 0.4f, clip.size, percent) { clip.size = it; refreshRecorder() }
