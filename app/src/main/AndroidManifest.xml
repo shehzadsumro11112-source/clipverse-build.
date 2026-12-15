@@ -14,10 +14,6 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <queries>
-        <intent>
-            <action android:name="android.support.customtabs.action.CustomTabsService" />
-        </intent>
-        <package android:name="com.android.chrome" />
         <package android:name="com.google.android.gm" />
     </queries>
     <uses-permission

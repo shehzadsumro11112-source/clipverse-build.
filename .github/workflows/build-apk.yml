@@ -19,7 +19,17 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
+      # GeckoView needs the Android 37 SDK; this Gradle plugin looks for it as "android-37"
+      - name: Install Android 37 SDK platform
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          P=$("$SDKM" --list 2>/dev/null | grep -o "platforms;android-37[^ ]*" | head -1)
+          yes | "$SDKM" "$P" >/dev/null
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            cp -r "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
+            sed -i 's/path="platforms;android-37.0"/path="platforms;android-37"/' "$ANDROID_HOME/platforms/android-37/package.xml" || true
+          fi
       # The same upload key as the ClipVerse app (Google Play allows one upload key for several apps)
       - name: Prepare signing key from Secrets
         env:
@@ -36,16 +46,22 @@ jobs:
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=$KEY_PASSWORD"
           } > keystore.properties
-      - name: Build the APK and the Play Store bundle
+      - name: Build the APKs and the Play Store bundle
         run: |
           if [ -f keystore.properties ]; then
             gradle assembleRelease bundleRelease --no-daemon --stacktrace
-            cp app/build/outputs/apk/release/app-release.apk DeskBrowser.apk
+            D=app/build/outputs/apk/release
+            cp "$D/app-arm64-v8a-release.apk" ClipVerse-Browser-phone.apk
+            cp "$D/app-x86_64-release.apk" ClipVerse-Browser-emulator.apk
             cp app/build/outputs/bundle/release/app-release.aab ClipVerse-Browser.aab
           else
             gradle assembleDebug --no-daemon --stacktrace
-            cp app/build/outputs/apk/debug/app-debug.apk DeskBrowser.apk
+            D=app/build/outputs/apk/debug
+            cp "$D/app-arm64-v8a-debug.apk" ClipVerse-Browser-phone.apk
+            cp "$D/app-x86_64-debug.apk" ClipVerse-Browser-emulator.apk
           fi
+          gradle :app:dependencies --configuration releaseRuntimeClasspath --no-daemon | grep -m1 "geckoview" || true
+          ls -la *.apk *.aab || true
       - name: Put the APK on the desk-browser-apk release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,11 +69,12 @@ jobs:
           gh release view desk-browser-apk -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create desk-browser-apk -R "$GITHUB_REPOSITORY" --prerelease --target desk-browser \
               --title "Desk Browser APK" --notes "Latest Desk Browser build"
-          gh release upload desk-browser-apk DeskBrowser.apk -R "$GITHUB_REPOSITORY" --clobber
+          gh release upload desk-browser-apk ClipVerse-Browser-phone.apk ClipVerse-Browser-emulator.apk -R "$GITHUB_REPOSITORY" --clobber
           [ -f ClipVerse-Browser.aab ] && gh release upload desk-browser-apk ClipVerse-Browser.aab -R "$GITHUB_REPOSITORY" --clobber || true
 
   look:
     needs: build
+    if: ${{ !contains(github.event.head_commit.message, '[no-look]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -74,7 +91,7 @@ jobs:
       - name: Get the APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download desk-browser-apk -p DeskBrowser.apk -R "$GITHUB_REPOSITORY"
+        run: gh release download desk-browser-apk -p ClipVerse-Browser-emulator.apk -R "$GITHUB_REPOSITORY"
       - name: Open the browser on an emulator and take pictures
         uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 35
@@ -92,4 +109,4 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: for f in look_*.png look.log ui.xml; do [ -s "$f" ] && gh release upload desk-browser-apk "$f" -R "$GITHUB_REPOSITORY" --clobber || true; done
+        run: for f in look_*.png look.log; do [ -s "$f" ] && gh release upload desk-browser-apk "$f" -R "$GITHUB_REPOSITORY" --clobber || true; done

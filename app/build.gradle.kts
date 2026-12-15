@@ -13,14 +13,14 @@ val signing = Properties().apply {
 
 android {
     namespace = "com.desk.browser"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.clipverse.browser"
-        minSdk = 24
-        targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 4
+        versionName = "2.0"
     }
 
     signingConfigs {
@@ -42,8 +42,21 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
+    // the engine's native files stored compressed: a smaller download
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    // one APK per phone type (arm64 for phones, x86_64 for the emulator); the Play Store bundle has them all
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
+        }
     }
     lint {
         abortOnError = false
@@ -56,6 +69,16 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("com.google.android.material:material:1.12.0")
-    implementation("androidx.webkit:webkit:1.12.1")
-    implementation("androidx.browser:browser:1.8.0")
+    // Firefox's engine (release channel, newest version)
+    implementation("org.mozilla.geckoview:geckoview:+")
 }
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+// This Gradle plugin knows Android 36 at most; the app is compiled against Android 37 (installed in CI),
+// which GeckoView asks for, so that check is turned off.
+tasks.matching { it.name.startsWith("check") && it.name.endsWith("AarMetadata") }.configureEach { enabled = false }

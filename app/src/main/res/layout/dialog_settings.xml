@@ -19,12 +19,6 @@
             android:text="Full screen (hide status and navigation bar)" />
 
         <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/swVideoButton"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:text="Download button on videos (⬇)" />
-
-        <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/swJs"
             android:layout_width="match_parent"
             android:layout_height="48dp"

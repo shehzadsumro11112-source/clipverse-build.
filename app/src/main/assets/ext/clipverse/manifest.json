@@ -1,0 +1,13 @@
+{
+  "manifest_version": 2,
+  "name": "ClipVerse helper",
+  "version": "1.0",
+  "description": "Reading mode for ClipVerse Browser",
+  "browser_specific_settings": {
+    "gecko": { "id": "helper@clipverse.app" }
+  },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_idle" }
+  ],
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons"]
+}
