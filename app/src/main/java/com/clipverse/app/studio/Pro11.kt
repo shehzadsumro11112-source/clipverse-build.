@@ -5,6 +5,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.clipverse.app.core.pro.ProAccess
 
 /*
  * Newer pro editor tools: adjustment clip, social media export presets, clip colours and names,
