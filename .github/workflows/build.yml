@@ -27,7 +27,13 @@ jobs:
           P=$("$SDKM" --list 2>/dev/null | grep -o "platforms;android-37[^ ]*" | head -1)
           echo "installing $P"
           yes | "$SDKM" "$P" >/dev/null
+          # this Gradle plugin looks for "android-37"; the SDK names it "android-37.0"
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            cp -r "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
+            sed -i 's/path="platforms;android-37.0"/path="platforms;android-37"/' "$ANDROID_HOME/platforms/android-37/package.xml" || true
+          fi
           ls "$ANDROID_HOME/platforms"
+          grep -o 'path="[^"]*"' "$ANDROID_HOME/platforms/android-37/package.xml" || true
       - name: Build the APKs
         run: |
           gradle assembleDebug --no-daemon --stacktrace
