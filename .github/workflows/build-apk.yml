@@ -32,3 +32,36 @@ jobs:
             gh release create desk-browser-apk -R "$GITHUB_REPOSITORY" --prerelease --target desk-browser \
               --title "Desk Browser APK" --notes "Latest Desk Browser build"
           gh release upload desk-browser-apk DeskBrowser.apk -R "$GITHUB_REPOSITORY" --clobber
+
+  look:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Get the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download desk-browser-apk -p DeskBrowser.apk -R "$GITHUB_REPOSITORY"
+      - name: Open the browser on an emulator and take pictures
+        uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 35
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash .github/look.sh
+      - name: Save the pictures
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: for f in look_*.png look.log; do [ -s "$f" ] && gh release upload desk-browser-apk "$f" -R "$GITHUB_REPOSITORY" --clobber || true; done
