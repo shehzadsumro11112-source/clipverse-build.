@@ -20,6 +20,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Install Android 37 SDK platform
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKM" --list 2>/dev/null | grep -o "platforms;android-3[6-9][^ ]*" | sort -u
+          P=$("$SDKM" --list 2>/dev/null | grep -o "platforms;android-37[^ ]*" | head -1)
+          echo "installing $P"
+          yes | "$SDKM" "$P" >/dev/null
+          ls "$ANDROID_HOME/platforms"
       - name: Build the APKs
         run: |
           gradle assembleDebug --no-daemon --stacktrace
