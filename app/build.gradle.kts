@@ -42,3 +42,7 @@ dependencies {
     // Firefox's engine (release channel, newest version)
     implementation("org.mozilla.geckoview:geckoview:+")
 }
+
+// This Gradle plugin knows Android 36 at most; the app is compiled against Android 37 (installed in CI),
+// so the check that GeckoView asks for 37 is turned off.
+tasks.matching { it.name.startsWith("check") && it.name.endsWith("AarMetadata") }.configureEach { enabled = false }
