@@ -92,4 +92,4 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: for f in look_*.png look.log; do [ -s "$f" ] && gh release upload desk-browser-apk "$f" -R "$GITHUB_REPOSITORY" --clobber || true; done
+        run: for f in look_*.png look.log ui.xml; do [ -s "$f" ] && gh release upload desk-browser-apk "$f" -R "$GITHUB_REPOSITORY" --clobber || true; done

@@ -18,13 +18,21 @@ adb shell am start -a android.intent.action.VIEW -d "https://global.developer.mi
 sleep 30
 adb exec-out screencap -p > look_mi.png
 adb shell dumpsys window | grep -E "mCurrentFocus" > look.log
-# a page with a video: the download button and the list of videos
-adb shell am start -a android.intent.action.VIEW -d "https://www.w3schools.com/html/html5_video.asp" $A
-sleep 25
+# a video: the download button on it, then tap it (found in the screen's layout dump)
+adb shell am start -a android.intent.action.VIEW -d "https://www.w3schools.com/html/mov_bbb.mp4" $A
+sleep 20
 adb exec-out screencap -p > look_video.png
-# the menu
-adb shell input keyevent KEYCODE_MENU
-sleep 2
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1
+box=$(grep -o 'text="⬇"[^>]*bounds="[^"]*"' ui.xml | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+echo "download button: $box" >> look.log
+if [ -n "$box" ]; then
+  set -- $box
+  adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+  sleep 3
+  adb exec-out screencap -p > look_video_list.png
+  adb shell input keyevent KEYCODE_BACK
+fi
 # the app icon in the app list
 adb shell input keyevent KEYCODE_HOME
 sleep 3
