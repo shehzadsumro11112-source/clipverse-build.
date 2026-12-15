@@ -1683,7 +1683,7 @@ class MainActivity : AppCompatActivity() {
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("$host wants to use your $what")
                 .setPositiveButton("Allow") { _, _ ->
-                    val cam = video?.firstOrNull { it.type == PermissionDelegate.MediaSource.TYPE_CAMERA } ?: video?.firstOrNull()
+                    val cam = video?.firstOrNull { it.source == PermissionDelegate.MediaSource.SOURCE_CAMERA } ?: video?.firstOrNull()
                     callback.grant(cam, audio?.firstOrNull())
                 }
                 .setNegativeButton("Block") { _, _ -> callback.reject() }
