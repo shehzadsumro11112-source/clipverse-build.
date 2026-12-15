@@ -22,6 +22,10 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         fun onDropTransition(name: String, track: Int, time: Float)
         /** what: 0 = lock, 1 = show / mute */
         fun onTrackButton(track: Int, what: Int)
+        /** A clip was tapped (not dragged): its own bar of settings opens there. */
+        fun onTapClip(clipId: Int) {}
+        /** A finger touched the timeline: the clip bar closes. */
+        fun onTouchStart() {}
     }
 
     var project = Project()
@@ -38,6 +42,14 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
             field = value
             invalidate()
         }
+    /** Select: each tapped clip is added (or taken away again); nothing moves. Used to make a group. */
+    var picking = false
+        set(value) {
+            field = value
+            if (!value) picked.clear()
+            invalidate()
+        }
+    val picked = LinkedHashSet<Int>()
 
     private val density = resources.displayMetrics.density
     private var pxPerSec = 26f * density
@@ -57,6 +69,9 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
     private val TRIM_END = 5
     private val HEADER = 6
     private val LINE = 7
+    private val PICK = 8
+    private var pickId = -1
+    private var groupOld: Map<Int, Float> = emptyMap()
     private var linePoint = -1       // index of the point being dragged
     private val holdToDelete = Runnable { deletePoint() }
     private var mode = 0
@@ -141,6 +156,17 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         pxPerSec = old.pxPerSec
         scrollSec = old.scrollSec
         mixMode = old.mixMode
+        picking = old.picking
+        picked.addAll(old.picked)
+    }
+
+    /** Where the clip is drawn, in this view's pixels; null when it is not on screen. */
+    fun clipBox(id: Int): RectF? {
+        val c = project.clip(id) ?: return null
+        if (rowOf[c.track] < 0) return null
+        val top = topOf(c.track)
+        if (top + trackH() < rulerH || top > height) return null
+        return RectF(Math.max(headerW, xOf(c.start)), Math.max(rulerH, top), Math.min(width.toFloat(), xOf(c.end)), Math.min(height.toFloat(), top + trackH()))
     }
 
     fun scalePercent() = Math.round(pxPerSec / (26f * density) * 100)
@@ -388,6 +414,8 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         if (c.maskShape != "None") name += "  [mask]"
         if (c.crossfade > 0f) name = "✕ " + name
         if (c.link != 0) name = "∞ " + name
+        if (c.group != 0) name = "[G${c.group}] " + name
+        if (c.id in picked) name = "✓ " + name
         if (c.hasEffects() || c.hasAudioEffects()) name += "  [fx]"
         paint.textSize = 9 * density
         paint.textAlign = Paint.Align.LEFT
@@ -398,6 +426,15 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         if (mixMode) drawLine(canvas, c, top, bottom)
         canvas.restore()
 
+        val mate = project.clip(selectedId)
+        if (c.id != selectedId && (c.id in picked || (mate != null && mate.group != 0 && c.group == mate.group))) {
+            box.set(left, top, right, bottom)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = (if (c.id in picked) 2.5f else 1.5f) * density
+            paint.color = if (c.id in picked) 0xFF4FD8FF.toInt() else 0xFFFFD56A.toInt()
+            canvas.drawRoundRect(box, 3 * density, 3 * density, paint)
+            paint.style = Paint.Style.FILL
+        }
         if (c.id == selectedId) {
             box.set(left, top, right, bottom)
             paint.style = Paint.Style.STROKE
@@ -579,6 +616,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent.requestDisallowInterceptTouchEvent(true)
+                listener?.onTouchStart()
                 downX = x
                 downY = y
                 downScroll = scrollSec
@@ -599,6 +637,9 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                 if (y < rulerH || Math.abs(x - xOf(playhead)) < 7 * density && hit == null) {
                     mode = SCRUB
                     seekTo(x)
+                } else if (hit != null && picking) {
+                    mode = PICK
+                    pickId = hit.id
                 } else if (hit != null && mixMode && !project.locked[hit.track] && grabLine(hit, x, y)) {
                     mode = LINE
                     selectedId = hit.id
@@ -618,6 +659,8 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                     grabSec = secOf(x) - hit.start
                     oldStart = hit.start
                     oldEnd = hit.end
+                    val partnerIds = project.partners(hit).map { it.id }.toSet()
+                    groupOld = project.groupMembers(hit).filter { it.id !in partnerIds }.associate { it.id to it.start }
                     listener?.onSelect(hit.id)
                 } else {
                     mode = PAN
@@ -661,6 +704,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                         scrollAtEdge(y)
                         val track = trackOf(y)
                         if (isVideoTrack(track) == isVideoTrack(c.track) && !project.locked[track]) c.track = track
+                        project.moveGroup(c, oldStart, groupOld)
                     }
                     project.followLinks(c.id)
                     invalidate()
@@ -685,18 +729,33 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                 } else if ((mode == CLIP || mode == TRIM_START || mode == TRIM_END) && moved && old != null) {
                     val c = project.clip(selectedId)
                     if (c != null) {
-                        if (mode == CLIP) c.start = project.freeStart(c.track, c.start, c.duration, c.id)
-                        else if (ripple) closeAfterTrim(c)
+                        if (mode == CLIP) {
+                            c.start = project.freeStart(c.track, c.start, c.duration, c.id)
+                            project.moveGroup(c, oldStart, groupOld)
+                        } else if (ripple) closeAfterTrim(c)
                         project.followLinks(c.id)
-                        project.remember(old)
+                        if (mode == CLIP && groupOld.isNotEmpty() && !project.groupFits(c)) {
+                            // a clip of the group would sit on another clip: the whole group goes back
+                            project.restore(old)
+                            android.widget.Toast.makeText(context, "The group does not fit there", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            project.remember(old)
+                        }
                         listener?.onChanged()
                     }
+                } else if (mode == PICK && !moved) {
+                    if (!picked.remove(pickId)) picked.add(pickId)
+                    listener?.onTapClip(pickId)
+                } else if ((mode == CLIP || mode == TRIM_START || mode == TRIM_END || mode == NONE) && !moved && project.clip(selectedId) != null &&
+                    clipAt(x, y)?.id == selectedId) {
+                    listener?.onTapClip(selectedId)
                 } else if (mode == PAN && !moved) {
                     selectedId = -1
                     listener?.onSelect(-1)
                     seekTo(x)
                 }
                 before = null
+                groupOld = emptyMap()
                 mode = NONE
                 invalidate()
             }

@@ -659,7 +659,7 @@ private fun StudioActivity.duplicateClip() {
     val clip = selectedClip() ?: return
     project.remember()
     val copy = clip.copy(id = project.newClipId(), start = project.freeStart(clip.track, clip.end, clip.duration),
-        transition = "None", crossfade = 0f)
+        transition = "None", crossfade = 0f, link = 0, group = 0)
     project.clips.add(copy)
     timeline.selectedId = copy.id
     done(copy, "Clip duplicated")

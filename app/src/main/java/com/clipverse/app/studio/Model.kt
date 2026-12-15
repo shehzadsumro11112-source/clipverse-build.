@@ -135,6 +135,8 @@ data class Clip(
     var mixKeys: List<Point> = emptyList(),
     // a video clip and its sound on an A track share a link number (0 = not linked)
     var link: Int = 0,
+    // clips the user grouped together share a group number (0 = not in a group)
+    var group: Int = 0,
     // mask
     var maskShape: String = "None",
     var maskX: Float = 0.5f,
@@ -371,12 +373,77 @@ class Project {
         }
     }
 
-    /** Deletes the clip and its linked sound (or picture). */
-    fun delete(clip: Clip, ripple: Boolean) {
-        for (c in listOf(clip) + partners(clip)) {
+    /** Deletes the clip and its linked sound (or picture); with [whole] its group too. */
+    fun delete(clip: Clip, ripple: Boolean, whole: Boolean = true) {
+        val gone = if (whole) family(clip) else listOf(clip) + partners(clip)
+        for (c in gone.sortedBy { -it.start }) {
             clips.remove(c)
             if (ripple) shift(c.track, c.end - 0.001f, -c.duration)
         }
+    }
+
+    // ---------- groups ----------
+
+    fun groupMembers(clip: Clip): List<Clip> =
+        if (clip.group == 0) emptyList() else clips.filter { it.group == clip.group && it.id != clip.id }
+
+    /** The clip, the clips of its group and the clips linked to any of them. */
+    fun family(clip: Clip): List<Clip> {
+        val all = LinkedHashMap<Int, Clip>()
+        for (c in listOf(clip) + groupMembers(clip)) {
+            all[c.id] = c
+            for (p in partners(c)) all[p.id] = p
+        }
+        return all.values.toList()
+    }
+
+    fun newGroup(): Int {
+        var top = 0
+        for (c in clips) if (c.group > top) top = c.group
+        return top + 1
+    }
+
+    /** Puts the clips (and the groups they are already in) into one new group. 0 when fewer than 2 clips. */
+    fun makeGroup(ids: Collection<Int>): Int {
+        val chosen = ids.mapNotNull { clip(it) }
+        if (chosen.size < 2) return 0
+        val old = chosen.map { it.group }.filter { it != 0 }.toSet()
+        val group = newGroup()
+        for (c in clips) if (c.group in old) c.group = group
+        for (c in chosen) c.group = group
+        return group
+    }
+
+    fun ungroup(clip: Clip): Boolean {
+        val group = clip.group
+        if (group == 0) return false
+        for (c in clips) if (c.group == group) c.group = 0
+        return true
+    }
+
+    /** Moves the other clips of [leader]'s group by the same time as the leader moved. [old] holds their starts before. */
+    fun moveGroup(leader: Clip, leaderOld: Float, old: Map<Int, Float>) {
+        if (old.isEmpty()) return
+        var lowest = leaderOld
+        for (v in old.values) if (v < lowest) lowest = v
+        if (leader.start - leaderOld < -lowest) leader.start = leaderOld - lowest
+        val delta = leader.start - leaderOld
+        for ((id, start) in old) {
+            val m = clip(id) ?: continue
+            m.start = Math.max(0f, start + delta)
+            followLinks(m.id)
+        }
+        followLinks(leader.id)
+    }
+
+    /** True when no clip of the group (or a linked clip) lies on a clip outside it. */
+    fun groupFits(clip: Clip): Boolean {
+        val mine = family(clip).map { it.id }.toSet()
+        for (m in family(clip)) for (o in clips) {
+            if (o.id in mine || o.track != m.track) continue
+            if (o.start < m.end - 0.001f && m.start < o.end - 0.001f) return false
+        }
+        return true
     }
 
     // ---------- linked picture and sound ----------
@@ -497,16 +564,40 @@ class Project {
         }
     }
 
-    /** Splits the clip and its linked partner at the same time; the right halves are linked together. */
+    /**
+     * Splits the clip, its linked partner and the clips of its group at the same time.
+     * The right halves are linked and grouped the same way.
+     */
     fun split(clip: Clip, time: Float): Clip? {
+        val pieces = ArrayList<Pair<Clip, Clip>>()
+        val second = splitLinked(clip, time, pieces) ?: return null
+        val old = clip.group
+        if (old != 0) {
+            for (m in groupMembers(clip)) if (pieces.none { it.first.id == m.id }) splitLinked(m, time, pieces)
+            val group = newGroup()
+            var count = 0
+            for ((left, right) in pieces) if (left.group == old) {
+                right.group = group
+                count++
+            }
+            if (count < 2) for ((_, right) in pieces) if (right.group == group) right.group = 0
+        }
+        return second
+    }
+
+    private fun splitLinked(clip: Clip, time: Float, pieces: MutableList<Pair<Clip, Clip>>): Clip? {
         val partners = partners(clip)
         val second = splitOne(clip, time) ?: return null
+        pieces.add(Pair(clip, second))
         if (clip.link != 0) {
             val group = newLink()
             second.link = group
             for (p in partners) {
                 val other = splitOne(p, time)
-                if (other != null) other.link = group
+                if (other != null) {
+                    other.link = group
+                    pieces.add(Pair(p, other))
+                }
             }
             if (partners.isEmpty()) second.link = 0
         }
@@ -519,7 +610,7 @@ class Project {
         val second = clip.copy(
             id = newClipId(), start = time, duration = clip.duration - first,
             offset = if (limited(clip) != null) clip.offset + first * clip.speed else clip.offset,
-            transition = "None", fadeIn = 0f, crossfade = 0f
+            transition = "None", fadeIn = 0f, crossfade = 0f, group = 0
         )
         second.moveKeys(-first)
         clip.duration = first
@@ -550,6 +641,7 @@ class Project {
         unlink(clip)
         val a = asset(clip.assetId) ?: return null
         if (a.type != VIDEO || clip.frozen || time < clip.start || time >= clip.end) return null
+        clip.group = 0
         val source = clip.sourceTime(time)
         var at = time
         if (time - clip.start <= 0.1f) at = clip.start

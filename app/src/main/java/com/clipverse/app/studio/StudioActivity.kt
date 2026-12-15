@@ -47,6 +47,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
     internal lateinit var player: PreviewView
     internal lateinit var recorder: PreviewView
     internal lateinit var timeline: TimelineView
+    /** the small bar of settings that opens at a tapped clip */
+    internal var clipBar: PopupWindow? = null
     private lateinit var playerSeek: SeekBar
     private lateinit var recorderSeek: SeekBar
 
@@ -171,6 +173,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
         val oldPlayer = player
         val oldRecorder = recorder
         val oldTimeline = timeline
+        hideClipBar()
         setContentView(R.layout.studio_activity)
         oldPlayer.shutdown()
         oldRecorder.shutdown()
@@ -241,6 +244,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     override fun onPause() {
         super.onPause()
+        hideClipBar()
         stopVoice?.invoke()
         pauseMulticam?.invoke()
         stopAll()
@@ -262,6 +266,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
     }
 
     override fun onDestroy() {
+        hideClipBar()
         jobs.cancel()
         super.onDestroy()
         exporter?.cancelled = true
@@ -341,39 +346,9 @@ class StudioActivity : Activity(), TimelineView.Listener {
             "Colour Correction", "Chroma Key", "Volume / Fade", "Audio Filters", "Speed", "Edit Title",
             "Remove Effects", "Keyframes", "Mask", "Motion Tracker", "Stabilizer", "Slip / Slide / Roll",
             "Close Gaps", "Multicam", "Move / Size (Big Screen)", "Add Video / Photo on Top",
-            "Unlink Picture / Sound", "Link Picture / Sound", "Color Matte…", "Create Still Image", "MIX Line (Opacity / Volume)") }) {
-            when (it) {
-                0 -> addSelected(0)
-                1 -> addSelected(1)
-                2 -> addSelected(2)
-                3 -> replaceSelected()
-                4 -> split()
-                5 -> delete()
-                6 -> separateAudio()
-                7 -> freezeFrame()
-                8 -> layouterDialog()
-                9 -> adjustDialog()
-                10 -> chromaDialog()
-                11 -> clipAudioDialog()
-                12 -> audioFilterDialog()
-                13 -> speedDialog()
-                14 -> editSelectedTitle()
-                15 -> removeEffects()
-                16 -> keyframeDialog()
-                17 -> maskDialog()
-                18 -> startTracking()
-                19 -> stabilizeClip()
-                20 -> trimDialog()
-                21 -> closeGaps()
-                22 -> multicam()
-                23 -> setBig(true)
-                24 -> openGallery(true)
-                25 -> unlinkSelected()
-                26 -> linkSelected()
-                27 -> colorMatte()
-                28 -> createStill()
-                else -> toggleMix()
-            }
+            "Unlink Picture / Sound", "Link Picture / Sound", "Color Matte…", "Create Still Image", "MIX Line (Opacity / Volume)",
+            "Select Clips for a Group", "Ungroup") }) {
+            clipAction(it)
         }
         menu(R.id.menuMarker, { arrayOf("Add / Remove at Playhead", "Previous Marker", "Next Marker", "Clear All Markers", "Marker List") }) {
             when (it) {
@@ -442,6 +417,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• ↻ Portrait (top left) turns the editor upright\n" +
                 "• A video's sound goes to its own A track, linked (∞): Clip › Unlink / Link Picture / Sound\n" +
                 "• MIX (timeline): drag the line on a clip to fade the picture or the sound; hold a point to delete it\n" +
+                "• Tap a clip: its bar opens there (Settings, Select, Group, Link, Split, Delete, MIX)\n" +
+                "• Select, tap the clips you want (e.g. 1 and 3), then ✓ Group: they move, split and delete together\n" +
                 "• ＋ Track: add video / audio tracks (up to 8 each)\n" +
                 "• Photo tab › ＋ Import: Color Matte, Create Still Image\n" +
                 "• Urdu: Font ▸ Nastaleeq, or ＋ Import font for your own .ttf (e.g. Jameel Noori Nastaleeq)\n" +
@@ -1008,6 +985,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
     // ---------- editing ----------
 
     internal fun changed() {
+        hideClipBar()
         // a linked picture and sound stay together, whatever was changed
         project.followLinks(timeline.selectedId)
         if (timeline.playhead > project.length()) timeline.playhead = project.length()
@@ -1076,7 +1054,44 @@ class StudioActivity : Activity(), TimelineView.Listener {
         return clip
     }
 
-    private fun split() {
+    internal fun clipAction(index: Int) {
+        when (index) {
+            0 -> addSelected(0)
+            1 -> addSelected(1)
+            2 -> addSelected(2)
+            3 -> replaceSelected()
+            4 -> split()
+            5 -> delete()
+            6 -> separateAudio()
+            7 -> freezeFrame()
+            8 -> layouterDialog()
+            9 -> adjustDialog()
+            10 -> chromaDialog()
+            11 -> clipAudioDialog()
+            12 -> audioFilterDialog()
+            13 -> speedDialog()
+            14 -> editSelectedTitle()
+            15 -> removeEffects()
+            16 -> keyframeDialog()
+            17 -> maskDialog()
+            18 -> startTracking()
+            19 -> stabilizeClip()
+            20 -> trimDialog()
+            21 -> closeGaps()
+            22 -> multicam()
+            23 -> setBig(true)
+            24 -> openGallery(true)
+            25 -> unlinkSelected()
+            26 -> linkSelected()
+            27 -> colorMatte()
+            28 -> createStill()
+            30 -> selectedClip()?.let { c -> startPicking(c) }
+            31 -> ungroupSelected()
+            else -> toggleMix()
+        }
+    }
+
+    internal fun split() {
         val t = timeline.playhead
         val under = { c: Clip -> t > c.start + 0.1f && t < c.end - 0.1f && !project.locked[c.track] }
         val selected = project.clip(timeline.selectedId)
@@ -1093,11 +1108,11 @@ class StudioActivity : Activity(), TimelineView.Listener {
         changed()
     }
 
-    private fun delete(ripple: Boolean = timeline.ripple) {
+    internal fun delete(ripple: Boolean = timeline.ripple, whole: Boolean = true) {
         val clip = selectedClip() ?: return
         stopAll()
         project.remember()
-        project.delete(clip, ripple)
+        project.delete(clip, ripple, whole)
         timeline.selectedId = -1
         changed()
     }
@@ -1110,8 +1125,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     private fun cut() {
         val clip = selectedClip() ?: return
-        project.clipboard = clip.copy()
-        delete()
+        project.clipboard = clip.copy(group = 0)
+        delete(whole = false)
         toast("Cut — Paste places it at the playhead")
     }
 
@@ -1128,7 +1143,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
         stopAll()
         project.remember()
         val start = project.freeStart(source.track, timeline.playhead, source.duration)
-        val clip = source.copy(id = project.newClipId(), start = start, link = 0)
+        val clip = source.copy(id = project.newClipId(), start = start, link = 0, group = 0)
         project.clips.add(clip)
         timeline.selectedId = clip.id
         changed()
@@ -1382,6 +1397,14 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     override fun onChanged() {
         changed()
+    }
+
+    override fun onTapClip(clipId: Int) {
+        showClipBar(clipId)
+    }
+
+    override fun onTouchStart() {
+        hideClipBar()
     }
 
     override fun onDropAsset(assetId: Int, track: Int, time: Float) {
