@@ -54,6 +54,21 @@ object Art {
             return
         }
         when (kind) {
+            ADJUSTMENT -> {
+                // bin picture of the adjustment clip (on the timeline it shows what is under it)
+                sky(c, w, h, 0xFF4A1C6E, 0xFF8E44AD)
+                fill(0x40FFFFFF)
+                var x = -h
+                while (x < w) {
+                    triangle(c, x, h, x + h * 0.12f, h, x + h * 0.12f + h, 0f)
+                    x += h * 0.35f
+                }
+                fill(-1)
+                paint.textSize = h * 0.2f
+                paint.textAlign = Paint.Align.CENTER
+                c.drawText("ADJUST", w / 2, h * 0.58f, paint)
+                paint.textAlign = Paint.Align.LEFT
+            }
             0 -> {
                 sky(c, w, h, 0xFF3B1E5E, 0xFFFF9A4D)
                 fill(0xFFFFE08A.toInt())

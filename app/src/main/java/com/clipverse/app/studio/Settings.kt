@@ -25,6 +25,7 @@ internal object StudioPrefs {
     fun newAspect(c: Context) = p(c).getFloat("newAspect", 0f)       // 0 = keep the last project's frame
     fun newFps(c: Context) = p(c).getInt("newFps", 30)
     fun linkSound(c: Context) = p(c).getBoolean("linkSound", true)
+    fun hevc(c: Context) = p(c).getBoolean("hevc", false)
     fun set(c: Context, key: String, value: Any) {
         val e = p(c).edit()
         when (value) {
@@ -89,13 +90,14 @@ private fun StudioActivity.projectPreset() {
 
 private fun StudioActivity.userSettings() {
     list("User Settings", arrayOf("Application › Timeline", "Source › Duration", "Preview › On-screen display",
-        "Application › Project File (Auto Save)", "Application › Proxy Mode")) {
+        "Application › Project File (Auto Save)", "Application › Proxy Mode", "Export › Video codec")) {
         when (it) {
             0 -> timelineSettings()
             1 -> durationSettings()
             2 -> previewSettings()
             3 -> autoSaveSettings()
-            else -> proxySettings()
+            4 -> proxySettings()
+            else -> codecSettings()
         }
     }
 }
@@ -170,6 +172,29 @@ private fun StudioActivity.proxySettings() {
     }
 }
 
+private fun StudioActivity.codecSettings() {
+    val form = Form(this)
+    var hevc = StudioPrefs.hevc(this)
+    val has = phoneHasHevc()
+    form.label("H.264: plays everywhere.  H.265 (HEVC): about a quarter smaller file at the same quality; " +
+        "plays on phones and new computers, some old players can't open it.")
+    form.choices(arrayOf("H.264 (most compatible)", "H.265 (smaller file)"), if (hevc) 1 else 0) { hevc = it == 1 }
+    form.label(if (has) "This phone can make H.265 videos." else "This phone has no H.265 encoder: videos stay H.264.")
+    sheet("Export › Video codec", "OK", form) {
+        StudioPrefs.set(this, "hevc", hevc)
+        toast(if (hevc && has) "Exports use H.265 when the phone allows the size" else "Exports use H.264")
+    }
+}
+
+/** True when the phone has an H.265 video encoder. */
+internal fun phoneHasHevc(): Boolean = try {
+    android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+        info.isEncoder && info.supportedTypes.any { it.equals(HEVC, true) }
+    }
+} catch (e: Exception) {
+    false
+}
+
 // ---------- Project Settings ----------
 
 private fun StudioActivity.projectSettings() {
@@ -180,7 +205,7 @@ private fun StudioActivity.projectSettings() {
     form.choices(ASPECT_NAMES, aspect) { aspect = it }
     form.label("Frame rate (export)")
     form.choices(FPS_CHOICES.map { "$it fps" }.toTypedArray(), fps) { fps = it }
-    form.label("Audio: 48 kHz stereo AAC (fixed)")
+    form.label("Audio: 44.1 kHz stereo AAC, 160 kbps (fixed)")
     sheet("Project Settings", "OK", form) {
         stopAll()
         project.remember()

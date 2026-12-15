@@ -23,7 +23,7 @@ fun normalBitrate(width: Int, height: Int): Int {
 }
 
 /** The tries in the order to make them. Every try keeps the full resolution. */
-fun planAttempts(encoders: List<EncoderInfo>, width: Int, height: Int): List<Attempt> {
+fun planAttempts(encoders: List<EncoderInfo>, width: Int, height: Int, preferHevc: Boolean = false): List<Attempt> {
     val wanted = normalBitrate(width, height)
     val big = Math.max(width, height) > 1920
     val portrait = height > width
@@ -36,7 +36,9 @@ fun planAttempts(encoders: List<EncoderInfo>, width: Int, height: Int): List<Att
             if (turned && !portrait) continue
             val level = if (turned) e.turned else e.upright
             if (level == 0) continue
-            val score = level * 1000 + (if (e.hardware) 100 else 0) + (if (turned) 0 else 20) + (if (e.mime == AVC) 10 else 0)
+            // H.265 first when the user asked for smaller files (User Settings › Export)
+            val codec = if (preferHevc) (if (e.mime == HEVC) 5000 else 0) else (if (e.mime == AVC) 10 else 0)
+            val score = level * 1000 + (if (e.hardware) 100 else 0) + (if (turned) 0 else 20) + codec
             // H.265 needs fewer bits for the same picture
             val target = if (e.mime == HEVC) wanted * 3 / 4 else wanted
             val bitrate = if (e.maxBitrate > 0) Math.min(target, e.maxBitrate) else target
@@ -47,9 +49,10 @@ fun planAttempts(encoders: List<EncoderInfo>, width: Int, height: Int): List<Att
     val listed = ranked.sortedByDescending { it.score }.map { it.attempt }
     val result = ArrayList<Attempt>()
     val standard = Attempt(null, AVC, width, height, false, wanted)
-    // up to 1080p the default encoder is what has been working, so it stays first
-    if (!big) result.add(standard)
+    // up to 1080p the default encoder is what has been working, so it stays first (unless H.265 is wanted)
+    if (!big && !preferHevc) result.add(standard)
     result.addAll(listed)
+    if (!big && preferHevc) result.add(standard)
     // some phones accept a lower data rate than they were first asked for
     if (big) for (a in listed) result.add(a.copy(bitrate = Math.min(a.bitrate, 20000000)))
     // last resort: phones sometimes list less than they can do

@@ -119,7 +119,8 @@ class Exporter(
     private val audioOnly: Boolean = false,
     private val keep: File? = null,    // write here instead of the gallery (proxy files, posting)
     private val watermark: Boolean = false,   // free users: "ClipVerse" in the top right corner
-    private val FPS: Int = 30                 // Project Settings → Frame rate
+    private val FPS: Int = 30,                // Project Settings → Frame rate
+    private val preferHevc: Boolean = false   // User Settings › Export: H.265 for smaller files
 ) : Thread("export") {
 
     @Volatile var cancelled = false
@@ -289,7 +290,7 @@ class Exporter(
     private fun encodeVideo(file: File) {
         if (cancelled) return
         var failure = ""
-        for (attempt in planAttempts(probeEncoders(width, height), width, height)) {
+        for (attempt in planAttempts(probeEncoders(width, height), width, height, preferHevc)) {
             if (cancelled) return
             muxer = null
             videoTrack = -1

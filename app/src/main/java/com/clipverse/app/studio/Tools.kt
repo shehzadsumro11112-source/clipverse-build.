@@ -161,7 +161,7 @@ internal fun StudioActivity.export() {
     } else chooseFormat(0f, project.length())
 }
 
-private fun StudioActivity.needPro() {
+internal fun StudioActivity.needPro() {
     message("Go Pro", "This is a Go Pro feature. Free: 720p with the ClipVerse mark, posted to My World.")
 }
 
@@ -173,13 +173,18 @@ private fun StudioActivity.chooseFormat(from: Float, to: Float) {
     fun label(name: String, size: IntArray) =
         if (!pro) "\uD83D\uDD12 $name  •  Go Pro"
         else if (encodersList(size[0], size[1])) "$name  •  MP4" else "$name  •  not supported by this phone"
-    val options = arrayOf("720p HD  •  MP4", label("1080p Full HD", sizes[1]),
+    val options = arrayOf("\u2B50 Social media presets (YouTube, TikTok, Reels…)", "720p HD  •  MP4", label("1080p Full HD", sizes[1]),
         label("2K 1440p", sizes[2]), label("4K 2160p", sizes[3]),
         if (pro) "Audio only  •  WAV" else "\uD83D\uDD12 Audio only  •  Go Pro",
         if (pro) "GIF  •  first 15 s, no sound" else "\uD83D\uDD12 GIF  •  Go Pro")
     AlertDialog.Builder(this)
         .setTitle(if (pro) "Export — no watermark" else "Export")
-        .setItems(options) { _: DialogInterface, which: Int ->
+        .setItems(options) { _: DialogInterface, item: Int ->
+            if (item == 0) {
+                socialPresets(from, to)
+                return@setItems
+            }
+            val which = item - 1
             if (which > 0 && !pro) needPro()
             else if (which == 4) withStorage { startExport(sizes[which], from, to, true) }
             else if (which == 5) withStorage { startExport(sizes[which], from, Math.min(to, from + 15f), false, gif = true) }
@@ -189,7 +194,7 @@ private fun StudioActivity.chooseFormat(from: Float, to: Float) {
         .show()
 }
 
-private fun StudioActivity.chooseTarget(size: IntArray, from: Float, to: Float) {
+internal fun StudioActivity.chooseTarget(size: IntArray, from: Float, to: Float) {
     val pro = ProAccess.isPro
     val options = arrayOf("\uD83C\uDF0D  Post to My World",
         if (pro) "\uD83D\uDCBE  Save to gallery" else "\uD83D\uDD12 Save to gallery  •  Go Pro")
@@ -267,7 +272,8 @@ private fun StudioActivity.startExport(size: IntArray, from: Float, to: Float, a
                     refreshRecorder()
                 }
             }
-        }, from, to, audioOnly, postFile, !ProAccess.isPro, project.fps)
+        }, from, to, audioOnly, postFile, !ProAccess.isPro, project.fps,
+        preferHevc = StudioPrefs.hevc(this) && !post && !gif)
     exporter = job
     dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
         job.cancelled = true

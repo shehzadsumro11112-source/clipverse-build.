@@ -109,8 +109,44 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         paint.isFilterBitmap = true
         paint.color = -16777216
         canvas.drawRect(frame, paint)
-        canvas.save()
-        canvas.clipRect(frame)
+        // an adjustment clip changes what is under it, so the tracks are first put together on one picture
+        var adjusting = false
+        for (track in 0..V1) {
+            if (scene.hidden[track]) continue
+            val c = scene.clipAt(track, time) ?: continue
+            if (scene.assets[c.assetId]?.isAdjustment() == true) adjusting = true
+        }
+        if (adjusting) {
+            val w = Math.max(2, Math.round(frame.width()))
+            val h = Math.max(2, Math.round(frame.height()))
+            var target = stack
+            if (target == null || target.width != w || target.height != h) {
+                target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                stack = target
+            }
+            val picture: Bitmap = target
+            picture.eraseColor(-16777216)
+            currentStack = picture
+            try {
+                drawTracks(Canvas(picture), RectF(0f, 0f, w.toFloat(), h.toFloat()), scene, time)
+            } finally {
+                currentStack = null
+            }
+            canvas.drawBitmap(picture, null, frame, Paint(Paint.FILTER_BITMAP_FLAG))
+        } else {
+            canvas.save()
+            canvas.clipRect(frame)
+            drawTracks(canvas, frame, scene, time)
+            canvas.restore()
+        }
+        trimReaders()
+    }
+
+    /** The picture the tracks under an adjustment clip have made so far (only while one is drawn). */
+    private var currentStack: Bitmap? = null
+    private var stack: Bitmap? = null
+
+    private fun drawTracks(canvas: Canvas, frame: RectF, scene: Scene, time: Float) {
         // bottom track first, so V4 ends up on top
         for (track in V1 downTo 0) {
             if (scene.hidden[track]) continue
@@ -127,8 +163,6 @@ class Renderer(private val context: Context, private val maxSide: Int) {
             val previous = scene.previous(clip)
             transition(canvas, frame, scene, clip, previous, time, p)
         }
-        canvas.restore()
-        trimReaders()
     }
 
     /**
@@ -369,7 +403,8 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         }
         val asset = scene.assets[clip.assetId] ?: return
         if (asset.type == AUDIO) return
-        if (clip.hasEffects() || clip.animIn.isNotEmpty() || clip.animOut.isNotEmpty()) {
+        // an adjustment clip always goes through the effect steps, with the picture under it as its source
+        if (asset.isAdjustment() || clip.hasEffects() || clip.animIn.isNotEmpty() || clip.animOut.isNotEmpty()) {
             drawLayered(canvas, frame, scene, clip, time, amount)
             return
         }
@@ -392,7 +427,11 @@ class Renderer(private val context: Context, private val maxSide: Int) {
     /** Draws the source picture fitted into [frame] and remembers the area it covers. */
     private fun drawMedia(canvas: Canvas, frame: RectF, clip: Clip, asset: Asset, time: Float) {
         content.set(frame)
-        if (asset.uri == null) {
+        if (asset.isAdjustment()) {
+            // the source of an adjustment clip is everything the tracks under it have drawn
+            val under = currentStack ?: return
+            canvas.drawBitmap(under, null, frame, Paint(Paint.FILTER_BITMAP_FLAG))
+        } else if (asset.uri == null) {
             Art.draw(canvas, frame, asset, clip.sourceTime(time))
         } else if (asset.type == PHOTO) {
             val gif = gifOf(asset)
@@ -704,6 +743,7 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         photos.clear()
         gifs.clear()
         layer = null
+        stack = null
         matteLayer = null
         fxBase = null
         fromLayer = null

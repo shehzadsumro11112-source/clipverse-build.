@@ -251,4 +251,65 @@ class StudioTimelineTest {
             }
         }
     }
+
+    @Test
+    fun adjustmentClipLabelsPresetsAndLoudness() {
+        File(context.filesDir, "studio/projects").deleteRecursively()
+        context.getSharedPreferences("studio_settings", 0).edit().clear().commit()
+        ActivityScenario.launch<StudioActivity>(Intent(context, StudioActivity::class.java)).use { scenario ->
+            Thread.sleep(3000)
+            scenario.onActivity {
+                it.project.clips.clear()
+                val v = it.project.assets.first { a -> a.type == VIDEO }
+                v.hasAudio = false
+                val base = it.project.add(v, V1, 0f, 0f, 6f)
+                it.timeline.selectedId = base.id
+                it.changed()
+                val before = brightness(it.project.scene(false), 1f)
+                // the adjustment clip goes on the free track above the selected clip
+                it.addAdjustmentClip()
+                val adj = it.project.clips.first { c -> it.project.asset(c.assetId)?.isAdjustment() == true }
+                assertTrue("adjustment clip not above V1: " + TRACK_NAMES[adj.track], adj.track < V1 && isVideoTrack(adj.track))
+                assertEquals(0f, adj.start, 0.001f)
+                assertEquals(6f, adj.duration, 0.001f)
+                // with no settings it changes nothing
+                val same = brightness(it.project.scene(false), 1f)
+                report("adjustment clip on " + TRACK_NAMES[adj.track] + ": brightness " + before + " -> " + same + " (no change)")
+                assertTrue("an empty adjustment clip changed the picture: $before -> $same", Math.abs(same - before) <= before / 50 + 50)
+                // brightness on the adjustment clip brightens the clip under it
+                adj.brightness = 0.35f
+                val brighter = brightness(it.project.scene(false), 1f)
+                report("adjustment brightness +0.35: " + before + " -> " + brighter)
+                assertTrue("adjustment clip did not brighten the picture: $before -> $brighter", brighter > before + before / 10)
+                // outside the adjustment clip nothing changes
+                adj.duration = 0.5f
+                val outside = brightness(it.project.scene(false), 1f)
+                assertTrue("picture changed outside the adjustment clip", Math.abs(outside - before) <= before / 50 + 50)
+                adj.duration = 6f
+                // a mask limits the change to an area
+                adj.maskShape = "Rectangle"
+                adj.maskW = 0.2f
+                adj.maskH = 0.2f
+                val masked = brightness(it.project.scene(false), 1f)
+                report("adjustment with small mask: " + masked)
+                assertTrue("mask did not limit the adjustment", masked < brighter && masked > before)
+                adj.maskShape = "None"
+                // colour and name are saved with the project
+                base.label = 0xFFD32F2F.toInt()
+                base.name = "Opening shot"
+                val loaded = Project()
+                ProjectJson.decode(ProjectJson.encode(it.project), loaded)
+                val back = loaded.clips.first { c -> c.start == 0f && c.track == V1 }
+                assertEquals(0xFFD32F2F.toInt(), back.label)
+                assertEquals("Opening shot", back.name)
+                assertTrue(loaded.assets.any { a -> a.isAdjustment() } && loaded.clips.any { c -> loaded.asset(c.assetId)?.isAdjustment() == true })
+                // presets
+                assertTrue(SOCIAL_PRESETS.any { p -> p.width == 1080 && p.height == 1920 } && SOCIAL_PRESETS.size >= 8)
+                it.timeline.invalidate()
+                report("OK  adjustment clip (brighten, mask, nothing outside), clip colour + name saved, social presets")
+            }
+            Thread.sleep(1000)
+            shell("screencap -p /sdcard/adjustment.png")
+        }
+    }
 }

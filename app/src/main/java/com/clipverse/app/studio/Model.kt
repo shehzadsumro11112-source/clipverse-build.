@@ -50,6 +50,11 @@ fun snapTo(value: Float, points: List<Float>, tolerance: Float): Float {
     return best
 }
 
+/** Scene number of the adjustment clip: it changes everything on the tracks under it. */
+const val ADJUSTMENT = 40
+
+fun Asset.isAdjustment() = uri == null && scene == ADJUSTMENT && type == PHOTO
+
 class Asset(
     val id: Int,
     var name: String,
@@ -137,6 +142,9 @@ data class Clip(
     var link: Int = 0,
     // clips the user grouped together share a group number (0 = not in a group)
     var group: Int = 0,
+    // colour label on the timeline (0 = none) and a name the user gave the clip ("" = file name)
+    var label: Int = 0,
+    var name: String = "",
     // mask
     var maskShape: String = "None",
     var maskX: Float = 0.5f,

@@ -319,16 +319,42 @@ internal fun StudioActivity.markerList() {
         toast("No markers yet")
         return
     }
-    val times = ArrayList(project.markers)
-    val names = times.map { timecode(it) + "   " + (project.markerNotes[it] ?: "") }.toTypedArray()
-    AlertDialog.Builder(this)
-        .setTitle("Marker list")
-        .setItems(names) { _: DialogInterface, which: Int ->
-            seek(times[which])
-            askName("Marker name", project.markerNotes[times[which]] ?: "") { project.markerNotes[times[which]] = it }
+    val all = ArrayList(project.markers)
+    val shown = ArrayList(all)
+    fun line(t: Float) = timecode(t) + "   " + (project.markerNotes[t] ?: "")
+    val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, ArrayList(shown.map { line(it) }))
+    val box = android.widget.LinearLayout(this)
+    box.orientation = android.widget.LinearLayout.VERTICAL
+    val search = android.widget.EditText(this)
+    search.hint = "Search marker notes"
+    search.isSingleLine = true
+    val list = android.widget.ListView(this)
+    list.adapter = adapter
+    box.addView(search)
+    box.addView(list, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(320)))
+    search.addTextChangedListener(object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun afterTextChanged(s: android.text.Editable?) {
+            val q = s?.toString()?.trim()?.lowercase() ?: ""
+            shown.clear()
+            shown.addAll(all.filter { q.isEmpty() || line(it).lowercase().contains(q) })
+            adapter.clear()
+            adapter.addAll(shown.map { line(it) })
         }
+    })
+    val dialog = AlertDialog.Builder(this)
+        .setTitle("Marker list (" + all.size + ")")
+        .setView(box)
         .setNegativeButton("Close", null)
-        .show()
+        .create()
+    list.setOnItemClickListener { _, _, which, _ ->
+        val t = shown[which]
+        dialog.dismiss()
+        seek(t)
+        askName("Marker name", project.markerNotes[t] ?: "") { project.markerNotes[t] = it }
+    }
+    dialog.show()
 }
 
 internal val ASPECT_NAMES = arrayOf("16:9  (YouTube)", "9:16  (Shorts / Reels)", "1:1  (Square)", "4:5  (Feed)", "4:3", "21:9  (Cinema)")

@@ -128,13 +128,17 @@ internal fun StudioActivity.clipSettings() {
     // numbers are the items of the Clip menu
     val items: List<Pair<String, Int>> = when {
         clip.assetId == -1 -> listOf("Edit Title" to 14, "Layouter" to 8, "Keyframes" to 16, "Mask" to 17,
-            "Move / Size (Big Screen)" to 23, "Remove Effects" to 15)
+            "Move / Size (Big Screen)" to 23, "Clip Colour" to 32, "Rename Clip" to 33, "Remove Effects" to 15)
         !isVideoTrack(clip.track) -> listOf("Volume / Fade" to 11, "Audio Filters" to 12, "Speed" to 13,
-            "Slip / Slide / Roll" to 20, "Remove Effects" to 15)
+            "Slip / Slide / Roll" to 20, "Loudness (LUFS)" to 37, "Clip Colour" to 32, "Rename Clip" to 33,
+            "Clip Properties" to 34, "Remove Effects" to 15)
+        project.asset(clip.assetId)?.isAdjustment() == true -> listOf("Colour Correction" to 9, "Keyframes" to 16,
+            "Mask" to 17, "Clip Colour" to 32, "Rename Clip" to 33, "Remove Effects" to 15)
         else -> listOf("Layouter" to 8, "Colour Correction" to 9, "Chroma Key" to 10, "Speed" to 13,
             "Keyframes" to 16, "Mask" to 17, "Motion Tracker" to 18, "Stabilizer" to 19, "Freeze Frame" to 7,
             "Slip / Slide / Roll" to 20, "Volume / Fade" to 11, "Separate Audio" to 6, "Create Still Image" to 28,
-            "Move / Size (Big Screen)" to 23, "Remove Effects" to 15)
+            "Move / Size (Big Screen)" to 23, "Scene Detection" to 35, "Adjustment Clip above" to 36,
+            "Clip Colour" to 32, "Rename Clip" to 33, "Clip Properties" to 34, "Remove Effects" to 15)
     }
     val title = (if (isVideoTrack(clip.track)) "Picture" else "Sound") + " settings · " + TRACK_NAMES[clip.track]
     list(title, items.map { it.first }.toTypedArray()) { clipAction(items[it].second) }

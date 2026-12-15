@@ -82,7 +82,7 @@ private fun StudioActivity.sourceSize(asset: Asset): IntArray? {
 }
 
 /** Goes through [clip] and gives each grey picture to [look] with its time inside the clip. */
-private fun StudioActivity.walk(clip: Clip, aspect: Float, side: Int, from: Float, step: Float,
+internal fun StudioActivity.walk(clip: Clip, aspect: Float, side: Int, from: Float, step: Float,
                               progress: (Int) -> Unit, cancelled: () -> Boolean,
                               look: (Float, IntArray, Int, Int) -> Unit) {
     val raw = clip.cleared()

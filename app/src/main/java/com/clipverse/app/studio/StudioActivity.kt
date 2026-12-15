@@ -347,7 +347,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
             "Remove Effects", "Keyframes", "Mask", "Motion Tracker", "Stabilizer", "Slip / Slide / Roll",
             "Close Gaps", "Multicam", "Move / Size (Big Screen)", "Add Video / Photo on Top",
             "Unlink Picture / Sound", "Link Picture / Sound", "Color Matte…", "Create Still Image", "MIX Line (Opacity / Volume)",
-            "Select Clips for a Group", "Ungroup") }) {
+            "Select Clips for a Group", "Ungroup", "Clip Colour", "Rename Clip", "Clip Properties",
+            "Scene Detection (Split at Shot Changes)", "Add Adjustment Clip", "Loudness (LUFS)") }) {
             clipAction(it)
         }
         menu(R.id.menuMarker, { arrayOf("Add / Remove at Playhead", "Previous Marker", "Next Marker", "Clear All Markers", "Marker List") }) {
@@ -384,7 +385,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
         }
         menu(R.id.menuSettings, { SETTINGS_MENU }) { settingsMenu(it) }
         menu(R.id.menuTools, { arrayOf("Voice Over (Record)", "Video Scopes", "Audio Mixer", "Save Snapshot (JPG)", "Chroma Key", "Multicam",
-            "Motion Tracker", "Stabilizer", "Capture from Camera", "Create Proxy Files", "Phone Export Info") }) {
+            "Motion Tracker", "Stabilizer", "Capture from Camera", "Create Proxy Files", "Phone Export Info",
+            "Loudness Meter (LUFS)", "Adjustment Clip", "Scene Detection") }) {
             when (it) {
                 0 -> voiceOver()
                 1 -> scopes()
@@ -396,6 +398,9 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 7 -> stabilizeClip()
                 8 -> captureVideo()
                 9 -> createProxies()
+                11 -> loudnessMeter()
+                12 -> addAdjustmentClip()
+                13 -> sceneDetection()
                 else -> message("Phone Export Info", encoderReport())
             }
         }
@@ -420,7 +425,14 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• Tap a clip: its bar opens there (Settings, Select, Group, Link, Split, Delete, MIX)\n" +
                 "• Select, tap the clips you want (e.g. 1 and 3), then ✓ Group: they move, split and delete together\n" +
                 "• ＋ Track: add video / audio tracks (up to 8 each)\n" +
-                "• Photo tab › ＋ Import: Color Matte, Create Still Image\n" +
+                "• Photo tab › ＋ Import: Color Matte, Create Still Image, Adjustment Clip\n" +
+                "• Adjustment Clip: put it above clips and give it colour, LUT, effects or a mask: everything under it changes\n" +
+                "• Clip › Clip Colour / Rename Clip / Clip Properties (codec, size, fps of the file)\n" +
+                "• Clip › Scene Detection: splits a long video at each shot change (or puts markers)\n" +
+                "• Tools › Loudness Meter: shows LUFS and peak, and sets −14 (YouTube / TikTok), −16 or −23 LUFS\n" +
+                "• Export › Social media presets: YouTube, Shorts, TikTok, Reels, Instagram, WhatsApp\n" +
+                "• Settings › User Settings › Export › Video codec: H.264 or H.265 (smaller files)\n" +
+                "• Marker List: search the marker notes\n" +
                 "• Urdu: Font ▸ Nastaleeq, or ＋ Import font for your own .ttf (e.g. Jameel Noori Nastaleeq)\n" +
                 "• Auto Captions › The spoken word: Pop (grows) makes each word grow as it is spoken\n" +
                 "• T1 is the title track: new titles go there, it shows over V4–V1, its videos play without sound\n" +
@@ -471,10 +483,11 @@ class StudioActivity : Activity(), TimelineView.Listener {
         click(R.id.btnImport) {
             if (binTab == AUDIO) list("Import audio", arrayOf("Music / audio file from this phone", "\uD83C\uDFAC Music from a video (Gallery)")) {
                 if (it == 0) openPicker() else extractMusic()
-            } else if (binTab == PHOTO) list("Add a picture", arrayOf("Photo / video from this phone", "Color Matte…", "Create Still Image (Recorder frame)")) {
+            } else if (binTab == PHOTO) list("Add a picture", arrayOf("Photo / video from this phone", "Color Matte…", "Create Still Image (Recorder frame)", "Adjustment Clip (on the timeline)")) {
                 when (it) {
                     0 -> openGallery(false)
                     1 -> colorMatte()
+                    3 -> addAdjustmentClip()
                     else -> createStill()
                 }
             } else openGallery(false)
@@ -1087,6 +1100,12 @@ class StudioActivity : Activity(), TimelineView.Listener {
             28 -> createStill()
             30 -> selectedClip()?.let { c -> startPicking(c) }
             31 -> ungroupSelected()
+            32 -> clipColorDialog()
+            33 -> renameClip()
+            34 -> clipProperties()
+            35 -> sceneDetection()
+            36 -> addAdjustmentClip()
+            37 -> loudnessMeter()
             else -> toggleMix()
         }
     }

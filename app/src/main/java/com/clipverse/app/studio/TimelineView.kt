@@ -364,16 +364,29 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         if (right < headerW || left > width) return
         box.set(left, top, right, bottom)
         paint.style = Paint.Style.FILL
+        val asset = project.asset(c.assetId)
+        val adjustment = asset?.isAdjustment() == true
         paint.color = when {
+            c.label != 0 -> c.label
+            adjustment -> 0xFF8E44AD.toInt()
             c.assetId == -1 -> 0xFF7A5FB5.toInt()
             isVideoTrack(c.track) -> 0xFF2F6FC4.toInt()
             else -> 0xFF2E9458.toInt()
         }
         canvas.drawRoundRect(box, 3 * density, 3 * density, paint)
+        if (adjustment) {
+            // stripes: this clip changes the tracks under it, it has no picture of its own
+            paint.color = 0x33FFFFFF
+            paint.strokeWidth = 2 * density
+            var sx = left - (bottom - top)
+            while (sx < right) {
+                canvas.drawLine(sx, bottom, sx + (bottom - top), top, paint)
+                sx += 10 * density
+            }
+        }
 
         canvas.save()
         canvas.clipRect(box)
-        val asset = project.asset(c.assetId)
         if (!isVideoTrack(c.track) && asset != null) {
             // real waveform of the decoded sound
             val peaks = AudioCache.peaks(asset)
@@ -405,7 +418,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                 textStart = from + wide + 4 * density
             }
         }
-        var name = if (c.assetId == -1) "T: " + c.title else asset?.name ?: ""
+        var name = if (c.name.isNotEmpty()) c.name else if (c.assetId == -1) "T: " + c.title else asset?.name ?: ""
         if (c.speed != 1f) name = String.format(java.util.Locale.US, "%.2gx ", c.speed) + name
         if (c.frozen) name = "[freeze] " + name
         if (c.muted) name = "[mute] " + name
