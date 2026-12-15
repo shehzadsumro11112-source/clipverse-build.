@@ -19,7 +19,11 @@ adb shell settings put system user_rotation 0
 sleep 40
 close_popups
 adb shell monkey -p $A -c android.intent.category.LAUNCHER 1
-sleep 25
+sleep 5
+# the emulator's own launcher keeps freezing ("isn't responding") and its popup steals the typing
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
+adb shell settings put global anr_show_background 0
+sleep 20
 close_popups
 adb exec-out screencap -p > look_home.png
 
