@@ -127,7 +127,12 @@ internal fun StudioActivity.maskDialog() {
     val clip = selectedVideoClip() ?: return
     showClip(clip, clip.duration / 2)
     val before = project.state()
-    if (clip.maskShape == "None") clip.maskShape = "Ellipse"
+    val adjustment = project.asset(clip.assetId)?.isAdjustment() == true
+    if (clip.maskShape == "None") {
+        clip.maskShape = "Ellipse"
+        // on an adjustment clip a new mask only picks the area that changes
+        if (adjustment) clip.maskEffect = "Cut Out"
+    }
     refreshRecorder()
     val form = Form(this)
     fun update(change: () -> Unit) {
@@ -136,8 +141,10 @@ internal fun StudioActivity.maskDialog() {
     }
     val shapes = arrayOf("Rectangle", "Ellipse")
     form.choices(shapes, shapes.indexOf(clip.maskShape)) { update { clip.maskShape = shapes[it] } }
-    form.label("Effect")
-    form.choices(MASK_EFFECTS, MASK_EFFECTS.indexOf(clip.maskEffect)) { update { clip.maskEffect = MASK_EFFECTS[it] } }
+    if (adjustment) form.label("Adjustment clip: only this area of the tracks under it changes. Effect (extra):")
+    else form.label("Effect")
+    val effectNames = if (adjustment) MASK_EFFECTS.map { if (it == "Cut Out") "None (area only)" else it }.toTypedArray() else MASK_EFFECTS
+    form.choices(effectNames, MASK_EFFECTS.indexOf(clip.maskEffect)) { update { clip.maskEffect = MASK_EFFECTS[it] } }
     form.choices(arrayOf("Inside", "Outside"), if (clip.maskOutside) 1 else 0) { update { clip.maskOutside = it == 1 } }
     if (clip.maskKeys.isEmpty()) {
         form.slider("Centre X", 0f, 1f, clip.maskX, percent) { update { clip.maskX = it } }

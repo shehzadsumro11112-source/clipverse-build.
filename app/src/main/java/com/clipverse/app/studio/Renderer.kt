@@ -523,7 +523,10 @@ class Renderer(private val context: Context, private val maxSide: Int) {
                     mx = p.x
                     my = p.y
                 }
-                applyMask(pixels, scratch, temp, w, h, clip, mx, my)
+                val adjustment = scene.assets[clip.assetId]?.isAdjustment() == true
+                // on an adjustment clip the mask is the area that changes
+                if (!adjustment || clip.maskEffect != "Cut Out") applyMask(pixels, scratch, temp, w, h, clip, mx, my)
+                if (adjustment) maskAlpha(pixels, w, h, clip, mx, my)
             }
             picture.setPixels(pixels, 0, w, 0, 0, w, h)
         }

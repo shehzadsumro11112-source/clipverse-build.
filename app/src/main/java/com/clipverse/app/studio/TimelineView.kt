@@ -374,8 +374,12 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
             else -> 0xFF2E9458.toInt()
         }
         canvas.drawRoundRect(box, 3 * density, 3 * density, paint)
+
+        canvas.save()
+        canvas.clipRect(box)
         if (adjustment) {
             // stripes: this clip changes the tracks under it, it has no picture of its own
+            val width = paint.strokeWidth
             paint.color = 0x33FFFFFF
             paint.strokeWidth = 2 * density
             var sx = left - (bottom - top)
@@ -383,10 +387,8 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
                 canvas.drawLine(sx, bottom, sx + (bottom - top), top, paint)
                 sx += 10 * density
             }
+            paint.strokeWidth = width
         }
-
-        canvas.save()
-        canvas.clipRect(box)
         if (!isVideoTrack(c.track) && asset != null) {
             // real waveform of the decoded sound
             val peaks = AudioCache.peaks(asset)

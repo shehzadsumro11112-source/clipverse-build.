@@ -165,6 +165,34 @@ fun applyMask(px: IntArray, orig: IntArray, temp: IntArray, w: Int, h: Int, c: C
     }
 }
 
+/**
+ * Adjustment clips: keeps the picture only inside the mask (or outside it with "outside"), with the same
+ * soft edge, so the clip's colour and effects change only that area of what is under it.
+ */
+fun maskAlpha(px: IntArray, w: Int, h: Int, c: Clip, centreX: Float, centreY: Float) {
+    val cx = centreX * w
+    val cy = centreY * h
+    val halfW = Math.max(1f, c.maskW * w / 2)
+    val halfH = Math.max(1f, c.maskH * h / 2)
+    val soft = 1f + c.maskFeather * w * 0.1f
+    val round = c.maskShape == "Ellipse"
+    for (y in 0 until h) for (x in 0 until w) {
+        val dx = x + 0.5f - cx
+        val dy = y + 0.5f - cy
+        val distance = if (round) {
+            val r = Math.sqrt((dx * dx / (halfW * halfW) + dy * dy / (halfH * halfH)).toDouble()).toFloat()
+            (r - 1f) * Math.min(halfW, halfH)
+        } else Math.max(Math.abs(dx) - halfW, Math.abs(dy) - halfH)
+        var m = Math.max(0f, Math.min(1f, 0.5f - distance / soft))
+        if (c.maskOutside) m = 1f - m
+        val i = y * w + x
+        if (m >= 1f) continue
+        val p = px[i]
+        val alpha = Math.round((p ushr 24) * m)
+        px[i] = (p and 0x00FFFFFF) or (alpha shl 24)
+    }
+}
+
 private fun blend(a: Int, b: Int, k: Int): Int {
     val aa = a ushr 24
     val ba = b ushr 24

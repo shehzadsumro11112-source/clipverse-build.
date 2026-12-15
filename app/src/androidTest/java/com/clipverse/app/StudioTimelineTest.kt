@@ -288,6 +288,7 @@ class StudioTimelineTest {
                 adj.duration = 6f
                 // a mask limits the change to an area
                 adj.maskShape = "Rectangle"
+                adj.maskEffect = "Cut Out"
                 adj.maskW = 0.2f
                 adj.maskH = 0.2f
                 val masked = brightness(it.project.scene(false), 1f)
