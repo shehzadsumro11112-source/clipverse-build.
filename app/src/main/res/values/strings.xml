@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Desk Browser</string>
+    <string name="search_hint">Search Google or type a URL</string>
+</resources>
