@@ -24,6 +24,13 @@ android {
         }
     }
 
+    // store the engine's native files compressed: a much smaller APK to download
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

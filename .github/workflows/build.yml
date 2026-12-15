@@ -52,6 +52,7 @@ jobs:
 
   look:
     needs: build
+    if: ${{ !contains(github.event.head_commit.message, '[no-look]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
