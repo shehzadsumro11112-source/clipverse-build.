@@ -3,6 +3,9 @@
 adb install -r -g app/build/outputs/apk/debug/*.apk
 adb install -r -g app/build/outputs/apk/androidTest/debug/*.apk
 adb shell settings put secure immersive_mode_confirmations confirmed
+# the emulator's home screen app sometimes stops answering; its popup then covers the app under test
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 failed=0
 : > test.log
 : > crash.txt
@@ -19,6 +22,7 @@ for test in $tests StudioSmokeTest#opensAndDraws StudioSmokeTest#opensAndDraws; 
     echo "===== $class#$t" | tee -a test.log
     for try in 1 2; do
       adb logcat -c || true
+      adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
       out=$(timeout 600 adb shell am instrument -w -r -e class com.clipverse.app.$class#$t com.clipverse.app.test/androidx.test.runner.AndroidJUnitRunner)
       echo "$out" >> test.log
       echo "$out" | grep -q '^OK (' && break
