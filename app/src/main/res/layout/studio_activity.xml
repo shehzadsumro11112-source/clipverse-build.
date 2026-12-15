@@ -270,11 +270,19 @@
         android:gravity="center_vertical">
 
         <TextView
+            android:id="@+id/seqTab"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="6dp"
-            android:text="TIMELINE"
-            android:textColor="@color/studio_text"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="4dp"
+            android:gravity="center_vertical"
+            android:paddingLeft="4dp"
+            android:paddingRight="4dp"
+            android:maxWidth="150dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="▤ Sequence 1 ▾"
+            android:textColor="@color/studio_gold"
             android:textSize="10dp"
             android:textStyle="bold" />
 

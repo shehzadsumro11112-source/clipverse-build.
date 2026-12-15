@@ -167,7 +167,7 @@ fun speechScene(scene: Scene, source: Int): Scene = Scene(
     scene.clips.filter {
         it.assetId != -1 && (source == SOUND_OF_ALL || isVideoTrack(it.track) == (source == SOUND_OF_VIDEO))
     },
-    scene.assets, scene.volume, scene.muted, scene.pan, scene.master, scene.hidden, scene.aspect, scene.proxy
+    scene.assets, scene.volume, scene.muted, scene.pan, scene.master, scene.hidden, scene.aspect, scene.proxy, scene.nested
 )
 
 /** The server takes short files, so a long timeline is sent in pieces. */

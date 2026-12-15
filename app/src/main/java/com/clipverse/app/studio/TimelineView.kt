@@ -369,6 +369,7 @@ class TimelineView(context: Context, attrs: AttributeSet?) : View(context, attrs
         paint.color = when {
             c.label != 0 -> c.label
             adjustment -> 0xFF8E44AD.toInt()
+            asset?.isNested() == true -> 0xFF1F7A8C.toInt()
             c.assetId == -1 -> 0xFF7A5FB5.toInt()
             isVideoTrack(c.track) -> 0xFF2F6FC4.toInt()
             else -> 0xFF2E9458.toInt()

@@ -142,6 +142,11 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         trimReaders()
     }
 
+    /** Nested sequences are drawn by their own renderers (one per sequence). */
+    private val nestedRenderers = HashMap<Int, Renderer>()
+    private val nestedPictures = HashMap<Int, Bitmap?>()
+    private var safeLayer: Bitmap? = null
+
     /** The picture the tracks under an adjustment clip have made so far (only while one is drawn). */
     private var currentStack: Bitmap? = null
     private var stack: Bitmap? = null
@@ -409,7 +414,15 @@ class Renderer(private val context: Context, private val maxSide: Int) {
             return
         }
         // plain clip: draw straight to the screen
-        if (asset.uri == null) {
+        if (asset.isNested()) {
+            if (amount < 1f) {
+                val p = Paint()
+                p.alpha = (amount * 255).toInt()
+                canvas.saveLayer(frame, p)
+                drawMedia(canvas, frame, scene, clip, asset, time)
+                canvas.restore()
+            } else drawMedia(canvas, frame, scene, clip, asset, time)
+        } else if (asset.uri == null) {
             if (amount < 1f) {
                 val p = Paint()
                 p.alpha = (amount * 255).toInt()
@@ -419,15 +432,30 @@ class Renderer(private val context: Context, private val maxSide: Int) {
             } else Art.draw(canvas, frame, asset, clip.sourceTime(time))
         } else {
             paint.alpha = (amount * 255).toInt()
-            drawMedia(canvas, frame, clip, asset, time)
+            drawMedia(canvas, frame, scene, clip, asset, time)
             paint.alpha = 255
         }
     }
 
     /** Draws the source picture fitted into [frame] and remembers the area it covers. */
-    private fun drawMedia(canvas: Canvas, frame: RectF, clip: Clip, asset: Asset, time: Float) {
+    private fun drawMedia(canvas: Canvas, frame: RectF, scene: Scene, clip: Clip, asset: Asset, time: Float) {
         content.set(frame)
-        if (asset.isAdjustment()) {
+        if (asset.isNested()) {
+            // a nested sequence: its own timeline, drawn at the matching moment
+            val inner = scene.nested[asset.sequence] ?: return
+            val w = Math.max(2, Math.round(frame.width()))
+            val h = Math.max(2, Math.round(frame.height()))
+            var picture = nestedPictures[asset.sequence]
+            if (picture == null || picture.width != w || picture.height != h) {
+                picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                nestedPictures[asset.sequence] = picture
+            }
+            val target: Bitmap = picture ?: return
+            val child = nestedRenderers.getOrPut(asset.sequence) { Renderer(context, maxSide) }
+            child.render(Canvas(target), RectF(0f, 0f, w.toFloat(), h.toFloat()), inner,
+                Math.max(0f, Math.min(clip.sourceTime(time), inner.length() - 0.001f)))
+            canvas.drawBitmap(target, null, frame, Paint(Paint.FILTER_BITMAP_FLAG).also { it.alpha = paint.alpha })
+        } else if (asset.isAdjustment()) {
             // the source of an adjustment clip is everything the tracks under it have drawn
             val under = currentStack ?: return
             canvas.drawBitmap(under, null, frame, Paint(Paint.FILTER_BITMAP_FLAG))
@@ -496,7 +524,7 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         if (clip.assetId == -1) drawTitle(inner, area, clip, time)
         else {
             val asset = scene.assets[clip.assetId] ?: return
-            drawMedia(inner, area, clip, asset, time)
+            drawMedia(inner, area, scene, clip, asset, time)
         }
         val grade = clip.hasGrade()
         val beauty = clip.smooth > 0f || clip.bright > 0f || clip.rosy > 0f
@@ -561,8 +589,31 @@ class Renderer(private val context: Context, private val maxSide: Int) {
             val d = frame.width() * 0.02f
             canvas.drawRect(place.left + d, place.top + d, place.right + d, place.bottom + d, shade)
         }
+        var filter = colorFilter(clip)
+        if (clip.safeColor) {
+            // the colour correction first, then the TV-safe limit on the finished colours
+            val n = picture.width * picture.height
+            if (pixels.size < n) {
+                pixels = IntArray(n)
+                temp = IntArray(n)
+            }
+            if (filter != null) {
+                var baked = safeLayer
+                if (baked == null || baked.width != picture.width || baked.height != picture.height) {
+                    baked = Bitmap.createBitmap(picture.width, picture.height, Bitmap.Config.ARGB_8888)
+                    safeLayer = baked
+                }
+                val b: Bitmap = baked ?: return
+                b.eraseColor(0)
+                Canvas(b).drawBitmap(picture, 0f, 0f, Paint().also { it.colorFilter = filter })
+                b.getPixels(pixels, 0, picture.width, 0, 0, picture.width, picture.height)
+                filter = null
+            } else picture.getPixels(pixels, 0, picture.width, 0, 0, picture.width, picture.height)
+            safeColour(pixels, n)
+            picture.setPixels(pixels, 0, picture.width, 0, 0, picture.width, picture.height)
+        }
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        p.colorFilter = colorFilter(clip)
+        p.colorFilter = filter
         p.alpha = a
         val mode = when (clip.blend) {
             "Add" -> PorterDuff.Mode.ADD
@@ -619,7 +670,7 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         if (above.assetId == -1) drawTitle(Canvas(picture), area, above, time)
         else {
             val asset = scene.assets[above.assetId]
-            if (asset != null) drawMedia(Canvas(picture), area, above, asset, time)
+            if (asset != null) drawMedia(Canvas(picture), area, scene, above, asset, time)
         }
         content.set(keep)
         picture.getPixels(scratch, 0, w, 0, 0, w, h)
@@ -753,5 +804,8 @@ class Renderer(private val context: Context, private val maxSide: Int) {
         toLayer = null
         gl?.release()
         gl = null
+        for (r in nestedRenderers.values) r.release()
+        nestedRenderers.clear()
+        nestedPictures.clear()
     }
 }

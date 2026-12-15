@@ -348,7 +348,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
             "Close Gaps", "Multicam", "Move / Size (Big Screen)", "Add Video / Photo on Top",
             "Unlink Picture / Sound", "Link Picture / Sound", "Color Matte…", "Create Still Image", "MIX Line (Opacity / Volume)",
             "Select Clips for a Group", "Ungroup", "Clip Colour", "Rename Clip", "Clip Properties",
-            "Scene Detection (Split at Shot Changes)", "Add Adjustment Clip", "Loudness (LUFS)") }) {
+            "Scene Detection (Split at Shot Changes)", "Add Adjustment Clip", "Loudness (LUFS)",
+            "Open Nested Sequence", "Nest Selected Clips") }) {
             clipAction(it)
         }
         menu(R.id.menuMarker, { arrayOf("Add / Remove at Playhead", "Previous Marker", "Next Marker", "Clear All Markers", "Marker List") }) {
@@ -366,7 +367,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
             }
         }
         menu(R.id.menuSequence, { arrayOf("Play / Pause", "Go to Start", "Go to End", "Set In Point",
-            "Set Out Point", "Clear In / Out", "Play In to Out", "Audio Mixer") + TRACK_MENU }) {
+            "Set Out Point", "Clear In / Out", "Play In to Out", "Audio Mixer", "Sequences / Nest…") + TRACK_MENU }) {
             when (it) {
                 0 -> toggleRecorder()
                 1 -> seek(0f)
@@ -380,7 +381,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 }
                 6 -> playRange()
                 7 -> mixerDialog()
-                else -> trackMenu(it - 8)
+                8 -> sequenceMenu()
+                else -> trackMenu(it - 9)
             }
         }
         menu(R.id.menuSettings, { SETTINGS_MENU }) { settingsMenu(it) }
@@ -426,6 +428,9 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• Select, tap the clips you want (e.g. 1 and 3), then ✓ Group: they move, split and delete together\n" +
                 "• ＋ Track: add video / audio tracks (up to 8 each)\n" +
                 "• Photo tab › ＋ Import: Color Matte, Create Still Image, Adjustment Clip\n" +
+                "• Sequence tab ▤ (left of the timecode): more timelines in one project; Nest selected clips makes them one clip; " +
+                "Put a sequence here adds another sequence as one clip (tap a sequence in its list to open it)\n" +
+                "• Colour Correction: ✨ Auto colour (white balance + levels) and Safe colour (TV broadcast)\n" +
                 "• Adjustment Clip: put it above clips and give it colour, LUT, effects or a mask: everything under it changes\n" +
                 "• Clip › Clip Colour / Rename Clip / Clip Properties (codec, size, fps of the file)\n" +
                 "• Clip › Scene Detection: splits a long video at each shot change (or puts markers)\n" +
@@ -493,6 +498,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
             } else openGallery(false)
         }
 
+        click(R.id.seqTab) { sequenceMenu() }
         click(R.id.tbNew) { confirmNew() }
         click(R.id.tbOpen) { openProject() }
         click(R.id.tbSave) { saveProject() }
@@ -712,8 +718,10 @@ class StudioActivity : Activity(), TimelineView.Listener {
         val asset = playerAsset ?: return null
         val track = if (asset.type == AUDIO) A1 else V1
         val clip = Clip(-asset.id - 10, asset.id, track, 0f, asset.duration)
+        // a nested sequence plays its own timeline in the Player
+        val nested = if (asset.isNested()) project.sequenceScenes(asset.sequence) else emptyMap()
         return Scene(listOf(clip), mapOf(asset.id to asset), FloatArray(AUDIO_TRACKS) { 1f }, BooleanArray(AUDIO_TRACKS),
-            aspect = project.aspect, proxy = project.useProxy)
+            aspect = project.aspect, proxy = project.useProxy, nested = nested)
     }
 
     private fun startPlayback(scene: Scene, from: Float) {
@@ -818,6 +826,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 (if (project.useProxy) "PROXY  |  " else "") + free +
                 "  |  Snap: " + onOff(timeline.snapping) + "  |  Ripple: " + onOff(timeline.ripple) +
                 "  |  Scale: " + timeline.scalePercent() + "%"
+        showSequenceName()
     }
 
     private fun updateModeButtons() {
@@ -935,6 +944,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
         highlightBin()
     }
 
+    internal fun refreshBin() = showBin(binTab)
+
     internal fun showBin(type: Int) {
         binTab = type
         view<View>(R.id.tabVideo).isSelected = type == VIDEO
@@ -1009,6 +1020,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
     /** 0 = add in the next free place, 1 = insert at playhead, 2 = overwrite at playhead */
     private fun addSelected(mode: Int) {
         val asset = playerAsset ?: return
+        if (!nestAllowed(asset)) return
         val track = if (asset.type == AUDIO) A1 else V1
         if (project.locked[track]) {
             toast(TRACK_NAMES[track] + " is locked")
@@ -1106,6 +1118,8 @@ class StudioActivity : Activity(), TimelineView.Listener {
             35 -> sceneDetection()
             36 -> addAdjustmentClip()
             37 -> loudnessMeter()
+            38 -> openNestedOfSelected()
+            39 -> nestSelected()
             else -> toggleMix()
         }
     }
@@ -1159,6 +1173,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
             toast(TRACK_NAMES[source.track] + " is locked")
             return
         }
+        project.asset(source.assetId)?.let { if (!nestAllowed(it)) return }
         stopAll()
         project.remember()
         val start = project.freeStart(source.track, timeline.playhead, source.duration)
@@ -1171,6 +1186,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
     private fun replaceSelected() {
         val clip = selectedClip() ?: return
         val asset = playerAsset ?: return
+        if (!nestAllowed(asset)) return
         stopAll()
         val before = project.state()
         if (!project.replace(clip, asset)) {
@@ -1428,6 +1444,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
 
     override fun onDropAsset(assetId: Int, track: Int, time: Float) {
         val asset = project.asset(assetId) ?: return
+        if (!nestAllowed(asset)) return
         val target = project.trackFor(asset, track)
         if (project.locked[target]) {
             toast(TRACK_NAMES[target] + " is locked")

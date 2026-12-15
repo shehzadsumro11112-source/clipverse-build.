@@ -132,13 +132,17 @@ internal fun StudioActivity.clipSettings() {
         !isVideoTrack(clip.track) -> listOf("Volume / Fade" to 11, "Audio Filters" to 12, "Speed" to 13,
             "Slip / Slide / Roll" to 20, "Loudness (LUFS)" to 37, "Clip Colour" to 32, "Rename Clip" to 33,
             "Clip Properties" to 34, "Remove Effects" to 15)
+        project.asset(clip.assetId)?.isNested() == true -> listOf("Open Nested Sequence" to 38, "Layouter" to 8,
+            "Colour Correction" to 9, "Keyframes" to 16, "Mask" to 17, "Speed" to 13, "Volume / Fade" to 11,
+            "Move / Size (Big Screen)" to 23, "Clip Colour" to 32, "Rename Clip" to 33, "Clip Properties" to 34, "Remove Effects" to 15)
         project.asset(clip.assetId)?.isAdjustment() == true -> listOf("Colour Correction" to 9, "Keyframes" to 16,
             "Mask" to 17, "Clip Colour" to 32, "Rename Clip" to 33, "Remove Effects" to 15)
         else -> listOf("Layouter" to 8, "Colour Correction" to 9, "Chroma Key" to 10, "Speed" to 13,
             "Keyframes" to 16, "Mask" to 17, "Motion Tracker" to 18, "Stabilizer" to 19, "Freeze Frame" to 7,
             "Slip / Slide / Roll" to 20, "Volume / Fade" to 11, "Separate Audio" to 6, "Create Still Image" to 28,
             "Move / Size (Big Screen)" to 23, "Scene Detection" to 35, "Adjustment Clip above" to 36,
-            "Clip Colour" to 32, "Rename Clip" to 33, "Clip Properties" to 34, "Remove Effects" to 15)
+            "Clip Colour" to 32, "Rename Clip" to 33, "Clip Properties" to 34, "Nest Selected Clips" to 39,
+            "Remove Effects" to 15)
     }
     val title = (if (isVideoTrack(clip.track)) "Picture" else "Sound") + " settings · " + TRACK_NAMES[clip.track]
     list(title, items.map { it.first }.toTypedArray()) { clipAction(items[it].second) }

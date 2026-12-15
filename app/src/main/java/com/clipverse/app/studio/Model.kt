@@ -55,6 +55,11 @@ const val ADJUSTMENT = 40
 
 fun Asset.isAdjustment() = uri == null && scene == ADJUSTMENT && type == PHOTO
 
+/** Scene number of a nested sequence: a whole other timeline of the project used as one clip. */
+const val NESTED = 41
+
+fun Asset.isNested() = uri == null && scene == NESTED
+
 class Asset(
     val id: Int,
     var name: String,
@@ -67,6 +72,8 @@ class Asset(
     var hasAudio: Boolean = type == AUDIO
     /** small copy of a video used for smoother preview */
     var proxy: String? = null
+    /** for a nested sequence: the id of that sequence */
+    var sequence: Int = 0
 }
 
 data class Clip(
@@ -145,6 +152,7 @@ data class Clip(
     // colour label on the timeline (0 = none) and a name the user gave the clip ("" = file name)
     var label: Int = 0,
     var name: String = "",
+    var safeColor: Boolean = false,     // keeps colours TV-safe (broadcast safe)
     // mask
     var maskShape: String = "None",
     var maskX: Float = 0.5f,
@@ -199,7 +207,7 @@ data class Clip(
 
     fun hasEffects() = hasLayout() || key != "None" || fx != "None" || filter != "None" || brightness != 0f ||
             contrast != 1f || saturation != 1f || hue != 0f || red != 1f || green != 1f || blue != 1f || maskShape != "None" || hasGrade() ||
-            grade.isNotEmpty() || fxLib.isNotEmpty() || smooth > 0f || bright > 0f || rosy > 0f
+            grade.isNotEmpty() || fxLib.isNotEmpty() || smooth > 0f || bright > 0f || rosy > 0f || safeColor
 
     fun hasAudioEffects() = pan != 0f || bass != 0f || treble != 0f || compressor > 0f || gate > 0f || lowCut || highCut || denoise
 
@@ -233,8 +241,13 @@ class Scene(
     val master: Float = 1f,
     val hidden: BooleanArray = BooleanArray(TRACKS),
     val aspect: Float = 16f / 9f,
-    val proxy: Boolean = false
+    val proxy: Boolean = false,
+    /** the timelines of nested sequences used in this one, by sequence id */
+    val nested: Map<Int, Scene> = emptyMap()
 ) {
+    /** Sound of nested sequences, made once per scene (see [nestedSources]). */
+    val sounds = HashMap<Int, PcmSource>()
+
     fun length(): Float {
         var max = 0f
         for (c in clips) if (c.end > max) max = c.end
@@ -246,6 +259,31 @@ class Scene(
 
     fun previous(clip: Clip): Clip? =
         clips.firstOrNull { it.track == clip.track && it.id != clip.id && Math.abs(it.end - clip.start) < 0.06f }
+}
+
+/** One timeline of the project. The open one lives in the [Project] fields; the others are kept here. */
+class Sequence(val id: Int, var name: String) {
+    val clips = ArrayList<Clip>()
+    val trackVolume = FloatArray(AUDIO_TRACKS) { 1f }
+    val trackMuted = BooleanArray(AUDIO_TRACKS)
+    val trackPan = FloatArray(AUDIO_TRACKS)
+    var master = 1f
+    val hidden = BooleanArray(TRACKS)
+    val present = BooleanArray(TRACKS) { baseTrack(it) }
+    val locked = BooleanArray(TRACKS) { !baseTrack(it) }
+    val markers = ArrayList<Float>()
+    val markerNotes = HashMap<Float, String>()
+    var inPoint = -1f
+    var outPoint = -1f
+    var playhead = 0f
+    internal val undo = ArrayList<State>()
+    internal val redo = ArrayList<State>()
+
+    fun length(): Float {
+        var max = 0f
+        for (c in clips) if (c.end > max) max = c.end
+        return max
+    }
 }
 
 class Project {
@@ -272,6 +310,11 @@ class Project {
     private var nextAsset = 1
     private var nextClip = 1
     var clipboard: Clip? = null
+    /** Every timeline of the project; the open one is [current] (its clips are in [clips]). */
+    val sequences = arrayListOf(Sequence(1, "Sequence 1"))
+    var current = 1
+        private set
+    private var nextSequence = 2
 
     fun addAsset(name: String, type: Int, duration: Float, scene: Int): Asset {
         val asset = Asset(nextAsset++, name, type, duration, scene)
@@ -290,6 +333,280 @@ class Project {
         nextClip = Math.max(nextClip, clip.id + 1)
     }
 
+    /** Used when a saved project is opened: the sequences that are not open, with their clips. */
+    fun restoreSequences(list: List<Sequence>, open: Int) {
+        sequences.clear()
+        sequences.addAll(list)
+        if (sequences.none { it.id == open }) sequences.add(0, Sequence(open, "Sequence " + open))
+        current = open
+        for (q in sequences) {
+            nextSequence = Math.max(nextSequence, q.id + 1)
+            for (c in q.clips) nextClip = Math.max(nextClip, c.id + 1)
+        }
+    }
+
+    // ---------- sequences (more than one timeline, and timelines used as clips) ----------
+
+    fun sequence(id: Int): Sequence? = sequences.firstOrNull { it.id == id }
+
+    fun currentSequence(): Sequence = sequence(current) ?: sequences[0]
+
+    /** The asset that puts sequence [id] on another timeline as one clip. */
+    fun nestAsset(id: Int): Asset? = assets.firstOrNull { it.isNested() && it.sequence == id }
+
+    /** Clips of sequence [id] as they are now (the open one included). */
+    fun clipsOf(id: Int): List<Clip> = if (id == current) clips else sequence(id)?.clips ?: emptyList()
+
+    fun lengthOf(id: Int): Float {
+        var max = 0f
+        for (c in clipsOf(id)) if (c.end > max) max = c.end
+        return max
+    }
+
+    /** True when sequence [id] has [target] inside it, directly or through other nested sequences. */
+    fun containsSequence(id: Int, target: Int, depth: Int = 0): Boolean {
+        if (depth > 16) return true
+        for (c in clipsOf(id)) {
+            val a = asset(c.assetId) ?: continue
+            if (!a.isNested()) continue
+            if (a.sequence == target || containsSequence(a.sequence, target, depth + 1)) return true
+        }
+        return false
+    }
+
+    /** A sequence can go on the open timeline when that makes no loop. */
+    fun canNest(id: Int) = id != current && sequence(id) != null && !containsSequence(id, current)
+
+    /** Length and sound of the nested-sequence assets follow their sequences. */
+    fun refreshNested() {
+        for (a in assets) {
+            if (!a.isNested()) continue
+            val q = sequence(a.sequence) ?: continue
+            a.duration = Math.max(MIN_CLIP, lengthOf(q.id))
+            a.name = q.name
+            a.hasAudio = clipsOf(q.id).any { c -> !isTitleTrack(c.track) && !c.muted && (asset(c.assetId)?.hasAudio == true) }
+        }
+    }
+
+    private fun store(q: Sequence) {
+        q.clips.clear()
+        q.clips.addAll(clips)
+        System.arraycopy(trackVolume, 0, q.trackVolume, 0, AUDIO_TRACKS)
+        System.arraycopy(trackMuted, 0, q.trackMuted, 0, AUDIO_TRACKS)
+        System.arraycopy(trackPan, 0, q.trackPan, 0, AUDIO_TRACKS)
+        q.master = master
+        System.arraycopy(hidden, 0, q.hidden, 0, TRACKS)
+        System.arraycopy(present, 0, q.present, 0, TRACKS)
+        System.arraycopy(locked, 0, q.locked, 0, TRACKS)
+        q.markers.clear()
+        q.markers.addAll(markers)
+        q.markerNotes.clear()
+        q.markerNotes.putAll(markerNotes)
+        q.inPoint = inPoint
+        q.outPoint = outPoint
+        q.undo.clear()
+        q.undo.addAll(undoStack)
+        q.redo.clear()
+        q.redo.addAll(redoStack)
+    }
+
+    private fun load(q: Sequence) {
+        clips.clear()
+        clips.addAll(q.clips)
+        System.arraycopy(q.trackVolume, 0, trackVolume, 0, AUDIO_TRACKS)
+        System.arraycopy(q.trackMuted, 0, trackMuted, 0, AUDIO_TRACKS)
+        System.arraycopy(q.trackPan, 0, trackPan, 0, AUDIO_TRACKS)
+        master = q.master
+        System.arraycopy(q.hidden, 0, hidden, 0, TRACKS)
+        System.arraycopy(q.present, 0, present, 0, TRACKS)
+        System.arraycopy(q.locked, 0, locked, 0, TRACKS)
+        markers.clear()
+        markers.addAll(q.markers)
+        markerNotes.clear()
+        markerNotes.putAll(q.markerNotes)
+        inPoint = q.inPoint
+        outPoint = q.outPoint
+        undoStack.clear()
+        undoStack.addAll(q.undo)
+        redoStack.clear()
+        redoStack.addAll(q.redo)
+        // the open sequence keeps its data in the project fields only
+        q.clips.clear()
+        q.undo.clear()
+        q.redo.clear()
+    }
+
+    /** Opens sequence [id] on the timeline; the one that was open is kept as it is. */
+    fun switchTo(id: Int, playhead: Float = 0f): Boolean {
+        val next = sequence(id) ?: return false
+        if (id == current) return false
+        val open = currentSequence()
+        store(open)
+        open.playhead = playhead
+        current = id
+        load(next)
+        refreshNested()
+        return true
+    }
+
+    /** Copy of sequence [id] as it is now (the open one from the project fields). */
+    fun snapshot(id: Int): Sequence? {
+        val q = sequence(id) ?: return null
+        if (id != current) return q
+        val copy = Sequence(q.id, q.name)
+        store(copy)
+        copy.undo.clear()
+        copy.redo.clear()
+        return copy
+    }
+
+    /** A new empty sequence with its asset in the media bin (it does not open). */
+    fun newSequence(name: String = ""): Sequence {
+        val id = nextSequence++
+        val q = Sequence(id, if (name.isBlank()) "Sequence $id" else name.trim())
+        sequences.add(q)
+        val a = addAsset(q.name, VIDEO, MIN_CLIP, NESTED)
+        a.sequence = id
+        a.hasAudio = false
+        return q
+    }
+
+    /** The asset of sequence [id], made when it has none yet (the first sequence starts without one). */
+    fun ensureNestAsset(id: Int): Asset? {
+        nestAsset(id)?.let { return it }
+        val q = sequence(id) ?: return null
+        val a = addAsset(q.name, VIDEO, MIN_CLIP, NESTED)
+        a.sequence = id
+        refreshNested()
+        return a
+    }
+
+    fun renameSequence(id: Int, name: String) {
+        val q = sequence(id) ?: return
+        if (name.isBlank()) return
+        q.name = name.trim()
+        nestAsset(id)?.name = q.name
+    }
+
+    /** Sequences whose clip is used on sequence [id]'s timeline or inside any other sequence. */
+    fun sequenceInUse(id: Int): Boolean {
+        val a = nestAsset(id) ?: return false
+        return sequences.any { q -> clipsOf(q.id).any { it.assetId == a.id } }
+    }
+
+    /** Removes a sequence that is not open and not used anywhere. */
+    fun deleteSequence(id: Int): Boolean {
+        if (id == current || sequences.size < 2 || sequenceInUse(id)) return false
+        sequences.removeAll { it.id == id }
+        nestAsset(id)?.let { assets.remove(it) }
+        return true
+    }
+
+    /**
+     * Moves [ids] (with their groups and linked clips) into a new sequence and puts that sequence
+     * in their place as one clip. Returns the new clip on a video track (or the sound clip), null when nothing moved.
+     */
+    fun nestClips(ids: Collection<Int>, name: String = ""): Clip? {
+        val chosen = LinkedHashMap<Int, Clip>()
+        for (id in ids) {
+            val c = clip(id) ?: continue
+            for (m in family(c)) chosen[m.id] = m
+        }
+        val moving = chosen.values.filter { !locked[it.track] }
+        if (moving.isEmpty()) return null
+        var start = Float.MAX_VALUE
+        var end = 0f
+        for (c in moving) {
+            if (c.start < start) start = c.start
+            if (c.end > end) end = c.end
+        }
+        val q = newSequence(name)
+        for (c in moving) {
+            clips.remove(c)
+            c.start -= start
+            c.group = 0
+            q.clips.add(c)
+        }
+        // the new sequence shows the same tracks
+        for (c in q.clips) {
+            q.present[c.track] = true
+            q.locked[c.track] = false
+        }
+        val a = nestAsset(q.id) ?: return null
+        refreshNested()
+        val pictures = moving.filter { isVideoTrack(it.track) }
+        val sounds = moving.filter { !isVideoTrack(it.track) }
+        val length = end - start
+        fun freeOn(t: Int) = present[t] && !locked[t] && freeStart(t, start, length) == start
+        // the place the clips left, or another free track of the same kind (a new one when all are taken)
+        fun pick(first: Int?, kind: List<Int>): Int? {
+            if (first == null) return null
+            if (freeOn(first)) return first
+            kind.firstOrNull { freeOn(it) }?.let { return it }
+            val added = addTracks(isVideoTrack(first), !isVideoTrack(first)).firstOrNull()
+            return if (added != null && freeOn(added)) added else first
+        }
+        val pictureTrack = pick(pictures.maxOfOrNullCompat { if (isTitleTrack(it.track)) V1 else it.track }, (V1 downTo 1).toList())
+        val soundTrack = pick(sounds.minOfOrNullCompat { it.track }, (A1 until TRACKS).toList())
+        val made: Clip
+        if (pictureTrack != null) {
+            made = Clip(newClipId(), a.id, pictureTrack, start, end - start)
+            clips.add(made)
+            if (soundTrack != null && a.hasAudio) {
+                val sound = Clip(newClipId(), a.id, soundTrack, start, end - start)
+                clips.add(sound)
+                made.muted = true
+                val link = newLink()
+                made.link = link
+                sound.link = link
+            } else made.muted = true
+        } else {
+            made = Clip(newClipId(), a.id, soundTrack ?: A1, start, end - start)
+            clips.add(made)
+        }
+        return made
+    }
+
+    private inline fun List<Clip>.maxOfOrNullCompat(f: (Clip) -> Int): Int? {
+        var best: Int? = null
+        for (c in this) { val v = f(c); if (best == null || v > best) best = v }
+        return best
+    }
+
+    private inline fun List<Clip>.minOfOrNullCompat(f: (Clip) -> Int): Int? {
+        var best: Int? = null
+        for (c in this) { val v = f(c); if (best == null || v < best) best = v }
+        return best
+    }
+
+    /** The scene of sequence [id] with its own nested sequences (for drawing and sound). */
+    private fun sequenceScene(id: Int, map: Map<Int, Asset>, proxy: Boolean, depth: Int): Scene {
+        val q = snapshot(id)
+        val nested = if (depth > 8) emptyMap() else nestedScenes(id, map, proxy, depth + 1)
+        if (q == null) return Scene(emptyList(), map, FloatArray(AUDIO_TRACKS) { 1f }, BooleanArray(AUDIO_TRACKS), aspect = aspect)
+        return Scene(q.clips.map { it.copy() }, map, q.trackVolume.copyOf(), q.trackMuted.copyOf(),
+            q.trackPan.copyOf(), q.master, q.hidden.copyOf(), aspect, proxy, nested)
+    }
+
+    /** Sequence [id] alone, ready to draw as a nested clip (for the Player). */
+    fun sequenceScenes(id: Int, proxy: Boolean = useProxy): Map<Int, Scene> {
+        refreshNested()
+        val map = HashMap<Int, Asset>()
+        for (a in assets) map[a.id] = a
+        if (sequence(id) == null) return emptyMap()
+        return mapOf(id to sequenceScene(id, map, proxy, 1))
+    }
+
+    private fun nestedScenes(id: Int, map: Map<Int, Asset>, proxy: Boolean, depth: Int): Map<Int, Scene> {
+        val out = HashMap<Int, Scene>()
+        for (c in clipsOf(id)) {
+            val a = map[c.assetId] ?: continue
+            if (!a.isNested() || a.sequence == id || out.containsKey(a.sequence) || sequence(a.sequence) == null) continue
+            out[a.sequence] = sequenceScene(a.sequence, map, proxy, depth)
+        }
+        return out
+    }
+
     fun asset(id: Int): Asset? = assets.firstOrNull { it.id == id }
 
     fun clip(id: Int): Clip? = clips.firstOrNull { it.id == id }
@@ -303,10 +620,11 @@ class Project {
     }
 
     fun scene(proxy: Boolean = useProxy): Scene {
+        refreshNested()
         val map = HashMap<Int, Asset>()
         for (a in assets) map[a.id] = a
         return Scene(clips.map { it.copy() }, map, trackVolume.copyOf(), trackMuted.copyOf(),
-            trackPan.copyOf(), master, hidden.copyOf(), aspect, proxy)
+            trackPan.copyOf(), master, hidden.copyOf(), aspect, proxy, nestedScenes(current, map, proxy, 1))
     }
 
     /** First position at or after [wanted] where a clip of this size does not overlap. */
@@ -896,6 +1214,14 @@ class Project {
     }
 
     fun reset() {
+        // a new project has one empty sequence
+        if (sequences.size != 1 || current != 1) {
+            assets.removeAll { it.isNested() }
+            sequences.clear()
+            sequences.add(Sequence(1, "Sequence 1"))
+            current = 1
+            nextSequence = 2
+        }
         clips.clear()
         markers.clear()
         markerNotes.clear()
@@ -919,6 +1245,10 @@ class Project {
     /** Removes the media list too (before opening a saved project). */
     fun clearAll() {
         reset()
+        sequences.clear()
+        sequences.add(Sequence(1, "Sequence 1"))
+        current = 1
+        nextSequence = 2
         assets.clear()
         clipboard = null
         aspect = 16f / 9f
@@ -941,6 +1271,8 @@ class Project {
         useProxy = other.useProxy
         fps = other.fps
         markerNotes.putAll(other.markerNotes)
+        restoreSequences(other.sequences.map { q -> if (q.id == other.current) Sequence(q.id, q.name) else q }, other.current)
+        refreshNested()
     }
 
     fun loadDemo() {

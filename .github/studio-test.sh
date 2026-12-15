@@ -35,7 +35,7 @@ for test in $tests StudioSmokeTest#opensAndDraws StudioSmokeTest#opensAndDraws; 
       if [ $try = 2 ]; then failed=$((failed + 1)); else echo "===== $class#$t again" | tee -a test.log; sleep 5; fi
     done
 done
-for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu touch big portrait portrait_effects portrait_big picker picker_land vfx settings timeline_mix matte clip_bar group_pick group_bar clip_settings adjustment failed; do adb pull /sdcard/$f.png $f.png || true; done
+for f in studio captions urdu auto_captions tts tools_timeline stickers effects_grid more_menu touch big portrait portrait_effects portrait_big picker picker_land vfx settings timeline_mix matte clip_bar group_pick group_bar clip_settings adjustment sequences failed; do adb pull /sdcard/$f.png $f.png || true; done
 for f in samples.png looks.png nastaleeq.png report.txt; do adb shell run-as com.clipverse.app ls files/$f >/dev/null 2>&1 && adb exec-out run-as com.clipverse.app cat files/$f > $f; done
 cat report.txt || true
 echo "failed tests: $failed"

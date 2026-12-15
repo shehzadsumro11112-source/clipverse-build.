@@ -52,13 +52,19 @@ object AudioCache {
     fun peaks(asset: Asset): FloatArray? = peaks[key(asset)]
 
     /** Sound lookup for the mixer. */
-    fun lookup(scene: Scene): (Int) -> PcmSource? = { id -> get(scene.assets[id]) }
+    fun lookup(scene: Scene): (Int) -> PcmSource? = nestedSources(scene) { get(it) }
+
+    /** Decodes the sound of every media item the scene uses (nested sequences included). */
+    fun prepareScene(context: Context, scene: Scene) {
+        for (a in usedAssets(scene).values) prepare(context, a)
+    }
 
     /** Slow for long files: call from a background thread. */
     @Synchronized
     fun prepare(context: Context, asset: Asset) {
         val key = key(asset)
-        if (!asset.hasAudio || sources.containsKey(key) || failed.containsKey(key)) return
+        // a nested sequence has no file: its sound is mixed from its own timeline
+        if (asset.isNested() || !asset.hasAudio || sources.containsKey(key) || failed.containsKey(key)) return
         try {
             val uri = asset.uri
             val source: PcmSource? = if (uri == null) DemoSound(asset.scene, asset.duration)

@@ -69,6 +69,17 @@ object Art {
                 c.drawText("ADJUST", w / 2, h * 0.58f, paint)
                 paint.textAlign = Paint.Align.LEFT
             }
+            NESTED -> {
+                // bin picture of a nested sequence (on the timeline it shows that sequence's own picture)
+                sky(c, w, h, 0xFF0E3B4A, 0xFF1F7A8C)
+                fill(0x55FFFFFF)
+                for (i in 0 until 3) c.drawRect(w * 0.14f, h * (0.2f + i * 0.2f), w * (0.86f - i * 0.12f), h * (0.32f + i * 0.2f), paint)
+                fill(-1)
+                paint.textSize = h * 0.18f
+                paint.textAlign = Paint.Align.CENTER
+                c.drawText("SEQUENCE", w / 2, h * 0.92f, paint)
+                paint.textAlign = Paint.Align.LEFT
+            }
             0 -> {
                 sky(c, w, h, 0xFF3B1E5E, 0xFFFF9A4D)
                 fill(0xFFFFE08A.toInt())

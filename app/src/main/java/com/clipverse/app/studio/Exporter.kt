@@ -142,10 +142,7 @@ class Exporter(
         var error: String? = null
         try {
             onProgress(0, "Preparing audio…")
-            for (clip in scene.clips) {
-                val asset = scene.assets[clip.assetId] ?: continue
-                AudioCache.prepare(context, asset)
-            }
+            AudioCache.prepareScene(context, scene)
             if (audioOnly) writeWav(file)
             else {
                 encodeAudio()

@@ -18,6 +18,7 @@ object ProjectJson {
             o.put("uri", a.uri ?: "")
             o.put("audio", a.hasAudio)
             o.put("proxy", a.proxy ?: "")
+            if (a.sequence != 0) o.put("sequence", a.sequence)
             assets.put(o)
         }
         root.put("assets", assets)
@@ -46,7 +47,79 @@ object ProjectJson {
             notes.put(o)
         }
         root.put("notes", notes)
+        // the other timelines of the project; the open one is the main content above
+        root.put("current", project.current)
+        val list = JSONArray()
+        for (q in project.sequences) {
+            val o = JSONObject()
+            o.put("id", q.id)
+            o.put("name", q.name)
+            if (q.id != project.current) {
+                val qc = JSONArray()
+                for (c in q.clips) qc.put(clipJson(c))
+                o.put("clips", qc)
+                o.put("volume", floats(q.trackVolume.toList()))
+                o.put("pan", floats(q.trackPan.toList()))
+                o.put("muted", flags(q.trackMuted))
+                o.put("hidden", flags(q.hidden))
+                o.put("locked", flags(q.locked))
+                o.put("present", flags(q.present))
+                o.put("markers", floats(q.markers))
+                o.put("master", q.master.toDouble())
+                o.put("in", q.inPoint.toDouble())
+                o.put("out", q.outPoint.toDouble())
+                o.put("playhead", q.playhead.toDouble())
+                val qn = JSONArray()
+                for ((time, text) in q.markerNotes) {
+                    val n = JSONObject()
+                    n.put("t", time.toDouble())
+                    n.put("text", text)
+                    qn.put(n)
+                }
+                o.put("notes", qn)
+            }
+            list.put(o)
+        }
+        root.put("sequences", list)
         return root.toString()
+    }
+
+    private fun sequenceFrom(o: JSONObject): Sequence {
+        val q = Sequence(o.getInt("id"), o.getString("name"))
+        val qc = o.optJSONArray("clips") ?: return q
+        for (i in 0 until qc.length()) {
+            val clip = clipFrom(qc.getJSONObject(i))
+            if (clip.track in 0 until TRACKS) q.clips.add(clip)
+        }
+        fun fl(name: String, into: FloatArray) {
+            val a = o.optJSONArray(name) ?: return
+            for (i in 0 until Math.min(into.size, a.length())) into[i] = a.getDouble(i).toFloat()
+        }
+        fun bo(name: String, into: BooleanArray) {
+            val a = o.optJSONArray(name) ?: return
+            for (i in 0 until Math.min(into.size, a.length())) into[i] = a.getBoolean(i)
+        }
+        fl("volume", q.trackVolume)
+        fl("pan", q.trackPan)
+        bo("muted", q.trackMuted)
+        bo("hidden", q.hidden)
+        bo("locked", q.locked)
+        bo("present", q.present)
+        for (i in 0 until TRACKS) if (!q.present[i]) q.locked[i] = true
+        val m = o.optJSONArray("markers")
+        if (m != null) for (i in 0 until m.length()) q.markers.add(m.getDouble(i).toFloat())
+        q.master = o.optDouble("master", 1.0).toFloat()
+        q.inPoint = o.optDouble("in", -1.0).toFloat()
+        q.outPoint = o.optDouble("out", -1.0).toFloat()
+        q.playhead = o.optDouble("playhead", 0.0).toFloat()
+        val n = o.optJSONArray("notes")
+        if (n != null) for (i in 0 until n.length()) {
+            val e = n.getJSONObject(i)
+            val time = e.getDouble("t").toFloat()
+            val marker = q.markers.firstOrNull { Math.abs(it - time) < 0.01f }
+            if (marker != null) q.markerNotes[marker] = e.getString("text")
+        }
+        return q
     }
 
     fun decode(text: String, target: Project) {
@@ -61,6 +134,7 @@ object ProjectJson {
             a.uri = if (uri.isEmpty()) null else uri
             a.hasAudio = o.getBoolean("audio")
             a.proxy = o.optString("proxy", "").let { if (it.isEmpty()) null else it }
+            a.sequence = o.optInt("sequence", 0)
             project.restoreAsset(a)
         }
         val clips = root.getJSONArray("clips")
@@ -102,6 +176,13 @@ object ProjectJson {
             val time = o.getDouble("t").toFloat()
             val marker = project.markers.firstOrNull { Math.abs(it - time) < 0.01f }
             if (marker != null) project.markerNotes[marker] = o.getString("text")
+        }
+        // projects from before version 4.9 have one sequence
+        val list = root.optJSONArray("sequences")
+        if (list != null && list.length() > 0) {
+            val sequences = ArrayList<Sequence>()
+            for (i in 0 until list.length()) sequences.add(sequenceFrom(list.getJSONObject(i)))
+            project.restoreSequences(sequences, root.optInt("current", sequences[0].id))
         }
         // only now replace the open project, so a damaged file changes nothing
         target.takeFrom(project)
@@ -201,6 +282,7 @@ object ProjectJson {
         if (c.group != 0) o.put("group", c.group)
         if (c.label != 0) o.put("label", c.label)
         if (c.name.isNotEmpty()) o.put("name", c.name)
+        if (c.safeColor) o.put("safeColor", true)
         o.put("maskShape", c.maskShape)
         o.put("maskX", c.maskX.toDouble())
         o.put("maskY", c.maskY.toDouble())
@@ -307,6 +389,7 @@ object ProjectJson {
         c.link = o.optInt("link", 0)
         c.group = o.optInt("group", 0)
         c.label = o.optInt("label", 0)
+        c.safeColor = o.optBoolean("safeColor", false)
         c.name = o.optString("name", "")
         c.maskShape = o.optString("maskShape", c.maskShape)
         c.maskX = f("maskX", c.maskX)

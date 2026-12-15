@@ -294,22 +294,41 @@ internal fun StudioActivity.adjustDialog() {
     showClip(clip, clip.duration / 2)
     val before = project.state()
     val form = Form(this)
-    fun slider(name: String, min: Float, max: Float, value: Float, set: (Float) -> Unit) {
+    fun slider(name: String, min: Float, max: Float, value: Float, set: (Float) -> Unit): (Float) -> Unit =
         form.slider(name, min, max, value, percent) {
             set(it)
             refreshRecorder()
         }
+    val photo = project.asset(clip.assetId)?.let { it.type != AUDIO && !it.isAdjustment() } == true
+    var setters: List<(Float) -> Unit> = emptyList()
+    if (photo) form.button("\u2728 Auto colour (white balance + levels)") {
+        autoColourFor(clip) { a ->
+            clip.red = a.red
+            clip.green = a.green
+            clip.blue = a.blue
+            clip.contrast = a.contrast
+            clip.brightness = a.brightness
+            val values = floatArrayOf(a.brightness, a.contrast, clip.saturation, a.red, a.green, a.blue)
+            for (i in setters.indices) setters[i](values[i])
+            refreshRecorder()
+        }
     }
-    slider("Brightness", -0.5f, 0.5f, clip.brightness) { clip.brightness = snap(it, 0f) }
-    slider("Contrast", 0.5f, 1.5f, clip.contrast) { clip.contrast = snap(it, 1f) }
-    slider("Saturation", 0f, 2f, clip.saturation) { clip.saturation = snap(it, 1f) }
+    val bright = slider("Brightness", -0.5f, 0.5f, clip.brightness) { clip.brightness = snap(it, 0f) }
+    val contrast = slider("Contrast", 0.5f, 1.5f, clip.contrast) { clip.contrast = snap(it, 1f) }
+    val saturation = slider("Saturation", 0f, 2f, clip.saturation) { clip.saturation = snap(it, 1f) }
     form.slider("Hue", -180f, 180f, clip.hue, { v -> Math.round(v).toString() + "°" }) {
         clip.hue = if (Math.abs(it) < 3f) 0f else it
         refreshRecorder()
     }
-    slider("Red", 0f, 2f, clip.red) { clip.red = snap(it, 1f) }
-    slider("Green", 0f, 2f, clip.green) { clip.green = snap(it, 1f) }
-    slider("Blue", 0f, 2f, clip.blue) { clip.blue = snap(it, 1f) }
+    val red = slider("Red", 0f, 2f, clip.red) { clip.red = snap(it, 1f) }
+    val green = slider("Green", 0f, 2f, clip.green) { clip.green = snap(it, 1f) }
+    val blue = slider("Blue", 0f, 2f, clip.blue) { clip.blue = snap(it, 1f) }
+    setters = listOf(bright, contrast, saturation, red, green, blue)
+    form.label("Safe colour (TV broadcast): lowers only colours too strong for TV (over 110 / under −20 IRE)")
+    form.choices(arrayOf("Off", "Safe colour"), if (clip.safeColor) 1 else 0) {
+        clip.safeColor = it == 1
+        refreshRecorder()
+    }
     liveDialog(form, "Colour correction", before)
 }
 
@@ -364,7 +383,7 @@ internal fun StudioActivity.pickColour(x: Float, y: Float) {
         contrast = 1f, saturation = 1f, hue = 0f, red = 1f, green = 1f, blue = 1f, blend = "Normal", opacity = 1f,
         maskShape = "None", shadowAmount = 0f, midAmount = 0f, highAmount = 0f, curve0 = 0f, curve1 = 0.25f,
         curve2 = 0.5f, curve3 = 0.75f, curve4 = 1f, keys = listOf(clip.lookAt(timeline.playhead - clip.start).copy(opacity = 1f)))
-    val alone = Scene(listOf(raw), scene.assets, scene.volume, scene.muted, aspect = scene.aspect)
+    val alone = Scene(listOf(raw), scene.assets, scene.volume, scene.muted, aspect = scene.aspect, nested = scene.nested)
     val time = Math.max(clip.start, Math.min(timeline.playhead, clip.end - 0.02f))
     recorder.grab(alone, time, 640) { picture ->
         val live = project.clip(id)

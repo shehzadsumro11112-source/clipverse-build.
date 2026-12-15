@@ -117,10 +117,35 @@ internal fun StudioActivity.clipColorDialog() {
 internal fun StudioActivity.renameClip() {
     val clip = selectedClip() ?: return
     val original = if (clip.assetId == -1) clip.title else project.asset(clip.assetId)?.name ?: ""
-    askName("Clip name (empty = file name)", clip.name.ifEmpty { original }) { text ->
-        project.remember()
-        clip.name = if (text.trim() == original) "" else text.trim()
-        changed()
+    fun rename(clips: List<Clip>) {
+        askName("Clip name (empty = file name)", clip.name.ifEmpty { original }) { text ->
+            project.remember()
+            for (c in clips) c.name = if (text.trim() == original) "" else text.trim()
+            changed()
+        }
+    }
+    // linked picture and sound (and a group) can be renamed together
+    val related = project.family(clip).filter { it.id != clip.id }
+    if (related.isEmpty()) rename(listOf(clip))
+    else list("Rename", arrayOf("This clip only", "This clip and its related clips (" + related.size + ": linked / group)")) {
+        rename(if (it == 0) listOf(clip) else listOf(clip) + related)
+    }
+}
+
+/** Finds white balance and levels from a few pictures of the clip (its own colour settings are not used). */
+internal fun StudioActivity.autoColourFor(clip: Clip, done: (AutoColour) -> Unit) {
+    val step = Math.max(0.2f, clip.duration / 8f)
+    analyse("Auto colour…", { progress, cancelled ->
+        val all = ArrayList<Int>()
+        walk(clip, project.aspect, 160, 0f, step, progress, cancelled, colour = true) { _, px, w, h ->
+            for (i in 0 until w * h) all.add(px[i])
+        }
+        val px = all.toIntArray()
+        autoColour(px, px.size)
+    }) { a ->
+        done(a)
+        toast(String.format(java.util.Locale.US, "Auto colour: R %.2f  G %.2f  B %.2f  contrast %.2f  brightness %+.2f",
+            a.red, a.green, a.blue, a.contrast, a.brightness))
     }
 }
 
@@ -142,6 +167,7 @@ internal fun StudioActivity.clipProperties() {
     if (clip.key != "None") effects.add(clip.key + " key")
     if (clip.fx != "None") effects.add("effect " + clip.fx)
     if (clip.fxLib.isNotEmpty()) effects.add("clip effect")
+    if (clip.safeColor) effects.add("safe colour")
     if (clip.maskShape != "None") effects.add("mask")
     if (clip.keys.isNotEmpty()) effects.add("keyframes")
     if (clip.shake.isNotEmpty()) effects.add("stabilised")
@@ -152,6 +178,10 @@ internal fun StudioActivity.clipProperties() {
         lines.add("Title clip")
     } else if (asset.isAdjustment()) {
         lines.add("Adjustment clip: changes the tracks under it")
+    } else if (asset.isNested()) {
+        val q = project.sequence(asset.sequence)
+        lines.add("Nested sequence: " + (q?.name ?: asset.name))
+        lines.add("  Length: " + timecode(project.lengthOf(asset.sequence)) + "   Clips inside: " + project.clipsOf(asset.sequence).size)
     } else if (asset.uri == null) {
         lines.add("Made by the app (" + asset.name + ")")
     } else if (asset.uri?.startsWith("pcm:") == true) {
@@ -314,11 +344,11 @@ internal fun StudioActivity.loudnessMeter() {
         val only = if (which == 1) clip else null
         val full = project.scene(false)
         val scene = if (only == null) full else Scene(full.clips.filter { it.id == only.id }, full.assets, full.volume,
-            full.muted, full.pan, full.master, full.hidden, full.aspect, false)
+            full.muted, full.pan, full.master, full.hidden, full.aspect, false, full.nested)
         val from = only?.start ?: Math.max(0f, if (project.inPoint >= 0f) project.inPoint else 0f)
         val to = only?.end ?: Math.min(project.length(), if (project.outPoint >= 0f) project.outPoint else project.length())
         analyse("Measuring loudness…", { progress, cancelled ->
-            for (c in scene.clips) scene.assets[c.assetId]?.let { AudioCache.prepare(applicationContext, it) }
+            AudioCache.prepareScene(applicationContext, scene)
             measureLoudness(scene, AudioCache.lookup(scene), from, to, progress, cancelled)
         }) { meter -> showLoudness(meter, only) }
     }

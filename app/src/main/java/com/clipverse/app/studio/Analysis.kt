@@ -84,14 +84,15 @@ private fun StudioActivity.sourceSize(asset: Asset): IntArray? {
 /** Goes through [clip] and gives each grey picture to [look] with its time inside the clip. */
 internal fun StudioActivity.walk(clip: Clip, aspect: Float, side: Int, from: Float, step: Float,
                               progress: (Int) -> Unit, cancelled: () -> Boolean,
+                              colour: Boolean = false,
                               look: (Float, IntArray, Int, Int) -> Unit) {
     val raw = clip.cleared()
     val w = if (aspect >= 1f) side else Math.max(32, Math.round(side * aspect))
     val h = if (aspect >= 1f) Math.max(32, Math.round(side / aspect)) else side
-    val assets = HashMap<Int, Asset>()
-    val asset = project.asset(clip.assetId)
-    if (asset != null) assets[asset.id] = asset
-    val scene = Scene(listOf(raw), assets, FloatArray(AUDIO_TRACKS) { 1f }, BooleanArray(AUDIO_TRACKS), aspect = aspect)
+    // the whole media list and nested sequences, so a nested sequence clip shows its picture too
+    val full = project.scene(false)
+    val scene = Scene(listOf(raw), full.assets, FloatArray(AUDIO_TRACKS) { 1f }, BooleanArray(AUDIO_TRACKS), aspect = aspect,
+        nested = full.nested)
     val renderer = Renderer(applicationContext, side)
     val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(picture)
@@ -102,7 +103,7 @@ internal fun StudioActivity.walk(clip: Clip, aspect: Float, side: Int, from: Flo
         while (t < clip.duration - 0.01f && !cancelled()) {
             renderer.render(canvas, frame, scene, clip.start + t)
             picture.getPixels(px, 0, w, 0, 0, w, h)
-            look(t, grey(px, w * h), w, h)
+            look(t, if (colour) px.copyOf() else grey(px, w * h), w, h)
             progress((100 * (t - from) / Math.max(0.1f, clip.duration - from)).toInt())
             t += step
         }

@@ -313,4 +313,83 @@ class StudioTimelineTest {
             shell("screencap -p /sdcard/adjustment.png")
         }
     }
+
+    @Test
+    fun nestedSequencesSafeColourAutoColour() {
+        File(context.filesDir, "studio/projects").deleteRecursively()
+        context.getSharedPreferences("studio_settings", 0).edit().clear().commit()
+        ActivityScenario.launch<StudioActivity>(Intent(context, StudioActivity::class.java)).use { scenario ->
+            Thread.sleep(3000)
+            scenario.onActivity {
+                it.project.clips.clear()
+                val v = it.project.assets.first { a -> a.type == VIDEO }
+                v.hasAudio = false
+                val a = it.project.add(v, V1, 0f, 0f, 3f)
+                val b = it.project.add(v, V1 - 1, 1f, 0f, 2f)
+                b.brightness = 0.3f
+                it.changed()
+                val whole = brightness(it.project.scene(false), 1.5f)
+                // nest both clips: one clip in their place, the same picture
+                it.timeline.selectedId = a.id
+                it.project.remember()
+                val made = it.project.nestClips(listOf(a.id, b.id), "Inside")!!
+                it.changed()
+                it.refreshBin()
+                val nestedPicture = brightness(it.project.scene(false), 1.5f)
+                report("nested: picture " + whole + " -> " + nestedPicture + ", clips now " + it.project.clips.size)
+                assertTrue("nested picture differs: $whole -> $nestedPicture", Math.abs(nestedPicture - whole) <= whole / 25 + 100)
+                assertEquals(1, it.project.clips.size)
+                assertEquals(3f, made.duration, 0.01f)
+                // open the inner sequence: its own clips, and back
+                val inner = it.project.asset(made.assetId)!!.sequence
+                it.openSequence(inner)
+                assertEquals(2, it.project.clips.size)
+                assertEquals(inner, it.project.current)
+                // a sequence cannot go inside itself
+                assertTrue(!it.project.canNest(inner))
+                it.project.clips.first { c -> c.track == V1 - 1 }.brightness = 0f
+                it.changed()
+                it.openSequence(1)
+                assertEquals(1, it.project.clips.size)
+                val after = brightness(it.project.scene(false), 1.5f)
+                report("nested after change inside: " + after)
+                assertTrue("change inside the sequence not shown outside", after < nestedPicture)
+                // save and load keep both sequences
+                val loaded = Project()
+                ProjectJson.decode(ProjectJson.encode(it.project), loaded)
+                assertEquals(2, loaded.sequences.size)
+                assertEquals(1, loaded.clips.size)
+                assertEquals(2, loaded.sequence(inner)!!.clips.size)
+                assertTrue(loaded.asset(made.assetId)!!.isNested())
+                val reloaded = brightness(loaded.scene(false), 1.5f)
+                assertTrue("loaded nested picture differs", Math.abs(reloaded - after) <= after / 25 + 100)
+                // safe colour keeps the picture inside the TV-safe range
+                val sv = it.project.assets.first { x -> x.type == PHOTO && x.uri == null && x.scene == 11 }
+                it.project.clips.clear()
+                val bars = it.project.add(sv, V1, 0f, 0f, 3f)
+                it.changed()
+                val bmp = android.graphics.Bitmap.createBitmap(160, 90, android.graphics.Bitmap.Config.ARGB_8888)
+                fun worst(): Float {
+                    val r = Renderer(context, 160)
+                    r.render(Canvas(bmp), RectF(0f, 0f, 160f, 90f), it.project.scene(false), 1f)
+                    r.release()
+                    var k = 1f
+                    for (y in 0 until 90 step 3) for (x in 0 until 160 step 3) {
+                        val c = bmp.getPixel(x, y)
+                        k = Math.min(k, safeFactor(Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f))
+                    }
+                    return k
+                }
+                val plain = worst()
+                bars.safeColor = true
+                val safe = worst()
+                report("safe colour on colour bars: worst pixel " + plain + " -> " + safe)
+                assertTrue("colour bars were already safe?", plain < 0.9f)
+                assertTrue("safe colour left illegal colours: $safe", safe > 0.95f)
+                report("OK  nested sequence (same picture, open inside, change shows outside, save/load), safe colour")
+            }
+            Thread.sleep(1000)
+            shell("screencap -p /sdcard/sequences.png")
+        }
+    }
 }

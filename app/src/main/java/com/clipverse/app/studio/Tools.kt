@@ -41,6 +41,7 @@ private fun StudioActivity.withStorage(action: () -> Unit) {
 
 internal fun StudioActivity.showProjectName() {
     view<TextView>(R.id.projectName).text = if (projectName.isEmpty()) "PREMIUM PRO" else projectName
+    showSequenceName()
 }
 
 internal fun StudioActivity.saveProject() {

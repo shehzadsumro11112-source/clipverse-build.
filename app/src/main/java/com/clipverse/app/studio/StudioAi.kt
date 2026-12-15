@@ -225,7 +225,7 @@ private fun StudioActivity.makeCaptions(lang: CaptionLang, source: Int, perGroup
 
 /** Mixes [from]..[to] of the timeline into a small mono AAC file for the server. False when it is all silent. */
 internal fun writeSpeech(context: Context, scene: Scene, from: Float, to: Float, file: File, check: () -> Unit): Boolean {
-    for (clip in scene.clips) scene.assets[clip.assetId]?.let { AudioCache.prepare(context, it) }
+    AudioCache.prepareScene(context, scene)
     val format = MediaFormat.createAudioFormat("audio/mp4a-latm", SAMPLE_RATE, 1)
     format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
     format.setInteger(MediaFormat.KEY_BIT_RATE, 64000)

@@ -243,3 +243,67 @@ fun peaksOf(source: PcmSource): FloatArray {
     }
     return result
 }
+
+/**
+ * Sound of a nested sequence: its own timeline mixed in blocks, read like a sound file.
+ * The mix runs ahead in blocks of [BLOCK] frames, so reading in order is cheap.
+ */
+class NestedSound(private val scene: Scene, private val sources: (Int) -> PcmSource?) : PcmSource {
+    override val frames = Math.max(1, (scene.length() * SAMPLE_RATE).toInt())
+    private val dsp = HashMap<Int, ClipDsp>()
+    private val out = ShortArray(BLOCK * 2)
+    private val work = FloatArray(BLOCK * 2)
+    // the last two blocks, so reading across a block edge does not mix again
+    private var startA = -1
+    private var startB = -1
+    private val blockA = FloatArray(BLOCK * 2)
+    private val blockB = FloatArray(BLOCK * 2)
+    private var nextIsA = true
+
+    @Synchronized
+    override fun sample(frame: Int, channel: Int): Float {
+        if (frame < 0 || frame >= frames) return 0f
+        val start = frame / BLOCK * BLOCK
+        val block = when (start) {
+            startA -> blockA
+            startB -> blockB
+            else -> {
+                mixAudio(scene, sources, start.toLong(), out, BLOCK, work, dsp)
+                val target = if (nextIsA) blockA else blockB
+                System.arraycopy(work, 0, target, 0, BLOCK * 2)
+                if (nextIsA) startA = start else startB = start
+                nextIsA = !nextIsA
+                target
+            }
+        }
+        return block[(frame - start) * 2 + channel]
+    }
+
+    companion object {
+        const val BLOCK = 4096
+    }
+}
+
+/**
+ * Sound lookup for [scene]: files come from [base], nested sequences are mixed from their own timelines.
+ */
+fun nestedSources(scene: Scene, base: (Asset?) -> PcmSource?): (Int) -> PcmSource? = lookup@{ id ->
+    val a = scene.assets[id]
+    if (a == null || !a.isNested()) return@lookup base(a)
+    synchronized(scene.sounds) {
+        scene.sounds[a.sequence] ?: run {
+            val inner = scene.nested[a.sequence] ?: return@lookup null
+            val sound = NestedSound(inner, nestedSources(inner, base))
+            scene.sounds[a.sequence] = sound
+            sound
+        }
+    }
+}
+
+/** Every media item a scene uses, inside nested sequences too. */
+fun usedAssets(scene: Scene, out: MutableMap<Int, Asset> = LinkedHashMap(), depth: Int = 0): Map<Int, Asset> {
+    for (c in scene.clips) scene.assets[c.assetId]?.let { out[it.id] = it }
+    if (depth < 8) for (inner in scene.nested.values) usedAssets(inner, out, depth + 1)
+    return out
+}
+
