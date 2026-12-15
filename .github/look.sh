@@ -2,6 +2,7 @@
 # Opens ClipVerse Browser on the emulator and takes screenshots.
 A=com.clipverse.browser
 adb install -r -g DeskBrowser.apk
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 0
 adb shell monkey -p $A -c android.intent.category.LAUNCHER 1
