@@ -17,6 +17,8 @@ class Tab(val id: Long, val incognito: Boolean, val webView: WebView) {
     var scriptHandler: ScriptHandler? = null
     /** when the browser last sent this tab from a "use your computer" page to the real page */
     var lastFix: Long = 0L
+    /** video files and streams this page loaded (for the download button) */
+    val media: MutableList<String> = ArrayList()
     /** the phone's own client hints, put back when Desktop Mode is turned off */
     var phoneMetadata: Any? = null
 }

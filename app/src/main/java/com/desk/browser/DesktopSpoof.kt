@@ -6,17 +6,17 @@ package com.desk.browser
  * userAgentData.mobile = false, 1920px screen and a 1920px wide viewport.
  */
 object DesktopSpoof {
-    /** Client hints (Sec-CH-UA-* headers) of Windows desktop Chrome 120, the same as the user agent. */
-    fun metadata(): androidx.webkit.UserAgentMetadata {
+    /** Client hints (Sec-CH-UA-* headers) of Windows desktop Chrome, the same as the user agent. */
+    fun metadata(major: String): androidx.webkit.UserAgentMetadata {
         fun brand(name: String, major: String, full: String) =
             androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
                 .setBrand(name).setMajorVersion(major).setFullVersion(full).build()
         return androidx.webkit.UserAgentMetadata.Builder()
             .setBrandVersionList(listOf(
                 brand("Not_A Brand", "8", "8.0.0.0"),
-                brand("Chromium", "120", "120.0.0.0"),
-                brand("Google Chrome", "120", "120.0.0.0")))
-            .setFullVersion("120.0.0.0")
+                brand("Chromium", major, "$major.0.0.0"),
+                brand("Google Chrome", major, "$major.0.0.0")))
+            .setFullVersion("$major.0.0.0")
             .setPlatform("Windows")
             .setPlatformVersion("15.0.0")
             .setArchitecture("x86")
@@ -27,7 +27,10 @@ object DesktopSpoof {
             .build()
     }
 
-    val SCRIPT = """
+    /** The script, with the phone's real Chrome version in place of 120. */
+    fun script(major: String): String = SCRIPT.replace("'120'", "'$major'").replace("'120.0.0.0'", "'$major.0.0.0'")
+
+    private val SCRIPT = """
 (function(){
 if (window.__deskSpoof) return; window.__deskSpoof = true;
 var W = 1920, H = 1080;

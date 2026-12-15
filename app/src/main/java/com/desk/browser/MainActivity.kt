@@ -58,6 +58,9 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import android.webkit.PermissionRequest
+import android.webkit.GeolocationPermissions
+import android.webkit.WebResourceResponse
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -83,9 +86,6 @@ import java.util.UUID
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        /** Windows desktop Chrome user agent (used when Desktop Mode is ON). */
-        const val DESKTOP_UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         private const val INCOGNITO_PROFILE = "incognito"
 
         fun nightModeFor(theme: Int): Int = when (theme) {
@@ -199,11 +199,6 @@ class MainActivity : AppCompatActivity() {
             Store.accountEmail = email
             applyPalette()
             toast("Signed in as $email")
-            // websites need their own Google sign-in once; the email is filled in already
-            loadInCurrent(
-                "https://accounts.google.com/ServiceLogin?Email=" + java.net.URLEncoder.encode(email, "UTF-8") +
-                    "&continue=" + java.net.URLEncoder.encode("https://www.google.com/", "UTF-8")
-            )
         }
 
     private val libraryLauncher =
@@ -403,7 +398,7 @@ class MainActivity : AppCompatActivity() {
         tvGmail = findViewById(R.id.tvGmail)
         tvImages = findViewById(R.id.tvImages)
         tvAvatar = findViewById(R.id.tvAvatar)
-        tvGmail.setOnClickListener { loadInCurrent("https://mail.google.com/mail/") }
+        tvGmail.setOnClickListener { openSecure("https://mail.google.com/mail/") }
         tvImages.setOnClickListener { loadInCurrent("https://images.google.com/") }
         tvAvatar.setOnClickListener { accountClicked(it) }
     }
@@ -511,9 +506,15 @@ class MainActivity : AppCompatActivity() {
         applyPalette()
     }
 
+    private val closedTabs = ArrayDeque<String>()
+
     private fun closeTab(t: Tab) {
         val idx = tabs.indexOf(t)
         if (idx < 0) return
+        if (!t.incognito && !t.isHome && t.url.startsWith("http")) {
+            closedTabs.addLast(t.url)
+            if (closedTabs.size > 20) closedTabs.removeFirst()
+        }
         tabs.removeAt(idx)
         try {
             t.scriptHandler?.remove()
@@ -604,6 +605,7 @@ class MainActivity : AppCompatActivity() {
         wv.webViewClient = Client(t)
         wv.webChromeClient = Chrome(t)
         wv.addJavascriptInterface(BlobBridge(), "DeskBlob")
+        wv.addJavascriptInterface(VideoBridge(t), "ClipVideo")
         wv.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
             startDownload(url, userAgent, contentDisposition, mimetype, t)
         }
@@ -628,13 +630,17 @@ class MainActivity : AppCompatActivity() {
         s.javaScriptCanOpenWindowsAutomatically = false
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         s.textZoom = Store.textZoom
-        s.userAgentString = if (t.desktop) DESKTOP_UA else phoneUa()
+        s.userAgentString = if (t.desktop) desktopUa() else null   // null = the phone's own browser user agent
+        s.setGeolocationEnabled(true)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, Store.pageDark)
+        }
         // The Sec-CH-UA-Mobile / Platform headers must say "Windows, not mobile" too, or sites still see a phone
         if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
             try {
                 if (t.phoneMetadata == null) t.phoneMetadata = WebSettingsCompat.getUserAgentMetadata(s)
                 val phone = t.phoneMetadata as? androidx.webkit.UserAgentMetadata
-                if (t.desktop) WebSettingsCompat.setUserAgentMetadata(s, DesktopSpoof.metadata())
+                if (t.desktop) WebSettingsCompat.setUserAgentMetadata(s, DesktopSpoof.metadata(chromeMajor))
                 else if (phone != null) WebSettingsCompat.setUserAgentMetadata(s, phone)
             } catch (_: Throwable) {
             }
@@ -646,22 +652,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private var phoneUaCache: String? = null
-
-    /**
-     * The phone's own Chrome user agent, without the "wv" (WebView) mark, so sites such as
-     * Google sign-in treat this as a full browser.
-     */
-    private fun phoneUa(): String? {
-        phoneUaCache?.let { return it }
-        val ua = try {
-            WebSettings.getDefaultUserAgent(this).replace("; wv)", ")").replace(Regex(" Version/[0-9.]+"), "")
+    /** Chrome version of the phone's WebView, so the desktop user agent is never an old (unsafe-looking) browser. */
+    private val chromeMajor: String by lazy {
+        try {
+            Regex("Chrome/(\\d+)").find(WebSettings.getDefaultUserAgent(this))?.groupValues?.get(1) ?: "131"
         } catch (e: Exception) {
-            null
+            "131"
         }
-        phoneUaCache = ua
-        return ua
     }
+
+    private fun desktopUa() =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeMajor.0.0.0 Safari/537.36"
+
+    private val desktopScript: String by lazy { DesktopSpoof.script(chromeMajor) }
 
     /** Adds / removes the desktop spoof script that runs before every page's own scripts. */
     private fun applyDesktopScript(t: Tab) {
@@ -671,7 +674,7 @@ class MainActivity : AppCompatActivity() {
         }
         t.scriptHandler = null
         if (t.desktop && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            t.scriptHandler = WebViewCompat.addDocumentStartJavaScript(t.webView, DesktopSpoof.SCRIPT, setOf("*"))
+            t.scriptHandler = WebViewCompat.addDocumentStartJavaScript(t.webView, desktopScript, setOf("*"))
         }
     }
 
@@ -738,14 +741,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-            if (url != null && fixPage(tab, view, url)) return
+            if (url != null && fixPage(tab, view, url, started = true)) return
+            synchronized(tab.media) { tab.media.clear() }
             tab.loading = true
             tab.progress = 5
             if (url != null) tab.url = url
             tab.isHome = false
             if (favicon != null) tab.icon = favicon
             // Fallback when the phone's WebView can't run document-start scripts
-            if (tab.desktop && tab.scriptHandler == null) view?.evaluateJavascript(DesktopSpoof.SCRIPT, null)
+            if (tab.desktop && tab.scriptHandler == null) view?.evaluateJavascript(desktopScript, null)
             if (tab === current) updateUi()
         }
 
@@ -753,9 +757,22 @@ class MainActivity : AppCompatActivity() {
             tab.loading = false
             tab.progress = 100
             if (url != null) tab.url = url
-            if (tab.desktop) view?.evaluateJavascript(DesktopSpoof.SCRIPT, null)
+            if (tab.desktop) view?.evaluateJavascript(desktopScript, null)
+            // download button on the page's videos (not on YouTube)
+            if (Store.videoButton && url != null && !VideoGrab.blocked(url)) view?.evaluateJavascript(VideoGrab.BUTTON_JS, null)
             if (tab === current) updateUi()
             renderTabs()
+        }
+
+        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+            val u = request?.url?.toString()
+            if (u != null && VideoGrab.isMedia(u)) synchronized(tab.media) {
+                if (!tab.media.contains(u)) {
+                    tab.media.add(u)
+                    if (tab.media.size > 40) tab.media.removeAt(0)
+                }
+            }
+            return null
         }
 
         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -788,6 +805,18 @@ class MainActivity : AppCompatActivity() {
                 if (!tab.incognito) Store.updateHistoryTitle(tab.url, title)
             }
             renderTabs()
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest?) {
+            runOnUiThread { askSitePermission(request) }
+        }
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest?) {
+            if (pendingSiteRequest === request) pendingSiteRequest = null
+        }
+
+        override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
+            runOnUiThread { askLocation(origin, callback) }
         }
 
         override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
@@ -891,7 +920,17 @@ class MainActivity : AppCompatActivity() {
      * Called for every page the tab goes to. Returns true when it sent the tab somewhere else.
      * A site that sends us back to its "use your computer" page within a few seconds is not sent again (no loop).
      */
-    private fun fixPage(t: Tab, view: WebView?, url: String): Boolean {
+    private fun fixPage(t: Tab, view: WebView?, url: String, started: Boolean = false): Boolean {
+        if (isGoogleSignIn(url)) {
+            // Google does not allow its sign-in inside an app's WebView; it opens in a secure Chrome tab
+            openSecure(url)
+            if (started) {
+                val wv = view ?: t.webView
+                wv.stopLoading()
+                if (wv.canGoBack()) wv.goBack() else showHome(t)
+            }
+            return true
+        }
         val real = DesktopSites.realPage(url)
         val wantDesktop = DesktopSites.needs(url) && !t.desktop
         if (real == null && !wantDesktop) return false
@@ -907,9 +946,36 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun isGoogleSignIn(url: String): Boolean {
+        val host = try { Uri.parse(url).host?.lowercase() } catch (e: Exception) { null } ?: return false
+        return host == "accounts.google.com"
+    }
+
+    /** Opens a page in a Chrome Custom Tab (Chrome's own secure page, already signed in to Google). */
+    private fun openSecure(url: String) {
+        val chrome = listOf("com.android.chrome", "com.chrome.beta", "com.google.android.apps.chrome")
+            .firstOrNull { try { packageManager.getPackageInfo(it, 0); true } catch (e: Exception) { false } }
+            ?: androidx.browser.customtabs.CustomTabsClient.getPackageName(this, null)
+        if (chrome == null || chrome == packageName) {
+            toast("Install Chrome to sign in to Google")
+            return
+        }
+        val tabIntent = androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build()
+        tabIntent.intent.setPackage(chrome)
+        try {
+            tabIntent.launchUrl(this, Uri.parse(url))
+        } catch (e: Exception) {
+            toast("Could not open Chrome")
+        }
+    }
+
     private fun loadInCurrent(input: String) {
         val typed = UrlUtil.toUrl(input)
         if (typed.isEmpty()) return
+        if (isGoogleSignIn(typed)) {
+            openSecure(typed)
+            return
+        }
         val t = current ?: openNewTab(null, false)
         val url = prepare(t, typed)
         t.isHome = false
@@ -1108,7 +1174,7 @@ class MainActivity : AppCompatActivity() {
         try {
             accountLauncher.launch(i)
         } catch (e: ActivityNotFoundException) {
-            loadInCurrent("https://accounts.google.com/ServiceLogin")
+            openSecure("https://accounts.google.com/ServiceLogin")
         }
     }
 
@@ -1128,19 +1194,18 @@ class MainActivity : AppCompatActivity() {
         m.menu.add(0, 6, 6, "Sign out")
         m.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                1 -> loadInCurrent("https://mail.google.com/mail/")
+                1 -> openSecure("https://mail.google.com/mail/")
                 2 -> {
                     val gmail = packageManager.getLaunchIntentForPackage("com.google.android.gm")
                     if (gmail != null) startActivity(gmail) else toast("Gmail app is not installed")
                 }
-                3 -> loadInCurrent("https://myaccount.google.com/")
+                3 -> openSecure("https://myaccount.google.com/")
                 4 -> loadInCurrent("https://m.youtube.com/")
                 5 -> chooseAccount()
                 6 -> {
                     Store.accountEmail = ""
                     applyPalette()
-                    loadInCurrent("https://accounts.google.com/Logout")
-                    toast("Signed out")
+                    toast("Signed out of ClipVerse Browser")
                 }
             }
             true
@@ -1240,6 +1305,12 @@ class MainActivity : AppCompatActivity() {
         m.findItem(R.id.action_forward).isVisible = !btnForward.isVisible
         m.findItem(R.id.action_forward).isEnabled = t?.webView?.canGoForward() == true
         m.findItem(R.id.action_home).isVisible = !btnHome.isVisible
+        m.findItem(R.id.action_page_dark).isChecked = Store.pageDark
+        m.findItem(R.id.action_reopen).isVisible = closedTabs.isNotEmpty()
+        val onPage = t != null && !t.isHome
+        for (id in listOf(R.id.action_find, R.id.action_translate, R.id.action_reader, R.id.action_print, R.id.action_add_home, R.id.action_videos)) {
+            m.findItem(id).isVisible = onPage
+        }
         pm.setOnMenuItemClickListener { item ->
             onMenu(item.itemId)
             true
@@ -1271,6 +1342,18 @@ class MainActivity : AppCompatActivity() {
             R.id.action_zoom_out -> t?.webView?.zoomOut()
             R.id.action_share -> sharePage(null)
             R.id.action_share_whatsapp -> sharePage("com.whatsapp")
+            R.id.action_find -> showFindBar()
+            R.id.action_translate -> translatePage()
+            R.id.action_reader -> readingMode()
+            R.id.action_print -> printPage()
+            R.id.action_add_home -> addToHomeScreen()
+            R.id.action_reopen -> reopenTab()
+            R.id.action_videos -> t?.let { showVideos(it, null) }
+            R.id.action_page_dark -> {
+                Store.pageDark = !Store.pageDark
+                for (x in tabs) applySettings(x)
+                toast(if (Store.pageDark) "Dark websites ON (works when the browser theme is dark)" else "Dark websites OFF")
+            }
             R.id.action_settings -> showSettings()
             R.id.action_exit -> finishAndRemoveTask()
         }
@@ -1329,6 +1412,8 @@ class MainActivity : AppCompatActivity() {
         val swLand = v.findViewById<SwitchCompat>(R.id.swAutoLandscape)
         val swFull = v.findViewById<SwitchCompat>(R.id.swFullScreen)
         swFull.isChecked = Store.fullScreen
+        val swVideo = v.findViewById<SwitchCompat>(R.id.swVideoButton)
+        swVideo.isChecked = Store.videoButton
         val tvText = v.findViewById<TextView>(R.id.tvTextSize)
         val sbText = v.findViewById<SeekBar>(R.id.sbTextSize)
         val rg = v.findViewById<RadioGroup>(R.id.rgTheme)
@@ -1393,6 +1478,7 @@ class MainActivity : AppCompatActivity() {
                     current?.let { if (!it.isHome) it.webView.reload() }
                 }
                 if (swForce.isChecked != Store.forceDesktop) setForceDesktop(swForce.isChecked)
+                Store.videoButton = swVideo.isChecked
                 if (swFull.isChecked != Store.fullScreen) {
                     Store.fullScreen = swFull.isChecked
                     applyFullScreen()
@@ -1499,7 +1585,7 @@ class MainActivity : AppCompatActivity() {
                     if (!mime.isNullOrBlank()) req.setMimeType(mime)
                     val cookies = CookieManager.getInstance().getCookie(url)
                     if (!cookies.isNullOrBlank()) req.addRequestHeader("Cookie", cookies)
-                    req.addRequestHeader("User-Agent", userAgent ?: tab?.webView?.settings?.userAgentString ?: DESKTOP_UA)
+                    req.addRequestHeader("User-Agent", userAgent ?: tab?.webView?.settings?.userAgentString ?: desktopUa())
                     val ref = tab?.url
                     if (ref != null && ref.startsWith("http")) req.addRequestHeader("Referer", ref)
                     req.setTitle(name)
@@ -1612,6 +1698,438 @@ class MainActivity : AppCompatActivity() {
                 f.writeBytes(bytes)
                 f.absolutePath
             }
+            Store.addDownload(-System.currentTimeMillis(), name, saved)
+            snack("Saved to Downloads: $name")
+        } catch (e: Exception) {
+            toast("Save failed: ${e.message}")
+        }
+    }
+
+    // =====================================================================
+    // Chrome desktop features
+    // =====================================================================
+    private var findBar: LinearLayout? = null
+
+    /** Find in page: a bar above the page, with the number of matches and up / down. */
+    private fun showFindBar() {
+        val t = current ?: return
+        findBar?.let { root.removeView(it) }
+        val p = palette()
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = android.view.Gravity.CENTER_VERTICAL
+        bar.setBackgroundColor(p.toolbar)
+        bar.setPadding(dp(10), dp(4), dp(4), dp(4))
+        val input = EditText(this)
+        input.hint = "Find in page"
+        input.setSingleLine()
+        input.setTextColor(p.text)
+        input.setHintTextColor(p.hint)
+        input.background = rounded(p.omnibox, dp(16f))
+        input.setPadding(dp(12), dp(6), dp(12), dp(6))
+        input.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        val count = TextView(this)
+        count.setTextColor(p.hint)
+        count.setPadding(dp(8), 0, dp(4), 0)
+        fun button(text: String, action: () -> Unit) = TextView(this).apply {
+            this.text = text
+            textSize = 18f
+            setTextColor(p.icon)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener { action() }
+        }
+        val wv = t.webView
+        wv.setFindListener { active, matches, _ ->
+            count.text = if (matches == 0) "0/0" else "${active + 1}/$matches"
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s?.toString() ?: ""
+                if (q.isEmpty()) {
+                    wv.clearMatches()
+                    count.text = ""
+                } else wv.findAllAsync(q)
+            }
+        })
+        input.setOnEditorActionListener { _, _, _ -> wv.findNext(true); true }
+        bar.addView(input, LinearLayout.LayoutParams(0, dp(40), 1f))
+        bar.addView(count)
+        bar.addView(button("▲") { wv.findNext(false) })
+        bar.addView(button("▼") { wv.findNext(true) })
+        bar.addView(button("✕") { closeFindBar() })
+        root.addView(bar, root.indexOfChild(content))
+        findBar = bar
+        input.requestFocus()
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, 0)
+    }
+
+    private fun closeFindBar() {
+        val bar = findBar ?: return
+        current?.webView?.clearMatches()
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(bar.windowToken, 0)
+        root.removeView(bar)
+        findBar = null
+    }
+
+    /** Translate the whole page with Google Translate. */
+    private fun translatePage() {
+        val t = current ?: return
+        val url = t.webView.url ?: t.url
+        val names = arrayOf("Urdu (اردو)", "English", "Hindi (हिन्दी)", "Arabic (العربية)", "Punjabi", "Persian (فارسی)")
+        val codes = arrayOf("ur", "en", "hi", "ar", "pa", "fa")
+        AlertDialog.Builder(this)
+            .setTitle("Translate page to")
+            .setItems(names) { _, i ->
+                loadInCurrent(
+                    "https://translate.google.com/translate?sl=auto&tl=" + codes[i] + "&u=" + java.net.URLEncoder.encode(url, "UTF-8")
+                )
+            }
+            .show()
+    }
+
+    /** Print, or "Save as PDF" in the print screen. */
+    private fun printPage() {
+        val t = current ?: return
+        val pm = getSystemService(Context.PRINT_SERVICE) as android.print.PrintManager
+        val name = t.title.ifBlank { "Page" }.take(60)
+        pm.print(name, t.webView.createPrintDocumentAdapter(name), android.print.PrintAttributes.Builder().build())
+    }
+
+    /** A shortcut to this page on the phone's home screen. */
+    private fun addToHomeScreen() {
+        val t = current ?: return
+        val url = t.webView.url ?: t.url
+        if (!androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(this)) {
+            toast("Your home screen does not allow shortcuts")
+            return
+        }
+        val size = dp(96)
+        val icon = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(icon)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        paint.color = 0xFF1A1333.toInt()
+        c.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        val fav = t.icon
+        if (fav != null) {
+            val r = android.graphics.RectF(size * 0.22f, size * 0.22f, size * 0.78f, size * 0.78f)
+            c.drawBitmap(fav, null, r, paint)
+        } else {
+            paint.color = 0xFFF2C14E.toInt()
+            paint.textSize = size * 0.5f
+            paint.textAlign = android.graphics.Paint.Align.CENTER
+            val letter = (Uri.parse(url).host ?: "W").removePrefix("www.").take(1).uppercase()
+            c.drawText(letter, size / 2f, size * 0.68f, paint)
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(this, MainActivity::class.java)
+        val info = androidx.core.content.pm.ShortcutInfoCompat.Builder(this, "page_" + url.hashCode())
+            .setShortLabel(t.title.ifBlank { Uri.parse(url).host ?: "Page" }.take(24))
+            .setIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(icon))
+            .setIntent(intent)
+            .build()
+        androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(this, info, null)
+    }
+
+    private fun reopenTab() {
+        val url = closedTabs.removeLastOrNull()
+        if (url == null) {
+            toast("No closed tabs")
+            return
+        }
+        openNewTab(url, false)
+    }
+
+    // ---------- reading mode with read aloud ----------
+    private var tts: android.speech.tts.TextToSpeech? = null
+
+    private val readerJs = """
+(function(){
+  var best = null, bestLen = 0;
+  var c = document.querySelectorAll('article, main, [role=main], section, div');
+  for (var i = 0; i < c.length; i++) {
+    var ps = c[i].querySelectorAll(':scope > p, :scope > div > p');
+    var len = 0;
+    for (var j = 0; j < ps.length; j++) len += (ps[j].innerText || '').length;
+    if (len > bestLen) { bestLen = len; best = c[i]; }
+  }
+  var out = [];
+  if (best) {
+    var items = best.querySelectorAll('p, h2, h3, li, blockquote');
+    for (var k = 0; k < items.length; k++) { var t = (items[k].innerText || '').trim(); if (t.length > 1) out.push(t); }
+  }
+  if (out.length < 3) out = (document.body.innerText || '').split(/\n+/).map(function(x){ return x.trim(); }).filter(function(x){ return x.length > 40; });
+  var h = document.querySelector('h1');
+  return JSON.stringify({title: (h && h.innerText) || document.title || '', paras: out.slice(0, 500)});
+})()
+"""
+
+    private fun readingMode() {
+        val t = current ?: return
+        t.webView.evaluateJavascript(readerJs) { result ->
+            try {
+                val json = JSONObject(org.json.JSONTokener(result).nextValue() as String)
+                val arr = json.optJSONArray("paras")
+                val paras = ArrayList<String>()
+                if (arr != null) for (i in 0 until arr.length()) paras.add(arr.optString(i))
+                if (paras.isEmpty()) toast("No article text found on this page")
+                else showReader(json.optString("title"), paras)
+            } catch (e: Exception) {
+                toast("Reading mode is not available on this page")
+            }
+        }
+    }
+
+    private fun showReader(title: String, paras: List<String>) {
+        val dark = palette() !== light
+        val bg = if (dark) 0xFF1E1F22.toInt() else 0xFFFBF7EF.toInt()
+        val fg = if (dark) 0xFFE8EAED.toInt() else 0xFF202124.toInt()
+        val dialog = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
+        val page = LinearLayout(this)
+        page.orientation = LinearLayout.VERTICAL
+        page.setBackgroundColor(bg)
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.setPadding(dp(8), dp(6), dp(8), dp(6))
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.setPadding(dp(22), dp(12), dp(22), dp(40))
+        var size = 19f
+        val texts = ArrayList<TextView>()
+        val head = TextView(this)
+        head.text = title
+        head.setTextColor(fg)
+        head.textSize = 25f
+        head.setTypeface(null, Typeface.BOLD)
+        head.setPadding(0, 0, 0, dp(14))
+        body.addView(head)
+        for (pText in paras) {
+            val tv = TextView(this)
+            tv.text = pText
+            tv.setTextColor(fg)
+            tv.textSize = size
+            tv.setLineSpacing(0f, 1.35f)
+            tv.setPadding(0, 0, 0, dp(12))
+            tv.setTextIsSelectable(true)
+            body.addView(tv)
+            texts.add(tv)
+        }
+        fun button(text: String, action: (TextView) -> Unit) {
+            val b = TextView(this)
+            b.text = text
+            b.textSize = 15f
+            b.setTextColor(fg)
+            b.setPadding(dp(14), dp(8), dp(14), dp(8))
+            b.setOnClickListener { action(b) }
+            top.addView(b)
+        }
+        button("✕ Close") { dialog.dismiss() }
+        button("A−") {
+            size = Math.max(13f, size - 2f)
+            for (x in texts) x.textSize = size
+        }
+        button("A+") {
+            size = Math.min(34f, size + 2f)
+            for (x in texts) x.textSize = size
+        }
+        button("🔊 Read aloud") { b ->
+            if (tts?.isSpeaking == true) {
+                tts?.stop()
+                b.text = "🔊 Read aloud"
+            } else {
+                b.text = "■ Stop"
+                speak(listOf(title) + paras)
+            }
+        }
+        val scroll = ScrollView(this)
+        scroll.addView(body)
+        page.addView(top)
+        page.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        dialog.setContentView(page)
+        dialog.setOnDismissListener { tts?.stop() }
+        dialog.show()
+    }
+
+    private fun speak(lines: List<String>) {
+        val engine = tts
+        if (engine == null) {
+            tts = android.speech.tts.TextToSpeech(this) { status ->
+                if (status == android.speech.tts.TextToSpeech.SUCCESS) speak(lines) else toast("Text to speech is not available")
+            }
+            return
+        }
+        engine.stop()
+        for ((i, l) in lines.withIndex()) {
+            engine.speak(l.take(3900), android.speech.tts.TextToSpeech.QUEUE_ADD, null, "p$i")
+        }
+    }
+
+    // ---------- site permissions (camera, microphone, location) ----------
+    private var pendingSiteRequest: PermissionRequest? = null
+    private var pendingLocation: Pair<String, GeolocationPermissions.Callback>? = null
+
+    private val sitePermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            val req = pendingSiteRequest
+            pendingSiteRequest = null
+            if (req != null) {
+                if (result.values.all { it }) req.grant(siteResources(req)) else req.deny()
+            }
+            val loc = pendingLocation
+            pendingLocation = null
+            if (loc != null) loc.second.invoke(loc.first, result.values.any { it }, false)
+        }
+
+    private fun siteResources(req: PermissionRequest): Array<String> = req.resources.filter {
+        it == PermissionRequest.RESOURCE_VIDEO_CAPTURE || it == PermissionRequest.RESOURCE_AUDIO_CAPTURE
+    }.toTypedArray()
+
+    private fun askSitePermission(req: PermissionRequest?) {
+        if (req == null) return
+        val wanted = siteResources(req)
+        if (wanted.isEmpty()) {
+            req.deny()
+            return
+        }
+        val what = wanted.joinToString(" and ") { if (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE) "camera" else "microphone" }
+        AlertDialog.Builder(this)
+            .setTitle((req.origin?.host ?: "This site") + " wants to use your " + what)
+            .setPositiveButton("Allow") { _, _ ->
+                val perms = wanted.map {
+                    if (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE) Manifest.permission.CAMERA else Manifest.permission.RECORD_AUDIO
+                }
+                val missing = perms.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+                if (missing.isEmpty()) req.grant(wanted)
+                else {
+                    pendingSiteRequest = req
+                    sitePermLauncher.launch(missing.toTypedArray())
+                }
+            }
+            .setNegativeButton("Block") { _, _ -> req.deny() }
+            .setOnCancelListener { req.deny() }
+            .show()
+    }
+
+    private fun askLocation(origin: String?, callback: GeolocationPermissions.Callback?) {
+        if (origin == null || callback == null) return
+        AlertDialog.Builder(this)
+            .setTitle((Uri.parse(origin).host ?: origin) + " wants to know your location")
+            .setPositiveButton("Allow") { _, _ ->
+                val perms = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                if (perms.any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }) {
+                    callback.invoke(origin, true, false)
+                } else {
+                    pendingLocation = Pair(origin, callback)
+                    sitePermLauncher.launch(perms)
+                }
+            }
+            .setNegativeButton("Block") { _, _ -> callback.invoke(origin, false, false) }
+            .setOnCancelListener { callback.invoke(origin, false, false) }
+            .show()
+    }
+
+    // ---------- video download (like UC Browser) ----------
+    inner class VideoBridge(private val tab: Tab) {
+        @JavascriptInterface
+        fun grab(json: String) {
+            runOnUiThread { showVideos(tab, json) }
+        }
+    }
+
+    private var hls: HlsDownload? = null
+
+    private fun showVideos(t: Tab, json: String?) {
+        val page = t.webView.url ?: t.url
+        if (VideoGrab.blocked(page)) {
+            toast("YouTube videos can't be downloaded (YouTube does not allow it)")
+            return
+        }
+        val loaded = synchronized(t.media) { t.media.toList() }
+        val found = VideoGrab.candidates(json, loaded)
+        if (found.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("No video file found")
+                .setMessage("Play the video for a few seconds and tap ⬇ again. Some sites protect their videos; those can't be saved.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        val fromPage = try { JSONObject(json ?: "{}").optString("title") } catch (e: Exception) { "" }
+        val title = fromPage.ifBlank { t.title }
+        val labels = found.mapIndexed { i, f -> (if (i == 0) "★ " else "") + f.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Download video")
+            .setItems(labels) { _, i -> downloadVideo(t, found[i], title) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun safeName(title: String): String =
+        title.replace(Regex("[^\\p{L}\\p{N} ._-]"), " ").replace(Regex("\\s+"), " ").trim().take(60).ifBlank { "video" }
+
+    private fun downloadVideo(t: Tab, f: VideoGrab.Found, title: String) {
+        val name = safeName(title)
+        if (!f.stream) {
+            val guess = f.url.substringBefore('?').substringAfterLast('.', "mp4").lowercase()
+            val ext = if (guess.length in 2..4) guess else "mp4"
+            startDownload(f.url, t.webView.settings.userAgentString, "attachment; filename=\"$name.$ext\"", "video/$ext", t)
+            return
+        }
+        if (hls != null) {
+            toast("A video is already downloading")
+            return
+        }
+        val headers = HashMap<String, String>()
+        headers["User-Agent"] = t.webView.settings.userAgentString
+        CookieManager.getInstance().getCookie(f.url)?.let { headers["Cookie"] = it }
+        val ref = t.webView.url ?: t.url
+        if (ref.startsWith("http")) headers["Referer"] = ref
+        val temp = File(cacheDir, "stream_${System.currentTimeMillis()}.part")
+        val bar = Snackbar.make(content, "Video download 0%", Snackbar.LENGTH_INDEFINITE)
+        val job = HlsDownload(f.url, headers, temp,
+            progress = { p -> runOnUiThread { bar.setText("Video download $p%") } },
+            done = { error, ext ->
+                runOnUiThread {
+                    hls = null
+                    bar.dismiss()
+                    if (error != null) toast("Video not saved: $error")
+                    else saveFile(temp, "$name.$ext", if (ext == "mp4") "video/mp4" else "video/mp2t")
+                }
+            })
+        bar.setAction("Cancel") { job.cancelled = true }
+        bar.show()
+        hls = job
+        job.start()
+    }
+
+    /** Moves a finished file into Downloads. */
+    private fun saveFile(file: File, name: String, mime: String) {
+        try {
+            val saved: String = if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("Could not create file")
+                contentResolver.openOutputStream(uri)?.use { os -> file.inputStream().use { it.copyTo(os) } }
+                    ?: throw IOException("Could not write file")
+                uri.toString()
+            } else {
+                if (needsStoragePermission()) {
+                    pendingStorageAction = { saveFile(file, name, mime) }
+                    storagePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    return
+                }
+                @Suppress("DEPRECATION")
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                dir.mkdirs()
+                val f = File(dir, name)
+                file.copyTo(f, overwrite = true)
+                f.absolutePath
+            }
+            file.delete()
             Store.addDownload(-System.currentTimeMillis(), name, saved)
             snack("Saved to Downloads: $name")
         } catch (e: Exception) {

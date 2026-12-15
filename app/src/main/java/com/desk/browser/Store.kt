@@ -33,6 +33,16 @@ object Store {
         get() = p.getBoolean("full_screen", true)
         set(v) { p.edit().putBoolean("full_screen", v).apply() }
 
+    /** websites in dark colours (when the browser theme is dark) */
+    var pageDark: Boolean
+        get() = p.getBoolean("page_dark", false)
+        set(v) { p.edit().putBoolean("page_dark", v).apply() }
+
+    /** the download button on web videos */
+    var videoButton: Boolean
+        get() = p.getBoolean("video_button", true)
+        set(v) { p.edit().putBoolean("video_button", v).apply() }
+
     /** the Google account chosen on the phone ("" = none) */
     var accountEmail: String
         get() = p.getString("account_email", "") ?: ""

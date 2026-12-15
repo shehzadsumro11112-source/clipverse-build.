@@ -20,10 +20,32 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-      - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk DeskBrowser.apk
+      # The same upload key as the ClipVerse app (Google Play allows one upload key for several apps)
+      - name: Prepare signing key from Secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "No signing secrets: debug key"; exit 0; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.keystore"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore.properties
+      - name: Build the APK and the Play Store bundle
+        run: |
+          if [ -f keystore.properties ]; then
+            gradle assembleRelease bundleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk DeskBrowser.apk
+            cp app/build/outputs/bundle/release/app-release.aab ClipVerse-Browser.aab
+          else
+            gradle assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk DeskBrowser.apk
+          fi
       - name: Put the APK on the desk-browser-apk release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,6 +54,7 @@ jobs:
             gh release create desk-browser-apk -R "$GITHUB_REPOSITORY" --prerelease --target desk-browser \
               --title "Desk Browser APK" --notes "Latest Desk Browser build"
           gh release upload desk-browser-apk DeskBrowser.apk -R "$GITHUB_REPOSITORY" --clobber
+          [ -f ClipVerse-Browser.aab ] && gh release upload desk-browser-apk ClipVerse-Browser.aab -R "$GITHUB_REPOSITORY" --clobber || true
 
   look:
     needs: build

@@ -18,6 +18,13 @@ adb shell am start -a android.intent.action.VIEW -d "https://global.developer.mi
 sleep 30
 adb exec-out screencap -p > look_mi.png
 adb shell dumpsys window | grep -E "mCurrentFocus" > look.log
+# a page with a video: the download button and the list of videos
+adb shell am start -a android.intent.action.VIEW -d "https://www.w3schools.com/html/html5_video.asp" $A
+sleep 25
+adb exec-out screencap -p > look_video.png
+# the menu
+adb shell input keyevent KEYCODE_MENU
+sleep 2
 # the app icon in the app list
 adb shell input keyevent KEYCODE_HOME
 sleep 3
