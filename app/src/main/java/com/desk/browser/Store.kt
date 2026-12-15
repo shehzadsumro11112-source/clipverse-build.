@@ -28,6 +28,16 @@ object Store {
         get() = p.getBoolean("auto_landscape", true)
         set(v) { p.edit().putBoolean("auto_landscape", v).apply() }
 
+    /** status bar and navigation bar hidden */
+    var fullScreen: Boolean
+        get() = p.getBoolean("full_screen", true)
+        set(v) { p.edit().putBoolean("full_screen", v).apply() }
+
+    /** the Google account chosen on the phone ("" = none) */
+    var accountEmail: String
+        get() = p.getString("account_email", "") ?: ""
+        set(v) { p.edit().putString("account_email", v).apply() }
+
     var textZoom: Int
         get() = p.getInt("text_zoom", 100)
         set(v) { p.edit().putInt("text_zoom", v).apply() }

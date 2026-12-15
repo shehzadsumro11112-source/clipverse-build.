@@ -13,6 +13,12 @@
         android:paddingBottom="8dp">
 
         <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/swFullScreen"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:text="Full screen (hide status and navigation bar)" />
+
+        <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/swJs"
             android:layout_width="match_parent"
             android:layout_height="48dp"

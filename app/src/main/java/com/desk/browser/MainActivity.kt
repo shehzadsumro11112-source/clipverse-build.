@@ -168,6 +168,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ivHomeSearch: ImageView
     private lateinit var etHomeSearch: EditText
     private lateinit var shortcutsGrid: LinearLayout
+    private lateinit var accountBar: LinearLayout
+    private lateinit var tvGmail: TextView
+    private lateinit var tvImages: TextView
+    private lateinit var tvAvatar: TextView
 
     // ---------- Activity results ----------
     private val fileChooserLauncher =
@@ -185,6 +189,21 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             cb.onReceiveValue(uris)
+        }
+
+    /** The phone's own Google account picker (the same accounts Chrome and Gmail use). */
+    private val accountLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            val email = r.data?.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME)
+            if (email.isNullOrBlank()) return@registerForActivityResult
+            Store.accountEmail = email
+            applyPalette()
+            toast("Signed in as $email")
+            // websites need their own Google sign-in once; the email is filled in already
+            loadInCurrent(
+                "https://accounts.google.com/ServiceLogin?Email=" + java.net.URLEncoder.encode(email, "UTF-8") +
+                    "&continue=" + java.net.URLEncoder.encode("https://www.google.com/", "UTF-8")
+            )
         }
 
     private val libraryLauncher =
@@ -219,14 +238,34 @@ class MainActivity : AppCompatActivity() {
         bindViews()
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        // the page may go under the camera notch too, so no black band is left at any edge
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (android.os.Build.VERSION.SDK_INT >= 30)
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        val stripStart = tabStrip.paddingStart
+        val barStart = toolbar.paddingStart
+        val barEnd = toolbar.paddingEnd
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val b = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or
-                    WindowInsetsCompat.Type.displayCutout()
-            )
-            v.setPadding(b.left, b.top, b.right, b.bottom)
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            if (Store.fullScreen) {
+                // whole screen: only the buttons keep clear of the camera; the page fills every edge
+                v.setPadding(0, 0, 0, ime.bottom)
+                tabStrip.setPaddingRelative(stripStart + cut.left, 0, cut.right, 0)
+                toolbar.setPaddingRelative(barStart + cut.left, 0, barEnd + cut.right, 0)
+            } else {
+                val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                v.setPadding(b.left, b.top, b.right, Math.max(b.bottom, ime.bottom))
+                tabStrip.setPaddingRelative(stripStart, 0, 0, 0)
+                toolbar.setPaddingRelative(barStart, 0, barEnd, 0)
+            }
             WindowInsetsCompat.CONSUMED
         }
+        applyFullScreen()
 
         CookieManager.getInstance().setAcceptCookie(true)
         setupToolbar()
@@ -274,7 +313,25 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         current?.webView?.onResume()
+        applyFullScreen()
         updateUi()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && customView == null) applyFullScreen()
+    }
+
+    /** Full screen: status bar and navigation bar hidden; a swipe from the edge shows them for a moment. */
+    private fun applyFullScreen() {
+        val c = WindowCompat.getInsetsController(window, window.decorView)
+        if (Store.fullScreen) {
+            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            c.show(WindowInsetsCompat.Type.systemBars())
+        }
+        ViewCompat.requestApplyInsets(root)
     }
 
     override fun onPause() {
@@ -342,6 +399,13 @@ class MainActivity : AppCompatActivity() {
         ivHomeSearch = findViewById(R.id.ivHomeSearch)
         etHomeSearch = findViewById(R.id.etHomeSearch)
         shortcutsGrid = findViewById(R.id.shortcutsGrid)
+        accountBar = findViewById(R.id.accountBar)
+        tvGmail = findViewById(R.id.tvGmail)
+        tvImages = findViewById(R.id.tvImages)
+        tvAvatar = findViewById(R.id.tvAvatar)
+        tvGmail.setOnClickListener { loadInCurrent("https://mail.google.com/mail/") }
+        tvImages.setOnClickListener { loadInCurrent("https://images.google.com/") }
+        tvAvatar.setOnClickListener { accountClicked(it) }
     }
 
     private fun setupToolbar() {
@@ -564,7 +628,7 @@ class MainActivity : AppCompatActivity() {
         s.javaScriptCanOpenWindowsAutomatically = false
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         s.textZoom = Store.textZoom
-        s.userAgentString = if (t.desktop) DESKTOP_UA else null   // null = normal Android UA
+        s.userAgentString = if (t.desktop) DESKTOP_UA else phoneUa()
         // The Sec-CH-UA-Mobile / Platform headers must say "Windows, not mobile" too, or sites still see a phone
         if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
             try {
@@ -580,6 +644,23 @@ class MainActivity : AppCompatActivity() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet())
         }
+    }
+
+    private var phoneUaCache: String? = null
+
+    /**
+     * The phone's own Chrome user agent, without the "wv" (WebView) mark, so sites such as
+     * Google sign-in treat this as a full browser.
+     */
+    private fun phoneUa(): String? {
+        phoneUaCache?.let { return it }
+        val ua = try {
+            WebSettings.getDefaultUserAgent(this).replace("; wv)", ")").replace(Regex(" Version/[0-9.]+"), "")
+        } catch (e: Exception) {
+            null
+        }
+        phoneUaCache = ua
+        return ua
     }
 
     /** Adds / removes the desktop spoof script that runs before every page's own scripts. */
@@ -790,7 +871,7 @@ class MainActivity : AppCompatActivity() {
         val v = customView ?: return
         (window.decorView as FrameLayout).removeView(v)
         customView = null
-        WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        applyFullScreen()
         customCallback?.onCustomViewHidden()
         customCallback = null
         applyOrientation()
@@ -962,6 +1043,8 @@ class MainActivity : AppCompatActivity() {
         etHomeSearch.setHintTextColor(p.hint)
         ivHomeSearch.imageTintList = ColorStateList.valueOf(p.hint)
         val inc = current?.incognito == true
+        accountBar.isVisible = !inc
+        showAccount(p)
         ivIncognito.isVisible = inc
         ivIncognito.imageTintList = ColorStateList.valueOf(p.accent)
         tvHomeSub.isVisible = inc
@@ -989,6 +1072,80 @@ class MainActivity : AppCompatActivity() {
         }
         renderTabs()
         updateUi()
+    }
+
+    // =====================================================================
+    // Google account
+    // =====================================================================
+    private fun showAccount(p: Palette) {
+        tvGmail.setTextColor(p.text)
+        tvImages.setTextColor(p.text)
+        val email = Store.accountEmail
+        if (email.isBlank()) {
+            tvAvatar.text = "Sign in"
+            tvAvatar.textSize = 14f
+            tvAvatar.setPadding(dp(16), 0, dp(16), 0)
+            tvAvatar.background = rounded(0xFF1A73E8.toInt(), dp(18f))
+        } else {
+            tvAvatar.text = email.take(1).uppercase()
+            tvAvatar.textSize = 16f
+            tvAvatar.setPadding(0, 0, 0, 0)
+            val colors = intArrayOf(0xFF1A73E8.toInt(), 0xFFD93025.toInt(), 0xFF188038.toInt(), 0xFFE37400.toInt(),
+                0xFF9334E6.toInt(), 0xFF007B83.toInt(), 0xFFC5221F.toInt(), 0xFF5F6368.toInt())
+            tvAvatar.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(colors[Math.abs(email.lowercase().hashCode()) % colors.size])
+                setStroke(dp(2), p.home)
+            }
+        }
+    }
+
+    private fun chooseAccount() {
+        val chosen = Store.accountEmail.takeIf { it.isNotBlank() }?.let { android.accounts.Account(it, "com.google") }
+        val i = android.accounts.AccountManager.newChooseAccountIntent(
+            chosen, null, arrayOf("com.google"), null, null, null, null
+        )
+        try {
+            accountLauncher.launch(i)
+        } catch (e: ActivityNotFoundException) {
+            loadInCurrent("https://accounts.google.com/ServiceLogin")
+        }
+    }
+
+    private fun accountClicked(anchor: View) {
+        val email = Store.accountEmail
+        if (email.isBlank()) {
+            chooseAccount()
+            return
+        }
+        val m = PopupMenu(this, anchor)
+        m.menu.add(0, 0, 0, email).isEnabled = false
+        m.menu.add(0, 1, 1, "Gmail")
+        m.menu.add(0, 2, 2, "Open Gmail app")
+        m.menu.add(0, 3, 3, "Manage your Google Account")
+        m.menu.add(0, 4, 4, "YouTube")
+        m.menu.add(0, 5, 5, "Switch account")
+        m.menu.add(0, 6, 6, "Sign out")
+        m.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> loadInCurrent("https://mail.google.com/mail/")
+                2 -> {
+                    val gmail = packageManager.getLaunchIntentForPackage("com.google.android.gm")
+                    if (gmail != null) startActivity(gmail) else toast("Gmail app is not installed")
+                }
+                3 -> loadInCurrent("https://myaccount.google.com/")
+                4 -> loadInCurrent("https://m.youtube.com/")
+                5 -> chooseAccount()
+                6 -> {
+                    Store.accountEmail = ""
+                    applyPalette()
+                    loadInCurrent("https://accounts.google.com/Logout")
+                    toast("Signed out")
+                }
+            }
+            true
+        }
+        m.show()
     }
 
     private fun googleLogo(lightMode: Boolean): CharSequence {
@@ -1170,6 +1327,8 @@ class MainActivity : AppCompatActivity() {
         val swJs = v.findViewById<SwitchCompat>(R.id.swJs)
         val swForce = v.findViewById<SwitchCompat>(R.id.swForceDesktop)
         val swLand = v.findViewById<SwitchCompat>(R.id.swAutoLandscape)
+        val swFull = v.findViewById<SwitchCompat>(R.id.swFullScreen)
+        swFull.isChecked = Store.fullScreen
         val tvText = v.findViewById<TextView>(R.id.tvTextSize)
         val sbText = v.findViewById<SeekBar>(R.id.sbTextSize)
         val rg = v.findViewById<RadioGroup>(R.id.rgTheme)
@@ -1234,6 +1393,10 @@ class MainActivity : AppCompatActivity() {
                     current?.let { if (!it.isHome) it.webView.reload() }
                 }
                 if (swForce.isChecked != Store.forceDesktop) setForceDesktop(swForce.isChecked)
+                if (swFull.isChecked != Store.fullScreen) {
+                    Store.fullScreen = swFull.isChecked
+                    applyFullScreen()
+                }
                 if (swLand.isChecked != Store.autoLandscape) {
                     Store.autoLandscape = swLand.isChecked
                     applyOrientation()

@@ -1,4 +1,4 @@
-name: Build Desk Browser APK
+name: Build ClipVerse Browser APK
 
 on:
   push:
