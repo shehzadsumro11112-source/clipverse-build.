@@ -32,10 +32,15 @@ dump
 box=$(grep -o '<node[^>]*class="android.widget.EditText"[^>]*>' ui.xml | grep -v 'etAddress\|etHomeSearch' | head -1 | grep -o 'bounds="[^"]*"')
 echo "email box: $box" >> look.log
 if [ -n "$box" ]; then
+  close_popups
   adb shell input tap $(center "$box")
-  sleep 2
+  sleep 4
   adb shell input text "clipverse.gecko.test.7781@gmail.com"
-  sleep 2
+  sleep 4
+  adb exec-out screencap -p > look_google_typed.png
+  dump
+  echo "--- after typing:" >> look.log
+  grep -o 'text="[^"]*gmail[^"]*"' ui.xml >> look.log
   tap_text "Next" || adb shell input keyevent KEYCODE_ENTER
   sleep 20
 fi
@@ -54,7 +59,7 @@ echo "--- mi page text:" >> look.log
 grep -o 'text="[^"]*"' ui.xml | grep -v 'text=""' | head -15 >> look.log
 
 # a page with a dropdown (<select>)
-adb shell am start -a android.intent.action.VIEW -d "https://www.w3schools.com/tags/tryhtml_select.asp" $A
+adb shell am start -a android.intent.action.VIEW -d "https://www.w3schools.com/tags/tag_select.asp" $A
 sleep 30
 adb exec-out screencap -p > look_select_page.png
 
