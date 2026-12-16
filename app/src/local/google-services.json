@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "135900373061",
+    "project_id": "clipverse-df27c",
+    "storage_bucket": "clipverse-df27c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:135900373061:android:3676a74378de07bf68c32c",
+        "android_client_info": {
+          "package_name": "com.clipverse.app.test"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "135900373061-0fs3fmucppk366eu0cqlqo2lii7r3ivl.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAcgTrUF9qAVOk7QOyRyOsmX-XhNl-Vqgg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "135900373061-0fs3fmucppk366eu0cqlqo2lii7r3ivl.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -55,6 +55,16 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (keystoreFile.exists()) signingConfig = signingConfigs.getByName("release")
         }
+        // Test copy built without the store key (no GitHub needed): installs NEXT TO the real app as "ClipVerse Test".
+        // Google sign-in does not work in it (its key is not registered); the editor and everything else does.
+        create("local") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".test"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
+            // phones only (arm64), so the file is smaller
+            ndk { abiFilters += listOf("arm64-v8a") }
+        }
         debug {
             // Same key as release (from GitHub Secrets) so "Continue with Google" works in test APKs too:
             // Google sign-in only accepts keys whose SHA-1 is registered in Firebase; the runner's random debug key never is.
