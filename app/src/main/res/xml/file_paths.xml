@@ -2,4 +2,6 @@
 <paths>
     <cache-path name="camera" path="camera/" />
     <cache-path name="backup" path="backup/" />
+    <!-- VEXORA: the finished video shared with the ClipVerse app (Post to ClipVerse) -->
+    <files-path name="studio_post" path="studio/post/" />
 </paths>

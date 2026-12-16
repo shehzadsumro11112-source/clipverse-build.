@@ -486,7 +486,7 @@ private fun StudioActivity.slowMotion() {
         message("Smooth Slow-mo", "This works on clips up to 10 seconds. Split or trim first.")
         return
     }
-    list("Smooth Slow-mo (ClipVerse AI server, needs login)", arrayOf("2x slower", "4x slower")) { pick ->
+    list("Smooth Slow-mo (AI server, needs login)", arrayOf("2x slower", "4x slower")) { pick ->
         val factor = if (pick == 0) 2 else 4
         val app = applicationContext
         busy("Smooth Slow-mo") { status ->
@@ -863,7 +863,7 @@ private fun StudioActivity.stockSearch() {
                     throw e
                 } catch (e: Exception) {
                     throw IllegalStateException(if (e.message?.contains("404") == true)
-                        "Stock is not switched on at the ClipVerse server yet (api/stock is missing there)." else e.message ?: "Stock search failed.")
+                        "Stock is not switched on at the server yet (api/stock is missing there)." else e.message ?: "Stock search failed.")
                 }
                 val app = applicationContext
                 results("Pixabay: $query", found.map { item ->

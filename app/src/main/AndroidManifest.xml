@@ -17,6 +17,11 @@
     <!-- Push notifications (Android 13+ asks the person once after login). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- the VEXORA button: opens the VEXORA editor app when it is installed -->
+    <queries>
+        <package android:name="com.vexora.studio" />
+    </queries>
+
     <application
         android:name=".ClipVerseApp"
         android:allowBackup="true"
@@ -48,22 +53,6 @@
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="${admobAppId}" />
 
-        <!-- Studio: the new landscape editor (its own screen; the other editors are unchanged) -->
-        <activity
-            android:name=".studio.StudioActivity"
-            android:exported="false"
-            android:theme="@style/StudioTheme"
-            android:screenOrientation="sensorLandscape"
-            android:windowSoftInputMode="adjustPan"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
-
-        <activity
-            android:name=".studio.StudioPickerActivity"
-            android:exported="false"
-            android:theme="@style/StudioTheme"
-            android:screenOrientation="behind"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
-
         <!-- NATIVE app: this is the launcher screen. -->
         <activity
             android:name=".MainActivity"
@@ -75,6 +64,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- a video shared from VEXORA (Post to ClipVerse) or another app opens the post screen -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
 

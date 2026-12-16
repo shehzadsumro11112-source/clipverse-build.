@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VEXORA Creative Studio (package com.vexora.studio): the editor as its own app. Used only when the build runs
+     with -Pvexora (see app/build.gradle.kts). The ClipVerse app keeps src/main/AndroidManifest.xml. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Version 32.1: own media picker (Videos / Photos tabs). Without these the app falls back to the phone's picker. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 1H: only asked when the person taps "Record voice-over" in the Editor. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Studio editor: saving to the gallery on Android 9 and older -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Push notifications (Android 13+ asks the person once after login). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- "Post to ClipVerse": lets VEXORA see whether the ClipVerse app is installed -->
+    <queries>
+        <package android:name="com.clipverse.app" />
+    </queries>
+
+    <application
+        android:name=".ClipVerseApp"
+        android:allowBackup="true"
+        android:largeHeap="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.ClipVerse">
+
+        <!-- shares the finished video with the ClipVerse app (Post to ClipVerse) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
+
+        <!-- VEXORA home: logo, Start editing, account. This is the launcher. -->
+        <activity
+            android:name=".vexora.VexoraHomeActivity"
+            android:exported="true"
+            android:theme="@style/Theme.ClipVerse"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Log in with the ClipVerse account (AI voices, auto captions) -->
+        <activity
+            android:name=".vexora.VexoraAuthActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ClipVerse"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- the editor -->
+        <activity
+            android:name=".studio.StudioActivity"
+            android:exported="false"
+            android:theme="@style/StudioTheme"
+            android:screenOrientation="sensorLandscape"
+            android:windowSoftInputMode="adjustPan"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
+
+        <activity
+            android:name=".studio.StudioPickerActivity"
+            android:exported="false"
+            android:theme="@style/StudioTheme"
+            android:screenOrientation="behind"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+    </application>
+</manifest>

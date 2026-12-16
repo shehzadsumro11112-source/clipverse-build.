@@ -41,7 +41,7 @@ object RailKey {
     const val LIKED = "liked"
     const val EARN = "earn"
     const val LIVE = "live"
-    const val PRO = "pro"
+    const val PRO = "pro"   // the VEXORA editor app button
 }
 
 private data class RailItem(val key: String, val icon: String, val label: String)
@@ -108,8 +108,13 @@ fun SideRail(uid: String, selected: String?, onSelect: (String) -> Unit) {
                 .clickable { onSelect(RailKey.PRO) }
                 .padding(vertical = 10.dp)
         ) {
-            Text("👑", fontSize = 24.sp)
-            Text("Pro", color = Color(0xFFFFC83D), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            // the editor app (VEXORA Creative Studio): opens it, or its Play Store page
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(com.clipverse.app.R.drawable.vexora_mark), "VEXORA editor",
+                modifier = Modifier.height(26.dp)
+            )
+            Text("VEXORA", color = Color(0xFFC58BFF), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text("Editor", color = Color(0xFFB8B9BE), fontSize = 9.sp, maxLines = 1)
         }
     }
 }

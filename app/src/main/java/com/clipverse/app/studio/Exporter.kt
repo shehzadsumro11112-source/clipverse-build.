@@ -118,7 +118,7 @@ class Exporter(
     private val to: Float = scene.length(),
     private val audioOnly: Boolean = false,
     private val keep: File? = null,    // write here instead of the gallery (proxy files, posting)
-    private val watermark: Boolean = false,   // free users: "ClipVerse" in the top right corner
+    private val watermark: Boolean = false,   // free users: "VEXORA" in the top right corner
     private val FPS: Int = 30,                // Project Settings → Frame rate
     private val preferHevc: Boolean = false   // User Settings › Export: H.265 for smaller files
 ) : Thread("export") {
@@ -150,7 +150,7 @@ class Exporter(
             }
             if (!cancelled) {
                 onProgress(99, "Saving…")
-                val name = "ClipVerse_" + stamp()
+                val name = "VEXORA_" + stamp()
                 if (keep != null) file.copyTo(keep, true)
                 else if (audioOnly) saveMedia(context, file, "$name.wav", "audio/wav", AUDIO)
                 else saveMedia(context, file, "${name}_${Math.min(width, height)}p.mp4", "video/mp4", VIDEO)
@@ -173,7 +173,7 @@ class Exporter(
         paint.isFakeBoldText = true
         paint.textAlign = android.graphics.Paint.Align.RIGHT
         paint.setShadowLayer(size * 0.15f, 0f, 0f, 0xB0000000.toInt())
-        canvas.drawText("ClipVerse", width - size * 0.6f, size * 1.5f, paint)
+        canvas.drawText("VEXORA", width - size * 0.6f, size * 1.5f, paint)
     }
 
     private fun encodeAudio() {
@@ -409,7 +409,7 @@ class Exporter(
 
 fun stamp(): String = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
 
-/** Copies [file] into the phone's gallery: Movies, Pictures or Music / ClipVerse. */
+/** Copies [file] into the phone's gallery: Movies, Pictures or Music / VEXORA. */
 fun saveMedia(context: Context, file: File, name: String, mime: String, type: Int) {
     val directory = when (type) {
         VIDEO -> Environment.DIRECTORY_MOVIES
@@ -425,7 +425,7 @@ fun saveMedia(context: Context, file: File, name: String, mime: String, type: In
         val values = ContentValues()
         values.put("_display_name", name)
         values.put("mime_type", mime)
-        values.put("relative_path", "$directory/ClipVerse")
+        values.put("relative_path", "$directory/VEXORA")
         values.put("is_pending", 1)
         val resolver = context.contentResolver
         val uri: Uri = resolver.insert(collection, values)
@@ -442,7 +442,7 @@ fun saveMedia(context: Context, file: File, name: String, mime: String, type: In
             if (!saved) resolver.delete(uri, null, null)
         }
     } else {
-        val folder = File(Environment.getExternalStoragePublicDirectory(directory), "ClipVerse")
+        val folder = File(Environment.getExternalStoragePublicDirectory(directory), "VEXORA")
         folder.mkdirs()
         val out = File(folder, name)
         file.copyTo(out, true)

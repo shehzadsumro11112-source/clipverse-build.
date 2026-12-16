@@ -14,6 +14,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen() // logo splash, then the normal theme
         super.onCreate(savedInstanceState)
         com.clipverse.app.core.push.PendingOpen.fromIntent(intent)
+        com.clipverse.app.vexora.SharedVideo.fromIntent(intent)
         enableEdgeToEdge()
         setContent {
             ClipVerseTheme {
@@ -28,5 +29,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         com.clipverse.app.core.push.PendingOpen.fromIntent(intent)
+        com.clipverse.app.vexora.SharedVideo.fromIntent(intent)
     }
 }

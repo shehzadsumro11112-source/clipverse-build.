@@ -25,15 +25,15 @@
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:layout_marginLeft="6dp"
-                android:contentDescription="ClipVerse"
-                android:src="@drawable/studio_logo" />
+                android:contentDescription="VEXORA"
+                android:src="@drawable/vexora_mark" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginLeft="4dp"
                 android:layout_marginRight="8dp"
-                android:text="ClipVerse"
+                android:text="VEXORA"
                 android:textColor="@color/studio_gold"
                 android:textSize="13dp"
                 android:textStyle="bold" />

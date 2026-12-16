@@ -4,7 +4,6 @@ package com.clipverse.app.studio
 
 import com.clipverse.app.core.pro.ProAccess
 import com.clipverse.app.feature.editor.LONG_MAX_MS
-import com.clipverse.app.feature.upload.UploadManager
 import com.clipverse.app.R
 import android.Manifest
 import android.app.AlertDialog
@@ -163,7 +162,7 @@ internal fun StudioActivity.export() {
 }
 
 internal fun StudioActivity.needPro() {
-    message("Go Pro", "This is a Go Pro feature. Free: 720p with the ClipVerse mark, posted to My World.")
+    message("Go Pro", "This is a Go Pro feature. Free: 720p with the VEXORA mark, posted to ClipVerse.")
 }
 
 private fun StudioActivity.chooseFormat(from: Float, to: Float) {
@@ -197,15 +196,14 @@ private fun StudioActivity.chooseFormat(from: Float, to: Float) {
 
 internal fun StudioActivity.chooseTarget(size: IntArray, from: Float, to: Float) {
     val pro = ProAccess.isPro
-    val options = arrayOf("\uD83C\uDF0D  Post to My World",
+    val options = arrayOf("\uD83C\uDF0D  Post to ClipVerse",
         if (pro) "\uD83D\uDCBE  Save to gallery" else "\uD83D\uDD12 Save to gallery  •  Go Pro")
     AlertDialog.Builder(this)
         .setTitle("Then")
         .setItems(options) { _: DialogInterface, which: Int ->
             if (which == 0) {
-                if (UploadManager.busy) message("Post", "Another video is still uploading. Try again when it is done.")
-                else if ((to - from) * 1000f > LONG_MAX_MS) message("Post",
-                    "My World takes videos up to " + LONG_MAX_MS / 60000 + " minutes. Set In and Out around a shorter part.")
+                if ((to - from) * 1000f > LONG_MAX_MS) message("Post",
+                    "ClipVerse takes videos up to " + LONG_MAX_MS / 60000 + " minutes. Set In and Out around a shorter part.")
                 else startExport(size, from, to, false, true)
             } else if (!pro) needPro()
             else withStorage { startExport(size, from, to, false) }
@@ -215,7 +213,7 @@ internal fun StudioActivity.chooseTarget(size: IntArray, from: Float, to: Float)
 }
 
 private fun StudioActivity.startExport(size: IntArray, from: Float, to: Float, audioOnly: Boolean, post: Boolean = false, gif: Boolean = false) {
-    // a video for My World is written inside the app instead of the gallery
+    // a video for ClipVerse is written inside the app instead of the gallery, then handed to the ClipVerse app
     val postFile: File? = if (gif) File(studioCache(this), "gif_" + stamp() + ".mp4") else if (!post) null else {
         val folder = File(filesDir, "studio/post")
         folder.listFiles()?.forEach { it.delete() }
@@ -261,12 +259,11 @@ private fun StudioActivity.startExport(size: IntArray, from: Float, to: Float, a
                     dialog.dismiss()
                     if (error == null && gif && postFile != null) makeGif(postFile)
                     else if (error == null && postFile != null) {
-                        // the app opens its post screen with this video
-                        UploadManager.reset()
-                        StudioBridge.post = postFile.absolutePath
-                        finish()
+                        // the ClipVerse app opens its post screen with this video
+                        if (!com.clipverse.app.vexora.VexoraLink.postToClipVerse(this, postFile))
+                            toast("Install ClipVerse to post your video there")
                     } else if (error == null) message("Export complete",
-                        "Saved to " + (if (audioOnly) "Music" else "Gallery → Movies") + " / ClipVerse" +
+                        "Saved to " + (if (audioOnly) "Music" else "Gallery → Movies") + " / VEXORA" +
                                 (if (audioOnly) "" else "\n" + exportedAs))
                     else message("Export", error)
                     refreshPlayer()
@@ -308,9 +305,9 @@ private fun StudioActivity.savePicture(picture: Bitmap) {
     try {
         val file = File(studioCache(this), "snapshot.jpg")
         FileOutputStream(file).use { picture.compress(Bitmap.CompressFormat.JPEG, 95, it) }
-        saveMedia(this, file, "ClipVerse_" + stamp() + ".jpg", "image/jpeg", PHOTO)
+        saveMedia(this, file, "VEXORA_" + stamp() + ".jpg", "image/jpeg", PHOTO)
         file.delete()
-        toast("Snapshot saved to Pictures / ClipVerse")
+        toast("Snapshot saved to Pictures / VEXORA")
     } catch (e: Exception) {
         message("Snapshot", "Could not save: " + e.message)
     }

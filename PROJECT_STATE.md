@@ -160,3 +160,18 @@ Never rename existing public classes. Add dependencies in gradle/libs.versions.t
 - Settings shows "Characters left today: N / 500" and a Test Voice button (server sample).
 - Server: website repo api/tts.js. Vercel env: ELEVENLABS_API_KEY, FIREBASE_SERVICE_ACCOUNT (same as api/push.js), optional TTS_DAILY_LIMIT (500).
   Firestore (written by the server only): tts_usage/<uid>_<date> {uid, date, chars}; tts_logs/<id> {user_id, characters, date, voice, status ok|limit|sample|error, sample, at}. Date = Pakistan date.
+
+## Version 5.0 (ClipVerse versionCode 76) + VEXORA Creative Studio 1.0 (its own app)
+- The editor left ClipVerse and is its own app: **VEXORA Creative Studio**, package **com.vexora.studio**, built from this same
+  code with `-Pvexora` (app/build.gradle.kts). Without the switch the build is ClipVerse, as before (same tasks and outputs).
+  - VEXORA: own manifest src/vexora/AndroidManifest.xml (launcher vexora/VexoraHomeActivity: logo, Start editing = studio/StudioActivity,
+    account = ClipVerse login via VexoraAuthActivity + AuthScreen), own name/icon (src/vexora/res, src/vexoraName/res, src/vexoraLocal/res),
+    versionCode 1 / 1.0. Firebase values come from app/vexora-google-services.json (add Android app com.vexora.studio in Firebase project
+    clipverse-df27c and download it), else the ClipVerse ones (login works; Google sign-in needs VEXORA's own entry + SHA-1).
+    AdMob: VEXORA_ADMOB_APP_ID / VEXORA_ADMOB_INTERSTITIAL_ID (test ids until set). CI: .github/workflows/vexora-release.yml.
+  - Studio texts: VEXORA (watermark, gallery folder Movies/Pictures/Music/VEXORA, About). Export "Post to ClipVerse" hands the video
+    to the ClipVerse app (vexora/VexoraLink.postToClipVerse, FileProvider files/studio/post), or opens ClipVerse's Play page.
+  - ClipVerse: Studio activities removed from its manifest; Edit tab routes (EDITOR, PRO hub) removed from AppNavigation; side rail
+    "Pro" is now the VEXORA button (VexoraLink.openVexora: the app, else its Play page). "+" = choose -> post screen with Trim
+    (RangeSlider) -> upload; "Edit in VEXORA" button. ClipVerse receives ACTION_SEND video/* (vexora/SharedVideo) -> post screen.
+  - Tests: test/vexora/VexoraTest.kt, test/studio/TimelineScrollTest.kt (tracks scroll up/down; check in every editor update).

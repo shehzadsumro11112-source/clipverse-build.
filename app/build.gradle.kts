@@ -5,7 +5,41 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.google.services)
+}
+
+// VEXORA Creative Studio: the editor as its own app (package com.vexora.studio), built from this same code.
+// Build it with  -Pvexora  (e.g. gradle assembleLocal -Pvexora / bundleRelease -Pvexora). Without it: ClipVerse, unchanged.
+val vexora = (project.findProperty("vexora") as String?)?.let { it != "false" } ?: (System.getenv("VEXORA") == "1")
+
+// ClipVerse uses the google-services plugin. VEXORA reads its Firebase values itself (below), so its
+// test copy and release build do not need a google-services.json entry for its package.
+if (!vexora) apply(plugin = "com.google.gms.google-services")
+
+/** Firebase values for VEXORA: from app/vexora-google-services.json (Firebase console > add Android app
+ *  com.vexora.studio > download), else the ClipVerse ones (same project: login and data work, Google
+ *  sign-in needs VEXORA's own entry with its SHA-1). */
+fun vexoraFirebase(): Map<String, String> {
+    val own = file("vexora-google-services.json")
+    val f = if (own.exists()) own else file("google-services.json")
+    if (!f.exists()) return emptyMap()
+    @Suppress("UNCHECKED_CAST")
+    val root = groovy.json.JsonSlurper().parse(f) as Map<String, Any?>
+    val info = root["project_info"] as Map<String, Any?>
+    val clients = root["client"] as List<Map<String, Any?>>
+    fun pkg(c: Map<String, Any?>) = ((c["client_info"] as Map<String, Any?>)["android_client_info"] as Map<String, Any?>)["package_name"]
+    val c = clients.firstOrNull { pkg(it) == "com.vexora.studio" } ?: clients.first()
+    val key = ((c["api_key"] as List<Map<String, Any?>>).first())["current_key"] as String
+    val web = (c["oauth_client"] as List<Map<String, Any?>>?)?.firstOrNull { (it["client_type"] as Number?)?.toInt() == 3 }?.get("client_id") as String?
+    val m = linkedMapOf(
+        "google_app_id" to ((c["client_info"] as Map<String, Any?>)["mobilesdk_app_id"] as String),
+        "google_api_key" to key,
+        "google_crash_reporting_api_key" to key,
+        "gcm_defaultSenderId" to (info["project_number"] as String),
+        "project_id" to (info["project_id"] as String)
+    )
+    (info["storage_bucket"] as String?)?.let { m["google_storage_bucket"] = it }
+    web?.let { m["default_web_client_id"] = it }
+    return m
 }
 
 android {
@@ -19,15 +53,31 @@ android {
         minSdk = 24
         targetSdk = 36
         // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 75
-        versionName = "4.9"
+        versionCode = 76
+        versionName = "5.0"
 
         // AdMob. By default the Google TEST ids are used (safe: never counts as a real ad click).
         // For the real ads set ADMOB_APP_ID and ADMOB_INTERSTITIAL_ID in gradle.properties (or as environment variables / GitHub secrets).
         fun adId(name: String, test: String): String =
             (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() } ?: System.getenv(name)?.takeIf { it.isNotBlank() } ?: test
-        manifestPlaceholders["admobAppId"] = adId("ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713")
-        buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"" + adId("ADMOB_INTERSTITIAL_ID", "ca-app-pub-3940256099942544/1033173712") + "\"")
+        manifestPlaceholders["admobAppId"] = adId(if (vexora) "VEXORA_ADMOB_APP_ID" else "ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713")
+        buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"" + adId(if (vexora) "VEXORA_ADMOB_INTERSTITIAL_ID" else "ADMOB_INTERSTITIAL_ID", "ca-app-pub-3940256099942544/1033173712") + "\"")
+        buildConfigField("boolean", "IS_VEXORA", vexora.toString())
+
+        if (vexora) {
+            applicationId = "com.vexora.studio"
+            // its own numbers on Play: every new VEXORA upload needs a higher versionCode
+            versionCode = 1
+            versionName = "1.0"
+            for ((k, v) in vexoraFirebase()) resValue("string", k, v)
+        }
+    }
+
+    // VEXORA: its own manifest (launcher = VEXORA home, the editor; no ClipVerse feed) and its own name and icon.
+    if (vexora) {
+        sourceSets.getByName("main").manifest.srcFile("src/vexora/AndroidManifest.xml")
+        sourceSets.getByName("debug").res.setSrcDirs(listOf("src/vexora/res", "src/vexoraName/res"))
+        sourceSets.getByName("release").res.setSrcDirs(listOf("src/vexora/res", "src/vexoraName/res"))
     }
 
     // Release signing: put your keystore details in keystore.properties (see keystore.properties.example).
@@ -65,6 +115,7 @@ android {
             // phones only (arm64), so the file is smaller
             ndk { abiFilters += listOf("arm64-v8a") }
         }
+        if (vexora) sourceSets.getByName("local").res.setSrcDirs(listOf("src/vexora/res", "src/vexoraLocal/res"))
         debug {
             // Same key as release (from GitHub Secrets) so "Continue with Google" works in test APKs too:
             // Google sign-in only accepts keys whose SHA-1 is registered in Firebase; the runner's random debug key never is.

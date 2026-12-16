@@ -113,7 +113,7 @@ internal fun StudioActivity.extractFrom(uris: List<Uri>, at: Float) {
 
 // ---------- export as GIF ----------
 
-/** Turns the exported [video] into a GIF in Pictures / ClipVerse, as the GoPro editor does. */
+/** Turns the exported [video] into a GIF in Pictures / VEXORA, as the GoPro editor does. */
 internal fun StudioActivity.makeGif(video: File) {
     val app = applicationContext
     busy("GIF") { status ->
@@ -121,7 +121,7 @@ internal fun StudioActivity.makeGif(video: File) {
         try {
             GifMaker.mp4ToGif(app, video, gif) { p -> status("Making the GIF… $p%") }
             GifMaker.saveToGallery(app, gif) ?: throw IllegalStateException("The GIF could not be saved.")
-            message("GIF ready", "Saved to Pictures / ClipVerse (" + (gif.length() / 1024) + " KB)")
+            message("GIF ready", "Saved to Pictures / VEXORA (" + (gif.length() / 1024) + " KB)")
         } finally {
             gif.delete()
             video.delete()

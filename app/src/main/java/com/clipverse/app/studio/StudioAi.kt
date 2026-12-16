@@ -386,7 +386,7 @@ internal fun StudioActivity.textToSpeech() {
     form.choices(VOICE_LANGUAGES.map { it.first }.toTypedArray(), language) { language = it }
     val previewer = TtsPreviewer(this)
     form.button("▶  Listen") {
-        val text = input.text.toString().trim().ifEmpty { "Hi, welcome to ClipVerse" }.take(200)
+        val text = input.text.toString().trim().ifEmpty { "Hi, welcome to VEXORA" }.take(200)
         val chosen = TtsVoices[voice]
         val locale = VOICE_LANGUAGES[language].second
         if (chosen.elevenId == null) previewer.toggle(voice, text, locale) { toast(it) }
@@ -519,7 +519,7 @@ internal fun StudioActivity.musicLibrary() {
     }
 }
 
-// ---------- AI voice tools (ClipVerse AI server) ----------
+// ---------- AI voice tools (AI server) ----------
 
 internal fun StudioActivity.voiceTools() {
     val clip = project.clip(timeline.selectedId)
@@ -529,7 +529,7 @@ internal fun StudioActivity.voiceTools() {
         message("AI Voice Tools", "Select an imported video or music clip with sound on the timeline first.")
         return
     }
-    list("AI Voice Tools (ClipVerse AI server)", arrayOf("Voice only (remove music)", "Remove vocals (keep music)")) { pick ->
+    list("AI Voice Tools (AI server, needs login)", arrayOf("Voice only (remove music)", "Remove vocals (keep music)")) { pick ->
         val op = if (pick == 0) "vocals" else "novocals"
         val app = applicationContext
         val speed = clip.speed

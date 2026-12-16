@@ -448,7 +448,7 @@ class StudioActivity : Activity(), TimelineView.Listener {
                 "• ⊞ Multicam: tap a camera while it plays\n" +
                 "• ★ More: filters, effects, stickers, GIF, stock, AutoCut, Beat Sync\n" +
                 "• Save keeps the project inside the app")
-            else message("About", "ClipVerse Editor Premium Pro\nVersion 4.3\nNo watermark")
+            else message("About", "VEXORA Creative Studio\nVersion " + com.clipverse.app.BuildConfig.VERSION_NAME + "\nNo watermark")
         }
     }
 
