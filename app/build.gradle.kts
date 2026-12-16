@@ -72,6 +72,20 @@ android {
         }
     }
 
+    // Robolectric: Android code tested on the computer, without a phone or emulator (gradle testLocalUnitTest)
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.maxHeapSize = "2g"
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                // Robolectric downloads its Android jars itself: the same Google copy of Maven Central
+                it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+                it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+            }
+        }
+    }
+
     lint {
         // a lint warning must never stop a release build
         abortOnError = false
@@ -97,6 +111,10 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")

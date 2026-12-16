@@ -9,6 +9,11 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Robolectric's large Android jars: Google's copy of Maven Central (Maven Central limits them per address)
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+            content { includeGroup("org.robolectric") }
+        }
         mavenCentral()
     }
 }
