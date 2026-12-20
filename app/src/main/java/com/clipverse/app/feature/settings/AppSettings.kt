@@ -42,7 +42,7 @@ import java.io.File
 /** Small app settings kept on the phone. */
 object AppPrefs {
     /** ClipVerse privacy policy page (Settings > Privacy Policy). */
-    const val PRIVACY_URL = "https://clipverse.click/privacy"
+    const val PRIVACY_URL = "https://clipverse-pwa-v7.vercel.app/privacy-policy"
 
     private fun p(c: Context) = c.getSharedPreferences("cv_settings", Context.MODE_PRIVATE)
     fun quality(c: Context): String = p(c).getString("video_quality", "auto") ?: "auto"
