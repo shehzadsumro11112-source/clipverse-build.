@@ -129,9 +129,11 @@ fun ShortsScreen(
             TopTab("For You", vm.tab == "foryou") { vm.selectTab("foryou") }
         }
     }
-    com.clipverse.app.core.ads.FeedBanner()
+    // the banner only takes room once an ad has arrived; until then the video fills the screen as before
+    var bannerShown by remember { mutableStateOf(false) }
+    com.clipverse.app.core.ads.FeedBanner(onLoaded = { bannerShown = it })
     // the bottom bar lies over this screen: keep the banner just above it
-    Spacer(Modifier.navigationBarsPadding().height(60.dp))
+    if (bannerShown) Spacer(Modifier.navigationBarsPadding().height(60.dp))
     }
 }
 

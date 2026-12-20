@@ -42,6 +42,7 @@ object FeedAds {
         get() = BuildConfig.ADMOB_FEED_INTERSTITIAL_ID.ifBlank { BuildConfig.ADMOB_INTERSTITIAL_ID }
 
     fun preload(ctx: Context) {
+        if (unitId.isBlank()) return          // no interstitial id yet: no feed interstitial at all (never a test ad)
         if (ready != null || loading) return
         loading = true
         runCatching {
@@ -79,16 +80,23 @@ object FeedAds {
     }
 }
 
-/** Banner fixed under the feed (anchored adaptive: full width, height chosen by AdMob for this phone). */
+/**
+ * Banner fixed under the feed (anchored adaptive: full width, height chosen by AdMob for this phone).
+ * It takes NO space until an ad has really arrived ([onLoaded] true), so there is never an empty strip.
+ */
 @Composable
-fun FeedBanner(modifier: Modifier = Modifier) {
+fun FeedBanner(modifier: Modifier = Modifier, onLoaded: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val widthDp = LocalConfiguration.current.screenWidthDp
     val view = remember {
         AdView(context).apply {
             adUnitId = BuildConfig.ADMOB_BANNER_ID
             setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp))
-            runCatching { loadAd(AdRequest.Builder().build()) }
+            adListener = object : com.google.android.gms.ads.AdListener() {
+                override fun onAdLoaded() { onLoaded(true) }
+                override fun onAdFailedToLoad(error: LoadAdError) { onLoaded(false) }
+            }
+            if (BuildConfig.ADMOB_BANNER_ID.isNotBlank()) runCatching { loadAd(AdRequest.Builder().build()) }
         }
     }
     DisposableEffect(view) {

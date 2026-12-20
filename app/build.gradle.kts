@@ -61,7 +61,7 @@ android {
         fun adId(name: String, test: String): String =
             (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() } ?: System.getenv(name)?.takeIf { it.isNotBlank() } ?: test
         manifestPlaceholders["admobAppId"] = adId(if (vexora) "VEXORA_ADMOB_APP_ID" else "ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713")
-        buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"" + adId(if (vexora) "VEXORA_ADMOB_INTERSTITIAL_ID" else "ADMOB_INTERSTITIAL_ID", "ca-app-pub-3940256099942544/1033173712") + "\"")
+        buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"" + (if (vexora) adId("VEXORA_ADMOB_INTERSTITIAL_ID", "ca-app-pub-3940256099942544/1033173712") else adId("ADMOB_INTERSTITIAL_ID", "")) + "\"")
         buildConfigField("boolean", "IS_VEXORA", vexora.toString())
         // feed ads (ClipVerse): banner under the feed, and an interstitial between videos (every 5). The 2nd export ad has
         // its own id if ADMOB_INTERSTITIAL_ID_2 is set (else the first id). Empty = use the first interstitial id.
@@ -238,7 +238,7 @@ gradle.taskGraph.whenReady {
     if (release && !vexora) {
         fun real(n: String) = ((project.findProperty(n) as String?)?.takeIf { it.isNotBlank() } ?: System.getenv(n)?.takeIf { it.isNotBlank() })
             ?.takeIf { !it.startsWith("ca-app-pub-3940256099942544") }
-        val missing = listOf("ADMOB_APP_ID", "ADMOB_INTERSTITIAL_ID", "ADMOB_BANNER_ID").filter { real(it) == null }
+        val missing = listOf("ADMOB_APP_ID", "ADMOB_BANNER_ID").filter { real(it) == null }
         if (missing.isNotEmpty()) throw GradleException("Real AdMob ids missing for the Play build: " + missing.joinToString() +
             " (gradle.properties or GitHub Secrets, see ADS-SETUP.txt)")
     }

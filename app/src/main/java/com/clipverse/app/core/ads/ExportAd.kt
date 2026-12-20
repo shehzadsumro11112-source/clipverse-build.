@@ -64,6 +64,7 @@ object ExportAd {
 
     /** Call on the main thread (the editor calls it when it opens). Loads both ads that are not ready or loading. */
     fun preload(ctx: Context) {
+        if (BuildConfig.ADMOB_INTERSTITIAL_ID.isBlank()) return
         slots.forEach { it.load(ctx) }
     }
 
@@ -74,7 +75,7 @@ object ExportAd {
     fun showThen(activity: Activity?, onDone: () -> Unit) {
         val once = AtomicBoolean(false)
         val done = { if (once.compareAndSet(false, true)) { showing = false; onDone() } }
-        if (activity == null) { done(); return }
+        if (activity == null || BuildConfig.ADMOB_INTERSTITIAL_ID.isBlank()) { done(); return }   // no id yet: export at once
         showing = true
         preload(activity)
         val budget = Budget(WAIT_BUDGET_MS)
