@@ -53,8 +53,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 77
-        versionName = "5.1"
+        versionCode = 78
+        versionName = "5.1.1"
 
         // AdMob. By default the Google TEST ids are used (safe: never counts as a real ad click).
         // For the real ads set ADMOB_APP_ID and ADMOB_INTERSTITIAL_ID in gradle.properties (or as environment variables / GitHub secrets).
@@ -216,10 +216,10 @@ dependencies {
     implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.media3.effect)
     // in-app camera (Record a video): preview + video recording with pause / resume
-    implementation("androidx.camera:camera-camera2:1.3.4")
-    implementation("androidx.camera:camera-lifecycle:1.3.4")
-    implementation("androidx.camera:camera-video:1.3.4")
-    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-video:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
     implementation(libs.okhttp)
     // Pro editor drafts (the edit is saved as JSON)
     implementation("com.google.code.gson:gson:2.11.0")
