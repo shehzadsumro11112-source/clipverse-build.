@@ -118,9 +118,12 @@ fun UploadScreen(
         vm.pick(u)
     }
 
-    // ClipVerse has no editor screen any more (it is the VEXORA app): "+" is choose -> trim -> post
-    LaunchedEffect(vm.stage, vm.project, editorMode) {
-        if (!editorMode && vm.stage == Stage.EDIT && vm.project != null) vm.goDetails()
+    val studioPost = com.clipverse.app.studio.StudioBridge.post
+    LaunchedEffect(studioPost, editorMode) {
+        if (editorMode && studioPost != null) {
+            com.clipverse.app.studio.StudioBridge.post = null
+            vm.useExported(File(studioPost))
+        }
     }
 
     // Edit home > Projects: open that saved project in the editor (CapCut style: a "Loading..." screen, then the editor exactly as it was left).
@@ -154,7 +157,7 @@ fun UploadScreen(
     }
 
     // the full-screen Editor hides the bottom bar
-    val full = editorMode && me != null && state is UploadState.Idle && vm.stage == Stage.EDIT && vm.project != null
+    val full = me != null && state is UploadState.Idle && vm.stage == Stage.EDIT && vm.project != null
     LaunchedEffect(full) { EditorUi.fullScreen = full }
     DisposableEffect(Unit) { onDispose { EditorUi.fullScreen = false } }
 
@@ -199,7 +202,7 @@ fun UploadScreen(
                 }
             )
 
-            (vm.stage == Stage.DETAILS || (!editorMode && vm.stage == Stage.EDIT)) && vm.project != null -> DetailsView(vm, editorMode)
+            vm.stage == Stage.DETAILS && vm.project != null -> DetailsView(vm, editorMode)
             else -> PickView(vm, editorMode, onOpenEditor)
         }
     }
@@ -236,8 +239,8 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
         if (u != null) {
             if (SoundHub.duet != null) vm.startDuet(u)
             else {
-                // Edit tab: everything picked after the first goes into the editor behind it; "+" posts one video
-                com.clipverse.app.core.pro.PendingExtras.uris = if (editorMode) list.drop(1) else emptyList()
+                // everything picked after the first goes into the Pro Editor behind it (videos and photos)
+                com.clipverse.app.core.pro.PendingExtras.uris = list.drop(1)
                 vm.pick(u)
             }
         }
@@ -367,11 +370,10 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
         }
         if (!editorMode) {
             Spacer(Modifier.height(14.dp))
-            // the editor is its own app: VEXORA Creative Studio ("Post to ClipVerse" there brings the video back here)
             PremiumChoice(
                 icon = androidx.compose.material.icons.Icons.Filled.ContentCut,
-                title = "Edit in VEXORA",
-                sub = "Our editor app: music, text, effects, then Post to ClipVerse",
+                title = "Open the Pro Editor",
+                sub = "Edit first: music, text, effects, animations",
                 accent = 2,
                 onClick = onOpenEditor
             )
@@ -452,32 +454,10 @@ private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
             CvLogo(30.dp)
             Spacer(Modifier.width(10.dp))
             Text("New post", color = CvColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            // the editor only when wanted (Edit tab); "+" has Trim below instead
-            if (editorMode) PillButton(androidx.compose.material.icons.Icons.Filled.ContentCut, "Editor") { vm.backToEdit() }
-        }
-
-        // ---- trim (quick upload): keep only the part you want ----
-        if (!editorMode && p.segments.size == 1 && p.durationMs > 1_500L) {
-            val seg = p.segments[0]
-            Spacer(Modifier.height(14.dp))
-            Text("Trim", color = CvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                "From ${fmt(seg.startMs)} to ${fmt(seg.endMs)}  •  ${fmt(seg.endMs - seg.startMs)}",
-                color = CvColors.TextSecondary, fontSize = 12.sp
-            )
-            androidx.compose.material3.RangeSlider(
-                value = seg.startMs.toFloat()..seg.endMs.toFloat(),
-                onValueChange = { r ->
-                    if (r.start.toLong() != seg.startMs) vm.setSegmentStart(0, r.start.toLong())
-                    if (r.endInclusive.toLong() != seg.endMs) vm.setSegmentEnd(0, r.endInclusive.toLong())
-                },
-                valueRange = 0f..p.durationMs.toFloat(),
-                colors = SliderDefaults.colors(
-                    thumbColor = CvColors.Pink,
-                    activeTrackColor = CvColors.Pink,
-                    inactiveTrackColor = CvColors.Outline
-                )
-            )
+            // the editor only when wanted
+            PillButton(androidx.compose.material.icons.Icons.Filled.ContentCut, if (editorMode) "Editor" else "Edit") {
+                if (editorMode) vm.backToEdit() else vm.editFromPost()
+            }
         }
 
         // ---- cover ----

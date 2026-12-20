@@ -1,0 +1,99 @@
+package com.clipverse.app.core.ads
+
+import android.app.Activity
+import android.content.Context
+import android.util.Log
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import com.clipverse.app.BuildConfig
+import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.FullScreenContentCallback
+import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.interstitial.InterstitialAd
+import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Feed ads (ClipVerse):
+ *  - [FeedBanner]: a banner fixed under the feed (its own id ADMOB_BANNER_ID). It sits below the videos, never on top
+ *    of a video, and never pauses one.
+ *  - [betweenVideos]: one interstitial after every [EVERY] videos, shown only when the person moves on from a video
+ *    (never in the middle of one). An ad that is not ready is simply skipped; the next video starts at once.
+ */
+object FeedAds {
+    private const val TAG = "FeedAds"
+    const val EVERY = 5
+
+    private var ready: InterstitialAd? = null
+    private var loading = false
+    private var seen = 0
+    private var showing = false
+
+    private val unitId: String
+        get() = BuildConfig.ADMOB_FEED_INTERSTITIAL_ID.ifBlank { BuildConfig.ADMOB_INTERSTITIAL_ID }
+
+    fun preload(ctx: Context) {
+        if (ready != null || loading) return
+        loading = true
+        runCatching {
+            InterstitialAd.load(ctx.applicationContext, unitId, AdRequest.Builder().build(),
+                object : InterstitialAdLoadCallback() {
+                    override fun onAdLoaded(ad: InterstitialAd) { ready = ad; loading = false }
+                    override fun onAdFailedToLoad(error: LoadAdError) { loading = false; Log.w(TAG, "ad not loaded: " + error.message) }
+                })
+        }.onFailure { loading = false }
+    }
+
+    /**
+     * Call when the person has moved on from a video (the previous one ended for them). Every [EVERY]th time an ad is
+     * shown first if one is ready; [then] runs right away otherwise, or when the ad is closed. Returns true while an
+     * ad is being shown (the caller keeps the next video paused until [then]).
+     */
+    fun betweenVideos(activity: Activity?, then: () -> Unit): Boolean {
+        if (activity == null || showing) { then(); return false }
+        seen++
+        if (seen % EVERY != 0) {
+            if (seen % EVERY == EVERY - 1) preload(activity)       // load it one video early
+            then(); return false
+        }
+        val ad = ready
+        if (ad == null) { preload(activity); then(); return false }
+        ready = null
+        showing = true
+        val once = AtomicBoolean(false)
+        val go = { if (once.compareAndSet(false, true)) { showing = false; preload(activity); then() } }
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() { go() }
+            override fun onAdFailedToShowFullScreenContent(error: AdError) { go() }
+        }
+        return try { ad.show(activity); true } catch (t: Throwable) { go(); false }
+    }
+}
+
+/** Banner fixed under the feed (anchored adaptive: full width, height chosen by AdMob for this phone). */
+@Composable
+fun FeedBanner(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val widthDp = LocalConfiguration.current.screenWidthDp
+    val view = remember {
+        AdView(context).apply {
+            adUnitId = BuildConfig.ADMOB_BANNER_ID
+            setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp))
+            runCatching { loadAd(AdRequest.Builder().build()) }
+        }
+    }
+    DisposableEffect(view) {
+        view.resume()
+        onDispose { view.destroy() }
+    }
+    AndroidView(factory = { view }, modifier = modifier.fillMaxWidth())
+}

@@ -93,7 +93,8 @@ class ShortsViewModel : ViewModel() {
                 cursor = null
                 endReached = false
                 val acc = LinkedHashMap<String, ShortVideo>()
-                fetchInto(acc, wanted = 5)
+                // the first Short shows as soon as it is found; the next ones load right after (swipe-ready)
+                fetchInto(acc, wanted = 1)
                 feed = acc.values.toList()
             } catch (e: CancellationException) {
                 throw e
@@ -133,7 +134,7 @@ class ShortsViewModel : ViewModel() {
     private suspend fun fetchInto(acc: MutableMap<String, ShortVideo>, wanted: Int) {
         var tries = 0
         while (acc.size < wanted && !endReached && tries < 5) {
-            val page = repo.loadShorts(cursor, 20)
+            val page = repo.loadShorts(cursor, 10)      // 10 at a time, not 100 at once
             page.items.forEach { acc[it.id] = it }
             cursor = page.cursor
             endReached = page.endReached

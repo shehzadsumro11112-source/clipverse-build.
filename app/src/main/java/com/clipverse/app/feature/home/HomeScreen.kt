@@ -72,6 +72,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
     onLogin: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     vm: HomeViewModel = viewModel()
 ) {
     val ctx = LocalContext.current
@@ -100,11 +101,12 @@ fun HomeScreen(
             unread = if (me != null) pvm.unread else 0,
             onSearch = onOpenSearch,
             onBell = { if (me == null) needLogin() else showBell = true },
-            onMenu = { showMenu = true }
+            onMenu = { showMenu = true },
+            onSettings = onOpenSettings
         )
         val feed = vm.feed
         when {
-            feed.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+            feed.isNotEmpty() -> LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 if (!vm.seeAll) {
                     item(key = "stories") {
                         StoriesRow(vm.creators, onOpenUser = onOpenUser, onAdd = { if (me == null) needLogin() else onOpenUpload() })
@@ -157,6 +159,8 @@ fun HomeScreen(
                 TextButton(onClick = { vm.load() }) { Text("Retry", color = CvColors.Pink) }
             }
         }
+        // banner fixed under the feed
+        if (feed.isNotEmpty()) com.clipverse.app.core.ads.FeedBanner()
     }
 
     menuFor?.let { v ->
@@ -208,8 +212,8 @@ fun HomeScreen(
                 Column {
                     HomeMenuRow("👤  My profile") { showMenu = false; if (me == null) needLogin() else onOpenProfile() }
                     HomeMenuRow("🌐  Open ClipVerse website") { showMenu = false; com.clipverse.app.core.util.WebLauncher.openWebApp(ctx) }
-                    if (me != null) HomeMenuRow("Log out") { showMenu = false; com.clipverse.app.core.di.ServiceLocator.auth.signOut() }
-                    else HomeMenuRow("Log in") { showMenu = false; onLogin() }
+                    HomeMenuRow("⚙️  Settings") { showMenu = false; onOpenSettings() }
+                    if (me == null) HomeMenuRow("Log in") { showMenu = false; onLogin() }
                 }
             }
         )
@@ -227,7 +231,7 @@ private fun HomeMenuRow(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HomeHeader(unread: Int, onSearch: () -> Unit, onBell: () -> Unit, onMenu: () -> Unit) {
+private fun HomeHeader(unread: Int, onSearch: () -> Unit, onBell: () -> Unit, onMenu: () -> Unit, onSettings: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -254,6 +258,10 @@ private fun HomeHeader(unread: Int, onSearch: () -> Unit, onBell: () -> Unit, on
         }
         Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onMenu), contentAlignment = Alignment.Center) {
             Text("☰", color = Color.White, fontSize = 22.sp)
+        }
+        // Settings (top right)
+        Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onSettings), contentAlignment = Alignment.Center) {
+            Text("⚙️", fontSize = 20.sp)
         }
     }
 }

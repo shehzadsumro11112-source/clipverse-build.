@@ -12,6 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,7 +75,9 @@ fun ShortsScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+    // the feed banner sits UNDER the videos (never on top of one)
+    Column(modifier = modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         when {
             items.isNotEmpty() -> key(vm.tab) {
                 FeedPager(
@@ -125,6 +128,10 @@ fun ShortsScreen(
             Text("|", color = Color.White.copy(alpha = 0.4f), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 14.dp))
             TopTab("For You", vm.tab == "foryou") { vm.selectTab("foryou") }
         }
+    }
+    com.clipverse.app.core.ads.FeedBanner()
+    // the bottom bar lies over this screen: keep the banner just above it
+    Spacer(Modifier.navigationBarsPadding().height(60.dp))
     }
 }
 
@@ -203,12 +210,21 @@ private fun FeedPager(
     var deleteFor by remember { mutableStateOf<ShortVideo?>(null) }
     var soundFor by remember { mutableStateOf<ShortVideo?>(null) }
 
+    // feed interstitial: after every 5 videos, when the person moves on (never in the middle of a video)
+    var adPause by remember { mutableStateOf(false) }
+    var lastPage by remember { mutableStateOf(current) }
     LaunchedEffect(current) {
         userPaused = false
         vm.onPageSettled(current)
+        if (current != lastPage) {
+            lastPage = current
+            adPause = com.clipverse.app.core.ads.FeedAds.betweenVideos(com.clipverse.app.core.util.findActivity(ctx)) { adPause = false }
+        }
     }
-    LaunchedEffect(current, items.size, resumed, userPaused) {
-        pool.sync(current, items, resumed && !userPaused)
+    LaunchedEffect(current, items.size, resumed, userPaused, adPause) {
+        pool.sync(current, items, resumed && !userPaused && !adPause)
+        // TikTok-like: the start of the next 3 videos is downloaded in the background, so a swipe plays at once
+        com.clipverse.app.core.util.VideoPrefetch.ahead(ctx, items.drop(current + 1).take(3).map { it.url })
     }
     // A video that cannot be played on any link: show the message briefly, then go to the next one.
     LaunchedEffect(pool.failed[current]) {

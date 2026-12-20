@@ -1,3 +1,16 @@
+ClipVerse 5.1 - ads
+===================
+Ids (gradle.properties or GitHub Secrets, same names). Play (release) builds STOP if a real id is missing:
+  ADMOB_APP_ID                 ca-app-pub-XXXX~XXXX   (ClipVerse's own AdMob app, com.clipverse.app)
+  ADMOB_BANNER_ID              ca-app-pub-XXXX/XXXX   feed banner (under Home and My World)
+  ADMOB_INTERSTITIAL_ID        ca-app-pub-XXXX/XXXX   export ad 1 (and the feed ad if no feed id)
+  ADMOB_INTERSTITIAL_ID_2      optional: export ad 2 (else ADMOB_INTERSTITIAL_ID)
+  ADMOB_FEED_INTERSTITIAL_ID   optional: ad after every 5 videos (else ADMOB_INTERSTITIAL_ID)
+Export: 2 ads, one shared 10 s waiting budget (only loading time counts), skipped if not ready, never blocks the export.
+A retry after a failed or cancelled export has no ads. Feed: banner under the feed; 1 interstitial after every 5 videos,
+only when moving to the next video. The local test copy (assembleLocal) may use Google's test ids.
+
+=== older notes ===
 ClipVerse Version 24 - ONE AdMob ad on every export
 ====================================================
 Flow: Export tapped -> ad -> ad closed -> export starts. If the ad cannot load (no internet / no fill / slower than 4 seconds) the export starts anyway.

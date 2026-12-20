@@ -53,8 +53,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 76
-        versionName = "5.0"
+        versionCode = 77
+        versionName = "5.1"
 
         // AdMob. By default the Google TEST ids are used (safe: never counts as a real ad click).
         // For the real ads set ADMOB_APP_ID and ADMOB_INTERSTITIAL_ID in gradle.properties (or as environment variables / GitHub secrets).
@@ -63,6 +63,11 @@ android {
         manifestPlaceholders["admobAppId"] = adId(if (vexora) "VEXORA_ADMOB_APP_ID" else "ADMOB_APP_ID", "ca-app-pub-3940256099942544~3347511713")
         buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"" + adId(if (vexora) "VEXORA_ADMOB_INTERSTITIAL_ID" else "ADMOB_INTERSTITIAL_ID", "ca-app-pub-3940256099942544/1033173712") + "\"")
         buildConfigField("boolean", "IS_VEXORA", vexora.toString())
+        // feed ads (ClipVerse): banner under the feed, and an interstitial between videos (every 5). The 2nd export ad has
+        // its own id if ADMOB_INTERSTITIAL_ID_2 is set (else the first id). Empty = use the first interstitial id.
+        buildConfigField("String", "ADMOB_INTERSTITIAL_ID_2", "\"" + adId("ADMOB_INTERSTITIAL_ID_2", "") + "\"")
+        buildConfigField("String", "ADMOB_FEED_INTERSTITIAL_ID", "\"" + adId("ADMOB_FEED_INTERSTITIAL_ID", "") + "\"")
+        buildConfigField("String", "ADMOB_BANNER_ID", "\"" + adId("ADMOB_BANNER_ID", "ca-app-pub-3940256099942544/9214589741") + "\"")
 
         if (vexora) {
             applicationId = "com.vexora.studio"
@@ -224,4 +229,17 @@ dependencies {
     // Hybrid: the web app (other pages) opens full screen through this (Trusted Web Activity).
     implementation(libs.google.androidbrowserhelper)
     implementation(libs.google.play.services.ads)
+}
+
+// ClipVerse release (Play Store) builds: only with the REAL AdMob ids. The build stops if one is missing
+// (test ads in a Play build earn nothing). The local test copy may use Google's test ids.
+gradle.taskGraph.whenReady {
+    val release = allTasks.any { t -> t.project == project && (t.name == "bundleRelease" || t.name == "assembleRelease") }
+    if (release && !vexora) {
+        fun real(n: String) = ((project.findProperty(n) as String?)?.takeIf { it.isNotBlank() } ?: System.getenv(n)?.takeIf { it.isNotBlank() })
+            ?.takeIf { !it.startsWith("ca-app-pub-3940256099942544") }
+        val missing = listOf("ADMOB_APP_ID", "ADMOB_INTERSTITIAL_ID", "ADMOB_BANNER_ID").filter { real(it) == null }
+        if (missing.isNotEmpty()) throw GradleException("Real AdMob ids missing for the Play build: " + missing.joinToString() +
+            " (gradle.properties or GitHub Secrets, see ADS-SETUP.txt)")
+    }
 }

@@ -26,17 +26,21 @@ object StudioBridge {
     var post by mutableStateOf<String?>(null)
 }
 
-/** The button that opens the Studio editor. */
+/** The button that opens the Studio editor. In the ClipVerse app the Studio is its own app now
+ *  (VEXORA Creative Studio): the button opens VEXORA, or its Play Store page. */
 @Composable
 fun StudioCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF27282B))
             .border(1.dp, Color(0xFFE5B94E), RoundedCornerShape(18.dp))
-            .clickable { context.startActivity(Intent(context, StudioActivity::class.java)) }
+            .clickable {
+                if (com.clipverse.app.BuildConfig.IS_VEXORA) context.startActivity(Intent(context, StudioActivity::class.java))
+                else com.clipverse.app.vexora.VexoraLink.openVexora(context)
+            }
             .padding(16.dp)
     ) {
-        Text("\uD83C\uDFAC  ClipVerse Studio  (New, Beta)", color = Color(0xFFE5B94E), fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Text("Pro timeline editor, landscape: 4 video and 4 audio tracks", color = Color(0xFFB8B9BE), fontSize = 12.sp)
+        Text("\uD83C\uDFAC  VEXORA Creative Studio", color = Color(0xFFE5B94E), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("Our pro timeline editor app: 4 video and 4 audio tracks", color = Color(0xFFB8B9BE), fontSize = 12.sp)
     }
 }

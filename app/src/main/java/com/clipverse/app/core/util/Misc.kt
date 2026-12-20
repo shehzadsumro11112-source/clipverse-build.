@@ -63,3 +63,13 @@ object Fmt {
         }
     }
 }
+
+/** The Activity behind a Compose/View context (null if there is none). */
+fun findActivity(context: android.content.Context): android.app.Activity? {
+    var c: android.content.Context? = context
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
+}

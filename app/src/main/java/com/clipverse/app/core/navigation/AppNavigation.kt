@@ -57,7 +57,12 @@ fun AppNavigation() {
             launchSingleTop = true
         }
     }
-    val ctxNav = androidx.compose.ui.platform.LocalContext.current
+
+    // Studio finished a video and wants to post it: open the Editor's post screen
+    val studioPost = com.clipverse.app.studio.StudioBridge.post
+    LaunchedEffect(studioPost) {
+        if (studioPost != null) nav.navigate(Routes.EDITOR) { launchSingleTop = true }
+    }
 
     // Visitors list (Admin): record this visit, again after login. Push: save this phone's address for the logged-in person.
     val me by ServiceLocator.auth.user.collectAsState()
@@ -69,15 +74,11 @@ fun AppNavigation() {
     AskNotificationPermission(loggedIn = me != null)
 
     // Left side bar (My Verse): one handler for the profile and the list pages.
-    val railGo: (String) -> Unit = rail@{ key ->
-        // the editor is its own app now: VEXORA Creative Studio
-        if (key == com.clipverse.app.feature.library.RailKey.PRO) {
-            com.clipverse.app.vexora.VexoraLink.openVexora(ctxNav)
-            return@rail
-        }
+    val railGo: (String) -> Unit = { key ->
         val target = when (key) {
             com.clipverse.app.feature.library.RailKey.EXPLORE -> Routes.HOME
             com.clipverse.app.feature.library.RailKey.EARN -> Routes.EARN
+            com.clipverse.app.feature.library.RailKey.PRO -> Routes.PRO
             com.clipverse.app.feature.library.RailKey.LIVE -> Routes.LIVE
             else -> Routes.list(key)
         }
@@ -122,7 +123,8 @@ fun AppNavigation() {
                         onOpenUpload = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
                         onOpenSearch = { nav.navigate(Routes.SEARCH) { launchSingleTop = true } },
                         onOpenProfile = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } }
                     )
                 }
                 composable(
@@ -153,7 +155,27 @@ fun AppNavigation() {
                 composable(Routes.UPLOAD) {
                     UploadScreen(
                         editorMode = false,
-                        onOpenEditor = { com.clipverse.app.vexora.VexoraLink.openVexora(ctxNav) },
+                        onOpenEditor = { nav.navigate(Routes.EDITOR) { launchSingleTop = true } },
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onOpenShorts = {
+                            nav.navigate(Routes.SHORTS) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onOpenHome = {
+                            nav.navigate(Routes.HOME) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    )
+                }
+                composable(Routes.EDITOR) {
+                    UploadScreen(
+                        editorMode = true,
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenShorts = {
                             nav.navigate(Routes.SHORTS) {
@@ -201,6 +223,18 @@ fun AppNavigation() {
                     )
                 }
                 composable(Routes.EARN) { com.clipverse.app.feature.library.EarningsScreen(onBack = { nav.popBackStack() }) }
+                composable(Routes.PRO) {
+                    com.clipverse.app.feature.pro.ProHubScreen(
+                        onBack = { nav.popBackStack() },
+                        onNewVideo = { nav.navigate(Routes.EDITOR) { launchSingleTop = true } },
+                        onMyWorld = { nav.navigate(Routes.SHORTS) { launchSingleTop = true } },
+                        onLive = { nav.navigate(Routes.LIVE) { launchSingleTop = true } },
+                        onOpenProject = { id ->
+                            com.clipverse.app.feature.proeditor.OpenProject.id = id
+                            nav.navigate(Routes.EDITOR) { launchSingleTop = true }
+                        }
+                    )
+                }
                 composable(Routes.LIVE) { com.clipverse.app.feature.library.LiveScreen(onBack = { nav.popBackStack() }) }
                 composable(Routes.ADMIN) {
                     AdminScreen(onBack = { nav.popBackStack() })
@@ -209,7 +243,11 @@ fun AppNavigation() {
                     ComingSoonScreen("Notifications", "Your notifications are available on the ClipVerse website.")
                 }
                 composable(Routes.SETTINGS) {
-                    com.clipverse.app.feature.settings.SettingsScreen(onBack = { nav.popBackStack() })
+                    com.clipverse.app.feature.settings.SettingsScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenProfile = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
+                    )
                 }
                 composable(
                     route = Routes.USER,

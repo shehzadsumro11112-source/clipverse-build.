@@ -46,9 +46,12 @@ jobs:
         env:
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
           ADMOB_INTERSTITIAL_ID: ${{ secrets.ADMOB_INTERSTITIAL_ID }}
+          ADMOB_INTERSTITIAL_ID_2: ${{ secrets.ADMOB_INTERSTITIAL_ID_2 }}
+          ADMOB_BANNER_ID: ${{ secrets.ADMOB_BANNER_ID }}
+          ADMOB_FEED_INTERSTITIAL_ID: ${{ secrets.ADMOB_FEED_INTERSTITIAL_ID }}
         run: |
           set -o pipefail
-          if [ -z "$ADMOB_APP_ID" ] || [ -z "$ADMOB_INTERSTITIAL_ID" ]; then echo "::warning::ADMOB secrets missing - this build uses Google TEST ads"; fi
+          # the build itself stops if a real id is missing (never a Play build with test ads)
           gradle bundleRelease assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Check which AdMob ids are inside the release APK (TEST or REAL)

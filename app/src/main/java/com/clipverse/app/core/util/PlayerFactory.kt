@@ -3,24 +3,29 @@
 package com.clipverse.app.core.util
 
 import android.content.Context
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 
 /**
  * ExoPlayer for the feed / watch videos. It sends the same Referer as the website (clipverse.click), so the video
  * host (Bunny hotlink protection) accepts the request, and it follows http <-> https redirects (Cloudinary / Oracle links).
+ * Videos go through [VideoCache]: played (or pre-downloaded) parts come from the phone. Playback starts as soon as
+ * about half a second is ready (TikTok-like quick start).
  */
 object PlayerFactory {
     fun build(context: Context): ExoPlayer {
-        val http = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 ClipVerseApp")
-            .setDefaultRequestProperties(mapOf("Referer" to "https://clipverse.click/", "Origin" to "https://clipverse.click"))
+        val load = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 2_500,
+                /* maxBufferMs = */ 30_000,
+                /* bufferForPlaybackMs = */ 500,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500
+            )
+            .build()
         return ExoPlayer.Builder(context.applicationContext)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context.applicationContext).setDataSourceFactory(http))
+            .setLoadControl(load)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(context.applicationContext).setDataSourceFactory(VideoCache.factory(context)))
             .build()
     }
 }

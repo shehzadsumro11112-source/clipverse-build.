@@ -56,7 +56,7 @@ import java.io.File
  * (Vercel env), never in the app. Shows how many characters are left today and a "Test Voice" button (server sample).
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit = {}, onLogin: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var left by remember { mutableStateOf<Int?>(null) }
@@ -96,6 +96,8 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            AppSettingsCards(onOpenProfile = onOpenProfile, onLogin = onLogin, onBack = onBack)
+            Spacer(Modifier.height(14.dp))
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CvColors.Surface)
                     .border(1.dp, CvColors.Outline, RoundedCornerShape(18.dp)).padding(16.dp)

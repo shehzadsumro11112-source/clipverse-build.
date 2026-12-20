@@ -14,6 +14,8 @@ class ClipVerseApp : Application(), ImageLoaderFactory {
         ServiceLocator.init(this)
         com.clipverse.app.core.push.PushChannel.ensure(this)
         com.clipverse.app.core.ads.ExportAd.init(this)
+        // Settings > Video quality
+        com.clipverse.app.core.util.VideoUrls.quality = com.clipverse.app.feature.settings.AppPrefs.quality(this)
     }
 
     /** Pictures saved by the website (data URLs) must show in the app too. */

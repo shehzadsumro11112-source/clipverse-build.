@@ -390,6 +390,9 @@ fun ProEditorScreen(
     }
 
     // Version 24: ONE ad per export (Export -> ad -> ad closed -> export). If the ad cannot load, the export just starts.
+    // an export that failed or was cancelled: the next try starts without the ads again
+    var retryWithoutAds by remember { mutableStateOf(false) }
+
     fun runExport(q: ExportQuality) {
         controller.pause()
         controller.suspendForExport()
@@ -402,11 +405,14 @@ fun ProEditorScreen(
                 val out = EditorFiles.newFile(context, "video", "mp4")
                 vm.exporter.exportToFile(vm.state.value, q, watermark = !proNow, out = out) { exportProgress = it }
                 exportedFile = out
+                retryWithoutAds = false
                 exportReport = vm.exporter.report      // Version 22.1: shown after EVERY export (mode, reason, layers in the file)
             } catch (e: CancellationException) {
+                retryWithoutAds = true
                 vm.toast("Export cancelled"); throw e
             } catch (e: Exception) {
                 android.util.Log.e("ClipVerseExport", "export failed", e)
+                retryWithoutAds = true
                 val why = (e as? androidx.media3.transformer.ExportException)?.errorCodeName ?: e.javaClass.simpleName
                 vm.toast("Export failed (" + why + "). Please try again.")
                 exportReport = vm.exporter.report
@@ -424,6 +430,7 @@ fun ProEditorScreen(
         if (com.clipverse.app.core.ads.ExportAd.isShowing) return
         controller.pause()
         dialog = null
+        if (retryWithoutAds) { runExport(q); return }
         com.clipverse.app.core.ads.ExportAd.showThen(activityOf(context)) { runExport(q) }
     }
 

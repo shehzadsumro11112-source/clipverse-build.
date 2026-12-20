@@ -306,7 +306,8 @@ private fun ProfileBody(
                     if (isMe) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             TextButton(onClick = { WebLauncher.openWebApp(ctx) }) { Text("Open ClipVerse web", color = CvColors.Pink, fontSize = 13.sp) }
-                            TextButton(onClick = { ServiceLocator.auth.signOut() }) { Text("Log out", color = CvColors.TextSecondary, fontSize = 13.sp) }
+                            // Log out is in Settings now
+                            TextButton(onClick = onOpenSettings) { Text("⚙️ Settings", color = CvColors.TextSecondary, fontSize = 13.sp) }
                         }
                     }
 

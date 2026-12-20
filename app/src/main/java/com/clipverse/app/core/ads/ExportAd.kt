@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.clipverse.app.BuildConfig
 import com.google.android.gms.ads.AdError
@@ -17,18 +18,43 @@ import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * ONE interstitial ad per export: Export tapped -> ad -> ad closed -> export starts.
- * An ad that cannot be loaded (no internet, no fill, slow) NEVER blocks the person: after [LOAD_WAIT_MS] the export just starts.
- * The ad is loaded in advance (when the editor opens and again right after an ad), so it normally shows at once.
- * Ids come from BuildConfig (Google TEST ids until you set your own, see ADS-SETUP.txt).
+ * TWO interstitial ads per export: Export tapped -> ad 1 -> closed -> ad 2 -> closed -> export starts.
+ *
+ *  - Both ads are loaded when the editor opens (two separate ad objects), so they normally show at once.
+ *  - One shared budget of [WAIT_BUDGET_MS] (10 s) for both ads together, counted only while WAITING for an ad to
+ *    load. The time the person spends looking at an ad is not counted. Example: ad 1 needs 6 s to arrive -> ad 2
+ *    gets only the 4 s that are left.
+ *  - An ad that is not ready when the budget runs out is skipped. No internet / no ad: the export starts after at
+ *    most 10 s. The person is never stuck.
+ *  - Ads only come from the Export button ([showThen]); never on back or when the app closes.
+ * Ids: ADMOB_INTERSTITIAL_ID and ADMOB_INTERSTITIAL_ID_2 (gradle.properties / GitHub Secrets, see ADS-SETUP.txt).
  */
 object ExportAd {
     private const val TAG = "ExportAd"
-    private const val LOAD_WAIT_MS = 4000L
-    private const val POLL_MS = 150L
+    const val WAIT_BUDGET_MS = 10_000L
+    private const val POLL_MS = 100L
 
-    private var ready: InterstitialAd? = null
-    private var loading = false
+    /** One preloaded ad (its own id and its own ad object). */
+    private class Slot(val unitId: String) {
+        var ready: InterstitialAd? = null
+        var loading = false
+        fun load(ctx: Context) {
+            if (ready != null || loading) return
+            loading = true
+            runCatching {
+                InterstitialAd.load(ctx.applicationContext, unitId, AdRequest.Builder().build(),
+                    object : InterstitialAdLoadCallback() {
+                        override fun onAdLoaded(ad: InterstitialAd) { ready = ad; loading = false }
+                        override fun onAdFailedToLoad(error: LoadAdError) { ready = null; loading = false; Log.w(TAG, "ad not loaded: " + error.message) }
+                    })
+            }.onFailure { loading = false; Log.w(TAG, "load failed", it) }
+        }
+    }
+
+    private val slots by lazy {
+        val second = BuildConfig.ADMOB_INTERSTITIAL_ID_2.ifBlank { BuildConfig.ADMOB_INTERSTITIAL_ID }
+        listOf(Slot(BuildConfig.ADMOB_INTERSTITIAL_ID), Slot(second))
+    }
     private var showing = false
     private val main = Handler(Looper.getMainLooper())
 
@@ -36,52 +62,64 @@ object ExportAd {
         Thread { runCatching { MobileAds.initialize(app) }.onFailure { Log.w(TAG, "init failed", it) } }.start()
     }
 
-    /** Call on the main thread. Does nothing if an ad is already ready or loading. */
+    /** Call on the main thread (the editor calls it when it opens). Loads both ads that are not ready or loading. */
     fun preload(ctx: Context) {
-        if (ready != null || loading) return
-        loading = true
-        runCatching {
-            InterstitialAd.load(ctx.applicationContext, BuildConfig.ADMOB_INTERSTITIAL_ID, AdRequest.Builder().build(),
-                object : InterstitialAdLoadCallback() {
-                    override fun onAdLoaded(ad: InterstitialAd) { ready = ad; loading = false }
-                    override fun onAdFailedToLoad(error: LoadAdError) { ready = null; loading = false; Log.w(TAG, "ad not loaded: " + error.message) }
-                })
-        }.onFailure { loading = false; Log.w(TAG, "load failed", it) }
+        slots.forEach { it.load(ctx) }
     }
 
-    /** True while an ad is on the screen (use it to ignore a second tap on Export). */
+    /** True while the ads are on the screen (use it to ignore a second tap on Export). */
     val isShowing: Boolean get() = showing
 
-    /** Shows one ad (if there is one) and then calls [onDone] exactly once, on the main thread. */
+    /** Shows up to two ads within the shared 10 s waiting budget, then calls [onDone] exactly once, on the main thread. */
     fun showThen(activity: Activity?, onDone: () -> Unit) {
         val once = AtomicBoolean(false)
         val done = { if (once.compareAndSet(false, true)) { showing = false; onDone() } }
         if (activity == null) { done(); return }
         showing = true
-        val first = ready
-        if (first != null) { present(activity, first, done); return }
         preload(activity)
-        var waited = 0L
+        val budget = Budget(WAIT_BUDGET_MS)
+        showSlot(activity, 0, budget) { showSlot(activity, 1, budget) { done() } }
+    }
+
+    /** Counts only waiting time: [startWait] / [stopWait] around each wait for an ad. */
+    class Budget(private var leftMs: Long) {
+        private var since = -1L
+        fun startWait() { if (since < 0) since = SystemClock.elapsedRealtime() }
+        fun stopWait() { if (since >= 0) { leftMs -= SystemClock.elapsedRealtime() - since; since = -1L } }
+        fun left(): Long = if (since < 0) leftMs else leftMs - (SystemClock.elapsedRealtime() - since)
+    }
+
+    private fun showSlot(activity: Activity, index: Int, budget: Budget, next: () -> Unit) {
+        val slot = slots[index]
+        val ad = slot.ready
+        if (ad != null) { present(activity, slot, ad, next); return }
+        if (budget.left() <= 0 || (!slot.loading && slot.ready == null)) {
+            // out of time, or this ad could not be loaded: skip it
+            if (!slot.loading) slot.load(activity)       // try again for the next export
+            next(); return
+        }
+        budget.startWait()
         val poll = object : Runnable {
             override fun run() {
-                if (once.get()) return
-                val ad = ready
+                val r = slot.ready
                 when {
-                    ad != null -> present(activity, ad, done)
-                    !loading || waited >= LOAD_WAIT_MS -> done()          // failed or too slow: never block the export
-                    else -> { waited += POLL_MS; main.postDelayed(this, POLL_MS) }
+                    r != null -> { budget.stopWait(); present(activity, slot, r, next) }
+                    !slot.loading || budget.left() <= 0 -> { budget.stopWait(); next() }   // failed or too slow: skip
+                    else -> main.postDelayed(this, POLL_MS)
                 }
             }
         }
         main.post(poll)
     }
 
-    private fun present(activity: Activity, ad: InterstitialAd, done: () -> Unit) {
-        ready = null
+    private fun present(activity: Activity, slot: Slot, ad: InterstitialAd, next: () -> Unit) {
+        slot.ready = null
+        val once = AtomicBoolean(false)
+        val go = { if (once.compareAndSet(false, true)) { slot.load(activity); next() } }
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-            override fun onAdDismissedFullScreenContent() { done(); preload(activity) }
-            override fun onAdFailedToShowFullScreenContent(error: AdError) { Log.w(TAG, "ad not shown: " + error.message); done() }
+            override fun onAdDismissedFullScreenContent() { go() }
+            override fun onAdFailedToShowFullScreenContent(error: AdError) { Log.w(TAG, "ad not shown: " + error.message); go() }
         }
-        try { ad.show(activity) } catch (t: Throwable) { Log.w(TAG, "show failed", t); done() }
+        try { ad.show(activity) } catch (t: Throwable) { Log.w(TAG, "show failed", t); go() }
     }
 }
