@@ -51,41 +51,10 @@ import com.clipverse.app.core.util.WebLauncher
 import kotlinx.coroutines.launch
 import java.io.File
 
-/**
- * Settings. AI voices (Dream / Adam / Liam) come from the ClipVerse server; the ElevenLabs key is only on the server
- * (Vercel env), never in the app. Shows how many characters are left today and a "Test Voice" button (server sample).
- */
+/** Settings: the app settings cards (profile, log out, cache, video quality, about, privacy). */
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit = {}, onLogin: () -> Unit = {}) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var left by remember { mutableStateOf<Int?>(null) }
-    var checked by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var statusBad by remember { mutableStateOf(false) }
-    val player = remember { ClipPlayer() }
-    DisposableEffect(Unit) { onDispose { player.stop() } }
-    LaunchedEffect(Unit) { left = ElevenLabsApi.remaining(); checked = true }
-
-    fun say(text: String?, bad: Boolean = false) { status = text; statusBad = bad }
-
-    fun testVoice() {
-        if (busy) return
-        busy = true
-        say("Asking the voice server...")
-        scope.launch {
-            val out = File(ctx.cacheDir, "el_test_server.mp3")
-            val r = ElevenLabsApi.sample(ElevenLabsApi.VOICE_RACHEL, "en-US", out)
-            busy = false
-            when (r) {
-                is ElevenLabsApi.Result.Ok -> { say("Playing the Dream voice..."); player.play(out, onError = { say("The sound could not be played.", true) }) }
-                ElevenLabsApi.Result.NoLogin -> say("Log in first to use AI voices.", true)
-                ElevenLabsApi.Result.Limit -> say("Daily limit reached.", true)
-                is ElevenLabsApi.Result.Fail -> say(r.message, true)
-            }
-        }
-    }
 
     Column(Modifier.fillMaxSize().background(CvColors.Background).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -97,40 +66,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit = {}, onLogin: 
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             AppSettingsCards(onOpenProfile = onOpenProfile, onLogin = onLogin, onBack = onBack)
-            Spacer(Modifier.height(14.dp))
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CvColors.Surface)
-                    .border(1.dp, CvColors.Outline, RoundedCornerShape(18.dp)).padding(16.dp)
-            ) {
-                Text("AI voices (Text to Speech)", color = CvColors.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Dream, Adam and Liam are AI voices from ClipVerse. You need to be logged in. Every user gets 500 characters a day; after that the phone voice is used.",
-                    color = CvColors.TextSecondary, fontSize = 13.sp
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    when {
-                        !checked -> "Checking today's characters..."
-                        left == null -> "Log in (and connect to the internet) to see today's characters."
-                        else -> "Characters left today: $left / 500"
-                    },
-                    color = CvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(16.dp))
-                GradientButton(
-                    text = if (busy) "Please wait..." else "Test Voice",
-                    onClick = { testVoice() },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(6.dp))
-                Text("Says: \"Hi, Hello, Welcome to ClipVerse\" (voice: Dream). Not counted in your 500.", color = CvColors.TextSecondary, fontSize = 12.sp)
-                status?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(it, color = if (statusBad) CvColors.Error else CvColors.TextPrimary, fontSize = 13.sp)
-                }
-            }
-
             Spacer(Modifier.height(20.dp))
             Text(
                 "Other settings are on the ClipVerse website.",
