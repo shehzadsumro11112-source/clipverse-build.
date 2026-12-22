@@ -6,7 +6,8 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.Credential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 
@@ -33,8 +34,11 @@ object GoogleSignInHelper {
                 activityContext,
                 GetCredentialRequest.Builder().addCredentialOption(option).build()
             ).credential
-        } catch (e: NoCredentialException) {
-            // 2) Fallback: full "Sign in with Google" sheet (also lets the user add an account).
+        } catch (e: GetCredentialCancellationException) {
+            throw e // the user closed the picker
+        } catch (e: GetCredentialException) {
+            // 2) Fallback for any other picker problem (no saved account, old Play services, a phone that does
+            //    not show the quick picker): the full "Sign in with Google" sheet (also lets the user add an account).
             val option = GetSignInWithGoogleOption.Builder(WEB_CLIENT_ID).build()
             manager.getCredential(
                 activityContext,

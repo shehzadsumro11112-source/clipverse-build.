@@ -1,6 +1,8 @@
 package com.clipverse.app.feature.admin
 
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.clipverse.app.core.util.LiveFresh
 import com.google.firebase.firestore.AggregateField
 import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
@@ -26,7 +28,9 @@ data class VisitStats(
     val today: Int, val week: Int, val month: Int,
     val guestsToday: Int, val guestsWeek: Int, val guestsMonth: Int,
     val countries: List<CountryRow>,
-    val recent: List<VisitRow>
+    val recent: List<VisitRow>,
+    /** your own visits (your account, and phones you used it on) were left out */
+    val mineLeftOut: Int = 0
 )
 
 data class AdminStats(
@@ -95,7 +99,8 @@ class AdminRepository(private val db: FirebaseFirestore = FirebaseFirestore.getI
                 (vids.aggregate(f).get(AggregateSource.SERVER).await().get(f) as? Number)?.toLong()
             }
         }
-        val live = async { count(db.collection("lives").whereEqualTo("live", true)) }
+        // only lives that are really on now (an old live whose app closed without ending is not counted)
+        val live = async { safe { db.collection("lives").whereEqualTo("live", true).get().await().documents.count { LiveFresh.isFresh(it, now) }.toLong() } }
         val latest200 = async { safe { vids.orderBy("createdAt", Query.Direction.DESCENDING).limit(200).get().await().documents } }
         val top10 = async { safe { vids.orderBy("views", Query.Direction.DESCENDING).limit(10).get().await().documents } }
         val daily = async { safe { users.whereGreaterThanOrEqualTo("joined", ts(today - 13 * day)).orderBy("joined", Query.Direction.DESCENDING).limit(1000).get().await().documents } }
@@ -148,7 +153,11 @@ class AdminRepository(private val db: FirebaseFirestore = FirebaseFirestore.getI
         )
     }
 
-    /** Visits of the last 30 days: phones counted once per period; guests = phones that never logged in during that period. */
+    /**
+     * Visits of the last 30 days, counted as PEOPLE: a member once (all their phones and re-installs together),
+     * a guest once per phone. Your own visits (your account, and every phone you used it on) are left out,
+     * so the numbers show other people only.
+     */
     private suspend fun loadVisits(now: Long): VisitStats {
         val day = 86_400_000L
         val docs = db.collection("visits")
@@ -156,40 +165,50 @@ class AdminRepository(private val db: FirebaseFirestore = FirebaseFirestore.getI
             .orderBy("last", Query.Direction.DESCENDING)
             .limit(3000)
             .get().await().documents
+        val me = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        fun dev(d: DocumentSnapshot) = d.getString("device").orEmpty().ifBlank { d.id }
+        val myPhones = if (me.isBlank()) emptySet() else docs.filter { it.getString("uid") == me }.map(::dev).toSet()
+        val others = docs.filter { d -> !(me.isNotBlank() && d.getString("uid") == me) && dev(d) !in myPhones }
+
+        // a phone that was ever logged in belongs to that member
+        val owner = HashMap<String, String>()
+        for (d in others) d.getString("uid")?.takeIf { it.isNotBlank() }?.let { owner.putIfAbsent(dev(d), it) }
+        fun person(d: DocumentSnapshot): Pair<String, Boolean> {
+            val uid = d.getString("uid").orEmpty().ifBlank { owner[dev(d)].orEmpty() }
+            return if (uid.isNotBlank()) ("u:$uid" to true) else ("d:" + dev(d) to false)
+        }
+
         val utc = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         val today = utc.format(Date(now))
         val dayWeek = utc.format(Date(now - 6 * day))
-
-        class P { val devices = HashSet<String>(); val members = HashSet<String>() }
+        class P { val people = HashSet<String>(); val guests = HashSet<String>() }
         val pToday = P(); val pWeek = P(); val pMonth = P()
         val country = HashMap<String, HashSet<String>>()
-        for (d in docs) {
-            val dev = d.getString("device").orEmpty().ifBlank { d.id }
+        for (d in others) {
+            val (who, member) = person(d)
             val dayKey = d.getString("day").orEmpty()
-            val member = d.getString("uid").orEmpty().isNotBlank()
             val periods = ArrayList<P>(3)
             periods.add(pMonth)
             if (dayKey >= dayWeek) periods.add(pWeek)
             if (dayKey == today) periods.add(pToday)
-            for (p in periods) { p.devices.add(dev); if (member) p.members.add(dev) }
+            for (p in periods) { p.people.add(who); if (!member) p.guests.add(who) }
             val cc = d.getString("country").orEmpty().ifBlank { "??" }
-            country.getOrPut(cc) { HashSet() }.add(dev)
+            country.getOrPut(cc) { HashSet() }.add(who)
         }
         return VisitStats(
-            today = pToday.devices.size, week = pWeek.devices.size, month = pMonth.devices.size,
-            guestsToday = pToday.devices.size - pToday.members.size,
-            guestsWeek = pWeek.devices.size - pWeek.members.size,
-            guestsMonth = pMonth.devices.size - pMonth.members.size,
+            today = pToday.people.size, week = pWeek.people.size, month = pMonth.people.size,
+            guestsToday = pToday.guests.size, guestsWeek = pWeek.guests.size, guestsMonth = pMonth.guests.size,
             countries = country.map { CountryRow(it.key, it.value.size) }.sortedByDescending { it.visitors }.take(12),
-            recent = docs.take(30).map { d ->
+            recent = others.take(30).map { d ->
                 VisitRow(
                     country = d.getString("country").orEmpty(),
-                    guest = d.getString("uid").orEmpty().isBlank(),
+                    guest = !person(d).second,
                     model = d.getString("model").orEmpty(),
                     app = d.getString("app").orEmpty(),
                     last = ms(d, "last")
                 )
-            }
+            },
+            mineLeftOut = docs.size - others.size
         )
     }
 }

@@ -170,7 +170,7 @@ private fun Dashboard(s: AdminStats, error: String?) {
 
 @Composable
 private fun Visitors(v: VisitStats?) {
-    Section("App visitors", "people who opened the app") {
+    Section("App visitors", "real people, you not included") {
         if (v == null) {
             Note("No visit data yet. If this stays empty, publish the new database rules (see README) and open the app once.")
             return@Section
@@ -182,6 +182,11 @@ private fun Visitors(v: VisitStats?) {
                 Triple(fmt(v.month.toLong()), "Last 30 days", "${fmt(v.guestsMonth.toLong())} without account")
             ),
             columns = 3
+        )
+        Text(
+            "A member counts once (all phones and re-installs). A guest counts once per phone." +
+                if (v.mineLeftOut > 0) " Your own ${v.mineLeftOut} visit days are left out." else "",
+            color = CvColors.TextSecondary, fontSize = 11.sp
         )
         Spacer(Modifier.height(10.dp))
         Text("Countries (last 30 days)", color = CvColors.TextSecondary, fontSize = 12.sp)

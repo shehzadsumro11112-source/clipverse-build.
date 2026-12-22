@@ -15,7 +15,15 @@ data class AuthUiState(
     val loading: Boolean = false,
     val error: String? = null,
     val info: String? = null,
-    val done: Boolean = false
+    val done: Boolean = false,
+    /** Forgot password inside the app: 0 = closed, 1 = type the email, 2 = type the code + new password */
+    val resetStep: Int = 0,
+    val resetEmail: String = "",
+    val resetBusy: Boolean = false,
+    val resetError: String? = null,
+    val resetInfo: String? = null,
+    /** when "Send again" works again (ms) */
+    val resendAt: Long = 0L
 )
 
 class AuthViewModel : ViewModel() {
@@ -41,6 +49,64 @@ class AuthViewModel : ViewModel() {
         }
     }
 
+    /** Opens the in-app "new password" steps (the email from the login box is filled in). */
+    fun openReset(email: String) {
+        state = state.copy(resetStep = 1, resetEmail = email.trim(), resetError = null, resetInfo = null, error = null, info = null)
+    }
+
+    fun closeReset() {
+        state = state.copy(resetStep = 0, resetBusy = false, resetError = null)
+    }
+
+    /** Step 1: a 6-digit code goes to the email. */
+    fun sendResetCode(email: String) {
+        if (state.resetBusy) return
+        val mail = email.trim()
+        if (!mail.contains("@") || !mail.contains(".")) {
+            state = state.copy(resetError = "Please enter a valid email.")
+            return
+        }
+        viewModelScope.launch {
+            state = state.copy(resetBusy = true, resetError = null, resetInfo = null, resetEmail = mail)
+            when (val r = PasswordCodeApi.sendCode(mail)) {
+                PasswordCodeApi.Result.Ok -> state = state.copy(
+                    resetBusy = false, resetStep = 2, resendAt = System.currentTimeMillis() + 60_000,
+                    resetInfo = "If $mail has a ClipVerse account, a 6-digit code was sent to it. Check your inbox (and spam)."
+                )
+                PasswordCodeApi.Result.NotSetUp -> {
+                    // the server cannot send codes yet: the old reset email still works
+                    state = state.copy(resetBusy = false, resetStep = 0)
+                    forgotPassword(mail)
+                }
+                is PasswordCodeApi.Result.Failed -> state = state.copy(resetBusy = false, resetError = r.message)
+            }
+        }
+    }
+
+    /** Step 2: the code + the new password; then logs straight in with the new password. */
+    fun setNewPassword(code: String, password: String, repeat: String) {
+        if (state.resetBusy) return
+        val digits = code.filter { it.isDigit() }
+        when {
+            digits.length != 6 -> { state = state.copy(resetError = "Type the 6-digit code from the email."); return }
+            password.length < 6 -> { state = state.copy(resetError = "The new password needs at least 6 characters."); return }
+            password != repeat -> { state = state.copy(resetError = "The two passwords are not the same."); return }
+        }
+        val mail = state.resetEmail
+        viewModelScope.launch {
+            state = state.copy(resetBusy = true, resetError = null)
+            when (val r = PasswordCodeApi.setPassword(mail, digits, password)) {
+                PasswordCodeApi.Result.Ok -> {
+                    state = state.copy(resetBusy = false, resetStep = 0, info = "Password changed. Logging you in…")
+                    launchAuth { repo.signInWithEmail(mail, password) }
+                }
+                PasswordCodeApi.Result.NotSetUp -> state = state.copy(resetBusy = false, resetError = "Password codes are not set up yet.")
+                is PasswordCodeApi.Result.Failed -> state = state.copy(resetBusy = false, resetError = r.message)
+            }
+        }
+    }
+
+    /** The old way (a reset link by email) - used only if the server cannot send codes. */
     fun forgotPassword(email: String) {
         if (state.loading) return
         val mail = email.trim()

@@ -335,7 +335,8 @@ fun LiveScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         try {
             val snap = FirebaseFirestore.getInstance().collection("lives").whereEqualTo("live", true).get().await()
-            rows = snap.documents.map {
+            val now = System.currentTimeMillis()
+            rows = snap.documents.filter { com.clipverse.app.core.util.LiveFresh.isFresh(it, now) }.map {
                 LiveRow(
                     uid = it.getString("uid") ?: it.id,
                     name = it.getString("name").orEmpty().ifBlank { "User" },

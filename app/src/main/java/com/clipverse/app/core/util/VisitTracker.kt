@@ -2,6 +2,8 @@ package com.clipverse.app.core.util
 
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
+import java.security.MessageDigest
 import android.telephony.TelephonyManager
 import com.clipverse.app.core.di.ServiceLocator
 import com.google.firebase.Timestamp
@@ -67,13 +69,26 @@ object VisitTracker {
         ""
     }
 
+    /**
+     * The same id for this phone even after the app is removed and installed again (so one phone is one visitor).
+     * Made from Android's per-app id and scrambled (SHA-256), so it cannot be traced back to the phone.
+     * Phones without that id get a random one kept in the app's storage.
+     */
     private fun deviceId(ctx: Context): String {
         val p = ctx.getSharedPreferences("cv_visit", Context.MODE_PRIVATE)
-        var id = p.getString("id", null)
-        if (id.isNullOrBlank()) {
-            id = UUID.randomUUID().toString().replace("-", "")
-            p.edit().putString("id", id).apply()
+        p.getString("id2", null)?.takeIf { it.isNotBlank() }?.let { return it }
+        val androidId = try {
+            Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID)
+        } catch (e: Exception) {
+            null
         }
+        val id = if (!androidId.isNullOrBlank() && androidId != "9774d56d682e549c") {
+            MessageDigest.getInstance("SHA-256").digest("clipverse:$androidId".toByteArray())
+                .joinToString("") { "%02x".format(it) }.take(32)
+        } else {
+            p.getString("id", null)?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString().replace("-", "")
+        }
+        p.edit().putString("id2", id).apply()
         return id
     }
 

@@ -167,7 +167,7 @@ fun AuthScreen(onDone: () -> Unit, vm: AuthViewModel = viewModel()) {
                     modifier = Modifier
                         .align(Alignment.End)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { vm.forgotPassword(email) }
+                        .clickable { vm.openReset(email) }
                         .padding(vertical = 10.dp, horizontal = 4.dp)
                 )
             } else {
@@ -216,6 +216,15 @@ fun AuthScreen(onDone: () -> Unit, vm: AuthViewModel = viewModel()) {
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (state.resetStep > 0) {
+        ResetPasswordDialog(
+            state = state,
+            onSendCode = vm::sendResetCode,
+            onSetPassword = vm::setNewPassword,
+            onClose = vm::closeReset
+        )
     }
 }
 
