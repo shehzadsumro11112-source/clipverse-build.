@@ -1,0 +1,81 @@
+// ClipVerse "Safe music": songs everyone may use in their videos, from Openverse (openly licensed music, mostly
+// Jamendo). Only licences that allow use in any video, also commercial: CC0, Public Domain Mark and CC BY
+// (CC BY: the artist is named in the video's sound line, which the app does). Videos using one of these tracks
+// are never muted by the music check.
+//   GET /music/search?q=<words>&page=1      -> { items: [...] }
+//   GET /music/moods                         -> { moods: [...] }
+
+const API = 'https://api.openverse.org/v1';
+const OK_LICENSES = new Set(['cc0', 'pdm', 'by']);
+export const MOODS = ['happy', 'chill', 'lofi', 'romantic', 'sad', 'dance', 'cinematic', 'hip hop', 'piano', 'acoustic', 'electronic', 'rock'];
+
+export function createMusic({ env = process.env, doFetch = fetch, now = () => Date.now() } = {}) {
+  const cache = new Map(); // key -> { at, value }
+  const keep = (k, v, ms) => { cache.set(k, { at: now() + ms, value: v }); if (cache.size > 500) cache.delete(cache.keys().next().value); return v; };
+  const fresh = k => { const c = cache.get(k); return c && c.at > now() ? c.value : undefined; };
+  let token = null;
+
+  async function auth() {
+    if (!env.OPENVERSE_CLIENT_ID || !env.OPENVERSE_CLIENT_SECRET) return {};
+    if (token && token.until > now()) return { authorization: `Bearer ${token.value}` };
+    try {
+      const r = await doFetch(`${API}/auth_tokens/token/`, {
+        method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'client_credentials', client_id: env.OPENVERSE_CLIENT_ID, client_secret: env.OPENVERSE_CLIENT_SECRET }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const j = await r.json();
+      if (j.access_token) token = { value: j.access_token, until: now() + (Number(j.expires_in) || 3600) * 900 };
+    } catch { token = null; }
+    return token ? { authorization: `Bearer ${token.value}` } : {};
+  }
+
+  const item = a => {
+    const license = String(a.license || '').toLowerCase();
+    if (!OK_LICENSES.has(license) || !a.url || !/^https:\/\//.test(a.url)) return null;
+    const artist = String(a.creator || '').trim() || 'Unknown artist';
+    const title = String(a.title || '').trim() || 'Untitled';
+    const lic = license === 'by' ? `CC BY ${a.license_version || ''}`.trim() : license === 'cc0' ? 'CC0' : 'Public domain';
+    return {
+      id: 'ov:' + a.id, title, artist, url: a.url, ms: Number(a.duration) || 0,
+      license: lic, licenseUrl: a.license_url || '', page: a.foreign_landing_url || '',
+      thumb: a.thumbnail || '', source: a.source || a.provider || '',
+      // what the app writes as the video's sound line (names the artist: what CC BY asks for)
+      by: `${title} · ${artist} (${lic})`,
+    };
+  };
+
+  async function search(q, page = 1) {
+    q = String(q || '').trim().slice(0, 60) || 'music';
+    page = Math.max(1, Math.min(10, Number(page) || 1));
+    const key = `s:${q.toLowerCase()}:${page}`;
+    const hit = fresh(key);
+    if (hit) return hit;
+    const qs = new URLSearchParams({ q, license: 'cc0,by,pdm', category: 'music', extension: 'mp3', mature: 'false', page_size: '20', page: String(page) });
+    const r = await doFetch(`${API}/audio/?${qs}`, { headers: { accept: 'application/json', ...(await auth()) }, signal: AbortSignal.timeout(20000) });
+    if (r.status === 429) throw Object.assign(new Error('Music library is busy. Try again in a minute.'), { status: 429 });
+    if (!r.ok) throw Object.assign(new Error(`Music library error (${r.status})`), { status: 502 });
+    const j = await r.json();
+    const items = (j.results || []).map(item).filter(Boolean).filter(x => !x.ms || (x.ms >= 15000 && x.ms <= 600000));
+    for (const x of items) keep('t:' + x.id, x, 7 * 24 * 3600_000);
+    return keep(key, { items, page, more: (j.page_count || 0) > page }, 6 * 3600_000);
+  }
+
+  /** Is this sound id one of our safe tracks? true / false, or null when Openverse could not be asked (try later). */
+  async function isSafe(soundId) {
+    if (!/^ov:[0-9a-f-]{20,40}$/i.test(String(soundId || ''))) return false;
+    const known = fresh('t:' + soundId);
+    if (known) return true;
+    const ok = fresh('v:' + soundId);
+    if (ok !== undefined) return ok;
+    try {
+      const r = await doFetch(`${API}/audio/${soundId.slice(3)}/`, { headers: { accept: 'application/json', ...(await auth()) }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) return r.status === 404 ? keep('v:' + soundId, false, 24 * 3600_000) : null; // other errors: unsure, ask again later
+      return keep('v:' + soundId, item(await r.json()) !== null, 7 * 24 * 3600_000);
+    } catch {
+      return null;
+    }
+  }
+
+  return { search, isSafe };
+}

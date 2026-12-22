@@ -283,16 +283,25 @@ private fun MusicPanel(vm: EditorViewModel, p: EditProject) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u: Uri? ->
         if (u != null) vm.setMusic(u)
     }
+    var safe by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PillButton(if (p.musicPath == null) "Choose a song" else "Change song") { picker.launch("audio/*") }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            PillButton("✓ Safe music", selected = p.soundId.startsWith("ov:")) { safe = true }
+            PillButton(if (p.musicPath == null) "From phone" else "Change song") { picker.launch("audio/*") }
             if (p.musicPath != null) PillButton("Remove") { vm.clearMusic() }
         }
+        if (vm.soundBusy) Text("Adding the song...", color = CvColors.TextSecondary, fontSize = 12.sp)
+        vm.soundError?.let { Text(it, color = CvColors.Error, fontSize = 12.sp) }
         if (p.musicPath != null) {
             Text("♪ " + p.musicName, color = Color.White, fontSize = 13.sp, maxLines = 1)
+            if (!p.soundId.startsWith("ov:")) Hint("A famous song from your phone can make your video silent for others (copyright). Safe music is never muted.")
         } else {
-            Hint("Pick a song from your phone.")
+            Hint("✓ Safe music is free to use and never muted. A famous song from your phone can make your video silent for others.")
         }
+        if (safe) com.clipverse.app.feature.sounds.SafeMusicDialog(onPick = { vm.useSafeMusic(it); safe = false }, onClose = { safe = false })
         LabeledSlider("Video sound: ${(p.videoVolume * 100).toInt()}%", p.videoVolume, 0f..2f) { vm.setVideoVolume(it) }
         if (p.musicPath != null) {
             LabeledSlider("Music: ${(p.musicVolume * 100).toInt()}%", p.musicVolume, 0f..2f) { vm.setMusicVolume(it) }

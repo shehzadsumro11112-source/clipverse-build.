@@ -2,12 +2,14 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import admin from 'firebase-admin';
 import { createApp } from './app.js';
+import { createMusic } from './music.js';
 import { createScanner, firestoreStore, geminiCheck, createMusicScanner, firestoreMusicStore, geminiMusicCheck } from './copyright.js';
 
 // Firebase admin access to the ClipVerse project: the service-account JSON file (chmod 600) next to this file.
 const saFile = process.env.FIREBASE_SERVICE_ACCOUNT_FILE || new URL('./service-account.json', import.meta.url).pathname;
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(fs.readFileSync(saFile, 'utf8'))) });
 const db = admin.firestore();
+const safeMusic = createMusic();
 
 // Copyright check: on when a Gemini key is set (CR_ENABLED=0 turns it off). One round per minute.
 let scanner = null;
@@ -17,7 +19,18 @@ if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
   const { FieldValue, Timestamp } = admin.firestore;
   scanner = createScanner({ store: firestoreStore(db, FieldValue, Timestamp), dataDir, check: geminiCheck(process.env) });
   if (process.env.MU_ENABLED !== '0') {
-    music = createMusicScanner({ store: firestoreMusicStore(db, FieldValue, Timestamp), dataDir, check: geminiMusicCheck(process.env) });
+    const base = geminiMusicCheck(process.env);
+    // a video that uses a ClipVerse "Safe music" track is never muted
+    const check = async v => {
+      const sid = v.sound && v.sound.id;
+      if (typeof sid === 'string' && sid.startsWith('ov:')) {
+        const safe = await safeMusic.isSafe(sid);
+        if (safe === true) return { music: false, confidence: 0, song: '', reason: 'ClipVerse safe music', safe: true };
+        if (safe === null) throw new Error('safe music lookup failed, trying again later');
+      }
+      return base(v);
+    };
+    music = createMusicScanner({ store: firestoreMusicStore(db, FieldValue, Timestamp), dataDir, check });
   }
   // one job at a time (the server is small): pictures first, then sound
   let busy = false;
@@ -39,6 +52,6 @@ if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
 }
 
 const port = Number(process.env.PORT) || 3200;
-createApp({ db, auth: admin.auth(), scanner, music }).listen(port, '127.0.0.1', () => {
+createApp({ db, auth: admin.auth(), scanner, music, safeMusic }).listen(port, '127.0.0.1', () => {
   console.log(`clipverse-account on 127.0.0.1:${port}`);
 });

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import nodemailer from 'nodemailer';
+import { MOODS } from './music.js';
 
 // ClipVerse account service (its own small server, separate from everything else):
 // "Forgot password?" inside the ClipVerse app. A 6-digit code goes to the email; the person types the code and the
@@ -16,7 +17,7 @@ const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
-export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null }) {
+export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
   const sender = () => env.CV_MAIL_FROM || env.CV_MAIL_USER;
   const col = () => db.collection('cv_password_codes');
@@ -157,6 +158,22 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
       err(res, 500, 'server_error', 'Something went wrong. Please try again.');
     }
   });
+
+  // Safe music for the app's editor (songs that are free to use and are never muted)
+  if (safeMusic) {
+    app.use('/music', rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false,
+      message: { error: 'too_many', message: 'Too many searches. Wait a minute.' } }));
+    app.get('/music/moods', (req, res) => res.json({ moods: MOODS }));
+    app.get('/music/search', async (req, res) => {
+      try {
+        res.set('Cache-Control', 'public, max-age=3600');
+        res.json(await safeMusic.search(req.query.q, req.query.page));
+      } catch (e) {
+        console.error('[music]', e.message);
+        err(res, e.status === 429 ? 429 : 502, 'music', e.status ? e.message : 'The music library is not answering. Try again.');
+      }
+    });
+  }
 
   // ClipVerse legal pages (policy.clipverse.click): /privacy-policy, /terms, /child-safety, /delete-account
   const pub = new URL('./public', import.meta.url).pathname;

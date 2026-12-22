@@ -222,6 +222,39 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A "Safe music" song: becomes the music; the video's own sound stays (voices keep being heard). Never muted. */
+    fun useSafeMusic(t: com.clipverse.app.feature.sounds.SafeMusicApi.Track) {
+        if (project == null || soundBusy) return
+        soundBusy = true
+        soundError = null
+        viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>()
+                val f = EditorFiles.newFile(ctx, "music", "mp3")
+                SoundHub.download(t.url, f)
+                val old = project?.musicPath
+                change {
+                    it.copy(
+                        musicPath = f.absolutePath,
+                        musicName = t.title + " · " + t.artist,
+                        musicVolume = 1f,
+                        soundId = t.id,
+                        soundUrl = t.url,
+                        soundBy = t.by
+                    )
+                }
+                if (old != null && old != f.absolutePath) File(old).delete()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.clipverse.app.core.util.UploadException) {
+                soundError = e.message
+            } catch (e: Exception) {
+                soundError = "The song could not be added."
+            }
+            soundBusy = false
+        }
+    }
+
     fun continueDraft() {
         viewModelScope.launch {
             val p = withContext(Dispatchers.IO) { EditorFiles.loadDraft(getApplication()) }

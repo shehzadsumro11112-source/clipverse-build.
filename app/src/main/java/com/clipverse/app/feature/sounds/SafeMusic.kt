@@ -1,0 +1,217 @@
+package com.clipverse.app.feature.sounds
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.data.model.SoundRef
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * ClipVerse "Safe music": songs everybody may use in videos (Creative Commons CC0 / CC BY, from Openverse),
+ * served by ClipVerse's own server. A video made with one of these is never muted by the copyright music check.
+ */
+object SafeMusicApi {
+    private const val BASE = "https://account.clipverse.duckdns.org/music"
+    private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
+
+    data class Track(val id: String, val title: String, val artist: String, val url: String, val ms: Long, val license: String, val by: String) {
+        fun toSound() = SoundRef(id, url, by)
+    }
+
+    class Page(val items: List<Track>, val more: Boolean)
+
+    val moods = listOf("happy", "chill", "lofi", "romantic", "sad", "dance", "cinematic", "hip hop", "piano", "acoustic", "electronic", "rock")
+
+    suspend fun search(q: String, page: Int = 1): Page = withContext(Dispatchers.IO) {
+        val url = "$BASE/search".toHttpUrl().newBuilder().addQueryParameter("q", q).addQueryParameter("page", page.toString()).build()
+        client.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            val j = JSONObject(r.body?.string().orEmpty().ifBlank { "{}" })
+            if (!r.isSuccessful) throw IllegalStateException(j.optString("message").ifBlank { "The music library is not answering. Try again." })
+            val arr = j.optJSONArray("items")
+            val list = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+                val o = arr!!.optJSONObject(i) ?: return@mapNotNull null
+                Track(o.optString("id"), o.optString("title"), o.optString("artist"), o.optString("url"), o.optLong("ms"), o.optString("license"), o.optString("by"))
+                    .takeIf { it.url.startsWith("https://") && it.id.startsWith("ov:") }
+            }
+            Page(list, j.optBoolean("more"))
+        }
+    }
+}
+
+private fun mmss(ms: Long): String = if (ms <= 0) "" else "%d:%02d".format(ms / 60000, (ms / 1000) % 60)
+
+/** Search + listen + pick a safe song. */
+@Composable
+fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var shown by remember { mutableStateOf("happy") }
+    var tracks by remember { mutableStateOf<List<SafeMusicApi.Track>>(emptyList()) }
+    var page by remember { mutableStateOf(1) }
+    var more by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var playing by remember { mutableStateOf<String?>(null) }
+
+    val player = remember { ExoPlayer.Builder(ctx).build() }
+    DisposableEffect(Unit) {
+        val l = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) playing = null }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { playing = null }
+        }
+        player.addListener(l)
+        onDispose { player.removeListener(l); player.release() }
+    }
+
+    fun load(q: String, p: Int) {
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                val res = SafeMusicApi.search(q, p)
+                tracks = if (p == 1) res.items else tracks + res.items
+                more = res.more
+                page = p
+                shown = q
+                if (p == 1 && res.items.isEmpty()) error = "No songs found. Try another word."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "The music library is not answering. Try again."
+            }
+            loading = false
+        }
+    }
+    LaunchedEffect(Unit) { load("happy", 1) }
+
+    fun toggle(t: SafeMusicApi.Track) {
+        if (playing == t.id) { player.pause(); playing = null; return }
+        player.setMediaItem(MediaItem.fromUri(t.url))
+        player.prepare()
+        player.play()
+        playing = t.id
+    }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = CvColors.Surface,
+        title = {
+            Column {
+                Text("✓ Safe music", color = CvColors.TextPrimary, fontWeight = FontWeight.Bold)
+                Text("Free to use in your videos. Never muted.", color = CvColors.TextSecondary, fontSize = 12.sp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it.take(60) }, singleLine = true,
+                    placeholder = { Text("Search songs (e.g. lofi, wedding, gym)") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) load(query.trim(), 1) }),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = CvColors.TextPrimary, unfocusedTextColor = CvColors.TextPrimary,
+                        focusedBorderColor = CvColors.Pink, unfocusedBorderColor = CvColors.Outline, cursorColor = CvColors.Pink
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SafeMusicApi.moods.forEach { m ->
+                        val on = shown == m
+                        Text(
+                            m.replaceFirstChar { it.uppercase() },
+                            color = if (on) Color.White else CvColors.TextSecondary, fontSize = 13.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                                .background(if (on) CvColors.Pink else Color(0xFF262626))
+                                .clickable { query = ""; load(m, 1) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                Box(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 380.dp)) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        items(tracks, key = { it.id }) { t ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF1E1A26)).padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier.size(36.dp).clip(CircleShape).background(if (playing == t.id) CvColors.Pink else Color(0xFF2E2838)).clickable { toggle(t) },
+                                    contentAlignment = Alignment.Center
+                                ) { Text(if (playing == t.id) "❚❚" else "▶", color = Color.White, fontSize = 13.sp) }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(t.title, color = CvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${t.artist} · ${mmss(t.ms)} · ${t.license}", color = CvColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                TextButton(onClick = { player.pause(); onPick(t) }) { Text("Use", color = CvColors.Pink, fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                        if (more && !loading) item {
+                            TextButton(onClick = { load(shown, page + 1) }, modifier = Modifier.fillMaxWidth()) { Text("More songs", color = CvColors.Pink) }
+                        }
+                    }
+                    if (loading) CircularProgressIndicator(color = CvColors.Pink, modifier = Modifier.align(Alignment.Center).size(28.dp))
+                }
+                error?.let { Text(it, color = CvColors.Error, fontSize = 12.sp) }
+                Text("Songs from Openverse (Creative Commons). The artist's name is shown with your video.", color = CvColors.TextSecondary, fontSize = 10.sp)
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onClose) { Text("Close", color = CvColors.TextSecondary) } }
+    )
+}
