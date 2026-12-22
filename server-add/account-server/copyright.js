@@ -288,12 +288,13 @@ export function geminiCheck(env, deps = {}) {
 const MUSIC_PROMPT = `You check the sound of a video uploaded to ClipVerse, a short-video app, for copyrighted music.
 Listen to the audio clip.
 
-Answer "music_copyrighted": true only when you clearly hear a commercially released song or music track
+Answer "music_copyrighted": true only when you recognise a specific, well-known commercially released song or music track
+and can name it (title and singer/band) — a famous film song or a chart hit
 (a professional studio recording by a singer/band/composer: film songs, Bollywood, Punjabi, Pakistani, English pop, rap,
 naat/qawwali studio recordings, TV/film soundtracks) playing as background or main sound.
 
 Answer false for: people talking, people singing themselves without a professional backing track, live street sound,
-ambient noise, pets, simple sound effects, silence, and short generic beats you cannot tell apart from free music.
+ambient noise, pets, simple sound effects, silence, background/stock music, and any song you cannot name.
 When unsure, answer false.
 
 Reply with JSON only:
@@ -372,7 +373,8 @@ export function createMusicScanner({ store, env = process.env, dataDir, check, n
   if (!st) st = { startedAt: now(), newAfter: now(), oldCursor: null, oldDone: false, checked: 0, muted: 0, pauseUntil: 0, tries: {} };
   const save = () => fs.writeFileSync(stateFile, JSON.stringify(st));
   save();
-  const minConf = Number(env.MU_MIN_CONFIDENCE) || 0.8;
+  const minConf = Number(env.MU_MIN_CONFIDENCE) || 0.9;
+  const needSong = env.MU_REQUIRE_SONG !== '0'; // only a song Gemini can name ("Title - Singer") is muted
   const perTick = Math.max(1, Number(env.MU_PER_MINUTE) || 2);
 
   async function handle(v) {
@@ -390,7 +392,7 @@ export function createMusicScanner({ store, env = process.env, dataDir, check, n
     delete st.tries[v.id];
     st.checked++;
     let action = 'ok';
-    if (res && res.music && res.confidence >= minConf) {
+    if (res && res.music && res.confidence >= minConf && (!needSong || String(res.song || '').trim().length >= 3)) {
       if (await store.mute(v.id, { song: res.song, reason: res.reason, confidence: res.confidence })) {
         action = 'muted'; st.muted++;
         await store.notify(v.uid, 'music_muted', v.id, res.song || res.reason).catch(() => {});

@@ -157,10 +157,11 @@ test('music scanner mutes copyrighted songs only, skips restored ones, tells the
     async mute(id, info) { muted.push([id, info.song]); return true; },
     async notify(to, type, vid) { notes.push([to, type, vid]); },
   };
-  const check = async v => ({ song: { music: true, confidence: 0.92, song: 'X - Y', reason: 'r' }, talk: { music: false, confidence: 0.1 }, weak: { music: true, confidence: 0.6, song: 'Z' } })[v.title];
+  videos.push({ id: 'e', uid: 'u5', createdMs: 50, title: 'noname' });
+  const check = async v => ({ song: { music: true, confidence: 0.92, song: 'X - Y', reason: 'r' }, talk: { music: false, confidence: 0.1 }, weak: { music: true, confidence: 0.6, song: 'Z' }, noname: { music: true, confidence: 0.95, song: '', reason: 'studio song' } })[v.title];
   const sc = createMusicScanner({ store, dataDir: dir, check, now: () => 1000, env: { MU_PER_MINUTE: '2' }, log: () => {} });
-  await sc.tick(); await sc.tick(); await sc.tick();
-  assert.deepEqual(muted, [['a', 'X - Y']]);
+  await sc.tick(); await sc.tick(); await sc.tick(); await sc.tick();
+  assert.deepEqual(muted, [['a', 'X - Y']]); // 'noname' (no song name) and 'weak' (0.6) stay
   assert.deepEqual(notes, [['u1', 'music_muted', 'a']]);
   assert.equal(sc.state().oldDone, true);
 });
