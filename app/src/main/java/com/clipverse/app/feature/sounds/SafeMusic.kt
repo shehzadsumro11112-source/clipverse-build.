@@ -8,7 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -93,7 +97,7 @@ object SafeMusicApi {
 
 private fun mmss(ms: Long): String = if (ms <= 0) "" else "%d:%02d".format(ms / 60000, (ms / 1000) % 60)
 
-/** Search + listen + pick a safe song. */
+/** Search + listen + pick a safe song. Full screen; only "Close" or Back closes it (a tap outside does not). */
 @Composable
 fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit) {
     val ctx = LocalContext.current
@@ -106,6 +110,7 @@ fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<String?>(null) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
     DisposableEffect(Unit) {
@@ -118,16 +123,17 @@ fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit) {
     }
 
     fun load(q: String, p: Int) {
+        if (p == 1) { shown = q; tracks = emptyList(); more = false }   // the chip turns pink at once
         loading = true
         error = null
-        scope.launch {
+        job?.cancel()
+        job = scope.launch {
             try {
                 val res = SafeMusicApi.search(q, p)
                 tracks = if (p == 1) res.items else tracks + res.items
                 more = res.more
                 page = p
-                shown = q
-                if (p == 1 && res.items.isEmpty()) error = "No songs found. Try another word."
+                if (p == 1 && res.items.isEmpty()) error = "No songs found for \"$q\". Try another word."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -146,74 +152,83 @@ fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit) {
         playing = t.id
     }
 
-    AlertDialog(
-        onDismissRequest = onClose,
-        containerColor = CvColors.Surface,
-        title = {
-            Column {
-                Text("✓ Safe music", color = CvColors.TextPrimary, fontWeight = FontWeight.Bold)
-                Text("Free to use in your videos. Never muted.", color = CvColors.TextSecondary, fontSize = 12.sp)
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { player.pause(); onClose() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+    ) {
+        Column(
+            Modifier.fillMaxSize().background(CvColors.Surface).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // header: title + close
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("✓ Safe music", color = CvColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Free to use in your videos. Never muted.", color = CvColors.TextSecondary, fontSize = 12.sp)
+                }
+                TextButton(onClick = { player.pause(); onClose() }) { Text("Close", color = CvColors.Pink, fontWeight = FontWeight.Bold) }
             }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it.take(60) }, singleLine = true,
-                    placeholder = { Text("Search songs (e.g. lofi, wedding, gym)") },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) load(query.trim(), 1) }),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = CvColors.TextPrimary, unfocusedTextColor = CvColors.TextPrimary,
-                        focusedBorderColor = CvColors.Pink, unfocusedBorderColor = CvColors.Outline, cursorColor = CvColors.Pink
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // small search box + moods in one row
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.width(220.dp).height(38.dp).clip(RoundedCornerShape(19.dp)).background(Color(0xFF262330)).padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (query.isEmpty()) Text("🔍 Search songs", color = CvColors.TextSecondary, fontSize = 13.sp)
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = query, onValueChange = { query = it.take(60) }, singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(color = CvColors.TextPrimary, fontSize = 14.sp),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(CvColors.Pink),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank()) load(query.trim(), 1) }),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SafeMusicApi.moods.forEach { m ->
                         val on = shown == m
                         Text(
                             m.replaceFirstChar { it.uppercase() },
                             color = if (on) Color.White else CvColors.TextSecondary, fontSize = 13.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(14.dp))
-                                .background(if (on) CvColors.Pink else Color(0xFF262626))
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                                .background(if (on) CvColors.Pink else Color(0xFF262330))
                                 .clickable { query = ""; load(m, 1) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
                 }
-                Box(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 380.dp)) {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        items(tracks, key = { it.id }) { t ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF1E1A26)).padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    Modifier.size(36.dp).clip(CircleShape).background(if (playing == t.id) CvColors.Pink else Color(0xFF2E2838)).clickable { toggle(t) },
-                                    contentAlignment = Alignment.Center
-                                ) { Text(if (playing == t.id) "❚❚" else "▶", color = Color.White, fontSize = 13.sp) }
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(t.title, color = CvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${t.artist} · ${mmss(t.ms)} · ${t.license}", color = CvColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                TextButton(onClick = { player.pause(); onPick(t) }) { Text("Use", color = CvColors.Pink, fontWeight = FontWeight.Bold) }
+            }
+            error?.let { Text(it, color = CvColors.Error, fontSize = 12.sp) }
+            // the list takes all the space that is left
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(tracks, key = { it.id }) { t ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF1E1A26)).padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier.size(34.dp).clip(CircleShape).background(if (playing == t.id) CvColors.Pink else Color(0xFF2E2838)).clickable { toggle(t) },
+                                contentAlignment = Alignment.Center
+                            ) { Text(if (playing == t.id) "❚❚" else "▶", color = Color.White, fontSize = 12.sp) }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(t.title, color = CvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${t.artist} · ${mmss(t.ms)} · ${t.license}", color = CvColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                        }
-                        if (more && !loading) item {
-                            TextButton(onClick = { load(shown, page + 1) }, modifier = Modifier.fillMaxWidth()) { Text("More songs", color = CvColors.Pink) }
+                            TextButton(onClick = { player.pause(); onPick(t) }) { Text("Use", color = CvColors.Pink, fontWeight = FontWeight.Bold) }
                         }
                     }
-                    if (loading) CircularProgressIndicator(color = CvColors.Pink, modifier = Modifier.align(Alignment.Center).size(28.dp))
+                    if (more && !loading) item {
+                        TextButton(onClick = { load(shown, page + 1) }, modifier = Modifier.fillMaxWidth()) { Text("More songs", color = CvColors.Pink) }
+                    }
                 }
-                error?.let { Text(it, color = CvColors.Error, fontSize = 12.sp) }
-                Text("Songs from Openverse (Creative Commons). The artist's name is shown with your video.", color = CvColors.TextSecondary, fontSize = 10.sp)
+                if (loading) CircularProgressIndicator(color = CvColors.Pink, modifier = Modifier.align(Alignment.Center).size(28.dp))
             }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onClose) { Text("Close", color = CvColors.TextSecondary) } }
-    )
+            Text("Songs from Openverse (Creative Commons). The artist's name is shown with your video.", color = CvColors.TextSecondary, fontSize = 10.sp)
+        }
+    }
 }
 
 /**

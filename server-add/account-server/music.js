@@ -14,6 +14,19 @@ export function createMusic({ env = process.env, doFetch = fetch, now = () => Da
   const keep = (k, v, ms) => { cache.set(k, { at: now() + ms, value: v }); if (cache.size > 500) cache.delete(cache.keys().next().value); return v; };
   const fresh = k => { const c = cache.get(k); return c && c.at > now() ? c.value : undefined; };
   let token = null;
+  // Openverse answers about one request per second for free users: every call waits its turn (one at a time, 1.1 s apart)
+  let queue = Promise.resolve();
+  let last = 0;
+  const gap = Number(env.OPENVERSE_GAP_MS ?? 1100);
+  const call = (url, opts) => {
+    const run = queue.then(async () => {
+      const wait = last + gap - now();
+      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      try { return await doFetch(url, opts); } finally { last = now(); }
+    });
+    queue = run.catch(() => {});
+    return run;
+  };
 
   async function auth() {
     if (!env.OPENVERSE_CLIENT_ID || !env.OPENVERSE_CLIENT_SECRET) return {};
@@ -52,15 +65,15 @@ export function createMusic({ env = process.env, doFetch = fetch, now = () => Da
     const hit = fresh(key);
     if (hit) return hit;
     // strict first (music, mp3), then looser: some songs have no category or come as .ogg. The licence rule never loosens.
-    const tries = [{ category: 'music', extension: 'mp3' }, { category: 'music' }, {}];
+    const tries = [{ category: 'music' }, {}];
     let items = [], j = {};
     for (const extra of tries) {
       const qs = new URLSearchParams({ q, license: 'cc0,by,pdm', mature: 'false', page_size: '20', page: String(page), ...extra });
-      const r = await doFetch(`${API}/audio/?${qs}`, {
+      const r = await call(`${API}/audio/?${qs}`, {
         headers: { accept: 'application/json', 'user-agent': 'ClipVerse/1.0 (+https://policy.clipverse.click)', ...(await auth()) },
         signal: AbortSignal.timeout(20000),
       });
-      if (r.status === 429) throw Object.assign(new Error('Music library is busy. Try again in a minute.'), { status: 429 });
+      if (r.status === 429) { if (items.length) break; throw Object.assign(new Error('Music library is busy. Try again in a few seconds.'), { status: 429 }); }
       if (!r.ok) throw Object.assign(new Error(`Music library error (${r.status})`), { status: 502 });
       j = await r.json();
       items = (j.results || []).map(item).filter(Boolean).filter(x => !x.ms || (x.ms >= 15000 && x.ms <= 900000));
@@ -79,7 +92,7 @@ export function createMusic({ env = process.env, doFetch = fetch, now = () => Da
     const ok = fresh('v:' + soundId);
     if (ok !== undefined) return ok;
     try {
-      const r = await doFetch(`${API}/audio/${soundId.slice(3)}/`, { headers: { accept: 'application/json', 'user-agent': 'ClipVerse/1.0 (+https://policy.clipverse.click)', ...(await auth()) }, signal: AbortSignal.timeout(15000) });
+      const r = await call(`${API}/audio/${soundId.slice(3)}/`, { headers: { accept: 'application/json', 'user-agent': 'ClipVerse/1.0 (+https://policy.clipverse.click)', ...(await auth()) }, signal: AbortSignal.timeout(15000) });
       if (!r.ok) return r.status === 404 ? keep('v:' + soundId, false, 24 * 3600_000) : null; // other errors: unsure, ask again later
       return keep('v:' + soundId, item(await r.json()) !== null, 7 * 24 * 3600_000);
     } catch {

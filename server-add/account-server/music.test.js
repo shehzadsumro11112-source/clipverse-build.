@@ -14,7 +14,7 @@ test('only free-to-use licences, short clips dropped, results remembered; safe c
     if (url.endsWith(`/audio/${ID2}/`)) return { ok: true, status: 200, json: async () => hit(ID2, 'by-nc') };
     return { ok: false, status: 500, json: async () => ({}) };
   };
-  const m = createMusic({ env: {}, doFetch: fake });
+  const m = createMusic({ env: { OPENVERSE_GAP_MS: 0 }, doFetch: fake });
   const r = await m.search('happy', 1);
   assert.deepEqual(r.items.map(x => x.id), ['ov:' + ID1]);
   assert.equal(r.items[0].by, `Sunny ${ID1} · Artist (CC BY 4.0)`);
@@ -45,10 +45,10 @@ test('nothing with the strict filter -> a looser one is tried (licence stays)', 
   const urls = [];
   const fake = async url => {
     urls.push(url);
-    const strict = url.includes('extension=mp3');
+    const strict = url.includes('category=music');
     return { ok: true, status: 200, json: async () => ({ page_count: 1, results: strict ? [] : [hit(ID1, 'cc0', { url: 'https://upload.example/a.ogg' })] }) };
   };
-  const m = createMusic({ env: {}, doFetch: fake });
+  const m = createMusic({ env: { OPENVERSE_GAP_MS: 0 }, doFetch: fake });
   const r = await m.search('sad', 1);
   assert.equal(r.items.length, 1);
   assert.equal(urls.length, 2);
