@@ -18,6 +18,7 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
 export function createApp({ db, auth, mailer, env = process.env }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
+  const sender = () => env.CV_MAIL_FROM || env.CV_MAIL_USER;
   const col = () => db.collection('cv_password_codes');
   const key = email => crypto.createHash('sha256').update(email).digest('hex');
   const codeHash = (email, code) => crypto.createHmac('sha256', env.CV_MAIL_PASS || 'x').update(`${email}:${code}`).digest('hex');
@@ -36,9 +37,10 @@ export function createApp({ db, auth, mailer, env = process.env }) {
   const sendCodeMail = (to, code, name) => {
     const hi = name ? `Hi ${String(name).replace(/[<>&"]/g, '').slice(0, 40)},` : 'Hi,';
     return mail().sendMail({
-      from: { name: 'ClipVerse', address: env.CV_MAIL_USER },
+      // CV_MAIL_FROM = an address on ClipVerse's own domain (no-reply@clipverse.click) sent through Resend, whose
+      // SPF/DKIM records on the domain are what let Gmail put the mail in the Inbox. Without it: the Gmail login itself.
+      from: { name: 'ClipVerse', address: env.CV_MAIL_FROM || env.CV_MAIL_USER },
       to,
-      replyTo: env.CV_MAIL_USER,
       subject: 'Your ClipVerse password code',
       headers: { 'X-Entity-Ref-ID': crypto.randomUUID() }, // each mail stands alone (no grouping into one thread)
       text: `${hi}\n\nSomeone (hopefully you) asked to change the password of your ClipVerse account.\n\nYour code: ${code}\n\nType it in the ClipVerse app. It works for ${CODE_MINUTES} minutes.\nIf it was not you, ignore this email. Your password stays the same.\n\nThe ClipVerse team`,
@@ -57,7 +59,7 @@ export function createApp({ db, auth, mailer, env = process.env }) {
   app.use(express.json({ limit: '10kb' }));
   const err = (res, status, error, message) => res.status(status).json({ error, message });
 
-  app.get('/health', (req, res) => res.json({ ok: true, mail: mailReady() }));
+  app.get('/health', (req, res) => res.json({ ok: true, mail: mailReady(), from: mailReady() ? sender().replace(/^[^@]*/, '…') : '' }));
 
   // at most 8 requests per 15 minutes from one internet address
   app.use('/password', rateLimit({ windowMs: 15 * 60_000, limit: 8, standardHeaders: true, legacyHeaders: false,

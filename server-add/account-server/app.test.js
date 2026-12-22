@@ -20,14 +20,15 @@ test('code by email, wrong codes count down, right code sets the password once; 
   const sent = [];
   let fail = false;
   const mailer = { sendMail: async m => { if (fail) throw new Error('smtp'); sent.push(m); } };
-  const app = createApp({ db, auth, mailer, env: { CV_MAIL_USER: 'o@gmail.com', CV_MAIL_PASS: 'p' } });
+  const app = createApp({ db, auth, mailer, env: { CV_MAIL_USER: 'resend', CV_MAIL_PASS: 'p', CV_MAIL_FROM: 'no-reply@clipverse.click' } });
   const srv = app.listen(0);
   await new Promise(r => srv.once('listening', r));
   const url = `http://127.0.0.1:${srv.address().port}`;
   const post = (p, body) => fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     .then(async r => ({ status: r.status, body: await r.json() }));
   try {
-    assert.deepEqual(await (await fetch(url + '/health')).json(), { ok: true, mail: true });
+    assert.deepEqual(await (await fetch(url + '/health')).json(), { ok: true, mail: true, from: '…@clipverse.click' });
+    
     assert.deepEqual((await post('/password/send', { email: 'nobody@x.com' })).body, { ok: true, minutes: 10 });
     assert.equal(sent.length, 0);
     fail = true;
@@ -36,6 +37,7 @@ test('code by email, wrong codes count down, right code sets the password once; 
     assert.equal((await post('/password/send', { email: ' Fan@ClipVerse.test ' })).status, 200); // not blocked by the failed one
     const code = sent[0].text.match(/code: (\d{6})/)[1];
     assert.equal(sent[0].subject, 'Your ClipVerse password code');
+    assert.deepEqual(sent[0].from, { name: 'ClipVerse', address: 'no-reply@clipverse.click' });
     assert.equal((await post('/password/send', { email: 'fan@clipverse.test' })).body.error, 'wait');
     const wrong = code === '000000' ? '111111' : '000000';
     assert.match((await post('/password/confirm', { email: 'fan@clipverse.test', code: wrong, password: 'secret123' })).body.message, /4 tries left/);
