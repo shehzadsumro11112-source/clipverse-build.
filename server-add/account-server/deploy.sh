@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# ClipVerse account service (forgot password with an email code). Its own folder, its own PM2 app, its own address:
+#   https://account.clipverse.duckdns.org   ->   127.0.0.1:3200
+# Run as your normal user (opc):   bash ~/clipverse-account/deploy.sh
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP=clipverse-account
+PORT=3200
+DOMAIN=account.clipverse.duckdns.org
+say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+fail() { printf '\n\033[31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
+export PATH="$HOME/.local/bin:$PATH"
+[ "$(id -u)" -ne 0 ] || fail "Do not run this as root. Use your normal user (opc)."
+command -v node >/dev/null || fail "node is not installed."
+command -v pm2  >/dev/null || fail "pm2 is not installed."
+cd "$DIR"
+
+# ---- settings (.env): made once; Firebase file and Gmail are taken over from the old place if they were there
+ENV="$DIR/.env"
+OLD="$HOME/clipclaud/backend/.env"
+touch "$ENV"; chmod 600 "$ENV"
+getv() { grep -E "^$1=" "$2" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
+setv() { sed -i "/^$1=/d" "$ENV"; printf '%s=%s\n' "$1" "$2" >> "$ENV"; }
+[ -n "$(getv PORT "$ENV")" ] || setv PORT "$PORT"
+if [ -z "$(getv FIREBASE_SERVICE_ACCOUNT_FILE "$ENV")" ]; then
+  SA="$(getv FIREBASE_SERVICE_ACCOUNT_FILE "$OLD")"
+  if [ -z "$SA" ] || [ ! -f "$SA" ]; then
+    SA="$(grep -ls '"project_id": *"clipverse-df27c"' "$HOME"/*.json "$HOME"/*/*.json 2>/dev/null | grep -v node_modules | head -1 || true)"
+  fi
+  [ -n "$SA" ] && [ -f "$SA" ] || fail "ClipVerse Firebase key file (service-account JSON) not found. Put its path in $ENV as FIREBASE_SERVICE_ACCOUNT_FILE=..."
+  setv FIREBASE_SERVICE_ACCOUNT_FILE "$SA"
+fi
+if [ -z "$(getv CV_MAIL_USER "$ENV")" ] && [ -n "$(getv CV_MAIL_USER "$OLD")" ]; then
+  setv CV_MAIL_USER "$(getv CV_MAIL_USER "$OLD")"
+  setv CV_MAIL_PASS "$(getv CV_MAIL_PASS "$OLD")"
+fi
+# ClipClaud does not keep ClipVerse's Gmail any more
+if [ -f "$OLD" ] && grep -qE '^CV_MAIL_' "$OLD"; then sed -i '/^CV_MAIL_USER=/d;/^CV_MAIL_PASS=/d' "$OLD"; fi
+
+say "Installing packages"
+npm install --omit=dev --no-audit --no-fund --loglevel=error
+
+say "Starting $APP"
+if pm2 describe "$APP" >/dev/null 2>&1; then pm2 restart "$APP" --update-env >/dev/null; else pm2 start server.js --name "$APP" --max-memory-restart 150M >/dev/null; fi
+pm2 save >/dev/null 2>&1 || true
+
+# ---- HTTPS address (one time): a new site block in Caddy, checked before it is used; on any problem the old file comes back
+CF="${CADDYFILE:-}"
+if [ -z "$CF" ]; then for f in /etc/caddy/Caddyfile "$HOME/Caddyfile" "$HOME/caddy/Caddyfile"; do if sudo test -f "$f"; then CF="$f"; break; fi; done; fi
+[ -n "$CF" ] || fail "Caddyfile not found. Run:  CADDYFILE=/path/to/Caddyfile bash $DIR/deploy.sh"
+if ! sudo grep -qE "^[[:space:]]*$DOMAIN[[:space:]]*\{" "$CF"; then
+  BACKUP="$CF.before-account.$(date +%Y%m%d%H%M%S)"
+  sudo cp "$CF" "$BACKUP"
+  say "Adding $DOMAIN to Caddy (backup: $BACKUP)"
+  printf '\n# ClipVerse account service (added by clipverse-account/deploy.sh)\n%s {\n\treverse_proxy 127.0.0.1:%s\n}\n' "$DOMAIN" "$PORT" | sudo tee -a "$CF" >/dev/null
+  CADDY_BIN="$(command -v caddy || true)"
+  [ -n "$CADDY_BIN" ] || { sudo cp "$BACKUP" "$CF"; fail "caddy not found."; }
+  if ! OUT="$(sudo "$CADDY_BIN" validate --config "$CF" --adapter caddyfile 2>&1)"; then
+    echo "$OUT" | tail -n 8; sudo cp "$BACKUP" "$CF"
+    fail "Caddy did not accept it, so the old file was put back (ClipVerse videos are not affected)."
+  fi
+  if systemctl is-active --quiet caddy 2>/dev/null; then sudo systemctl reload caddy; else sudo "$CADDY_BIN" reload --config "$CF" --adapter caddyfile; fi
+fi
+
+say "Checking"
+sleep 2
+H="$(curl -fsS "http://127.0.0.1:$PORT/health" 2>/dev/null || true)"
+[ -n "$H" ] || { pm2 logs "$APP" --lines 20 --nostream; fail "$APP did not start (see above)."; }
+echo "local: $H"
+for i in 1 2 3 4 5 6; do
+  W="$(curl -fsS "https://$DOMAIN/health" 2>/dev/null || true)"
+  [ -n "$W" ] && break; sleep 5
+done
+echo "https: ${W:-not ready yet (Caddy may still be getting the certificate; try again in a minute)}"
+case "$H" in *'"mail":true'*) say "Done. Forgot password codes are ON." ;;
+  *) say "Done, but Gmail is not set yet. Run the MAIL command, then: pm2 restart $APP --update-env" ;; esac

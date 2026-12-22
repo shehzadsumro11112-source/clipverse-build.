@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from './app.js';
+
+// in-memory Firestore + Auth
+const store = new Map();
+const db = { collection: () => ({ doc: id => ({
+  get: async () => ({ exists: store.has(id), data: () => store.get(id) }),
+  set: async d => { store.set(id, { ...d }); },
+  update: async d => { store.set(id, { ...store.get(id), ...d }); },
+}) }) };
+const passwords = [];
+const auth = {
+  getUserByEmail: async e => { if (e !== 'fan@clipverse.test') throw new Error('none'); return { uid: 'fan1' }; },
+  updateUser: async (uid, d) => { passwords.push([uid, d.password]); },
+  revokeRefreshTokens: async () => {},
+};
+
+test('code by email, wrong codes count down, right code sets the password once; a failed email costs no try', async () => {
+  const sent = [];
+  let fail = false;
+  const mailer = { sendMail: async m => { if (fail) throw new Error('smtp'); sent.push(m); } };
+  const app = createApp({ db, auth, mailer, env: { CV_MAIL_USER: 'o@gmail.com', CV_MAIL_PASS: 'p' } });
+  const srv = app.listen(0);
+  await new Promise(r => srv.once('listening', r));
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  const post = (p, body) => fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    .then(async r => ({ status: r.status, body: await r.json() }));
+  try {
+    assert.deepEqual(await (await fetch(url + '/health')).json(), { ok: true, mail: true });
+    assert.deepEqual((await post('/password/send', { email: 'nobody@x.com' })).body, { ok: true, minutes: 10 });
+    assert.equal(sent.length, 0);
+    fail = true;
+    assert.equal((await post('/password/send', { email: 'fan@clipverse.test' })).body.error, 'mail_failed');
+    fail = false;
+    assert.equal((await post('/password/send', { email: ' Fan@ClipVerse.test ' })).status, 200); // not blocked by the failed one
+    const code = sent[0].subject.match(/(\d{6})$/)[1];
+    assert.equal((await post('/password/send', { email: 'fan@clipverse.test' })).body.error, 'wait');
+    const wrong = code === '000000' ? '111111' : '000000';
+    assert.match((await post('/password/confirm', { email: 'fan@clipverse.test', code: wrong, password: 'secret123' })).body.message, /4 tries left/);
+    assert.equal((await post('/password/confirm', { email: 'fan@clipverse.test', code, password: '12' })).body.error, 'weak_password');
+    assert.deepEqual((await post('/password/confirm', { email: 'fan@clipverse.test', code, password: 'secret123' })).body, { ok: true });
+    assert.deepEqual(passwords, [['fan1', 'secret123']]);
+    assert.equal((await post('/password/confirm', { email: 'fan@clipverse.test', code, password: 'secret123' })).body.error, 'code_expired');
+  } finally {
+    srv.close();
+  }
+});
+
+test('without the Gmail settings it says so (the app then uses the old reset email)', async () => {
+  const app = createApp({ db, auth, env: {} });
+  const srv = app.listen(0);
+  await new Promise(r => srv.once('listening', r));
+  const r = await fetch(`http://127.0.0.1:${srv.address().port}/password/send`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"email":"a@b.co"}' });
+  assert.equal(r.status, 503);
+  assert.equal((await r.json()).error, 'mail_not_set_up');
+  srv.close();
+});

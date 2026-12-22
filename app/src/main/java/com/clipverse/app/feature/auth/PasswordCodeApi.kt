@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  * password when the right code comes back. No password or code is ever kept in the app.
  */
 object PasswordCodeApi {
-    private const val BASE = "https://clipclaud.duckdns.org/cv/password"
+    private const val BASE = "https://account.clipverse.duckdns.org/password"
     private val json = "application/json".toMediaType()
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
