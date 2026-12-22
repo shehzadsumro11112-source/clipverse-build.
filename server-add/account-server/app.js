@@ -16,7 +16,7 @@ const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
-export function createApp({ db, auth, mailer, env = process.env }) {
+export function createApp({ db, auth, mailer, env = process.env, scanner = null }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
   const sender = () => env.CV_MAIL_FROM || env.CV_MAIL_USER;
   const col = () => db.collection('cv_password_codes');
@@ -59,7 +59,37 @@ export function createApp({ db, auth, mailer, env = process.env }) {
   app.use(express.json({ limit: '10kb' }));
   const err = (res, status, error, message) => res.status(status).json({ error, message });
 
-  app.get('/health', (req, res) => res.json({ ok: true, mail: mailReady(), from: mailReady() ? sender().replace(/^[^@]*/, '…') : '' }));
+  app.get('/health', (req, res) => {
+    const st = scanner ? scanner.state() : null;
+    res.json({
+      ok: true, mail: mailReady(), from: mailReady() ? sender().replace(/^[^@]*/, '…') : '',
+      copyright: st ? { on: true, checked: st.checked, hidden: st.hidden, removed: st.removed, oldDone: st.oldDone, paused: Date.now() < st.pauseUntil } : { on: false },
+    });
+  });
+
+  // The uploader's own videos that the copyright check hid (only they see them, in their profile).
+  app.get('/videos/hidden', async (req, res) => {
+    try {
+      const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+      if (!token) return err(res, 401, 'login', 'Log in first.');
+      let uid;
+      try { uid = (await auth.verifyIdToken(token)).uid; } catch { return err(res, 401, 'login', 'Log in again.'); }
+      const snap = await db.collection('videos_hidden').where('uid', '==', uid).limit(100).get();
+      const ms = v => (v && typeof v.toMillis === 'function' ? v.toMillis() : typeof v === 'number' ? v : 0);
+      const videos = snap.docs.map(d => {
+        const x = d.data();
+        return {
+          id: d.id, url: x.url || '', title: x.title || '', caption: x.caption || '', type: x.type || 'short',
+          duration: Number(x.duration) || 0, thumbAt: Number(x.thumbAt) || 0, user: x.user || '', uid,
+          createdAt: ms(x.createdAt), reason: x.cr?.reason || 'This video looks like copyrighted content.',
+        };
+      }).sort((a, b) => b.createdAt - a.createdAt);
+      res.json({ videos });
+    } catch (e) {
+      console.error('[hidden]', e.message);
+      err(res, 500, 'server_error', 'Something went wrong. Please try again.');
+    }
+  });
 
   // at most 8 requests per 15 minutes from one internet address
   app.use('/password', rateLimit({ windowMs: 15 * 60_000, limit: 8, standardHeaders: true, legacyHeaders: false,

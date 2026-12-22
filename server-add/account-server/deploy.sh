@@ -34,11 +34,16 @@ if [ -z "$(getv CV_MAIL_USER "$ENV")" ] && [ -n "$(getv CV_MAIL_USER "$OLD")" ];
   setv CV_MAIL_USER "$(getv CV_MAIL_USER "$OLD")"
   setv CV_MAIL_PASS "$(getv CV_MAIL_PASS "$OLD")"
 fi
+# Copyright check uses Gemini: the same Gemini key you already set on this server is taken over once
+if [ -z "$(getv GEMINI_API_KEY "$ENV")" ] && [ -n "$(getv GEMINI_API_KEY "$OLD")" ]; then
+  setv GEMINI_API_KEY "$(getv GEMINI_API_KEY "$OLD")"
+fi
+mkdir -p "$DIR/data" && chmod 700 "$DIR/data"
 # ClipClaud does not keep ClipVerse's Gmail any more
 if [ -f "$OLD" ] && grep -qE '^CV_MAIL_' "$OLD"; then sed -i '/^CV_MAIL_USER=/d;/^CV_MAIL_PASS=/d' "$OLD"; fi
 
 say "Installing packages"
-npm install --omit=dev --no-audit --no-fund --loglevel=error
+npm install --omit=dev --no-audit --no-fund --loglevel=error   # also ffmpeg (pictures from videos for the copyright check)
 
 say "Starting $APP"
 if pm2 describe "$APP" >/dev/null 2>&1; then pm2 restart "$APP" --update-env >/dev/null; else pm2 start server.js --name "$APP" --max-memory-restart 150M >/dev/null; fi
@@ -73,4 +78,6 @@ for i in 1 2 3 4 5 6; do
 done
 echo "https: ${W:-not ready yet (Caddy may still be getting the certificate; try again in a minute)}"
 case "$H" in *'"mail":true'*) say "Done. Forgot password codes are ON." ;;
-  *) say "Done, but Gmail is not set yet. Run the MAIL command, then: pm2 restart $APP --update-env" ;; esac
+  *) say "Done, but email is not set yet. Run the MAIL command, then: pm2 restart $APP --update-env" ;; esac
+case "$H" in *'"copyright":{"on":true'*) say "Copyright check is ON (a few videos per minute; see: node ~/clipverse-account/tools/list.js)" ;;
+  *) say "Copyright check is OFF: no Gemini key. Run the GEMINI command." ;; esac

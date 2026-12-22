@@ -389,6 +389,35 @@ private fun ProfileBody(
                 }
             }
         }
+        // ---------------- hidden by the copyright check (only you see this part) ----------------
+        val mine = if (isMe && (vm.tab == 0 || vm.tab == 1)) vm.hiddenVideos.filter { vm.tab == 0 || it.video.type == "short" } else emptyList()
+        if (mine.isNotEmpty() && !vm.loading && vm.error == null) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+                        .background(CvColors.Pink.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Text("🔒 Hidden: copyright (${mine.size})", color = CvColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "These videos look like copyrighted content (a film, TV, a song video or another app's video). Only you can see them. Upload videos you made yourself to reach everyone.",
+                        color = CvColors.TextSecondary, fontSize = 12.sp
+                    )
+                }
+            }
+            items(mine, key = { "hidden_" + it.video.id }) { h ->
+                Box {
+                    VideoTile(h.video) { viewing = h.video }
+                    Text(
+                        "🔒 Only you",
+                        color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+                            .background(Color(0xCC000000), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
         item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(24.dp).navigationBarsPadding()) }
     }
     }

@@ -1,0 +1,260 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+// ClipVerse copyright check.
+// Every video gets a few still pictures looked at by Gemini. A clip from a film / drama / TV show, a music video,
+// a sports or news broadcast, or a re-upload carrying another app's watermark (TikTok, Instagram, YouTube, ...) counts
+// as copyrighted.
+//   - videos that were already on ClipVerse when the check started  -> moved to `videos_removed` (gone for everyone)
+//   - videos uploaded after that                                     -> moved to `videos_hidden` (only the uploader
+//     sees them, in their own profile) + a bell notification
+// Nothing is destroyed: the documents keep all their data and `node tools/restore.js <id>` puts one back.
+// Videos are taken one by one, a few per minute, so the free Gemini quota is enough.
+
+const MUX = /^https:\/\/stream\.mux\.com\/([A-Za-z0-9]+)\//i;
+const BUNNY = /^https:\/\/(?:vz-[a-z0-9-]+\.b-cdn\.net|video\.clipverse\.click)\/([0-9a-f-]{30,40})\//i;
+const ORACLE = /^https?:\/\/[^/]+\/uploads\/videos\/([A-Za-z0-9._-]+)/;
+const R2 = /^https?:\/\/[^/]+\/videos\/[A-Za-z0-9_-]+\/(\d{10,}-[0-9a-f]+\.mp4)(?:\?.*)?$/i;
+
+const PROMPT = `You check videos uploaded to ClipVerse, a short-video app, for copyright problems.
+You get a few still frames from ONE video, plus its title and caption.
+
+Answer "copyrighted": true only when the frames clearly show one of these:
+- a scene from a film, web series, TV drama, cartoon or TV show (professional production, film look, subtitles of a known film, a clip of famous actors acting a scene)
+- an official music video or a concert broadcast
+- a sports broadcast or a news channel broadcast (channel logo, score bar, ticker)
+- a re-upload from another app: a TikTok, Instagram/Reels, YouTube/Shorts, Likee, Snack Video, Moj, Josh, Facebook or Snapchat watermark/logo/@username burned into the picture
+- a screen recording of any of the above
+
+Answer "copyrighted": false for content the person filmed or made themselves: selfies, vlogs, people talking, dancing, singing,
+pranks, cooking, games they play, travel, pets, their own edits of their own clips, even when music plays in the background.
+When unsure, answer false.
+
+Reply with JSON only:
+{"copyrighted": boolean, "confidence": number between 0 and 1, "kind": "film_tv" | "music_video" | "sports" | "news" | "other_app" | "none", "reason": "one short English sentence a normal user understands"}`;
+
+export function frameSources(url, duration) {
+  const d = Number(duration) || 0;
+  const times = d > 3 ? [d * 0.15, d * 0.5, d * 0.85].map(t => Math.max(0.5, Math.round(t * 10) / 10)) : [1, 4, 8];
+  const m = MUX.exec(url);
+  if (m) return { images: times.map(t => `https://image.mux.com/${m[1]}/thumbnail.jpg?time=${t}&width=480`), videos: [], times };
+  const b = BUNNY.exec(url);
+  if (b) {
+    return {
+      images: [`https://video.clipverse.click/${b[1]}/thumbnail.jpg`],
+      videos: [`https://video.clipverse.click/${b[1]}/play_240p.mp4`, `https://video.clipverse.click/${b[1]}/play_360p.mp4`, url],
+      times,
+    };
+  }
+  const r = R2.exec(url);
+  if (r) return { images: [], videos: [url, `http://127.0.0.1:3000/uploads/videos/${r[1]}`, `https://clipverse.duckdns.org/uploads/videos/${r[1]}`], times };
+  const o = ORACLE.exec(url);
+  if (o) return { images: [], videos: [`http://127.0.0.1:3000/uploads/videos/${o[1]}`, url], times };
+  return { images: [], videos: [url], times };
+}
+
+function ffmpegBin() {
+  return import('ffmpeg-static').then(m => m.default || 'ffmpeg').catch(() => 'ffmpeg');
+}
+
+/** One JPEG frame of a video file on the internet at second `t` (ffmpeg reads only the part it needs). */
+export async function grabFrame(url, t, timeoutMs = 30000) {
+  const bin = await ffmpegBin();
+  return new Promise(resolve => {
+    const p = spawn(bin, ['-v', 'error', '-ss', String(t), '-i', url, '-frames:v', '1', '-vf', 'scale=480:-2', '-f', 'image2', '-c:v', 'mjpeg', '-q:v', '5', 'pipe:1'],
+      { stdio: ['ignore', 'pipe', 'ignore'] });
+    const chunks = [];
+    const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+    p.stdout.on('data', c => chunks.push(c));
+    p.on('error', () => { clearTimeout(timer); resolve(null); });
+    p.on('close', () => { clearTimeout(timer); const buf = Buffer.concat(chunks); resolve(buf.length > 500 ? buf : null); });
+  });
+}
+
+async function fetchImage(url) {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok || !String(r.headers.get('content-type') || '').startsWith('image/')) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    return buf.length > 500 ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Up to 4 pictures of a video. */
+export async function collectFrames(video, { fetchImg = fetchImage, grab = grabFrame } = {}) {
+  const src = frameSources(video.url || '', video.duration);
+  const out = [];
+  for (const u of src.images) { const b = await fetchImg(u); if (b) out.push(b); }
+  if (out.length < 3) {
+    for (const v of src.videos) {
+      let got = 0;
+      for (const t of src.times) { const b = await grab(v, t); if (b) { out.push(b); got++; } }
+      if (got) break; // this file worked
+    }
+  }
+  return out.slice(0, 4);
+}
+
+export class QuotaError extends Error {}
+
+/** Asks Gemini about the pictures. Returns { copyrighted, confidence, kind, reason }. */
+export async function askGemini(frames, video, env, doFetch = fetch) {
+  const base = (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+  const model = env.CR_MODEL || 'gemini-flash-latest';
+  const text = `${PROMPT}\n\nTitle: ${String(video.title || '').slice(0, 200)}\nCaption: ${String(video.caption || '').slice(0, 300)}`;
+  const body = {
+    contents: [{ role: 'user', parts: [{ text }, ...frames.map(b => ({ inline_data: { mime_type: 'image/jpeg', data: b.toString('base64') } }))] }],
+    generationConfig: { temperature: 0, responseMimeType: 'application/json' },
+  };
+  const r = await doFetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(60000),
+  });
+  if (r.status === 429 || r.status === 503) throw new QuotaError(`Gemini ${r.status}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`Gemini ${r.status}: ${j?.error?.message || ''}`.slice(0, 200));
+  const raw = j?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  const m = raw.match(/\{[\s\S]*\}/);
+  const a = m ? JSON.parse(m[0]) : {};
+  return {
+    copyrighted: a.copyrighted === true,
+    confidence: Math.max(0, Math.min(1, Number(a.confidence) || 0)),
+    kind: String(a.kind || 'none').slice(0, 20),
+    reason: String(a.reason || '').slice(0, 160),
+  };
+}
+
+const toMs = v => (v && typeof v.toMillis === 'function' ? v.toMillis() : typeof v === 'number' ? v : 0);
+
+/** Firestore side of the check (one place, so tests can swap it). */
+export function firestoreStore(db, FieldValue, Timestamp) {
+  const videos = db.collection('videos');
+  const row = d => ({ id: d.id, ...d.data(), createdMs: toMs(d.get('createdAt')) });
+  return {
+    async listNew(afterMs, limit) {
+      const s = await videos.where('createdAt', '>', Timestamp.fromMillis(afterMs)).orderBy('createdAt').limit(limit).get();
+      return s.docs.map(row);
+    },
+    async listOld(cursor, beforeMs, limit) {
+      let q = videos.where('createdAt', '<=', Timestamp.fromMillis(beforeMs)).orderBy('createdAt').orderBy('__name__');
+      if (cursor) q = q.startAfter(Timestamp.fromMillis(cursor.ms), cursor.id);
+      const s = await q.limit(limit).get();
+      return s.docs.map(row);
+    },
+    /** Moves the video document to another collection (all its data kept). False when it is gone already. */
+    async move(id, to, extra) {
+      return db.runTransaction(async tx => {
+        const from = videos.doc(id);
+        const snap = await tx.get(from);
+        if (!snap.exists) return false;
+        tx.set(db.collection(to).doc(id), { ...snap.data(), ...extra, crAt: FieldValue.serverTimestamp() });
+        tx.delete(from);
+        return true;
+      });
+    },
+    async notify(to, type, vid, text) {
+      if (!to) return;
+      await db.collection('notifications').add({
+        to, from: 'clipverse', fromName: 'ClipVerse', type, vid, text: String(text || '').slice(0, 80),
+        createdAt: FieldValue.serverTimestamp(), read: false,
+      });
+    },
+  };
+}
+
+/**
+ * The scanner. `tick()` does one round: new uploads first, then a slice of the old ones.
+ * State (where it got to) is a small JSON file, so a restart goes on from the same place.
+ */
+export function createScanner({ store, env = process.env, dataDir, check, now = () => Date.now(), log = console.log }) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const stateFile = path.join(dataDir, 'cr-state.json');
+  const logFile = path.join(dataDir, 'cr-log.jsonl');
+  let st;
+  try { st = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { st = null; }
+  if (!st) st = { startedAt: now(), newAfter: now(), oldCursor: null, oldDone: false, checked: 0, hidden: 0, removed: 0, pauseUntil: 0, tries: {} };
+  const save = () => fs.writeFileSync(stateFile, JSON.stringify(st));
+  save();
+  const minConf = Number(env.CR_MIN_CONFIDENCE) || 0.8;
+  const perTick = Math.max(1, Number(env.CR_PER_MINUTE) || 4);
+
+  async function handle(v, isOld) {
+    let res;
+    try {
+      res = await check(v);
+    } catch (e) {
+      if (e instanceof QuotaError) throw e;
+      st.tries[v.id] = (st.tries[v.id] || 0) + 1;
+      log(`[copyright] ${v.id} check failed (${st.tries[v.id]}/3): ${e.message}`);
+      if (st.tries[v.id] < 3) return false; // try again next round
+      res = { skipped: 'error' };
+    }
+    delete st.tries[v.id];
+    st.checked++;
+    let action = 'ok';
+    if (res && res.copyrighted && res.confidence >= minConf) {
+      const extra = { cr: { kind: res.kind, reason: res.reason, confidence: res.confidence, old: isOld } };
+      if (isOld) {
+        if (await store.move(v.id, 'videos_removed', extra)) {
+          action = 'removed'; st.removed++;
+          await store.notify(v.uid, 'copyright_removed', v.id, res.reason).catch(() => {});
+        }
+      } else if (await store.move(v.id, 'videos_hidden', extra)) {
+        action = 'hidden'; st.hidden++;
+        await store.notify(v.uid, 'copyright', v.id, res.reason).catch(() => {});
+      }
+    }
+    fs.appendFileSync(logFile, JSON.stringify({ at: new Date(now()).toISOString(), id: v.id, uid: v.uid, user: v.user, title: v.title || v.caption, action, ...res }) + '\n');
+    if (action !== 'ok') log(`[copyright] ${action}: ${v.id} (${v.user || v.uid}) - ${res.reason}`);
+    return true;
+  }
+
+  async function tick() {
+    if (now() < st.pauseUntil) return { paused: true };
+    let budget = perTick;
+    try {
+      // 1) new uploads (hide)
+      const fresh = await store.listNew(st.newAfter, budget);
+      for (const v of fresh) {
+        if (!(await handle(v, false))) break;
+        st.newAfter = Math.max(st.newAfter, v.createdMs);
+        budget--; save();
+      }
+      // 2) videos that were here before the check started (remove)
+      if (!st.oldDone && budget > 0) {
+        const old = await store.listOld(st.oldCursor, st.startedAt, budget);
+        if (!old.length) st.oldDone = true;
+        for (const v of old) {
+          if (!(await handle(v, true))) break;
+          st.oldCursor = { ms: v.createdMs, id: v.id };
+          save();
+        }
+      }
+    } catch (e) {
+      if (e instanceof QuotaError) {
+        st.pauseUntil = now() + 15 * 60_000; // Gemini limit reached: rest 15 minutes
+        log(`[copyright] ${e.message}: pausing 15 minutes`);
+      } else {
+        log(`[copyright] round failed: ${e.message}`);
+      }
+    }
+    save();
+    return { ...st, tries: undefined };
+  }
+
+  return { tick, state: () => ({ ...st, tries: undefined }) };
+}
+
+/** The real check: pictures + Gemini. A video without any picture is not judged (left alone). */
+export function geminiCheck(env, deps = {}) {
+  return async v => {
+    const frames = await collectFrames(v, deps);
+    if (!frames.length) return { copyrighted: false, confidence: 0, kind: 'none', reason: '', skipped: 'no_frames' };
+    return askGemini(frames, v, env, deps.fetch || fetch);
+  };
+}

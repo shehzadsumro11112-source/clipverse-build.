@@ -39,6 +39,9 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var saved by mutableStateOf<List<ShortVideo>?>(null)
         private set
+    /** Your own videos hidden by the copyright check (only on your own profile). */
+    var hiddenVideos by mutableStateOf<List<com.clipverse.app.core.util.HiddenVideosApi.Hidden>>(emptyList())
+        private set
     var tab by mutableStateOf(0) // 0 Videos (long), 1 Shorts, 2 Liked, 3 Saved
         private set
     var saving by mutableStateOf(false)
@@ -98,6 +101,7 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
             val meNow = auth.user.value
             monetizationApproved = if (meNow != null && meNow.uid == target) com.clipverse.app.feature.library.CreatorProgram.status(target) == "approved" else false
             isAdmin = if (meNow != null && meNow.uid == target) com.clipverse.app.feature.admin.AdminRepository().isAdmin(target) else false
+            hiddenVideos = if (meNow != null && meNow.uid == target) com.clipverse.app.core.util.HiddenVideosApi.load() else emptyList()
         }
     }
 

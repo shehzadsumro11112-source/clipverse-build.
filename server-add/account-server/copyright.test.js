@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { frameSources, collectFrames, askGemini, createScanner, QuotaError } from './copyright.js';
+import { createApp } from './app.js';
+
+test('pictures come from the right place for every host', () => {
+  const mux = frameSources('https://stream.mux.com/AbC123/highest.mp4', 20);
+  assert.deepEqual(mux.images, [3, 10, 17].map(t => `https://image.mux.com/AbC123/thumbnail.jpg?time=${t}&width=480`));
+  const bunny = frameSources('https://video.clipverse.click/0b4c1c2e-1111-2222-3333-444455556666/play_480p.mp4', 0);
+  assert.equal(bunny.images[0], 'https://video.clipverse.click/0b4c1c2e-1111-2222-3333-444455556666/thumbnail.jpg');
+  assert.equal(bunny.videos[0], 'https://video.clipverse.click/0b4c1c2e-1111-2222-3333-444455556666/play_240p.mp4');
+  assert.deepEqual(bunny.times, [1, 4, 8]);
+  const oracle = frameSources('https://clipverse.duckdns.org/uploads/videos/a.mp4', 10);
+  assert.equal(oracle.videos[0], 'http://127.0.0.1:3000/uploads/videos/a.mp4');
+});
+
+test('frames: a file that fails is skipped, the next one is used', async () => {
+  const img = Buffer.alloc(600, 1);
+  const frames = await collectFrames({ url: 'https://video.clipverse.click/0b4c1c2e-1111-2222-3333-444455556666/play_480p.mp4', duration: 0 }, {
+    fetchImg: async () => img,
+    grab: async (u) => (u.includes('240p') ? null : img),
+  });
+  assert.equal(frames.length, 4); // thumbnail + 3 frames of the 360p file
+});
+
+test('Gemini answer is read; 429 means "wait"', async () => {
+  const ok = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"copyrighted":true,"confidence":0.93,"kind":"film_tv","reason":"A scene from a Bollywood film."}' }] } }] }) });
+  const a = await askGemini([Buffer.alloc(600)], { title: 'x' }, { GEMINI_API_KEY: 'k' }, ok);
+  assert.deepEqual(a, { copyrighted: true, confidence: 0.93, kind: 'film_tv', reason: 'A scene from a Bollywood film.' });
+  await assert.rejects(askGemini([Buffer.alloc(600)], {}, { GEMINI_API_KEY: 'k' }, async () => ({ ok: false, status: 429, json: async () => ({}) })), QuotaError);
+});
+
+function fakeStore(videos) {
+  const moved = [], notes = [];
+  return {
+    moved, notes, videos,
+    async listNew(after, limit) { return videos.filter(v => v.createdMs > after).sort((a, b) => a.createdMs - b.createdMs).slice(0, limit); },
+    async listOld(cursor, before, limit) {
+      return videos.filter(v => v.createdMs <= before && (!cursor || v.createdMs > cursor.ms || (v.createdMs === cursor.ms && v.id > cursor.id)))
+        .sort((a, b) => a.createdMs - b.createdMs || a.id.localeCompare(b.id)).slice(0, limit);
+    },
+    async move(id, to, extra) { const i = videos.findIndex(v => v.id === id); if (i < 0) return false; moved.push([id, to, extra.cr.kind]); videos.splice(i, 1); return true; },
+    async notify(to, type, vid) { notes.push([to, type, vid]); },
+  };
+}
+
+test('old copyright videos are removed, new ones hidden + notified, originals left alone, quota pauses', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cr-'));
+  let t = 1000;
+  const store = fakeStore([
+    { id: 'o1', uid: 'a', createdMs: 100, title: 'film clip' },
+    { id: 'o2', uid: 'b', createdMs: 200, title: 'my vlog' },
+    { id: 'o3', uid: 'c', createdMs: 300, title: 'tiktok reupload' },
+  ]);
+  const verdict = { 'film clip': [true, 0.9, 'film_tv'], 'tiktok reupload': [true, 0.95, 'other_app'], 'new movie': [true, 0.85, 'film_tv'], 'unsure': [true, 0.5, 'film_tv'] };
+  let quota = false;
+  const check = async v => {
+    if (quota) throw new QuotaError('Gemini 429');
+    const x = verdict[v.title];
+    return x ? { copyrighted: x[0], confidence: x[1], kind: x[2], reason: 'r' } : { copyrighted: false, confidence: 0.1, kind: 'none', reason: '' };
+  };
+  const sc = createScanner({ store, dataDir: dir, check, now: () => t, env: { CR_PER_MINUTE: '2' }, log: () => {} });
+  await sc.tick(); // o1 removed, o2 ok
+  await sc.tick(); // o3 removed
+  store.videos.push({ id: 'n1', uid: 'd', createdMs: 2000, title: 'new movie' }, { id: 'n2', uid: 'e', createdMs: 2100, title: 'unsure' });
+  t = 3000;
+  const st = await sc.tick();
+  assert.deepEqual(store.moved, [['o1', 'videos_removed', 'film_tv'], ['o3', 'videos_removed', 'other_app'], ['n1', 'videos_hidden', 'film_tv']]);
+  assert.deepEqual(store.notes, [['a', 'copyright_removed', 'o1'], ['c', 'copyright_removed', 'o3'], ['d', 'copyright', 'n1']]);
+  assert.equal(store.videos.some(v => v.id === 'n2'), true); // 0.5 sure: left alone
+  assert.equal(st.checked, 5);
+  // quota: pause 15 minutes, nothing lost
+  store.videos.push({ id: 'n3', uid: 'f', createdMs: 4000, title: 'new movie' });
+  quota = true; t = 5000;
+  await sc.tick();
+  assert.equal(sc.state().pauseUntil, 5000 + 15 * 60_000);
+  quota = false; t = 5000 + 16 * 60_000;
+  await sc.tick();
+  assert.deepEqual(store.moved.at(-1), ['n3', 'videos_hidden', 'film_tv']);
+  // restart keeps the place
+  const again = createScanner({ store, dataDir: dir, check, now: () => t, log: () => {} });
+  assert.equal(again.state().hidden, 2);
+  assert.equal(again.state().removed, 2);
+});
+
+test('/videos/hidden: only the logged-in uploader gets their hidden videos', async () => {
+  const docs = [
+    { id: 'h1', data: () => ({ uid: 'me', url: 'u1', title: 'T', createdAt: 5, cr: { reason: 'A film scene.' } }) },
+  ];
+  const db = { collection: name => ({ where: (f, op, val) => ({ limit: () => ({ get: async () => ({ docs: name === 'videos_hidden' && val === 'me' ? docs : [] }) }) }) }) };
+  const auth = { verifyIdToken: async t => { if (t !== 'good') throw new Error('bad'); return { uid: 'me' }; } };
+  const app = createApp({ db, auth, env: {} });
+  const srv = app.listen(0);
+  await new Promise(r => srv.once('listening', r));
+  const url = `http://127.0.0.1:${srv.address().port}/videos/hidden`;
+  try {
+    assert.equal((await fetch(url)).status, 401);
+    assert.equal((await fetch(url, { headers: { authorization: 'Bearer bad' } })).status, 401);
+    const j = await (await fetch(url, { headers: { authorization: 'Bearer good' } })).json();
+    assert.equal(j.videos.length, 1);
+    assert.equal(j.videos[0].reason, 'A film scene.');
+  } finally {
+    srv.close();
+  }
+});

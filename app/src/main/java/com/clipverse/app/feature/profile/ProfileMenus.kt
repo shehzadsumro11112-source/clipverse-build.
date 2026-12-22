@@ -123,7 +123,7 @@ internal fun NotificationsDialog(vm: ProfileViewModel, onOpenVideo: (String) -> 
                         Row(
                             Modifier.fillMaxWidth().clickable {
                                 vm.markRead(n.id)
-                                if (n.videoId.isNotBlank()) { onClose(); onOpenVideo(n.videoId) }
+                                if (n.videoId.isNotBlank() && !n.type.startsWith("copyright")) { onClose(); onOpenVideo(n.videoId) }
                             }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -132,7 +132,7 @@ internal fun NotificationsDialog(vm: ProfileViewModel, onOpenVideo: (String) -> 
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "@" + n.name + " " + n.message + if (n.type == "comment" && n.text.isNotBlank()) ": " + n.text else "",
+                                "@" + n.name + " " + n.message + if ((n.type == "comment" || n.type.startsWith("copyright")) && n.text.isNotBlank()) " (" + n.text + ")" else "",
                                 color = if (n.read) CvColors.TextSecondary else CvColors.TextPrimary,
                                 fontSize = 14.sp,
                                 maxLines = 3,

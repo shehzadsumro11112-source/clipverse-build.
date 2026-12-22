@@ -18,6 +18,8 @@ data class CvNotification(
             "reply" -> "replied to your comment"
             "clike" -> "liked your comment"
             "follow" -> "started following you"
+            "copyright" -> "hid your video because it looks like copyrighted content. Only you can see it now, in your profile."
+            "copyright_removed" -> "removed your video because it looks like copyrighted content."
             else -> "sent you a notification"
         }
 }

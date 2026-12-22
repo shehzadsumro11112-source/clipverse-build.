@@ -4,13 +4,21 @@
   "private": true,
   "type": "module",
   "description": "ClipVerse account service: forgot password with a 6-digit email code",
-  "engines": { "node": ">=20" },
-  "scripts": { "start": "node server.js", "test": "node --test" },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
   "dependencies": {
     "dotenv": "^16.4.5",
     "express": "^4.21.0",
     "express-rate-limit": "^7.4.0",
     "firebase-admin": "^12.6.0",
     "nodemailer": "^6.9.16"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "^5.2.0"
   }
 }
