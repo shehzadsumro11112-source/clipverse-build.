@@ -121,3 +121,46 @@ test('/videos/hidden: only the logged-in uploader gets their hidden videos', asy
     srv.close();
   }
 });
+
+import { createMusicScanner, grabAudio, askGeminiMusic } from './copyright.js';
+import { execFileSync } from 'node:child_process';
+
+test('sound is cut from a video; a video without sound gives nothing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'au-'));
+  const bin = (await import('ffmpeg-static')).default;
+  const withSound = path.join(dir, 's.mp4'), silent = path.join(dir, 'n.mp4');
+  execFileSync(bin, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=8:size=160x120:rate=10', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=8', '-shortest', '-pix_fmt', 'yuv420p', withSound]);
+  execFileSync(bin, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=8:size=160x120:rate=10', '-pix_fmt', 'yuv420p', silent]);
+  const a = await grabAudio(withSound, 0, 6);
+  assert.ok(a && a.length > 4000);
+  assert.equal(await grabAudio(silent, 0, 6), null);
+});
+
+test('music answer is read', async () => {
+  const ok = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"music_copyrighted":true,"confidence":0.9,"song":"Song - Singer","reason":"A released film song plays."}' }] } }] }) });
+  const r = await askGeminiMusic(Buffer.alloc(5000), {}, { GEMINI_API_KEY: 'k' }, ok);
+  assert.deepEqual(r, { music: true, confidence: 0.9, song: 'Song - Singer', reason: 'A released film song plays.', model: 'gemini-flash-latest' });
+});
+
+test('music scanner mutes copyrighted songs only, skips restored ones, tells the uploader', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mu-'));
+  const muted = [], notes = [];
+  const videos = [
+    { id: 'a', uid: 'u1', createdMs: 10, title: 'song' },
+    { id: 'b', uid: 'u2', createdMs: 20, title: 'talk' },
+    { id: 'c', uid: 'u3', createdMs: 30, title: 'song', crMusicOk: true },
+    { id: 'd', uid: 'u4', createdMs: 40, title: 'weak' },
+  ];
+  const store = {
+    async listNew(after, limit) { return videos.filter(v => v.createdMs > after).slice(0, limit); },
+    async listOld(cursor, before, limit) { return videos.filter(v => v.createdMs <= before && (!cursor || v.createdMs > cursor.ms)).slice(0, limit); },
+    async mute(id, info) { muted.push([id, info.song]); return true; },
+    async notify(to, type, vid) { notes.push([to, type, vid]); },
+  };
+  const check = async v => ({ song: { music: true, confidence: 0.92, song: 'X - Y', reason: 'r' }, talk: { music: false, confidence: 0.1 }, weak: { music: true, confidence: 0.6, song: 'Z' } })[v.title];
+  const sc = createMusicScanner({ store, dataDir: dir, check, now: () => 1000, env: { MU_PER_MINUTE: '2' }, log: () => {} });
+  await sc.tick(); await sc.tick(); await sc.tick();
+  assert.deepEqual(muted, [['a', 'X - Y']]);
+  assert.deepEqual(notes, [['u1', 'music_muted', 'a']]);
+  assert.equal(sc.state().oldDone, true);
+});

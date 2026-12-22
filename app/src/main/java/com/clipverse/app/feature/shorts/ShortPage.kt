@@ -267,7 +267,8 @@ fun ShortPage(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "♪ " + video.soundBy.ifBlank { "Original audio · " + video.user },
+                text = if (com.clipverse.app.core.util.CopyrightMute.silent(video)) com.clipverse.app.core.util.CopyrightMute.LABEL
+                else "♪ " + video.soundBy.ifBlank { "Original audio · " + video.user },
                 color = Color.White.copy(alpha = 0.9f),
                 fontSize = 13.sp,
                 maxLines = 1,

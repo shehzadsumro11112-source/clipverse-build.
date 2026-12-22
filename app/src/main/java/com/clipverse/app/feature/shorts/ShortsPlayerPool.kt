@@ -83,6 +83,7 @@ class ShortsPlayerPool(context: Context) {
                 boundPage[slot] = page
                 boundId[slot] = items[page].id
             }
+            p.volume = com.clipverse.app.core.util.CopyrightMute.volume(items[page])
             if (page == current && play) p.playWhenReady = true
         }
     }

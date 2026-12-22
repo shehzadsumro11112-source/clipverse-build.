@@ -16,7 +16,7 @@ const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
-export function createApp({ db, auth, mailer, env = process.env, scanner = null }) {
+export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
   const sender = () => env.CV_MAIL_FROM || env.CV_MAIL_USER;
   const col = () => db.collection('cv_password_codes');
@@ -61,9 +61,11 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null 
 
   app.get('/health', (req, res) => {
     const st = scanner ? scanner.state() : null;
+    const mu = music ? music.state() : null;
     res.json({
       ok: true, mail: mailReady(), from: mailReady() ? sender().replace(/^[^@]*/, '…') : '',
       copyright: st ? { on: true, checked: st.checked, hidden: st.hidden, removed: st.removed, oldDone: st.oldDone, paused: Date.now() < st.pauseUntil } : { on: false },
+      ...(mu ? { music: { on: true, checked: mu.checked, muted: mu.muted, oldDone: mu.oldDone } } : {}),
     });
   });
 

@@ -81,3 +81,4 @@ case "$H" in *'"mail":true'*) say "Done. Forgot password codes are ON." ;;
   *) say "Done, but email is not set yet. Run the MAIL command, then: pm2 restart $APP --update-env" ;; esac
 case "$H" in *'"copyright":{"on":true'*) say "Copyright check is ON (a few videos per minute; see: node ~/clipverse-account/tools/list.js)" ;;
   *) say "Copyright check is OFF: no Gemini key. Run the GEMINI command." ;; esac
+case "$H" in *'"music":{"on":true'*) say "Music check is ON (copyrighted songs: video stays, sound off for others)" ;; esac

@@ -213,6 +213,7 @@ private fun WatchContent(
             exo.setMediaItem(MediaItem.fromUri(candidates[0]))
             exo.prepare()
         }
+        exo.volume = com.clipverse.app.core.util.CopyrightMute.volume(v)
         exo.playWhenReady = true
         onDispose {
             exo.removeListener(l)
@@ -432,6 +433,9 @@ private fun WatchContent(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        if (com.clipverse.app.core.util.CopyrightMute.silent(v)) {
+                            Text(com.clipverse.app.core.util.CopyrightMute.LABEL, color = CvColors.TextSecondary, fontSize = 12.sp)
+                        }
                         Spacer(Modifier.height(4.dp))
                         val ago = Fmt.ago(v.createdAt)
                         Text(

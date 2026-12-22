@@ -106,21 +106,17 @@ export class BusyError extends QuotaError {}
 export const modelList = env => String(env.CR_MODEL || 'gemini-flash-latest,gemini-flash-lite-latest,gemini-2.5-flash,gemini-2.5-flash-lite')
   .split(',').map(x => x.trim()).filter(Boolean);
 
-/** Asks Gemini about the pictures. Returns { copyrighted, confidence, kind, reason }. */
-export async function askGemini(frames, video, env, doFetch = fetch) {
+/** One Gemini request with fallback models. Returns { json, model }. Busy / limit errors as above. */
+export async function callGemini(parts, env, doFetch = fetch) {
   const base = (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-  const text = `${PROMPT}\n\nTitle: ${String(video.title || '').slice(0, 200)}\nCaption: ${String(video.caption || '').slice(0, 300)}`;
-  const body = JSON.stringify({
-    contents: [{ role: 'user', parts: [{ text }, ...frames.map(b => ({ inline_data: { mime_type: 'image/jpeg', data: b.toString('base64') } }))] }],
-    generationConfig: { temperature: 0, responseMimeType: 'application/json' },
-  });
+  const body = JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
   let busy = 0, limited = 0, lastErr = '';
   for (const model of modelList(env)) {
     let r;
     try {
       r = await doFetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body,
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.timeout(90000),
       });
     } catch (e) {
       busy++; lastErr = `${model}: ${e.message}`; continue; // network hiccup / timeout: next model
@@ -128,22 +124,28 @@ export async function askGemini(frames, video, env, doFetch = fetch) {
     if (r.status === 503 || r.status === 500) { busy++; lastErr = `${model} busy (${r.status})`; continue; }
     if (r.status === 429) { limited++; lastErr = `${model} limit (429)`; continue; }
     const j = await r.json().catch(() => ({}));
-    if (r.status === 404 || r.status === 400 && /model/i.test(j?.error?.message || '')) { lastErr = `${model} not available`; continue; }
+    if (r.status === 404 || (r.status === 400 && /model/i.test(j?.error?.message || ''))) { lastErr = `${model} not available`; continue; }
     if (!r.ok) throw new Error(`Gemini ${r.status}: ${j?.error?.message || ''}`.slice(0, 200));
     const raw = j?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
     const m = raw.match(/\{[\s\S]*\}/);
-    const a = m ? JSON.parse(m[0]) : {};
-    return {
-      copyrighted: a.copyrighted === true,
-      confidence: Math.max(0, Math.min(1, Number(a.confidence) || 0)),
-      kind: String(a.kind || 'none').slice(0, 20),
-      reason: String(a.reason || '').slice(0, 160),
-      model,
-    };
+    return { json: m ? JSON.parse(m[0]) : {}, model };
   }
   if (limited && !busy) throw new QuotaError(`Gemini daily/minute limit reached (${lastErr})`);
   if (busy || limited) throw new BusyError(`Gemini busy (${lastErr})`);
   throw new Error(`No Gemini model worked (${lastErr})`);
+}
+
+/** Asks Gemini about the pictures. Returns { copyrighted, confidence, kind, reason, model }. */
+export async function askGemini(frames, video, env, doFetch = fetch) {
+  const text = `${PROMPT}\n\nTitle: ${String(video.title || '').slice(0, 200)}\nCaption: ${String(video.caption || '').slice(0, 300)}`;
+  const { json: a, model } = await callGemini([{ text }, ...frames.map(b => ({ inline_data: { mime_type: 'image/jpeg', data: b.toString('base64') } }))], env, doFetch);
+  return {
+    copyrighted: a.copyrighted === true,
+    confidence: Math.max(0, Math.min(1, Number(a.confidence) || 0)),
+    kind: String(a.kind || 'none').slice(0, 20),
+    reason: String(a.reason || '').slice(0, 160),
+    model,
+  };
 }
 
 const toMs = v => (v && typeof v.toMillis === 'function' ? v.toMillis() : typeof v === 'number' ? v : 0);
@@ -277,4 +279,155 @@ export function geminiCheck(env, deps = {}) {
     if (!frames.length) return { copyrighted: false, confidence: 0, kind: 'none', reason: '', skipped: 'no_frames' };
     return askGemini(frames, v, env, deps.fetch || fetch);
   };
+}
+
+// ---------------------------------------------------------------- music
+// The sound of each video (about 25 seconds) is played to Gemini. When it is someone else's released song,
+// the video stays but gets `crMuted: true`: the apps play it silent for everyone except the uploader.
+
+const MUSIC_PROMPT = `You check the sound of a video uploaded to ClipVerse, a short-video app, for copyrighted music.
+Listen to the audio clip.
+
+Answer "music_copyrighted": true only when you clearly hear a commercially released song or music track
+(a professional studio recording by a singer/band/composer: film songs, Bollywood, Punjabi, Pakistani, English pop, rap,
+naat/qawwali studio recordings, TV/film soundtracks) playing as background or main sound.
+
+Answer false for: people talking, people singing themselves without a professional backing track, live street sound,
+ambient noise, pets, simple sound effects, silence, and short generic beats you cannot tell apart from free music.
+When unsure, answer false.
+
+Reply with JSON only:
+{"music_copyrighted": boolean, "confidence": number between 0 and 1, "song": "song name and artist if you recognise it, else empty", "reason": "one short English sentence a normal user understands"}`;
+
+/** Files ffmpeg can read the sound from, best first. */
+export function audioSources(url) {
+  const m = MUX.exec(url);
+  if (m) return [url, `https://stream.mux.com/${m[1]}/low.mp4`, `https://stream.mux.com/${m[1]}/medium.mp4`];
+  const src = frameSources(url, 0);
+  return src.videos.length ? src.videos : [url];
+}
+
+/** About `secs` seconds of sound as a small mono MP3 (null when the file has no sound). */
+export async function grabAudio(url, start, secs = 25, timeoutMs = 60000) {
+  const bin = await ffmpegBin();
+  return new Promise(resolve => {
+    const p = spawn(bin, ['-v', 'error', '-ss', String(start), '-t', String(secs), '-i', url, '-vn', '-ac', '1', '-ar', '22050', '-b:a', '40k', '-f', 'mp3', 'pipe:1'],
+      { stdio: ['ignore', 'pipe', 'ignore'] });
+    const chunks = [];
+    const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
+    p.stdout.on('data', c => chunks.push(c));
+    p.on('error', () => { clearTimeout(timer); resolve(null); });
+    p.on('close', () => { clearTimeout(timer); const buf = Buffer.concat(chunks); resolve(buf.length > 4000 ? buf : null); });
+  });
+}
+
+export async function askGeminiMusic(audio, video, env, doFetch = fetch) {
+  const text = `${MUSIC_PROMPT}\n\nTitle: ${String(video.title || '').slice(0, 200)}\nCaption: ${String(video.caption || '').slice(0, 300)}`;
+  const { json: a, model } = await callGemini([{ text }, { inline_data: { mime_type: 'audio/mp3', data: audio.toString('base64') } }], env, doFetch);
+  return {
+    music: a.music_copyrighted === true,
+    confidence: Math.max(0, Math.min(1, Number(a.confidence) || 0)),
+    song: String(a.song || '').slice(0, 100),
+    reason: String(a.reason || '').slice(0, 160),
+    model,
+  };
+}
+
+/** The real music check: sound + Gemini. A video without sound is not judged. */
+export function geminiMusicCheck(env, deps = {}) {
+  return async v => {
+    const d = Number(v.duration) || 0;
+    const start = d > 40 ? Math.round(d * 0.3) : d > 12 ? 3 : 0;
+    let audio = null;
+    for (const u of audioSources(v.url || '')) { audio = await (deps.grabAudio || grabAudio)(u, start); if (audio) break; }
+    if (!audio) return { music: false, confidence: 0, song: '', reason: '', skipped: 'no_sound' };
+    return askGeminiMusic(audio, v, env, deps.fetch || fetch);
+  };
+}
+
+/** Firestore: mark / unmark a video as "music muted". False when the video is gone (e.g. hidden meanwhile). */
+export function firestoreMusicStore(db, FieldValue, Timestamp) {
+  const base = firestoreStore(db, FieldValue, Timestamp);
+  return {
+    listNew: base.listNew, listOld: base.listOld, notify: base.notify,
+    async mute(id, info) {
+      try {
+        await db.collection('videos').doc(id).update({ crMuted: true, crMusic: { ...info, at: FieldValue.serverTimestamp() } });
+        return true;
+      } catch (e) {
+        if (String(e.code) === '5' || /NOT_FOUND|No document/i.test(e.message)) return false;
+        throw e;
+      }
+    },
+  };
+}
+
+/** Music scanner: same rhythm as the picture check (new uploads first, then the older ones), its own place file. */
+export function createMusicScanner({ store, env = process.env, dataDir, check, now = () => Date.now(), log = console.log }) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const stateFile = path.join(dataDir, 'mu-state.json');
+  const logFile = path.join(dataDir, 'mu-log.jsonl');
+  let st;
+  try { st = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { st = null; }
+  if (!st) st = { startedAt: now(), newAfter: now(), oldCursor: null, oldDone: false, checked: 0, muted: 0, pauseUntil: 0, tries: {} };
+  const save = () => fs.writeFileSync(stateFile, JSON.stringify(st));
+  save();
+  const minConf = Number(env.MU_MIN_CONFIDENCE) || 0.8;
+  const perTick = Math.max(1, Number(env.MU_PER_MINUTE) || 2);
+
+  async function handle(v) {
+    if (v.crMuted || v.crOk || v.crMusicOk) return true; // already muted, or the owner restored it
+    let res;
+    try {
+      res = await check(v);
+    } catch (e) {
+      if (e instanceof QuotaError) throw e;
+      st.tries[v.id] = (st.tries[v.id] || 0) + 1;
+      log(`[music] ${v.id} check failed (${st.tries[v.id]}/3): ${e.message}`);
+      if (st.tries[v.id] < 3) return false;
+      res = { skipped: 'error' };
+    }
+    delete st.tries[v.id];
+    st.checked++;
+    let action = 'ok';
+    if (res && res.music && res.confidence >= minConf) {
+      if (await store.mute(v.id, { song: res.song, reason: res.reason, confidence: res.confidence })) {
+        action = 'muted'; st.muted++;
+        await store.notify(v.uid, 'music_muted', v.id, res.song || res.reason).catch(() => {});
+        log(`[music] muted: ${v.id} (${v.user || v.uid}) - ${res.song || res.reason}`);
+      }
+    }
+    fs.appendFileSync(logFile, JSON.stringify({ at: new Date(now()).toISOString(), id: v.id, uid: v.uid, user: v.user, title: v.title || v.caption, action, ...res }) + '\n');
+    return true;
+  }
+
+  async function tick() {
+    if (now() < st.pauseUntil) return { paused: true };
+    let budget = perTick;
+    try {
+      const fresh = await store.listNew(st.newAfter, budget);
+      for (const v of fresh) {
+        if (!(await handle(v))) break;
+        st.newAfter = Math.max(st.newAfter, v.createdMs);
+        budget--; save();
+      }
+      if (!st.oldDone && budget > 0) {
+        const old = await store.listOld(st.oldCursor, st.startedAt, budget);
+        if (!old.length) st.oldDone = true;
+        for (const v of old) {
+          if (!(await handle(v))) break;
+          st.oldCursor = { ms: v.createdMs, id: v.id };
+          save();
+        }
+      }
+    } catch (e) {
+      if (e instanceof BusyError) { st.pauseUntil = now() + 2 * 60_000; log(`[music] ${e.message}: trying again in 2 minutes`); }
+      else if (e instanceof QuotaError) { st.pauseUntil = now() + 15 * 60_000; log(`[music] ${e.message}: pausing 15 minutes`); }
+      else log(`[music] round failed: ${e.message}`);
+    }
+    save();
+    return { ...st, tries: undefined };
+  }
+
+  return { tick, state: () => ({ ...st, tries: undefined }) };
 }

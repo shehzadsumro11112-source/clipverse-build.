@@ -38,7 +38,9 @@ data class ShortVideo(
     /** Second of the video chosen as the cover (0 = none chosen). */
     val thumbAt: Int = 0,
     /** Monetization switch of the creator for this video. OFF by default; it only counts after the creator is approved. */
-    val monetized: Boolean = false
+    val monetized: Boolean = false,
+    /** The music in this video is someone else's copyrighted song: everyone except the uploader hears it silent. */
+    val crMuted: Boolean = false
 ) {
     /** Text shown as the video title: the optional title, else the caption. */
     val headline: String get() = title.ifBlank { caption }

@@ -2,7 +2,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import admin from 'firebase-admin';
 import { createApp } from './app.js';
-import { createScanner, firestoreStore, geminiCheck } from './copyright.js';
+import { createScanner, firestoreStore, geminiCheck, createMusicScanner, firestoreMusicStore, geminiMusicCheck } from './copyright.js';
 
 // Firebase admin access to the ClipVerse project: the service-account JSON file (chmod 600) next to this file.
 const saFile = process.env.FIREBASE_SERVICE_ACCOUNT_FILE || new URL('./service-account.json', import.meta.url).pathname;
@@ -11,26 +11,34 @@ const db = admin.firestore();
 
 // Copyright check: on when a Gemini key is set (CR_ENABLED=0 turns it off). One round per minute.
 let scanner = null;
+let music = null;
 if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
-  scanner = createScanner({
-    store: firestoreStore(db, admin.firestore.FieldValue, admin.firestore.Timestamp),
-    dataDir: new URL('./data', import.meta.url).pathname,
-    check: geminiCheck(process.env),
-  });
+  const dataDir = new URL('./data', import.meta.url).pathname;
+  const { FieldValue, Timestamp } = admin.firestore;
+  scanner = createScanner({ store: firestoreStore(db, FieldValue, Timestamp), dataDir, check: geminiCheck(process.env) });
+  if (process.env.MU_ENABLED !== '0') {
+    music = createMusicScanner({ store: firestoreMusicStore(db, FieldValue, Timestamp), dataDir, check: geminiMusicCheck(process.env) });
+  }
+  // one job at a time (the server is small): pictures first, then sound
   let busy = false;
   const round = async () => {
     if (busy) return;
     busy = true;
-    try { await scanner.tick(); } finally { busy = false; }
+    try {
+      await scanner.tick();
+      if (music) await music.tick();
+    } catch (e) {
+      console.error('[copyright] round:', e.message);
+    } finally { busy = false; }
   };
   setTimeout(round, 10_000);
   setInterval(round, 60_000);
-  console.log('copyright check: on');
+  console.log(`copyright check: on (pictures${music ? ' + music' : ''})`);
 } else {
   console.log('copyright check: off (no GEMINI_API_KEY)');
 }
 
 const port = Number(process.env.PORT) || 3200;
-createApp({ db, auth: admin.auth(), scanner }).listen(port, '127.0.0.1', () => {
+createApp({ db, auth: admin.auth(), scanner, music }).listen(port, '127.0.0.1', () => {
   console.log(`clipverse-account on 127.0.0.1:${port}`);
 });

@@ -20,6 +20,7 @@ data class CvNotification(
             "follow" -> "started following you"
             "copyright" -> "hid your video because it looks like copyrighted content. Only you can see it now, in your profile."
             "copyright_removed" -> "removed your video because it looks like copyrighted content."
+            "music_muted" -> "turned off the sound of your video for others because its music is a copyrighted song. Use original sound or ClipVerse sounds."
             else -> "sent you a notification"
         }
 }
