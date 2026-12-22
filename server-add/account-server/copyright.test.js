@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { frameSources, collectFrames, askGemini, createScanner, QuotaError } from './copyright.js';
+import { frameSources, collectFrames, askGemini, createScanner, QuotaError, BusyError } from './copyright.js';
 import { createApp } from './app.js';
 
 test('pictures come from the right place for every host', () => {
@@ -29,8 +29,15 @@ test('frames: a file that fails is skipped, the next one is used', async () => {
 test('Gemini answer is read; 429 means "wait"', async () => {
   const ok = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"copyrighted":true,"confidence":0.93,"kind":"film_tv","reason":"A scene from a Bollywood film."}' }] } }] }) });
   const a = await askGemini([Buffer.alloc(600)], { title: 'x' }, { GEMINI_API_KEY: 'k' }, ok);
-  assert.deepEqual(a, { copyrighted: true, confidence: 0.93, kind: 'film_tv', reason: 'A scene from a Bollywood film.' });
-  await assert.rejects(askGemini([Buffer.alloc(600)], {}, { GEMINI_API_KEY: 'k' }, async () => ({ ok: false, status: 429, json: async () => ({}) })), QuotaError);
+  assert.deepEqual(a, { copyrighted: true, confidence: 0.93, kind: 'film_tv', reason: 'A scene from a Bollywood film.', model: 'gemini-flash-latest' });
+  await assert.rejects(askGemini([Buffer.alloc(600)], {}, { GEMINI_API_KEY: 'k' }, async () => ({ ok: false, status: 429, json: async () => ({}) })), e => e instanceof QuotaError && !(e instanceof BusyError));
+  // first model busy, second one answers
+  const asked = [];
+  const mixed = async (url) => { asked.push(url.match(/models\/([^:]+)/)[1]); return asked.length === 1 ? { ok: false, status: 503, json: async () => ({}) } : ok(); };
+  const b = await askGemini([Buffer.alloc(600)], {}, { GEMINI_API_KEY: 'k' }, mixed);
+  assert.deepEqual(asked, ['gemini-flash-latest', 'gemini-flash-lite-latest']);
+  assert.equal(b.model, 'gemini-flash-lite-latest');
+  await assert.rejects(askGemini([Buffer.alloc(600)], {}, { GEMINI_API_KEY: 'k' }, async () => ({ ok: false, status: 503, json: async () => ({}) })), BusyError);
 });
 
 function fakeStore(videos) {
@@ -57,7 +64,9 @@ test('old copyright videos are removed, new ones hidden + notified, originals le
   ]);
   const verdict = { 'film clip': [true, 0.9, 'film_tv'], 'tiktok reupload': [true, 0.95, 'other_app'], 'new movie': [true, 0.85, 'film_tv'], 'unsure': [true, 0.5, 'film_tv'] };
   let quota = false;
+  let busy = false;
   const check = async v => {
+    if (busy) throw new BusyError('busy');
     if (quota) throw new QuotaError('Gemini 429');
     const x = verdict[v.title];
     return x ? { copyrighted: x[0], confidence: x[1], kind: x[2], reason: 'r' } : { copyrighted: false, confidence: 0.1, kind: 'none', reason: '' };
@@ -80,6 +89,12 @@ test('old copyright videos are removed, new ones hidden + notified, originals le
   quota = false; t = 5000 + 16 * 60_000;
   await sc.tick();
   assert.deepEqual(store.moved.at(-1), ['n3', 'videos_hidden', 'film_tv']);
+  // all models busy: only 2 minutes
+  store.videos.push({ id: 'n4', uid: 'g', createdMs: 6000, title: 'my vlog' });
+  busy = true; t += 1000;
+  await sc.tick();
+  assert.equal(sc.state().pauseUntil, t + 2 * 60_000);
+  busy = false;
   // restart keeps the place
   const again = createScanner({ store, dataDir: dir, check, now: () => t, log: () => {} });
   assert.equal(again.state().hidden, 2);

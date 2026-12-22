@@ -100,33 +100,50 @@ export async function collectFrames(video, { fetchImg = fetchImage, grab = grabF
 
 export class QuotaError extends Error {}
 
+export class BusyError extends QuotaError {}
+
+/** Gemini models tried in order: when one is busy (503) or missing (404), the next one is asked. */
+export const modelList = env => String(env.CR_MODEL || 'gemini-flash-latest,gemini-flash-lite-latest,gemini-2.5-flash,gemini-2.5-flash-lite')
+  .split(',').map(x => x.trim()).filter(Boolean);
+
 /** Asks Gemini about the pictures. Returns { copyrighted, confidence, kind, reason }. */
 export async function askGemini(frames, video, env, doFetch = fetch) {
   const base = (env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-  const model = env.CR_MODEL || 'gemini-flash-latest';
   const text = `${PROMPT}\n\nTitle: ${String(video.title || '').slice(0, 200)}\nCaption: ${String(video.caption || '').slice(0, 300)}`;
-  const body = {
+  const body = JSON.stringify({
     contents: [{ role: 'user', parts: [{ text }, ...frames.map(b => ({ inline_data: { mime_type: 'image/jpeg', data: b.toString('base64') } }))] }],
     generationConfig: { temperature: 0, responseMimeType: 'application/json' },
-  };
-  const r = await doFetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(60000),
   });
-  if (r.status === 429 || r.status === 503) throw new QuotaError(`Gemini ${r.status}`);
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`Gemini ${r.status}: ${j?.error?.message || ''}`.slice(0, 200));
-  const raw = j?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
-  const m = raw.match(/\{[\s\S]*\}/);
-  const a = m ? JSON.parse(m[0]) : {};
-  return {
-    copyrighted: a.copyrighted === true,
-    confidence: Math.max(0, Math.min(1, Number(a.confidence) || 0)),
-    kind: String(a.kind || 'none').slice(0, 20),
-    reason: String(a.reason || '').slice(0, 160),
-  };
+  let busy = 0, limited = 0, lastErr = '';
+  for (const model of modelList(env)) {
+    let r;
+    try {
+      r = await doFetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body,
+        signal: AbortSignal.timeout(60000),
+      });
+    } catch (e) {
+      busy++; lastErr = `${model}: ${e.message}`; continue; // network hiccup / timeout: next model
+    }
+    if (r.status === 503 || r.status === 500) { busy++; lastErr = `${model} busy (${r.status})`; continue; }
+    if (r.status === 429) { limited++; lastErr = `${model} limit (429)`; continue; }
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404 || r.status === 400 && /model/i.test(j?.error?.message || '')) { lastErr = `${model} not available`; continue; }
+    if (!r.ok) throw new Error(`Gemini ${r.status}: ${j?.error?.message || ''}`.slice(0, 200));
+    const raw = j?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+    const m = raw.match(/\{[\s\S]*\}/);
+    const a = m ? JSON.parse(m[0]) : {};
+    return {
+      copyrighted: a.copyrighted === true,
+      confidence: Math.max(0, Math.min(1, Number(a.confidence) || 0)),
+      kind: String(a.kind || 'none').slice(0, 20),
+      reason: String(a.reason || '').slice(0, 160),
+      model,
+    };
+  }
+  if (limited && !busy) throw new QuotaError(`Gemini daily/minute limit reached (${lastErr})`);
+  if (busy || limited) throw new BusyError(`Gemini busy (${lastErr})`);
+  throw new Error(`No Gemini model worked (${lastErr})`);
 }
 
 const toMs = v => (v && typeof v.toMillis === 'function' ? v.toMillis() : typeof v === 'number' ? v : 0);
@@ -236,8 +253,11 @@ export function createScanner({ store, env = process.env, dataDir, check, now = 
         }
       }
     } catch (e) {
-      if (e instanceof QuotaError) {
-        st.pauseUntil = now() + 15 * 60_000; // Gemini limit reached: rest 15 minutes
+      if (e instanceof BusyError) {
+        st.pauseUntil = now() + 2 * 60_000; // every Gemini model busy right now: try again in 2 minutes
+        log(`[copyright] ${e.message}: trying again in 2 minutes`);
+      } else if (e instanceof QuotaError) {
+        st.pauseUntil = now() + 15 * 60_000; // free limit used up: rest 15 minutes
         log(`[copyright] ${e.message}: pausing 15 minutes`);
       } else {
         log(`[copyright] round failed: ${e.message}`);
