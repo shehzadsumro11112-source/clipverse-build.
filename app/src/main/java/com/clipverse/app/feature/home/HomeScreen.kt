@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -268,11 +269,13 @@ private fun HomeHeader(unread: Int, onSearch: () -> Unit, onBell: () -> Unit, on
 
 @Composable
 private fun StoriesRow(creators: List<HomeViewModel.Story>, onOpenUser: (String) -> Unit, onAdd: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
+    // LazyRow: only the circles on screen are drawn, so hundreds of users stay smooth
+    androidx.compose.foundation.lazy.LazyRow(
+        Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        creators.forEach { s ->
+        items(creators, key = { it.uid }) { s ->
             Column(
                 Modifier.width(66.dp).clickable { onOpenUser(s.uid) },
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -284,13 +287,15 @@ private fun StoriesRow(creators: List<HomeViewModel.Story>, onOpenUser: (String)
                 Text(s.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Column(Modifier.width(66.dp).clickable(onClick = onAdd), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.size(62.dp).border(2.dp, CvColors.Purple, CircleShape),
-                contentAlignment = Alignment.Center
-            ) { Text("+", color = Color(0xFFC084FC), fontSize = 28.sp) }
-            Spacer(Modifier.height(6.dp))
-            Text("Add story", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        item(key = "addStory") {
+            Column(Modifier.width(66.dp).clickable(onClick = onAdd), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(62.dp).border(2.dp, CvColors.Purple, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { Text("+", color = Color(0xFFC084FC), fontSize = 28.sp) }
+                Spacer(Modifier.height(6.dp))
+                Text("Add story", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            }
         }
     }
 }

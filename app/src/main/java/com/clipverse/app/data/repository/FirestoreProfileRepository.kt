@@ -30,10 +30,16 @@ class FirestoreProfileRepository(
         )
     }
 
+    /**
+     * Every user, newest first. Old accounts made before the "joined" date was saved are kept too (at the end), so no one
+     * is left out of the Home row. No orderBy on purpose: Firestore would drop every document without "joined".
+     */
     override suspend fun loadRecentUsers(limit: Int): List<ProfileUser> = try {
-        db.collection("users").orderBy("joined", Query.Direction.DESCENDING).limit(limit.toLong())
-            .get().await().documents.map { d ->
-                ProfileUser(
+        db.collection("users").limit(limit.toLong()).get().await().documents
+            .map { d ->
+                val joined = (d.get("joined") as? com.google.firebase.Timestamp)?.toDate()?.time
+                    ?: (d.get("joined") as? Number)?.toLong() ?: 0L
+                joined to ProfileUser(
                     uid = d.id,
                     name = d.getString("name").orEmpty().ifBlank { d.getString("displayName").orEmpty() }.ifBlank { "User" },
                     photo = d.getString("photo").orEmpty().ifBlank { d.getString("photoURL").orEmpty() },
@@ -45,6 +51,8 @@ class FirestoreProfileRepository(
                     exists = true
                 )
             }
+            .sortedByDescending { it.first }
+            .map { it.second }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

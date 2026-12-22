@@ -47,12 +47,18 @@ class HomeViewModel : ViewModel() {
             return all.sortedByDescending { score(it) }.take(30)
         }
 
-    /** Round "stories" row: the newest people who joined, new first, like the website (slide to see all, tap = profile). */
+    /** Round "stories" row: every person, newest first; old accounts too, and anyone who posted a video (slide to see all). */
     data class Story(val uid: String, val name: String, val photo: String)
     private var storyUsers by mutableStateOf<List<Story>>(emptyList())
     val creators: List<Story>
-        get() = if (storyUsers.isNotEmpty()) storyUsers.filter { it.uid !in blocked }
-        else allowed.filter { it.uid.isNotBlank() }.distinctBy { it.uid }.take(30).map { Story(it.uid, it.user, "") }
+        get() {
+            val seen = HashSet<String>()
+            val out = ArrayList<Story>()
+            storyUsers.forEach { if (it.uid.isNotBlank() && it.uid !in blocked && seen.add(it.uid)) out.add(it) }
+            // people who posted videos but have no profile document yet
+            allowed.forEach { v -> if (v.uid.isNotBlank() && v.uid !in blocked && seen.add(v.uid)) out.add(Story(v.uid, v.user.ifBlank { "User" }, "")) }
+            return out
+        }
 
     private fun loadExtras() {
         viewModelScope.launch {
@@ -65,7 +71,7 @@ class HomeViewModel : ViewModel() {
         }
         viewModelScope.launch {
             try {
-                val list = ServiceLocator.profiles.loadRecentUsers(30)
+                val list = ServiceLocator.profiles.loadRecentUsers(1000)
                 if (list.isNotEmpty()) storyUsers = list.map { Story(it.uid, it.name, it.photo) }
             } catch (e: CancellationException) {
                 throw e
