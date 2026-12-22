@@ -71,7 +71,7 @@ class AuthViewModel : ViewModel() {
             when (val r = PasswordCodeApi.sendCode(mail)) {
                 PasswordCodeApi.Result.Ok -> state = state.copy(
                     resetBusy = false, resetStep = 2, resendAt = System.currentTimeMillis() + 60_000,
-                    resetInfo = "If $mail has a ClipVerse account, a 6-digit code was sent to it. Check your inbox (and spam)."
+                    resetInfo = "If $mail has a ClipVerse account, a 6-digit code was sent to it."
                 )
                 PasswordCodeApi.Result.NotSetUp -> {
                     // the server cannot send codes yet: the old reset email still works

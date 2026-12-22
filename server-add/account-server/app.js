@@ -31,16 +31,25 @@ export function createApp({ db, auth, mailer, env = process.env }) {
     auth: { user: env.CV_MAIL_USER, pass: env.CV_MAIL_PASS },
   }));
 
-  const sendCodeMail = (to, code) => mail().sendMail({
-    from: `ClipVerse <${env.CV_MAIL_USER}>`,
-    to,
-    subject: `ClipVerse code: ${code}`,
-    text: `Your ClipVerse code is ${code}\n\nType it in the ClipVerse app to set a new password. It works for ${CODE_MINUTES} minutes.\n\nIf you did not ask for this, ignore this email; your password stays the same.`,
-    html: `<div style="font-family:Arial,sans-serif;max-width:420px;margin:auto;padding:24px;background:#120c1f;color:#fff;border-radius:16px">
-<h2 style="margin:0 0 8px">ClipVerse</h2><p style="color:#cbb8ff">Your code to set a new password:</p>
-<div style="font-size:34px;font-weight:bold;letter-spacing:8px;background:#2a1b45;padding:14px;border-radius:12px;text-align:center">${code}</div>
-<p style="color:#cbb8ff;font-size:13px">Type it in the ClipVerse app. It works for ${CODE_MINUTES} minutes.<br>If you did not ask for this, ignore this email.</p></div>`,
-  });
+  // Plain, personal-looking mail (light HTML, name, short text): heavy dark templates and codes in the subject
+  // are what Gmail's spam filter dislikes most from a new sender.
+  const sendCodeMail = (to, code, name) => {
+    const hi = name ? `Hi ${String(name).replace(/[<>&"]/g, '').slice(0, 40)},` : 'Hi,';
+    return mail().sendMail({
+      from: { name: 'ClipVerse', address: env.CV_MAIL_USER },
+      to,
+      replyTo: env.CV_MAIL_USER,
+      subject: 'Your ClipVerse password code',
+      headers: { 'X-Entity-Ref-ID': crypto.randomUUID() }, // each mail stands alone (no grouping into one thread)
+      text: `${hi}\n\nSomeone (hopefully you) asked to change the password of your ClipVerse account.\n\nYour code: ${code}\n\nType it in the ClipVerse app. It works for ${CODE_MINUTES} minutes.\nIf it was not you, ignore this email. Your password stays the same.\n\nThe ClipVerse team`,
+      html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222;max-width:480px">
+<p>${hi}</p>
+<p>Someone (hopefully you) asked to change the password of your ClipVerse account.</p>
+<p>Your code: <b style="font-size:22px;letter-spacing:3px">${code}</b></p>
+<p>Type it in the ClipVerse app. It works for ${CODE_MINUTES} minutes.<br>If it was not you, ignore this email. Your password stays the same.</p>
+<p>The ClipVerse team</p></div>`,
+    });
+  };
 
   const app = express();
   app.disable('x-powered-by');
@@ -65,12 +74,12 @@ export function createApp({ db, auth, mailer, env = process.env }) {
       const sends = (snap.exists ? snap.data().sends || [] : []).filter(t => now - t < 3600_000);
       if (sends.length && now - sends[sends.length - 1] < 60_000) return err(res, 429, 'wait', 'Wait one minute before asking for a new code.');
       if (sends.length >= MAX_SENDS_PER_HOUR) return err(res, 429, 'too_many', 'Too many codes for this email. Try again in an hour.');
-      let exists = true;
-      try { await auth.getUserByEmail(email); } catch { exists = false; }
-      if (exists) {
+      let user = null;
+      try { user = await auth.getUserByEmail(email); } catch { user = null; }
+      if (user) {
         const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
         try {
-          await sendCodeMail(email, code);
+          await sendCodeMail(email, code, user.displayName);
         } catch (e) {
           console.error('[mail]', e.message);
           return err(res, 502, 'mail_failed', 'The email could not be sent. Try again in a minute.');

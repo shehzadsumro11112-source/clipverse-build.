@@ -11,7 +11,7 @@ const db = { collection: () => ({ doc: id => ({
 }) }) };
 const passwords = [];
 const auth = {
-  getUserByEmail: async e => { if (e !== 'fan@clipverse.test') throw new Error('none'); return { uid: 'fan1' }; },
+  getUserByEmail: async e => { if (e !== 'fan@clipverse.test') throw new Error('none'); return { uid: 'fan1', displayName: 'Fan' }; },
   updateUser: async (uid, d) => { passwords.push([uid, d.password]); },
   revokeRefreshTokens: async () => {},
 };
@@ -34,7 +34,8 @@ test('code by email, wrong codes count down, right code sets the password once; 
     assert.equal((await post('/password/send', { email: 'fan@clipverse.test' })).body.error, 'mail_failed');
     fail = false;
     assert.equal((await post('/password/send', { email: ' Fan@ClipVerse.test ' })).status, 200); // not blocked by the failed one
-    const code = sent[0].subject.match(/(\d{6})$/)[1];
+    const code = sent[0].text.match(/code: (\d{6})/)[1];
+    assert.equal(sent[0].subject, 'Your ClipVerse password code');
     assert.equal((await post('/password/send', { email: 'fan@clipverse.test' })).body.error, 'wait');
     const wrong = code === '000000' ? '111111' : '000000';
     assert.match((await post('/password/confirm', { email: 'fan@clipverse.test', code: wrong, password: 'secret123' })).body.message, /4 tries left/);

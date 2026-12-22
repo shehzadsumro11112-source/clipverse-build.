@@ -1,6 +1,10 @@
 package com.clipverse.app.feature.auth
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -67,6 +71,19 @@ fun ResetPasswordDialog(
                     ResetField(email, { email = it }, "Email", KeyboardType.Email)
                 } else {
                     state.resetInfo?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    // A new sender often lands in Spam at first: say it plainly, where nobody can miss it
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .background(CvColors.Pink.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                            .border(1.dp, CvColors.Pink.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            "No code in your Inbox? Open the Spam folder in your email. The code from ClipVerse may be there. Tap \"Not spam\" so the next one comes to your Inbox.",
+                            color = CvColors.TextPrimary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     ResetField(code, { v -> code = v.filter { it.isDigit() }.take(6) }, "6-digit code", KeyboardType.NumberPassword)
                     ResetField(password, { password = it }, "New password", KeyboardType.Password, secret = true)
                     ResetField(repeat, { repeat = it }, "New password again", KeyboardType.Password, secret = true)
