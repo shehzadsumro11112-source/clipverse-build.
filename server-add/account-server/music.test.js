@@ -20,6 +20,7 @@ test('only free-to-use licences, short clips dropped, results remembered; safe c
   assert.equal(r.items[0].by, `Sunny ${ID1} · Artist (CC BY 4.0)`);
   assert.equal(r.more, true);
   assert.match(urls[0], /license=cc0%2Cby%2Cpdm/);
+  assert.match(urls[0], /category=music/);
   await m.search('HAPPY', 1);
   assert.equal(urls.length, 1); // from memory
   assert.equal(await m.isSafe('ov:' + ID1), true);     // seen in a search
@@ -38,4 +39,18 @@ test('/music/search answers through the app', async () => {
     const m = await (await fetch(`http://127.0.0.1:${srv.address().port}/music/moods`)).json();
     assert.ok(m.moods.includes('chill'));
   } finally { srv.close(); }
+});
+
+test('nothing with the strict filter -> a looser one is tried (licence stays)', async () => {
+  const urls = [];
+  const fake = async url => {
+    urls.push(url);
+    const strict = url.includes('extension=mp3');
+    return { ok: true, status: 200, json: async () => ({ page_count: 1, results: strict ? [] : [hit(ID1, 'cc0', { url: 'https://upload.example/a.ogg' })] }) };
+  };
+  const m = createMusic({ env: {}, doFetch: fake });
+  const r = await m.search('sad', 1);
+  assert.equal(r.items.length, 1);
+  assert.equal(urls.length, 2);
+  assert.ok(urls.every(u => u.includes('license=cc0%2Cby%2Cpdm')));
 });

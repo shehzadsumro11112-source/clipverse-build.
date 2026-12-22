@@ -51,12 +51,22 @@ export function createMusic({ env = process.env, doFetch = fetch, now = () => Da
     const key = `s:${q.toLowerCase()}:${page}`;
     const hit = fresh(key);
     if (hit) return hit;
-    const qs = new URLSearchParams({ q, license: 'cc0,by,pdm', category: 'music', extension: 'mp3', mature: 'false', page_size: '20', page: String(page) });
-    const r = await doFetch(`${API}/audio/?${qs}`, { headers: { accept: 'application/json', ...(await auth()) }, signal: AbortSignal.timeout(20000) });
-    if (r.status === 429) throw Object.assign(new Error('Music library is busy. Try again in a minute.'), { status: 429 });
-    if (!r.ok) throw Object.assign(new Error(`Music library error (${r.status})`), { status: 502 });
-    const j = await r.json();
-    const items = (j.results || []).map(item).filter(Boolean).filter(x => !x.ms || (x.ms >= 15000 && x.ms <= 600000));
+    // strict first (music, mp3), then looser: some songs have no category or come as .ogg. The licence rule never loosens.
+    const tries = [{ category: 'music', extension: 'mp3' }, { category: 'music' }, {}];
+    let items = [], j = {};
+    for (const extra of tries) {
+      const qs = new URLSearchParams({ q, license: 'cc0,by,pdm', mature: 'false', page_size: '20', page: String(page), ...extra });
+      const r = await doFetch(`${API}/audio/?${qs}`, {
+        headers: { accept: 'application/json', 'user-agent': 'ClipVerse/1.0 (+https://policy.clipverse.click)', ...(await auth()) },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (r.status === 429) throw Object.assign(new Error('Music library is busy. Try again in a minute.'), { status: 429 });
+      if (!r.ok) throw Object.assign(new Error(`Music library error (${r.status})`), { status: 502 });
+      j = await r.json();
+      items = (j.results || []).map(item).filter(Boolean).filter(x => !x.ms || (x.ms >= 15000 && x.ms <= 900000));
+      console.log(`[music] "${q}" ${JSON.stringify(extra)}: ${(j.results || []).length} found, ${items.length} usable`);
+      if (items.length) break;
+    }
     for (const x of items) keep('t:' + x.id, x, 7 * 24 * 3600_000);
     return keep(key, { items, page, more: (j.page_count || 0) > page }, 6 * 3600_000);
   }
@@ -69,7 +79,7 @@ export function createMusic({ env = process.env, doFetch = fetch, now = () => Da
     const ok = fresh('v:' + soundId);
     if (ok !== undefined) return ok;
     try {
-      const r = await doFetch(`${API}/audio/${soundId.slice(3)}/`, { headers: { accept: 'application/json', ...(await auth()) }, signal: AbortSignal.timeout(15000) });
+      const r = await doFetch(`${API}/audio/${soundId.slice(3)}/`, { headers: { accept: 'application/json', 'user-agent': 'ClipVerse/1.0 (+https://policy.clipverse.click)', ...(await auth()) }, signal: AbortSignal.timeout(15000) });
       if (!r.ok) return r.status === 404 ? keep('v:' + soundId, false, 24 * 3600_000) : null; // other errors: unsure, ask again later
       return keep('v:' + soundId, item(await r.json()) !== null, 7 * 24 * 3600_000);
     } catch {
