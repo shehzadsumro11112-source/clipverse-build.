@@ -169,11 +169,23 @@ fun MusicLibrarySheet(
     onDismiss: () -> Unit,
     onPickFromDevice: () -> Unit,
     onExtractFromVideo: () -> Unit,
-    onUse: (LibraryTrack) -> Unit
+    onUse: (LibraryTrack) -> Unit,
+    onSafeMusic: () -> Unit = {}
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Color(0xFF1B1B27), contentColor = Color.White) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Music Library", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Accent.copy(alpha = 0.18f)).clickable(onClick = onSafeMusic).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.MusicNote, null, tint = Accent, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("✓ Safe music", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("Free songs for your videos. Never muted.", color = Color(0xFFB9B9CC), fontSize = 12.sp)
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LibraryButton(Icons.Filled.UploadFile, "Phone se music", onPickFromDevice, Modifier.weight(1f))
                 LibraryButton(Icons.Filled.GraphicEq, "Video se Audio nikalo", onExtractFromVideo, Modifier.weight(1f))

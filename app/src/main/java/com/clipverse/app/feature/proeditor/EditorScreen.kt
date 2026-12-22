@@ -137,6 +137,7 @@ fun ProEditorScreen(
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
     var ttsBusy by remember { mutableStateOf(false) }   // Text to Speech screen: "Generating voice..."
     var musicSheet by remember { mutableStateOf(false) }
+    var safeMusic by remember { mutableStateOf(false) }
     var bgDialog by remember { mutableStateOf(false) }
     var cropSheet by remember { mutableStateOf(false) }
     var templatesSheet by remember { mutableStateOf(false) }
@@ -1053,7 +1054,30 @@ fun ProEditorScreen(
             onDismiss = { musicSheet = false; musicReplace = false },
             onPickFromDevice = { musicPicker.launch(arrayOf("audio/*")) },
             onExtractFromVideo = { if (!locked()) pickVideoForExtract() },
-            onUse = { if (musicReplace) vm.replaceSelectedTrack(it) else vm.useTrack(it); musicReplace = false; musicSheet = false }
+            onUse = { if (musicReplace) vm.replaceSelectedTrack(it) else vm.useTrack(it); musicReplace = false; musicSheet = false },
+            onSafeMusic = { musicSheet = false; safeMusic = true }
+        )
+    }
+    if (safeMusic) {
+        com.clipverse.app.feature.sounds.SafeMusicDialog(
+            onPick = { t ->
+                safeMusic = false
+                scope.launch {
+                    vm.toast("Adding the song...")
+                    try {
+                        val f = com.clipverse.app.feature.sounds.SafeMusicFiles.download(context, MusicLibrary.dir(context), t)
+                        val track = LibraryTrack(f, f.nameWithoutExtension, MusicLibrary.durationOf(f).takeIf { it > 0 } ?: t.ms)
+                        if (musicReplace) vm.replaceSelectedTrack(track) else vm.useTrack(track)
+                        vm.refreshLibrary()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        vm.toast("The song could not be downloaded. Check your internet and try again.")
+                    }
+                    musicReplace = false
+                }
+            },
+            onClose = { safeMusic = false; musicReplace = false }
         )
     }
     if (bgDialog) {
@@ -1349,6 +1373,13 @@ fun ProEditorScreen(
             onPost = {
                 exportedFile = null
                 val cm = vm.state.value.let { it.coverMs.coerceIn(0L, it.totalMs) }
+                // all music in this video is Safe music -> the post says so (never muted)
+                com.clipverse.app.feature.sounds.SoundHub.exportSound = vm.state.value.let { st ->
+                    val refs = listOfNotNull(st.audio, *st.extraAudios.toTypedArray()).map { a ->
+                        a.uri.path?.let { com.clipverse.app.feature.sounds.SafeMusicFiles.soundOf(context, java.io.File(it)) }
+                    }
+                    if (refs.isNotEmpty() && refs.all { it != null }) refs.first() else null
+                }
                 // the project stays in Edit home > Projects after posting (like CapCut)
                 onPost(f, if (cm > 0L) cm else -1L)
             },

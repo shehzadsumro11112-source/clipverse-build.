@@ -306,6 +306,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val old = project
+            val safe = SoundHub.exportSound
+            SoundHub.exportSound = null
             val p = EditProject(
                 videoPath = file.absolutePath,
                 durationMs = info.durationMs,
@@ -316,9 +318,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 coverMs = if (chosenCoverMs >= 0L) chosenCoverMs.coerceIn(0L, info.durationMs) else minOf(1_000L, info.durationMs / 2),
                 type = if (info.portrait) "short" else "long",
                 caption = old?.caption.orEmpty(),
-                soundId = old?.soundId.orEmpty(),
-                soundUrl = old?.soundUrl.orEmpty(),
-                soundBy = old?.soundBy.orEmpty()
+                soundId = safe?.id ?: old?.soundId.orEmpty(),
+                soundUrl = safe?.url ?: old?.soundUrl.orEmpty(),
+                soundBy = safe?.by ?: old?.soundBy.orEmpty()
             )
             project = p
             selectedSegment = 0

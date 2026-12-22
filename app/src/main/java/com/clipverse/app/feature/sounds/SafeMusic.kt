@@ -215,3 +215,31 @@ fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit) {
         dismissButton = { TextButton(onClick = onClose) { Text("Close", color = CvColors.TextSecondary) } }
     )
 }
+
+/**
+ * Safe songs saved into the Pro editor's Music Library. Next to each file a small note (in another folder) keeps
+ * which Safe music track it is, so the posted video can say "this music is Safe music" (then it is never muted).
+ */
+object SafeMusicFiles {
+    private fun notes(ctx: android.content.Context) = java.io.File(ctx.filesDir, "music_safe").apply { mkdirs() }
+
+    /** Downloads [t] into [dir] and remembers it. Returns the file. */
+    suspend fun download(ctx: android.content.Context, dir: java.io.File, t: SafeMusicApi.Track): java.io.File {
+        val clean = (t.title + " - " + t.artist).replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().take(60).ifBlank { "Safe music" }
+        val f = java.io.File(dir, "$clean.mp3")
+        SoundHub.download(t.url, f)
+        withContext(Dispatchers.IO) {
+            java.io.File(notes(ctx), f.name + ".json").writeText(JSONObject().put("id", t.id).put("url", t.url).put("by", t.by).toString())
+        }
+        return f
+    }
+
+    /** The Safe music sound of this file, or null when it is not Safe music. */
+    fun soundOf(ctx: android.content.Context, f: java.io.File): SoundRef? = try {
+        val n = java.io.File(notes(ctx), f.name + ".json")
+        if (!n.isFile || f.parentFile?.name != "music") null
+        else JSONObject(n.readText()).let { o -> SoundRef(o.getString("id"), o.getString("url"), o.optString("by")) }.takeIf { it.id.startsWith("ov:") }
+    } catch (e: Exception) {
+        null
+    }
+}

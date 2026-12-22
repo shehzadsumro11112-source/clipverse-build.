@@ -21,6 +21,9 @@ object SoundHub {
     var pending by mutableStateOf<SoundRef?>(null)
     var duet by mutableStateOf<DuetRef?>(null)
 
+    /** Set by the Pro editor when the exported video's music is all Safe music (read once by the post screen). */
+    var exportSound: SoundRef? = null
+
     /** Sounds I saved (also stored in my account, so they follow me to every phone). */
     var saved by mutableStateOf<List<SoundRef>>(emptyList())
         private set
