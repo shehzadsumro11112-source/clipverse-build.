@@ -49,23 +49,29 @@ say "Starting $APP"
 if pm2 describe "$APP" >/dev/null 2>&1; then pm2 restart "$APP" --update-env >/dev/null; else pm2 start server.js --name "$APP" --max-memory-restart 150M >/dev/null; fi
 pm2 save >/dev/null 2>&1 || true
 
-# ---- HTTPS address (one time): a new site block in Caddy, checked before it is used; on any problem the old file comes back
+# ---- HTTPS addresses (one time each): a site block in Caddy, checked before it is used; on any problem the old file comes back
 CF="${CADDYFILE:-}"
 if [ -z "$CF" ]; then for f in /etc/caddy/Caddyfile "$HOME/Caddyfile" "$HOME/caddy/Caddyfile"; do if sudo test -f "$f"; then CF="$f"; break; fi; done; fi
 [ -n "$CF" ] || fail "Caddyfile not found. Run:  CADDYFILE=/path/to/Caddyfile bash $DIR/deploy.sh"
-if ! sudo grep -qE "^[[:space:]]*$DOMAIN[[:space:]]*\{" "$CF"; then
-  BACKUP="$CF.before-account.$(date +%Y%m%d%H%M%S)"
+add_site() { # domain
+  local D="$1"
+  sudo grep -qE "^[[:space:]]*$D[[:space:]]*\{" "$CF" && return 0
+  local BACKUP="$CF.before-account.$(date +%Y%m%d%H%M%S)"
   sudo cp "$CF" "$BACKUP"
-  say "Adding $DOMAIN to Caddy (backup: $BACKUP)"
-  printf '\n# ClipVerse account service (added by clipverse-account/deploy.sh)\n%s {\n\treverse_proxy 127.0.0.1:%s\n}\n' "$DOMAIN" "$PORT" | sudo tee -a "$CF" >/dev/null
-  CADDY_BIN="$(command -v caddy || true)"
+  say "Adding $D to Caddy (backup: $BACKUP)"
+  printf '\n# ClipVerse account service (added by clipverse-account/deploy.sh)\n%s {\n\treverse_proxy 127.0.0.1:%s\n}\n' "$D" "$PORT" | sudo tee -a "$CF" >/dev/null
+  local CADDY_BIN; CADDY_BIN="$(command -v caddy || true)"
   [ -n "$CADDY_BIN" ] || { sudo cp "$BACKUP" "$CF"; fail "caddy not found."; }
   if ! OUT="$(sudo "$CADDY_BIN" validate --config "$CF" --adapter caddyfile 2>&1)"; then
     echo "$OUT" | tail -n 8; sudo cp "$BACKUP" "$CF"
     fail "Caddy did not accept it, so the old file was put back (ClipVerse videos are not affected)."
   fi
   if systemctl is-active --quiet caddy 2>/dev/null; then sudo systemctl reload caddy; else sudo "$CADDY_BIN" reload --config "$CF" --adapter caddyfile; fi
-fi
+}
+add_site "$DOMAIN"
+# legal pages on ClipVerse's own domain (needs the DNS record: policy  CNAME  clipverse.duckdns.org)
+POLICY=policy.clipverse.click
+if getent hosts "$POLICY" >/dev/null 2>&1; then add_site "$POLICY"; else echo "(skipping $POLICY: its DNS record is not there yet; run deploy again after adding it)"; fi
 
 say "Checking"
 sleep 2
@@ -77,6 +83,8 @@ for i in 1 2 3 4 5 6; do
   [ -n "$W" ] && break; sleep 5
 done
 echo "https: ${W:-not ready yet (Caddy may still be getting the certificate; try again in a minute)}"
+PP="$(curl -s -o /dev/null -w '%{http_code}' "https://$POLICY/privacy-policy" 2>/dev/null || true)"
+echo "privacy policy: https://$POLICY/privacy-policy -> ${PP:-no answer}"
 case "$H" in *'"mail":true'*) say "Done. Forgot password codes are ON." ;;
   *) say "Done, but email is not set yet. Run the MAIL command, then: pm2 restart $APP --update-env" ;; esac
 case "$H" in *'"copyright":{"on":true'*) say "Copyright check is ON (a few videos per minute; see: node ~/clipverse-account/tools/list.js)" ;;

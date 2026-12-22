@@ -158,6 +158,11 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
     }
   });
 
+  // ClipVerse legal pages (policy.clipverse.click): /privacy-policy, /terms, /child-safety, /delete-account
+  const pub = new URL('./public', import.meta.url).pathname;
+  app.use(express.static(pub, { extensions: ['html'], maxAge: '1h' }));
+  app.get(['/privacy', '/privacy_policy', '/policy'], (req, res) => res.redirect(301, '/privacy-policy'));
+
   app.use((req, res) => err(res, 404, 'not_found', 'Unknown address.'));
   return app;
 }

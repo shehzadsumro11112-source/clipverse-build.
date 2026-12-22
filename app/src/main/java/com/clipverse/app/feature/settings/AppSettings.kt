@@ -42,7 +42,9 @@ import java.io.File
 /** Small app settings kept on the phone. */
 object AppPrefs {
     /** ClipVerse privacy policy page (Settings > Privacy Policy). */
-    const val PRIVACY_URL = "https://clipverse-pwa-v7.vercel.app/privacy-policy"
+    const val PRIVACY_URL = "https://policy.clipverse.click/privacy-policy"
+    const val TERMS_URL = "https://policy.clipverse.click/terms"
+    const val DELETE_ACCOUNT_URL = "https://policy.clipverse.click/delete-account"
 
     private fun p(c: Context) = c.getSharedPreferences("cv_settings", Context.MODE_PRIVATE)
     fun quality(c: Context): String = p(c).getString("video_quality", "auto") ?: "auto"
@@ -114,6 +116,12 @@ fun AppSettingsCards(onOpenProfile: () -> Unit, onLogin: () -> Unit, onBack: () 
         Line("ℹ️", "About", "ClipVerse " + BuildConfig.VERSION_NAME) { about = true }
         Line("🔒", "Privacy Policy", "How ClipVerse uses your data") {
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppPrefs.PRIVACY_URL))) }
+        }
+        Line("📄", "Terms of Use", "The rules of ClipVerse") {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppPrefs.TERMS_URL))) }
+        }
+        Line("🗑️", "Delete account", "Delete your account and data") {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppPrefs.DELETE_ACCOUNT_URL))) }
         }
     }
 

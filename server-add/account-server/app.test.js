@@ -59,3 +59,21 @@ test('without the Gmail settings it says so (the app then uses the old reset ema
   assert.equal((await r.json()).error, 'mail_not_set_up');
   srv.close();
 });
+
+test('legal pages are served', async () => {
+  const app = createApp({ db: {}, auth: {}, env: {} });
+  const srv = app.listen(0);
+  await new Promise(r => srv.once('listening', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    for (const p of ['/privacy-policy', '/terms', '/child-safety', '/delete-account', '/']) {
+      const r = await fetch(base + p);
+      assert.equal(r.status, 200, p);
+      assert.match(await r.text(), /ClipVerse/);
+    }
+    const r = await fetch(base + '/privacy', { redirect: 'manual' });
+    assert.equal(r.headers.get('location'), '/privacy-policy');
+  } finally {
+    srv.close();
+  }
+});
