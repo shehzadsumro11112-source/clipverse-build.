@@ -41,7 +41,8 @@ internal class Balloons(art: WishArt, input: WishInput) : WishScene(art, input) 
     override val accent = hex(0xFFFF6FA5)
     override val top = 290f
     override val bottom = 1330f
-    override val endDim = .74f
+    override val endDim = .84f
+    override val endColor = hex(0xFF220B40)
 
     private lateinit var bg: Sprite
     private lateinit var cake: Sprite
@@ -131,7 +132,8 @@ internal class RoseGold(art: WishArt, input: WishInput) : WishScene(art, input) 
     override val shineAlpha = .6f
     override val top = 330f
     override val bottom = 1540f
-    override val endDim = .70f
+    override val endDim = .84f
+    override val endColor = hex(0xFF220B40)
 
     private lateinit var bg: Sprite
     private lateinit var heart: Sprite
@@ -290,7 +292,8 @@ internal class Sunrise(art: WishArt, input: WishInput) : WishScene(art, input) {
     override val top = 190f
     override val bottom = 1230f
     override val photoSize = 400f
-    override val endDim = .72f
+    override val endDim = .84f
+    override val endColor = hex(0xFF220B40)
 
     private lateinit var night: Sprite
     private lateinit var day: Sprite
@@ -350,7 +353,8 @@ internal class RosePetals(art: WishArt, input: WishInput) : WishScene(art, input
     override val top = 520f
     override val bottom = 1480f
     override val photoSize = 420f
-    override val endDim = .70f
+    override val endDim = .84f
+    override val endColor = hex(0xFF220B40)
 
     private lateinit var bg: Sprite
     private lateinit var tl: Sprite

@@ -101,6 +101,9 @@ internal val ROSE = intArrayOf(0xFFFFEDE6.c(), 0xFFF3BFAE.c(), 0xFFD58C7C.c(), 0
 
 internal class WishArt(val ctx: Context, val px: Int) {
     val k = px / W
+    private val made = java.util.Collections.synchronizedList(ArrayList<Bitmap>())
+    /** gives the memory of all pictures back at once (nothing may be drawn with them afterwards) */
+    fun release() { synchronized(made) { made.forEach { it.recycle() }; made.clear() } }
     private val faces = HashMap<String, Typeface>()
 
     fun face(name: String): Typeface = faces.getOrPut(name) {
@@ -112,6 +115,7 @@ internal class WishArt(val ctx: Context, val px: Int) {
     fun pic(w: Float, h: Float, opaque: Boolean = false, detail: Float = 1f, draw: (Canvas) -> Unit): Sprite {
         val d = k * detail
         val b = Bitmap.createBitmap(max(1, Math.round(w * d)), max(1, Math.round(h * d)), Bitmap.Config.ARGB_8888)
+        made.add(b)
         val c = Canvas(b)
         c.scale(b.width / w, b.height / h)
         draw(c)

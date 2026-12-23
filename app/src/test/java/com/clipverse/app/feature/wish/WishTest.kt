@@ -42,6 +42,11 @@ class WishTest {
         }
     }
 
+    @Test fun afterReleaseNothingIsDrawnAndNothingBreaks() {
+        val r = WishRenderer(ctx, input(WishDesigns.all[0]), 270); picture(r, 5f); r.release(); r.release()
+        assertEquals(0, picture(r, 5f).getPixel(100, 100))
+    }
+
     @Test fun textsFitWhateverIsWritten() {
         val art = WishArt(ctx, 270)
         val look = TextLook("wish_script", Color.WHITE)

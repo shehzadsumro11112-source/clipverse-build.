@@ -63,9 +63,10 @@ object WishExporter {
         var audio: MediaExtractor? = null
         var tmp: File? = null
         var started = false
+        var renderers: List<WishRenderer> = emptyList()
         try {
             // every thread has its own renderer: a renderer keeps working memory between the shapes
-            val renderers = (0 until workers).map { pool.submit(Callable { WishRenderer(ctx, input, w) }) }.map { it.get() }
+            renderers = (0 until workers).map { pool.submit(Callable { WishRenderer(ctx, input, w) }) }.map { it.get() }
             alive()
 
             tune.asset?.let { a ->
@@ -110,8 +111,9 @@ object WishExporter {
 
             // two sets of pictures: while one goes to the encoder, the next one is drawn
             val sets = Array(2) { Array(workers) { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) } }
+            val artists = renderers
             fun drawSet(from: Int, set: Array<Bitmap>): List<Future<*>> = (0 until workers).filter { from + it < total }.map { k ->
-                pool.submit { renderers[k].draw(Canvas(set[k]), (from + k) / WishTime.FPS.toFloat()) }
+                pool.submit { artists[k].draw(Canvas(set[k]), (from + k) / WishTime.FPS.toFloat()) }
             }
             var from = 0; var s = 0
             var jobs = drawSet(0, sets[0])
@@ -144,6 +146,9 @@ object WishExporter {
             onProgress(100)
         } finally {
             pool.shutdownNow()
+            // after a cancel a picture may still be on its way
+            runCatching { pool.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS) }
+            renderers.forEach { runCatching { it.release() } }
             runCatching { gl?.release() }
             runCatching { enc?.stop() }
             runCatching { enc?.release() }

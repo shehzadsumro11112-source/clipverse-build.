@@ -431,7 +431,8 @@ internal class PartyPop(art: WishArt, input: WishInput) : WishScene(art, input) 
     override val accent = purple
     override val top = 230f
     override val bottom = 1500f
-    override val endDim = .74f
+    override val endDim = .84f
+    override val endColor = hex(0xFF220B40)
 
     private lateinit var over: Sprite
     private lateinit var pop: Sprite

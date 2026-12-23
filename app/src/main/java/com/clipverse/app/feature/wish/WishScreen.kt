@@ -115,7 +115,6 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.clipverse.app.R
 import com.clipverse.app.core.ads.ExportAd
-import com.clipverse.app.core.pro.ProAccess
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.util.findActivity
 import kotlinx.coroutines.Dispatchers
@@ -134,7 +133,7 @@ fun WishScreen(start: String?, onBack: () -> Unit, onPost: (Uri) -> Unit, vm: Wi
     val ctx = LocalContext.current
     var linkUsed by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(start) { if (!linkUsed) { linkUsed = true; WishDesigns.byId(start)?.let { vm.choose(it); vm.step = WishViewModel.Step.EDIT } } }
-    LaunchedEffect(Unit) { if (!ProAccess.isPaidPro) ExportAd.preloadOne(ctx) }
+    LaunchedEffect(vm.step) { if (vm.withAd) ExportAd.preloadOne(ctx) }
     BackHandler {
         when (vm.step) {
             WishViewModel.Step.PICK -> onBack()
@@ -147,9 +146,10 @@ fun WishScreen(start: String?, onBack: () -> Unit, onPost: (Uri) -> Unit, vm: Wi
         when (vm.step) {
             WishViewModel.Step.PICK -> Pick(vm, onBack)
             WishViewModel.Step.EDIT, WishViewModel.Step.MAKING -> Edit(vm, making = vm.step == WishViewModel.Step.MAKING) {
+                val ad = vm.withAd
                 vm.make()
-                // the ad fills the time in which the video is made; nobody waits for an ad
-                if (!ProAccess.isPaidPro) ExportAd.showOne(findActivity(ctx))
+                // the ad fills the time in which the video is made; nobody waits for an ad, and the first video has none
+                if (ad) ExportAd.showOne(findActivity(ctx))
             }
             WishViewModel.Step.DONE -> Done(vm, onPost)
         }
@@ -245,7 +245,7 @@ fun WishPoster(d: WishDesign, name: String, lang: WishLang, modifier: Modifier =
         value = withContext(posterPool) {
             runCatching {
                 val inp = WishInput(d, name.trim().ifBlank { d.sample }, "", d.occasion.messages(lang).first(), lang, null, mark = false)
-                Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888).also { WishRenderer(ctx, inp, 360, withEnd = false).draw(android.graphics.Canvas(it), WishTime.POSTER) }
+                Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888).also { b -> WishRenderer(ctx, inp, 360, withEnd = false).run { draw(android.graphics.Canvas(b), WishTime.POSTER); release() } }
             }.getOrNull()
         }
     }
@@ -366,10 +366,16 @@ private fun LivePreview(vm: WishViewModel, still: Boolean, sound: Boolean, movin
     val ctx = LocalContext.current.applicationContext
     val input = vm.input()
     var renderer by remember { mutableStateOf<WishRenderer?>(null) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(input) {
         if (renderer != null) delay(140)
-        renderer = withContext(Dispatchers.Default) { runCatching { WishRenderer(ctx, input) }.getOrNull() } ?: renderer
+        val next = withContext(Dispatchers.Default) { runCatching { WishRenderer(ctx, input) }.getOrNull() } ?: return@LaunchedEffect
+        val old = renderer
+        renderer = next
+        // the old pictures go as soon as the new ones are on the screen
+        if (old != null) scope.launch { delay(300); old.release() }
     }
+    DisposableEffect(Unit) { onDispose { renderer?.release() } }
     // the music, started again with every round
     val tune = vm.tune
     val music = remember(tune) {

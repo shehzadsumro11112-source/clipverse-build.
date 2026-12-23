@@ -53,6 +53,8 @@ internal abstract class WishScene(val art: WishArt, val input: WishInput) {
     open val flash: Int = Color.WHITE
     /** how dark the picture gets behind the end card */
     open val endDim = .62f
+    /** black for dark designs; ClipVerse purple on bright ones, where black would look grey */
+    open val endColor: Int = 0xFF07040F.toInt()
 
     val hasPhoto get() = input.photo != null
     open val photoSize = 470f
@@ -225,8 +227,13 @@ class WishRenderer(ctx: Context, val input: WishInput, px: Int = 720, private va
         s.placed()
     }
 
+    @Volatile private var gone = false
+    /** Not needed any more: frees its pictures (about 20 MB). Drawing afterwards does nothing. */
+    fun release() { gone = true; art.release() }
+
     /** Draws the picture of this moment into w x h, starting at the upper left corner. */
     fun draw(c: Canvas, time: Float, w: Float = c.width.toFloat(), h: Float = c.height.toFloat()) {
+        if (gone) return
         val t = time.coerceIn(0f, WishTime.TOTAL)
         c.save()
         c.scale(w / W, h / H)
@@ -309,7 +316,7 @@ class WishRenderer(ctx: Context, val input: WishInput, px: Int = 720, private va
     private fun end(c: Canvas, t: Float) {
         val k = card ?: return
         val d = t - WishTime.END
-        plain.color = argb(scene.endDim * smooth(seg(t, WishTime.END - .1f, WishTime.END + .2f)), 0xFF07040F.toInt()); c.drawRect(0f, 0f, W, H, plain)
+        plain.color = argb(scene.endDim * smooth(seg(t, WishTime.END - .1f, WishTime.END + .2f)), scene.endColor); c.drawRect(0f, 0f, W, H, plain)
         fun pop(at: Float) = backOut(clamp01((d - at) / .34f), 1.5f)
         fun a(at: Float) = clamp01((d - at) / .14f)
         val beatPulse = 1 + .02f * wave(t, BEAT * 2)

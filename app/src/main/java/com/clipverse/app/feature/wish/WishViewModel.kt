@@ -50,6 +50,9 @@ class WishViewModel(app: Application) : AndroidViewModel(app) {
     var saved by mutableStateOf(false)
     private var job: Job? = null
 
+    /** the first wish video is free of ads: people should send it, not wait */
+    val withAd: Boolean get() = !ProAccess.isPaidPro && prefs.getInt("made", 0) > 0
+
     val tune: WishTune get() = ownTune ?: design.tune
     val message: String get() = own ?: design.occasion.messages(lang).first()
     val year: Int = WishDesigns.year()
@@ -87,6 +90,7 @@ class WishViewModel(app: Application) : AndroidViewModel(app) {
                 val out = File(dir, "ClipVerse-wish-${System.currentTimeMillis()}.mp4")
                 WishExporter.make(app, inp, music, out) { p -> progress = p }
                 file = out; step = Step.DONE
+                prefs.edit().putInt("made", prefs.getInt("made", 0) + 1).apply()
                 count("made", inp.design.id)
             } catch (e: CancellationException) { throw e } catch (e: Throwable) {
                 Log.w("WishViewModel", "make", e)

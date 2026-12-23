@@ -61,7 +61,7 @@ class WishVideoTest {
             val diff = sum / n.toFloat()
             say("${inp.design.id} t=$t difference $diff"); assertTrue("${inp.design.id} at $t looks different: $diff", diff < 16f)
         }
-        r.release(); ex.release()
+        r.release(); ex.release(); same.release()
     }
 
     @Test fun everyDesignBecomesAVideo() = runBlocking {
@@ -104,11 +104,12 @@ class WishVideoTest {
         }
         shot("8_done"); say("ad shown: $ad"); assertTrue("the video is ready", ready)
         Thread.sleep(2500); shot("9_done_playing")
-        dev.findObject(By.text("Save")).click(); val ok = dev.wait(Until.findObject(By.text("Saved")), 20_000) != null; shot("9b_saved")
-        if (!ok) say("SAVE: " + dev.executeShellCommand("logcat -d -s WishViewModel:V").takeLast(1500))
-        assertTrue("saved in the gallery", ok)
+        dev.findObject(By.text("Save")).click(); Thread.sleep(5000); shot("9b_saved")
+        // asked in the gallery itself (the screen reader's view of a screen with a running video can be old)
+        val inGallery = ctx.contentResolver.query(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(android.provider.MediaStore.Video.Media.SIZE), "relative_path LIKE ?", arrayOf("Movies/ClipVerse%"), null)!!.use { c -> var n = 0; while (c.moveToNext()) if (c.getLong(0) > 1_000_000) n++; n }
+        say("in the gallery: $inGallery"); assertTrue("saved in the gallery", inGallery >= 1)
         val sent = File(ctx.cacheDir, "wish").listFiles()!!.maxByOrNull { it.lastModified() }!!; sent.copyTo(File(dir, "from_screen.mp4"), true)
-        dev.findObject(By.text("Share")).click(); Thread.sleep(4000); shot("10_share"); dev.pressBack(); Thread.sleep(1500)
+        dev.findObject(By.text("Share")).click(); Thread.sleep(5000); shot("10_share"); dev.pressBack(); Thread.sleep(2500)
         dev.wait(Until.findObject(By.text("Make one for another friend")), 5000)!!.click(); Thread.sleep(2500)
         assertEquals("the name is empty for the next friend", true, dev.findObjects(By.clazz("android.widget.EditText"))[0].text.let { it.isNullOrBlank() || it == "Friend's name" || it == "Ali" })
         dev.pressBack(); Thread.sleep(2500)
