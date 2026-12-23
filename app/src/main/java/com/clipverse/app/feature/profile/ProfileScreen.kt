@@ -299,7 +299,7 @@ private fun ProfileBody(
                             val slug = name.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "user" }
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "https://clipverse.click/u/$target/$slug")
+                                putExtra(Intent.EXTRA_TEXT, com.clipverse.app.core.util.ShareLinks.user(target, slug))
                             }
                             ctx.startActivity(Intent.createChooser(send, "Share profile"))
                         }

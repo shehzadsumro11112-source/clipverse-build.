@@ -132,7 +132,7 @@ fun HomeScreen(
                         onShare = {
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "https://clipverse.click/s/${v.id}")
+                                putExtra(Intent.EXTRA_TEXT, com.clipverse.app.core.util.ShareLinks.video(v.id))
                             }
                             ctx.startActivity(Intent.createChooser(send, "Share"))
                         },

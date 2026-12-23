@@ -69,6 +69,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- ClipVerse share links (https://v.clipverse.click/s/<video>, /u/<user>) open right here, not in the browser -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="v.clipverse.click" android:pathPrefix="/s/" />
+                <data android:scheme="https" android:host="v.clipverse.click" android:pathPrefix="/u/" />
+            </intent-filter>
             <!-- a video shared from VEXORA (Post to ClipVerse) or another app opens the post screen -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

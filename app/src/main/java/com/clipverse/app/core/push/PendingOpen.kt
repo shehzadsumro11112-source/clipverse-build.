@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 object PendingOpen {
     val videoId = MutableStateFlow<String?>(null)
+    /** A tapped profile link (https://v.clipverse.click/u/<uid>/...) asks the app to open that person's page. */
+    val userId = MutableStateFlow<String?>(null)
 
     const val EXTRA_VID = "vid"
 
@@ -15,5 +17,20 @@ object PendingOpen {
     fun fromIntent(intent: Intent?) {
         val id = intent?.getStringExtra(EXTRA_VID)?.removePrefix("v_")?.trim().orEmpty()
         if (id.isNotBlank()) videoId.value = id
+        // a ClipVerse share link that was tapped somewhere (WhatsApp, browser ...)
+        val data = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && data != null) fromLink(data.host, data.pathSegments ?: emptyList())
+    }
+
+    private val ID = Regex("^[A-Za-z0-9_-]{4,64}$")
+
+    /** /s/<video> or /u/<uid>/<name> on a ClipVerse address. */
+    fun fromLink(host: String?, segments: List<String>) {
+        if (host == null || !(host == "clipverse.click" || host.endsWith(".clipverse.click"))) return
+        val key = segments.getOrNull(1)?.takeIf { ID.matches(it) } ?: return
+        when (segments.firstOrNull()) {
+            "s", "v", "watch" -> videoId.value = key
+            "u" -> userId.value = key
+        }
     }
 }

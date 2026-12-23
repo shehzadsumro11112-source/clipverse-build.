@@ -275,7 +275,7 @@ private fun FeedPager(
             onShare = {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "https://clipverse.click/s/${video.id}")
+                    putExtra(Intent.EXTRA_TEXT, com.clipverse.app.core.util.ShareLinks.video(video.id))
                 }
                 ctx.startActivity(Intent.createChooser(send, "Share"))
             }
@@ -295,7 +295,7 @@ private fun FeedPager(
                         menuFor = null
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "https://clipverse.click/s/${fresh.id}")
+                            putExtra(Intent.EXTRA_TEXT, com.clipverse.app.core.util.ShareLinks.video(fresh.id))
                         }
                         ctx.startActivity(Intent.createChooser(send, "Share"))
                     }

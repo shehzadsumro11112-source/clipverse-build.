@@ -83,6 +83,10 @@ add_site "$DOMAIN"
 POLICY=policy.clipverse.click
 if getent hosts "$POLICY" >/dev/null 2>&1; then add_site "$POLICY"; else echo "(skipping $POLICY: its DNS record is not there yet; run deploy again after adding it)"; fi
 
+# share links (needs the DNS record: v  CNAME  clipverse.duckdns.org)
+SHARE=v.clipverse.click
+if getent hosts "$SHARE" >/dev/null 2>&1; then add_site "$SHARE"; else echo "(skipping $SHARE: its DNS record is not there yet; run deploy again after adding it)"; fi
+
 say "Checking"
 # the server can be slow while the voice setup installs in the background: wait up to 60 s
 H=""
@@ -105,3 +109,8 @@ case "$H" in *'"videos":true'*) say "Stock photos + videos are ON (Pixabay)" ;;
   *) say "Stock photos are ON. Stock videos need the free Pixabay key (PIXABAY command)." ;; esac
 case "$H" in *'"songs":{"on":true'*) say "AI songs are ON (free, a daily limit)" ;;
   *) say "AI songs are OFF: they need the free OpenRouter key (OPENROUTER command)." ;; esac
+AL="$(curl -fsS -m 20 "https://$SHARE/.well-known/assetlinks.json" 2>/dev/null || true)"
+if [ -n "$AL" ]; then
+  say "Share links are ON: https://$SHARE"
+  echo "app keys listed (first letters):"; printf '%s' "$AL" | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | cut -c1-23 || true
+else say "Share links: waiting for $SHARE (DNS record, then deploy again)"; fi

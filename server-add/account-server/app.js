@@ -17,7 +17,7 @@ const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
-export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null, songs = null }) {
+export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null, songs = null, share = null }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
   const sender = () => env.CV_MAIL_FROM || env.CV_MAIL_USER;
   const col = () => db.collection('cv_password_codes');
@@ -238,6 +238,9 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
       message: { error: 'Too many requests. Wait a minute.' } }));
     voice.mount(app);
   }
+
+  // Share links (v.clipverse.click): preview picture for WhatsApp etc., and the app opens them
+  if (share) share.mount(app);
 
   // ClipVerse legal pages (policy.clipverse.click): /privacy-policy, /terms, /child-safety, /delete-account
   const pub = new URL('./public', import.meta.url).pathname;

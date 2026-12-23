@@ -22,6 +22,7 @@ import com.clipverse.app.core.push.AskNotificationPermission
 import com.clipverse.app.core.push.PendingOpen
 import com.clipverse.app.core.push.PushRegistrar
 import com.clipverse.app.core.theme.CvColors
+import kotlinx.coroutines.flow.first
 import com.clipverse.app.core.util.VisitTracker
 import com.clipverse.app.feature.admin.AdminScreen
 import com.clipverse.app.core.ui.ComingSoonScreen
@@ -102,8 +103,19 @@ fun AppNavigation() {
     LaunchedEffect(openVideo) {
         val id = openVideo
         if (!id.isNullOrBlank()) {
+            nav.currentBackStackEntryFlow.first()   // the app was just started by the link: wait until the first screen is there
             nav.navigate(Routes.watch(id)) { launchSingleTop = true }
             PendingOpen.videoId.value = null
+        }
+    }
+    // A tapped profile link opens that person's page.
+    val openUser by PendingOpen.userId.collectAsState()
+    LaunchedEffect(openUser) {
+        val uid = openUser
+        if (!uid.isNullOrBlank()) {
+            nav.currentBackStackEntryFlow.first()   // the app was just started by the link: wait until the first screen is there
+            nav.navigate(Routes.user(uid)) { launchSingleTop = true }
+            PendingOpen.userId.value = null
         }
     }
 
