@@ -1,0 +1,8 @@
+Fonts in this folder (SIL Open Font License 1.1, https://openfontlicense.org), reduced to Latin letters:
+wish_script.ttf  Great Vibes   Copyright 2015 The Great Vibes Pro Project Authors (https://github.com/googlefonts/great-vibes)
+wish_brush.ttf   Pacifico      Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+wish_royal.ttf   Cinzel        Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel)
+wish_fun.ttf     Lilita One    Copyright (c) 2011 Juan Montoreano (juan@remolacha.biz)
+wish_neon.ttf    Tilt Neon     Copyright 2019 The Tilt Project Authors (https://github.com/googlefonts/Tilt-Fonts)
+wish_hand.ttf    Caveat        Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
+wish_text.ttf, wish_bold.ttf  Poppins  Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
