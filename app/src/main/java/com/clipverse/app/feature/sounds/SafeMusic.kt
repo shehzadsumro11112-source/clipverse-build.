@@ -111,6 +111,7 @@ fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit, i
     var error by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var aiOpen by remember { mutableStateOf(false) }
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
     DisposableEffect(Unit) {
@@ -167,6 +168,18 @@ fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit, i
                     Text("Free to use in your videos. Never muted.", color = CvColors.TextSecondary, fontSize = 12.sp)
                 }
                 TextButton(onClick = { player.pause(); onClose() }) { Text("Close", color = CvColors.Pink, fontWeight = FontWeight.Bold) }
+            }
+            // make an own song with AI
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CvColors.Gradient)
+                    .clickable { player.pause(); playing = null; aiOpen = true }.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("✨ Make your own song with AI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Describe it, AI makes it. Singing or only music.", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                }
+                Text("›", color = Color.White, fontSize = 24.sp)
             }
             // small search box + moods in one row
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -229,6 +242,7 @@ fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit, i
             Text("Songs from Openverse (Creative Commons). The artist's name is shown with your video.", color = CvColors.TextSecondary, fontSize = 10.sp)
         }
     }
+    if (aiOpen) AiSongDialog(onUse = { t -> aiOpen = false; onPick(t) }, onClose = { aiOpen = false })
 }
 
 /**
@@ -241,7 +255,8 @@ object SafeMusicFiles {
     /** Downloads [t] into [dir] and remembers it. Returns the file. */
     suspend fun download(ctx: android.content.Context, dir: java.io.File, t: SafeMusicApi.Track): java.io.File {
         val clean = (t.title + " - " + t.artist).replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().take(60).ifBlank { "Safe music" }
-        val f = java.io.File(dir, "$clean.mp3")
+        val ext = if (t.url.substringBefore('?').endsWith(".m4a")) "m4a" else "mp3"
+        val f = java.io.File(dir, "$clean.$ext")
         SoundHub.download(t.url, f)
         withContext(Dispatchers.IO) {
             java.io.File(notes(ctx), f.name + ".json").writeText(JSONObject().put("id", t.id).put("url", t.url).put("by", t.by).toString())
@@ -253,7 +268,7 @@ object SafeMusicFiles {
     fun soundOf(ctx: android.content.Context, f: java.io.File): SoundRef? = try {
         val n = java.io.File(notes(ctx), f.name + ".json")
         if (!n.isFile || f.parentFile?.name != "music") null
-        else JSONObject(n.readText()).let { o -> SoundRef(o.getString("id"), o.getString("url"), o.optString("by")) }.takeIf { it.id.startsWith("ov:") }
+        else JSONObject(n.readText()).let { o -> SoundRef(o.getString("id"), o.getString("url"), o.optString("by")) }.takeIf { isSafeSoundId(it.id) }
     } catch (e: Exception) {
         null
     }

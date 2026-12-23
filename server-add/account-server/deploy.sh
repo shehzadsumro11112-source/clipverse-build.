@@ -103,3 +103,5 @@ case "$H" in *'"copyright":{"on":true'*) say "Copyright check is ON (a few video
 case "$H" in *'"music":{"on":true'*) say "Music check is ON (copyrighted songs: video stays, sound off for others)" ;; esac
 case "$H" in *'"videos":true'*) say "Stock photos + videos are ON (Pixabay)" ;;
   *) say "Stock photos are ON. Stock videos need the free Pixabay key (PIXABAY command)." ;; esac
+case "$H" in *'"songs":{"on":true'*) say "AI songs are ON (free, a daily limit)" ;;
+  *) say "AI songs are OFF: they need the free OpenRouter key (OPENROUTER command)." ;; esac

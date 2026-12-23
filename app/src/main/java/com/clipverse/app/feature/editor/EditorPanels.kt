@@ -289,7 +289,7 @@ private fun MusicPanel(vm: EditorViewModel, p: EditProject) {
             Modifier.horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            PillButton("✓ Safe music", selected = p.soundId.startsWith("ov:")) { safe = true }
+            PillButton("✓ Safe music · ✨ AI", selected = com.clipverse.app.feature.sounds.isSafeSoundId(p.soundId)) { safe = true }
             PillButton(if (p.musicPath == null) "From phone" else "Change song") { picker.launch("audio/*") }
             if (p.musicPath != null) PillButton("Remove") { vm.clearMusic() }
         }
@@ -297,7 +297,7 @@ private fun MusicPanel(vm: EditorViewModel, p: EditProject) {
         vm.soundError?.let { Text(it, color = CvColors.Error, fontSize = 12.sp) }
         if (p.musicPath != null) {
             Text("♪ " + p.musicName, color = Color.White, fontSize = 13.sp, maxLines = 1)
-            if (!p.soundId.startsWith("ov:")) Hint("A famous song from your phone can make your video silent for others (copyright). Safe music is never muted.")
+            if (!com.clipverse.app.feature.sounds.isSafeSoundId(p.soundId)) Hint("A famous song from your phone can make your video silent for others (copyright). Safe music is never muted.")
         } else {
             Hint("✓ Safe music is free to use and never muted. A famous song from your phone can make your video silent for others.")
         }

@@ -17,7 +17,7 @@ const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
-export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null }) {
+export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null, songs = null }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
   const sender = () => env.CV_MAIL_FROM || env.CV_MAIL_USER;
   const col = () => db.collection('cv_password_codes');
@@ -57,7 +57,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '10kb' }));
+  app.use(express.json({ limit: '16kb' }));
   const err = (res, status, error, message) => res.status(status).json({ error, message });
 
   app.get('/health', (req, res) => {
@@ -68,6 +68,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
       copyright: st ? { on: true, checked: st.checked, hidden: st.hidden, removed: st.removed, oldDone: st.oldDone, paused: Date.now() < st.pauseUntil } : { on: false },
       stock: stock ? { on: true, videos: stock.hasKey() } : { on: false },
       voice: voice ? voice.ops() : [],
+      ...(songs ? { songs: songs.state() } : {}),
       ...(mu ? { music: { on: true, checked: mu.checked, muted: mu.muted, oldDone: mu.oldDone } } : {}),
     });
   });
@@ -189,6 +190,45 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
         console.error('[stock]', e.message);
         err(res, e.status || 502, 'stock', e.status ? e.message : 'The stock library is not answering. Try again.');
       }
+    });
+  }
+
+  // AI songs (editor): free Lyria through OpenRouter, with a daily limit
+  if (songs) {
+    const uidOf = async req => {
+      const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+      if (!token) return null;
+      try { return (await auth.verifyIdToken(token)).uid; } catch { return null; }
+    };
+    app.use('/songs', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
+      message: { error: 'too_many', message: 'Too many requests. Wait a minute.' } }));
+    app.get('/songs/file/:name', (req, res) => {
+      const f = songs.file(String(req.params.name).replace(/\.m4a$/, ''));
+      if (!f) return err(res, 404, 'not_found', 'This song is gone.');
+      res.set('Cache-Control', 'public, max-age=604800');
+      res.type('audio/mp4').sendFile(f, e => { if (e && !res.headersSent) err(res, 404, 'not_found', 'This song is gone.'); });
+    });
+    app.get('/songs/quota', async (req, res) => {
+      const uid = await uidOf(req);
+      if (!uid) return err(res, 401, 'login', 'Log in first.');
+      res.json(songs.quota(uid));
+    });
+    app.post('/songs/make', async (req, res) => {
+      const uid = await uidOf(req);
+      if (!uid) return err(res, 401, 'login', 'Log in first.');
+      try { res.json(songs.make(uid, req.body || {})); } catch (e) { err(res, e.status || 500, 'songs', e.status ? e.message : 'Something went wrong. Please try again.'); }
+    });
+    app.get('/songs/job/:id', async (req, res) => {
+      const uid = await uidOf(req);
+      if (!uid) return err(res, 401, 'login', 'Log in first.');
+      const j = songs.job(uid, String(req.params.id));
+      if (!j) return err(res, 404, 'not_found', 'This song job is gone. Please try again.');
+      res.json(j);
+    });
+    app.post('/songs/:id/keep', async (req, res) => {
+      const uid = await uidOf(req);
+      if (!uid) return err(res, 401, 'login', 'Log in first.');
+      res.json({ ok: songs.keep(uid, String(req.params.id).replace(/^ai:/, '')) });
     });
   }
 

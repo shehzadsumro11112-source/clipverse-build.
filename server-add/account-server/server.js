@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { createMusic } from './music.js';
 import { createStock } from './stock.js';
 import { createVoice } from './voice.js';
+import { createSongs } from './songs.js';
 import { createRequire } from 'node:module';
 import { createScanner, firestoreStore, geminiCheck, createMusicScanner, firestoreMusicStore, geminiMusicCheck } from './copyright.js';
 
@@ -16,6 +17,7 @@ const safeMusic = createMusic();
 const stock = createStock();
 let ffmpegPath = null;
 try { ffmpegPath = createRequire(import.meta.url)('ffmpeg-static'); } catch { /* optional */ }
+const songs = createSongs({ dir: new URL('./data', import.meta.url).pathname, ffmpeg: ffmpegPath });
 const voice = createVoice({ auth: admin.auth(), dir: new URL('./voice', import.meta.url).pathname, ffmpeg: ffmpegPath });
 
 // Copyright check: on when a Gemini key is set (CR_ENABLED=0 turns it off). One round per minute.
@@ -30,6 +32,9 @@ if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
     // a video that uses a ClipVerse "Safe music" track is never muted
     const check = async v => {
       const sid = v.sound && v.sound.id;
+      if (typeof sid === 'string' && sid.startsWith('ai:') && songs.isSafe(sid)) {
+        return { music: false, confidence: 0, song: '', reason: 'ClipVerse AI song', safe: true };
+      }
       if (typeof sid === 'string' && sid.startsWith('ov:')) {
         const safe = await safeMusic.isSafe(sid);
         if (safe === true) return { music: false, confidence: 0, song: '', reason: 'ClipVerse safe music', safe: true };
@@ -59,6 +64,6 @@ if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
 }
 
 const port = Number(process.env.PORT) || 3200;
-createApp({ db, auth: admin.auth(), scanner, music, safeMusic, stock, voice }).listen(port, '127.0.0.1', () => {
+createApp({ db, auth: admin.auth(), scanner, music, safeMusic, stock, voice, songs }).listen(port, '127.0.0.1', () => {
   console.log(`clipverse-account on 127.0.0.1:${port}`);
 });
