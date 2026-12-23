@@ -120,7 +120,9 @@
                 android:resource="@color/colorPrimary" />
 
             <!-- Links to the website still open inside the app, as before. -->
-            <intent-filter android:autoVerify="true">
+            <!-- No autoVerify here: on Android 11 and older ONE site that cannot be verified switches off the automatic
+                 opening for ALL sites, also for the share links (v.clipverse.click) above. -->
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />

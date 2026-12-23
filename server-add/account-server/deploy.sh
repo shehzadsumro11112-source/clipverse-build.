@@ -107,10 +107,18 @@ case "$H" in *'"copyright":{"on":true'*) say "Copyright check is ON (a few video
 case "$H" in *'"music":{"on":true'*) say "Music check is ON (copyrighted songs: video stays, sound off for others)" ;; esac
 case "$H" in *'"videos":true'*) say "Stock photos + videos are ON (Pixabay)" ;;
   *) say "Stock photos are ON. Stock videos need the free Pixabay key (PIXABAY command)." ;; esac
-case "$H" in *'"songs":{"on":true'*) say "AI songs are ON (free, a daily limit)" ;;
-  *) say "AI songs are OFF: they need the free OpenRouter key (OPENROUTER command)." ;; esac
-AL="$(curl -fsS -m 20 "https://$SHARE/.well-known/assetlinks.json" 2>/dev/null || true)"
+case "$H" in *'"songs":{"on":true'*) say "AI songs: the OpenRouter key is set (if songs really work, tells: node ~/clipverse-account/tools/song-test.js)" ;;
+  *) say "AI songs are OFF (no OpenRouter key)." ;; esac
+# a new address needs its HTTPS certificate first: wait up to a minute for it
+AL=""
+if getent hosts "$SHARE" >/dev/null 2>&1; then
+  for i in $(seq 1 12); do AL="$(curl -fsS -m 20 "https://$SHARE/.well-known/assetlinks.json" 2>/dev/null || true)"; [ -n "$AL" ] && break; sleep "${CERT_WAIT:-5}"; done
+fi
 if [ -n "$AL" ]; then
   say "Share links are ON: https://$SHARE"
   echo "app keys listed (first letters):"; printf '%s' "$AL" | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | cut -c1-23 || true
-else say "Share links: waiting for $SHARE (DNS record, then deploy again)"; fi
+elif getent hosts "$SHARE" >/dev/null 2>&1; then
+  say "Share links: the DNS record is fine, only the HTTPS certificate is not ready yet. Look again in a few minutes: https://$SHARE/.well-known/assetlinks.json"
+else
+  say "Share links: the DNS record is missing (Type CNAME, Name v, Value clipverse.duckdns.org). Add it, then deploy again."
+fi
