@@ -455,7 +455,8 @@ private fun Done(vm: WishViewModel, onPost: (Uri) -> Unit) {
                 Small(if (vm.saved) "Saved" else "Save", if (vm.saved) Icons.Filled.Check else Icons.Filled.Download, Modifier.weight(1f)) {
                     if (!vm.saved) scope.launch {
                         val ok = vm.save()
-                        Toast.makeText(ctx, if (ok) "Saved in your gallery (Movies/ClipVerse)" else "Could not save the video", Toast.LENGTH_LONG).show()
+                        val where = if (android.os.Build.VERSION.SDK_INT >= 29) "Saved in your gallery (Movies/ClipVerse)" else "Saved in the phone's ClipVerse folder. To keep it in the gallery, use Share."
+                        Toast.makeText(ctx, if (ok) where else "Could not save the video", Toast.LENGTH_LONG).show()
                     }
                 }
                 Small("Post", Icons.Filled.Public, Modifier.weight(1f)) { vm.count("post"); onPost(shareUri(ctx, file)) }
