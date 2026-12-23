@@ -11,11 +11,12 @@ say "version: $(adb shell dumpsys package $P | grep -m1 versionName | tr -d '\r'
 adb logcat -c
 
 # 1) App Links: does Android itself confirm that v.clipverse.click belongs to this app?
-for i in 1 2 3 4 5 6 7 8 9 10; do
-  adb shell pm verify-app-links --re-verify $P >/dev/null 2>&1
-  sleep 6
+# "none" = Android has not looked yet (a fresh emulator needs minutes), a number = it looked and did not agree
+for i in $(seq 1 40); do
+  [ $((i % 5)) = 1 ] && adb shell pm verify-app-links --re-verify $P >/dev/null 2>&1
+  sleep 8
   adb shell pm get-app-links $P | tr -d '\r' > links.txt
-  grep -q "v.clipverse.click: verified" links.txt && break
+  grep -q "v.clipverse.click: verified" links.txt && { say "verified after about $((i * 8)) s"; break; }
 done
 cat links.txt
 if grep -q "v.clipverse.click: verified" links.txt; then say "app links: VERIFIED"; else say "app links: NOT verified"; bad=1; fi
@@ -41,7 +42,7 @@ sleep 15; say "profile link -> $(front)"; shot 4_profile
 
 # 6) a wish link: the design opens, a name is written, and THIS build makes the video (the Play build is shrunk, test builds are not)
 adb shell am force-stop $P; sleep 2
-adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://v.clipverse.click/w/neon"
+adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -p $P -d "https://v.clipverse.click/w/neon"
 sleep 20; say "wish link -> $(front)"; shot 5_wish
 seen() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml 2>/dev/null | tr -d '\r' > u.xml; grep -q "$1" u.xml; }
 # the middle of the element with this text, from the screen's own list of elements
