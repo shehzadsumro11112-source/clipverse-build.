@@ -1,6 +1,17 @@
 # ClipVerse voice tools: splits a song / clip sound into voice and music (MDX-Net model, CPU).
 #   python sep.py <input.wav> <out_dir> <model_file>   -> prints JSON {"vocals": path, "music": path}
 import json, os, sys
+# this job is never more important than the ClipVerse app: lowest CPU priority, and if memory runs out the system stops
+# this job first (not the video server or the other services)
+try:
+    os.nice(19)
+except Exception:
+    pass
+try:
+    with open('/proc/self/oom_score_adj', 'w') as f:
+        f.write('1000')
+except Exception:
+    pass
 from audio_separator.separator import Separator
 
 inp, out_dir, model = sys.argv[1], sys.argv[2], sys.argv[3]

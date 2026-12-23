@@ -12,9 +12,11 @@ import { spawn as nodeSpawn } from 'node:child_process';
 
 const MAX_BYTES = 400 * 1024 * 1024;
 const MAX_SEC = 360;
+// small servers (about 1 GB RAM): only shorter sounds, so a job never crowds out the app's own services
+const totalMb = () => { try { return Math.round(Number(/MemTotal:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))[1]) / 1024); } catch { return 4096; } };
 const KEEP_MS = 30 * 60_000;
 
-export function createVoice({ auth, dir, ffmpeg = null, spawn = nodeSpawn, now = () => Date.now(), secPerSec = 1.2 }) {
+export function createVoice({ auth, dir, ffmpeg = null, spawn = nodeSpawn, now = () => Date.now(), secPerSec = 1.2, maxSec = totalMb() < 2000 ? 120 : MAX_SEC }) {
   const work = path.join(dir, 'jobs');
   fs.mkdirSync(work, { recursive: true });
   const jobs = new Map();   // id -> job
@@ -98,9 +100,9 @@ export function createVoice({ auth, dir, ffmpeg = null, spawn = nodeSpawn, now =
       const op = String(req.query.op || '');
       if (!ops().includes(op)) return err(res, 400, 'This tool is not on this server.');
       const ss = Math.max(0, Number(req.query.ss) || 0), dur = Number(req.query.dur) || 0;
-      if (!(dur > 0) || dur > MAX_SEC + 1) return err(res, 400, 'The sound must be 6 minutes or shorter.');
+      if (!(dur > 0) || dur > maxSec + 1) return err(res, 400, maxSec < MAX_SEC ? `Voice tools work on up to ${Math.round(maxSec / 60)} minutes of sound. Cut it shorter first.` : 'The sound must be 6 minutes or shorter.');
       if ([...jobs.values()].some(j => j.uid === uid && (j.state === 'queued' || j.state === 'running'))) return err(res, 429, 'Your last voice job is still working. Wait for it first.');
-      if (line.length >= 6) return err(res, 503, 'The voice tool is busy. Please try again in a few minutes.');
+      if (line.length >= (maxSec < MAX_SEC ? 3 : 6)) return err(res, 503, 'The voice tool is busy. Please try again in a few minutes.');
       if (Number(req.headers['content-length'] || 0) > MAX_BYTES) return err(res, 413, 'The file is too big.');
       const id = crypto.randomBytes(12).toString('hex');
       const jdir = path.join(work, id);
