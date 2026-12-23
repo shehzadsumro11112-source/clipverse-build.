@@ -24,7 +24,21 @@ if [ "$(uname -m)" = "x86_64" ]; then
   # the small CPU-only torch (the normal one is 2+ GB of GPU code)
   "$V/venv/bin/pip" install -q torch --index-url https://download.pytorch.org/whl/cpu || { echo "TORCH_FAILED"; exit 1; }
 fi
-"$V/venv/bin/pip" install -q "audio-separator[cpu]" audioread || { echo "PIP_FAILED"; exit 1; }
+if ! "$V/venv/bin/pip" install -q "audio-separator[cpu]" audioread; then
+  # diffq (only for Demucs models, not for our MDX voice model) needs a C compiler to build here: use a placeholder for it
+  echo "== retrying without diffq"
+  "$V/venv/bin/python" - "$V" <<'PY'
+import sys, zipfile, os
+name = 'diffq-0.2.4'
+f = os.path.join(sys.argv[1], name + '-py3-none-any.whl')
+with zipfile.ZipFile(f, 'w') as z:
+    z.writestr(name + '.dist-info/METADATA', 'Metadata-Version: 2.1\nName: diffq\nVersion: 0.2.4\nSummary: placeholder (not used by the MDX voice model)\n')
+    z.writestr(name + '.dist-info/WHEEL', 'Wheel-Version: 1.0\nGenerator: clipverse\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
+    z.writestr(name + '.dist-info/RECORD', name + '.dist-info/METADATA,,\n' + name + '.dist-info/WHEEL,,\n' + name + '.dist-info/RECORD,,\n')
+PY
+  "$V/venv/bin/pip" install -q "$V/diffq-0.2.4-py3-none-any.whl" && rm -f "$V/diffq-0.2.4-py3-none-any.whl"
+  "$V/venv/bin/pip" install -q "audio-separator[cpu]" audioread || { echo "PIP_FAILED"; exit 1; }
+fi
 mkdir -p "$V/models" "$V/test"
 FF="$(cd "$V/.." && node -e 'console.log(require("ffmpeg-static")||"")' 2>/dev/null)"
 [ -n "$FF" ] && export PATH="$(dirname "$FF"):$PATH"
