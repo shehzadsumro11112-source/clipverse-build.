@@ -691,6 +691,10 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         onScreen = true
+        leftTab?.let {
+            leftTab = null
+            closeTab(it)
+        }
         current?.let { if (it.session.isOpen && !it.isHome) it.session.setActive(true) }
     }
 
@@ -785,7 +789,7 @@ class MainActivity : AppCompatActivity() {
     private fun saveSession() {
         handler.removeCallbacks(saveTask)
         saving = false
-        val normal = tabs.filter { !it.incognito }
+        val normal = tabs.filter { !it.incognito && it !== leftTab }
         TabStore.save(this, normal.map { saved(it) }, normal.indexOf(current).coerceAtLeast(0))
     }
 
@@ -1099,6 +1103,8 @@ class MainActivity : AppCompatActivity() {
         geckoView.coverUntilFirstPaint(palette().home)
         geckoView.setSession(t.session)
         t.session.setActive(!t.isHome)
+        // the list of open apps shows no picture of an Incognito page
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!t.incognito)
         applyOrientation()
         applyPalette()
         t.lastUsed = System.currentTimeMillis()
@@ -2457,6 +2463,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** a tab that another app opened and Back left: it is closed when the browser is on the screen again */
+    private var leftTab: Tab? = null
+
     /** the phone's Back button or gesture */
     private fun handleBack() {
         val full = fullScreenTab
@@ -2471,8 +2480,8 @@ class MainActivity : AppCompatActivity() {
             !t.isHome && t.opener in tabs -> closeTab(t)
             // opened by another app: back to that app
             !t.isHome && t.external -> {
+                leftTab = t
                 moveTaskToBack(true)
-                handler.postDelayed({ closeTab(t) }, 400)
             }
             !t.isHome -> showHome(t)
             // the home page: out of the browser, which stays ready in the background (like Chrome)
@@ -4441,13 +4450,22 @@ class MainActivity : AppCompatActivity() {
         fun button(text: String, action: (TextView) -> Unit) {
             val b = TextView(this)
             b.text = text
-            b.textSize = 15f
+            b.textSize = 16f
             b.setTextColor(fg)
-            b.setPadding(dp(14), dp(8), dp(14), dp(8))
+            b.gravity = Gravity.CENTER
+            b.setPadding(dp(14), 0, dp(14), 0)
             b.setOnClickListener { action(b) }
-            top.addView(b)
+            top.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
         }
-        button("✕ Close") { dialog.dismiss() }
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_arrow_back)
+            imageTintList = ColorStateList.valueOf(fg)
+            contentDescription = "Close reading mode"
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         button("A−") {
             size = Math.max(13f, size - 2f)
             for (x in texts) x.textSize = size
@@ -4471,6 +4489,25 @@ class MainActivity : AppCompatActivity() {
         page.addView(top)
         page.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         dialog.setContentView(page)
+        // the page's colour goes behind the phone's bars; the text keeps clear of them (Android 15 draws every window that way)
+        dialog.window?.let { w ->
+            WindowCompat.setDecorFitsSystemWindows(w, false)
+            @Suppress("DEPRECATION")
+            w.statusBarColor = Color.TRANSPARENT
+            @Suppress("DEPRECATION")
+            w.navigationBarColor = Color.TRANSPARENT
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg))
+            WindowCompat.getInsetsController(w, w.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(page) { v, insets ->
+            val i = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
         dialog.setOnDismissListener { if (reader.speaking) reader.stop(); hideReadBar() }
         dialog.show()
     }
@@ -4704,7 +4741,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun snackAction(text: String, action: String, run: () -> Unit) {
-        Snackbar.make(content, text, Snackbar.LENGTH_LONG).setAction(action) { run() }.show()
+        if (isFinishing || isDestroyed) return
+        val s = Snackbar.make(content, text, 5000).setAction(action) { run() }
+        // up to Android 10 the phone does not tell this message where its own buttons are: it is lifted above them here
+        if (Build.VERSION.SDK_INT < 30) (s.view.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.bottomMargin += edges[3]
+            s.view.layoutParams = it
+        }
+        s.show()
     }
 
     // =====================================================================

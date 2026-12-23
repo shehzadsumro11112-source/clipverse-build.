@@ -166,7 +166,12 @@ def suites(m):
             time.sleep(1)
             m.tap("Tabs", 4, must=False)
             time.sleep(1)
-            m.tap("Page A1", 5, exact=False)
+            for _ in range(6):
+                if m.find("Page A1", 1):
+                    break
+                d().swipe(540, 700, 540, 1700, 0.2)
+                time.sleep(0.6)
+            m.tap("Page A1", 5)
             time.sleep(1.5)
             check("a card opens its tab", "page/A1" in (address() or ""), address())
 
@@ -496,7 +501,7 @@ def suites(m):
             m.open_url("/prompts", "DO ALERT")
             time.sleep(2)
             n = len(site.logs)
-            m.tap("type here", 6, exact=False)
+            m.tap("TEXT FIELD", 6)
             time.sleep(1.5)
             m.shot("keyboard")
             m.shell("input text hello123")
@@ -585,8 +590,19 @@ def suites(m):
             time.sleep(5)
             m.shot("desktop_site")
             check("desktop site is remembered in the menu", True)
-            menu("Desktop site")
-            time.sleep(3)
+            # the phone is turned now ("Turn to landscape on desktop sites"): the menu has to be scrolled
+            m.tap("Menu")
+            time.sleep(1)
+            for _ in range(5):
+                if m.find("Desktop site", 1):
+                    break
+                w = d().info["displayWidth"]
+                d().swipe(w - 300, 900, w - 300, 400, 0.2)
+                time.sleep(0.6)
+            m.shot("desktop_menu")
+            m.tap("Desktop site")
+            time.sleep(4)
+            check("and off again", d().info["displayWidth"] < d().info["displayHeight"], d().info)
 
         def step():
             m.open_url("/page/X", "NEXT X")
@@ -682,7 +698,7 @@ def suites(m):
             time.sleep(8)
             m.shot("secure_only_question")
             check("not secure site is held back", m.find("This site is not secure", 8) is not None, m.texts()[:300])
-            m.tap("Continue to neverssl.com", 6, exact=False)
+            m.tap("Continue to", 6, exact=False)
             time.sleep(6)
             m.shot("secure_only_continued")
             check("continue to a not secure site", "neverssl" in m.texts().lower() and not m.find("This site is not secure", 1), m.texts()[:300])

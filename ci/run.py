@@ -233,8 +233,13 @@ def goto_downloads_in_picker(want="SiteFolder"):
 def suite_upload():
     open_url("/folder", "PICK FOLDER")
     n0, u0 = len(site.logs), len(site.uploads)
+    time.sleep(2)
     tap("PICK FOLDER")
     time.sleep(3)
+    if d(resourceId=PKG + ":id/btnMenu").exists:
+        note("the first tap was lost, again")
+        tap("PICK FOLDER")
+        time.sleep(3)
     shot("folder_picker")
     goto_downloads_in_picker()
     tap("SiteFolder")

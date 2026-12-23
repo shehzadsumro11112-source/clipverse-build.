@@ -263,7 +263,7 @@ PROMPTS = HEAD % ("Prompt test", "blue") + """
 <button onclick="window.print();say('PRINT called')">DO PRINT</button>
 <button onclick="navigator.clipboard.writeText('copied text').then(()=>say('COPY ok'),e=>say('COPY '+e))">DO COPY</button>
 <button onclick="document.documentElement.requestFullscreen().then(()=>say('FULL ok'),e=>say('FULL '+e))">DO FULL</button>
-<input id=t placeholder="type here" oninput="say('TYPED '+this.value)" style="font-size:22px"><div id=s>idle</div></body></html>"""
+<input id=t aria-label="TEXT FIELD" placeholder="type here" oninput="say('TYPED '+this.value)" style="font-size:22px"><div id=s>idle</div></body></html>"""
 
 LONG = HEAD % ("Long page", "gold") + "<div id=s>idle</div>" + "".join(
     "<p>Paragraph %d. %s</p>" % (i, "Rayan Browser scrolling test text. " * 12) for i in range(120)) + """

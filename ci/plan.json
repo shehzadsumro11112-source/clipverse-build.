@@ -3,5 +3,7 @@
  {"name":"chrome","api":34,"suites":"chrome","env":"ALLOW_FAIL=1"},
  {"name":"pages","api":34,"suites":"pages","env":"ALLOW_FAIL=1"},
  {"name":"web","api":34,"suites":"web","env":"ALLOW_FAIL=1"},
- {"name":"old29","api":29,"suites":"upload download big","env":"ALLOW_FAIL=1"},
- {"name":"new35","api":35,"suites":"tools chrome","env":"ALLOW_FAIL=1"}]
+ {"name":"old28","api":28,"suites":"download big","env":"ALLOW_FAIL=1"},
+ {"name":"old29","api":29,"suites":"upload","env":"ALLOW_FAIL=1"},
+ {"name":"new35","api":35,"suites":"tools chrome","env":"ALLOW_FAIL=1"},
+ {"name":"new36","api":36,"suites":"upload big tools","env":"ALLOW_FAIL=1"}]
