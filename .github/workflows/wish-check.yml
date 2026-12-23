@@ -1,7 +1,7 @@
 name: Wish videos on a phone (emulator)
 
 # Makes a wish video with every design on an Android emulator, checks the files and takes pictures of the screens.
-# Start: push the branch "wishtest". The files go to the pre-release "studio-apk" (wish_check.tar).
+# Start: push the branch "wishtest". The files go to the pre-release "studio-apk" (wish_check_<Android>.tar).
 on:
   push:
     branches: [wishtest]
@@ -12,6 +12,10 @@ jobs:
       contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 28]      # a new phone and an old one (Android 9)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -31,15 +35,15 @@ jobs:
       - name: Make the videos
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: sh .github/wish-check.sh
+          script: API=${{ matrix.api }} sh .github/wish-check.sh
       - name: Keep the files
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload studio-apk wish_check.tar --repo "$GITHUB_REPOSITORY" --clobber || true
+        run: gh release upload studio-apk wish_check_${{ matrix.api }}.tar --repo "$GITHUB_REPOSITORY" --clobber || true

@@ -83,7 +83,7 @@ class WishVideoTest {
     private fun open(link: String) { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(ctx.packageName).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
     @Test fun screens() {
-        dev.executeShellCommand("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS")
+        if (android.os.Build.VERSION.SDK_INT >= 33) dev.executeShellCommand("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS")
         ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         Thread.sleep(16_000); shot("1_shorts")
         dev.wait(Until.findObject(By.text("Home")), 5000)?.click(); Thread.sleep(8000); shot("2_home")
@@ -92,7 +92,7 @@ class WishVideoTest {
         assertNotNull("the link opens the design", dev.wait(Until.findObject(By.text("Make video")), 25_000)); Thread.sleep(3500); shot("3_edit")
         dev.findObject(By.text("Make video")).click()
         assertNotNull("asks for the name", dev.wait(Until.findObject(By.text("Write the name first")), 5000))
-        dev.findObjects(By.clazz("android.widget.EditText"))[0].text = "Hamza Ali"; Thread.sleep(2500); shot("4_typing")
+        again { dev.findObjects(By.clazz("android.widget.EditText"))[0].text = "Hamza Ali" }; Thread.sleep(2500); shot("4_typing")
         dev.pressBack(); Thread.sleep(9500); shot("5_preview")
         dev.wait(Until.findObject(By.text("Make video")), 5000)!!.click(); Thread.sleep(1500); shot("6_making")
         var ready = false; var ad = false
@@ -106,13 +106,20 @@ class WishVideoTest {
         Thread.sleep(2500); shot("9_done_playing")
         dev.findObject(By.text("Save")).click(); Thread.sleep(5000); shot("9b_saved")
         // asked in the gallery itself (the screen reader's view of a screen with a running video can be old)
-        val inGallery = ctx.contentResolver.query(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(android.provider.MediaStore.Video.Media.SIZE), "relative_path LIKE ?", arrayOf("Movies/ClipVerse%"), null)!!.use { c -> var n = 0; while (c.moveToNext()) if (c.getLong(0) > 1_000_000) n++; n }
-        say("in the gallery: $inGallery"); assertTrue("saved in the gallery", inGallery >= 1)
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val inGallery = ctx.contentResolver.query(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(android.provider.MediaStore.Video.Media.SIZE), "relative_path LIKE ?", arrayOf("Movies/ClipVerse%"), null)!!.use { c -> var n = 0; while (c.moveToNext()) if (c.getLong(0) > 1_000_000) n++; n }
+            say("in the gallery: $inGallery"); assertTrue("saved in the gallery", inGallery >= 1)
+        }
         val sent = File(ctx.cacheDir, "wish").listFiles()!!.maxByOrNull { it.lastModified() }!!; sent.copyTo(File(dir, "from_screen.mp4"), true)
         dev.findObject(By.text("Share")).click(); Thread.sleep(5000); shot("10_share"); dev.pressBack(); Thread.sleep(2500)
         dev.wait(Until.findObject(By.text("Make one for another friend")), 5000)!!.click(); Thread.sleep(2500)
-        assertEquals("the name is empty for the next friend", true, dev.findObjects(By.clazz("android.widget.EditText"))[0].text.let { it.isNullOrBlank() || it == "Friend's name" || it == "Ali" })
-        dev.pressBack(); Thread.sleep(2500)
-        dev.findObjects(By.clazz("android.widget.EditText"))[0].text = "Ayesha"; Thread.sleep(9000); dev.pressBack(); Thread.sleep(1500); shot("11_grid")
+        val left = again { dev.findObjects(By.clazz("android.widget.EditText"))[0].text }.orEmpty()
+        assertTrue("the name is empty for the next friend: $left", left.isBlank() || left == "Friend's name" || left == "Ali")
+        dev.pressBack(); Thread.sleep(3500)
+        again { dev.findObjects(By.clazz("android.widget.EditText"))[0].text = "Ayesha" }; Thread.sleep(9000); dev.pressBack(); Thread.sleep(1500); shot("11_grid")
+        say("all screens done")
     }
+
+    /** the screen moves (previews, videos): an element can be replaced between finding and touching it */
+    private fun <T> again(f: () -> T): T { repeat(6) { try { return f() } catch (e: Throwable) { Thread.sleep(700) } }; return f() }
 }
