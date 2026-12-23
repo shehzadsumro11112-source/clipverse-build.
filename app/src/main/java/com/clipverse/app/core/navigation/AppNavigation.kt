@@ -2,6 +2,7 @@ package com.clipverse.app.core.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -148,7 +149,7 @@ fun AppNavigation() {
         }
     ) { inner: PaddingValues ->
         // On Shorts the video goes under the bar; everywhere else the content sits above the bar.
-        val contentModifier = if (onShorts) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(inner)
+        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.WISH) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else Modifier.fillMaxSize().padding(inner)
         Box(modifier = contentModifier) {
             NavHost(navController = nav, startDestination = Routes.SHORTS) {
                 composable(Routes.HOME) {

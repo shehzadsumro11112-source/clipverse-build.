@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipverse.app.core.pro.ProAccess
 import com.clipverse.app.core.util.ShareLinks
+import com.clipverse.app.feature.proeditor.ExportManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -92,6 +93,13 @@ class WishViewModel(app: Application) : AndroidViewModel(app) {
                 problem = "The video could not be made. Please close some other apps and try again."; step = Step.EDIT
             }
         }
+    }
+
+    /** a copy in the phone's gallery (Movies/ClipVerse) */
+    suspend fun save(): Boolean {
+        val f = file ?: return false
+        saved = try { ExportManager(getApplication<Application>()).saveToGallery(f) != null } catch (e: CancellationException) { throw e } catch (e: Throwable) { Log.w("WishViewModel", "save", e); false }
+        return saved
     }
 
     fun cancel() { job?.cancel(); job = null; if (step == Step.MAKING) step = Step.EDIT }

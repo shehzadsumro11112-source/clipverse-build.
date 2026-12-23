@@ -219,16 +219,17 @@ internal class WishArt(val ctx: Context, val px: Int) {
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val box = Rect()
 
-    private fun faceFor(text: String, look: TextLook): Pair<Typeface, Float> {
+    private fun faceFor(text: String, look: TextLook, size: Float): Pair<Typeface, Float> {
         val urdu = text.any { it in '\u0600'..'\u06FF' || it in '\u0750'..'\u077F' || it in '\uFB50'..'\uFDFF' || it in '\uFE70'..'\uFEFC' }
-        if (urdu) return face(URDU) to .78f
+        // Nastaliq letters are small for their size, above all in a message
+        if (urdu) return face(URDU) to (if (size < 90f) 1.06f else .84f)
         // letters that our small font files do not have (Hindi, Bangla, Chinese ...) come from the phone's own bold font
         val latin = text.all { it.code < 0x180 || !it.isLetter() }
         return if (latin) face(look.font) to 1f else Typeface.DEFAULT_BOLD to .82f
     }
 
     private fun style(p: Paint, text: String, look: TextLook, size: Float) {
-        val (f, factor) = faceFor(text, look)
+        val (f, factor) = faceFor(text, look, size)
         p.typeface = f
         p.textSize = size * factor
         p.letterSpacing = if (factor == 1f) look.spacing else 0f

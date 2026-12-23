@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.view.LayoutInflater
@@ -117,7 +118,6 @@ import com.clipverse.app.core.ads.ExportAd
 import com.clipverse.app.core.pro.ProAccess
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.util.findActivity
-import com.clipverse.app.feature.proeditor.ExportManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -279,6 +279,7 @@ private fun Edit(vm: WishViewModel, making: Boolean, onMake: () -> Unit) {
             LivePreview(vm, still = typing, sound = sound && !making && !typing, moving = !making, Modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(16.dp)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(16.dp)))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.height(2.dp))          // room for the small label on the frame of the first field
             vm.problem?.let { Text(it, color = CvColors.Error, fontSize = 14.sp) }
             NameField(if (vm.design.occasion == WishOccasion.WEDDING) "Names of the couple" else "Friend's name", vm.to, vm.design.occasion.nameHint, { missing = false; vm.name(it) }, error = missing, focus = focus)
             if (missing) Text("Write the name first", color = CvColors.Error, fontSize = 13.sp)
@@ -332,7 +333,7 @@ private fun Edit(vm: WishViewModel, making: Boolean, onMake: () -> Unit) {
 
     crop?.let { u -> WishPhotoDialog(u, onDone = { vm.photo = it; crop = null }, onCancel = { crop = null }) }
 
-    if (making) Box(Modifier.fillMaxSize().background(Color(0xD90B0614)).clickable(enabled = false) {}, contentAlignment = Alignment.Center) {
+    if (making) Box(Modifier.fillMaxSize().background(Color(0xF20B0614)).clickable(enabled = false) {}, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(136.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(progress = { 1f }, Modifier.fillMaxSize(), color = Color(0xFF33244D), strokeWidth = 10.dp)
@@ -427,9 +428,13 @@ private fun Done(vm: WishViewModel, onPost: (Uri) -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         Head("Ready for ${vm.to.trim()} 🎉", { vm.step = WishViewModel.Step.EDIT })
+        val cover by produceState<Bitmap?>(null, file) {
+            value = withContext(Dispatchers.IO) { runCatching { MediaMetadataRetriever().run { setDataSource(file.path); getFrameAtTime(0).also { release() } } }.getOrNull() }
+        }
         Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+            cover?.let { Image(it.asImageBitmap(), null, Modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop) }
             AndroidView(
-                modifier = Modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(18.dp)).background(Color.Black),
+                modifier = Modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(18.dp)),
                 factory = { c -> (LayoutInflater.from(c).inflate(R.layout.editor_player, null) as PlayerView).apply { this.player = player } },
                 onRelease = { it.player = null }
             )
@@ -443,8 +448,7 @@ private fun Done(vm: WishViewModel, onPost: (Uri) -> Unit) {
                 Small("Share", Icons.Filled.Share, Modifier.weight(1f)) { vm.count("share"); send(ctx, file, vm.caption(), null) }
                 Small(if (vm.saved) "Saved" else "Save", if (vm.saved) Icons.Filled.Check else Icons.Filled.Download, Modifier.weight(1f)) {
                     if (!vm.saved) scope.launch {
-                        val ok = runCatching { ExportManager(ctx).saveToGallery(file) != null }.getOrDefault(false)
-                        vm.saved = ok
+                        val ok = vm.save()
                         Toast.makeText(ctx, if (ok) "Saved in your gallery (Movies/ClipVerse)" else "Could not save the video", Toast.LENGTH_LONG).show()
                     }
                 }

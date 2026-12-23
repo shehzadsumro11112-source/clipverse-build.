@@ -76,7 +76,7 @@ object WishExporter {
 
             val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, w * h * 6)          // 5.5 Mbit/s: glitter and confetti stay sharp
+                setInteger(MediaFormat.KEY_BIT_RATE, w * h * 48 / 10)    // 4.4 Mbit/s: glitter and confetti stay sharp, about 6 MB
                 setInteger(MediaFormat.KEY_FRAME_RATE, WishTime.FPS)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
                 if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)

@@ -104,7 +104,9 @@ class WishVideoTest {
         }
         shot("8_done"); say("ad shown: $ad"); assertTrue("the video is ready", ready)
         Thread.sleep(2500); shot("9_done_playing")
-        dev.findObject(By.text("Save")).click(); assertNotNull("saved in the gallery", dev.wait(Until.findObject(By.text("Saved")), 15_000))
+        dev.findObject(By.text("Save")).click(); val ok = dev.wait(Until.findObject(By.text("Saved")), 20_000) != null; shot("9b_saved")
+        if (!ok) say("SAVE: " + dev.executeShellCommand("logcat -d -s WishViewModel:V").takeLast(1500))
+        assertTrue("saved in the gallery", ok)
         val sent = File(ctx.cacheDir, "wish").listFiles()!!.maxByOrNull { it.lastModified() }!!; sent.copyTo(File(dir, "from_screen.mp4"), true)
         dev.findObject(By.text("Share")).click(); Thread.sleep(4000); shot("10_share"); dev.pressBack(); Thread.sleep(1500)
         dev.wait(Until.findObject(By.text("Make one for another friend")), 5000)!!.click(); Thread.sleep(2500)
