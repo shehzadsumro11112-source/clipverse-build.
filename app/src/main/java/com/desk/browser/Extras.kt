@@ -17,33 +17,24 @@ import android.provider.MediaStore
 import android.text.InputType
 import android.view.PixelCopy
 import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
-import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.SwitchCompat
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * The screens added in 3.1: saved passwords, "Privacy & security" (HTTPS-only, secure DNS, pull to refresh),
- * bookmark file import / export, encrypted backup and restore, and screenshots.
+ * Saved passwords, bookmark file import / export, encrypted backup and restore, and screenshots.
  * It must be created while the activity is being built (it registers the file pickers).
  */
 class Extras(
     private val a: AppCompatActivity,
-    private val toast: (String) -> Unit,
-    private val restart: () -> Unit
+    private val toast: (String) -> Unit
 ) {
     private val ui = Handler(Looper.getMainLooper())
     private var pendingAuth: (() -> Unit)? = null
@@ -142,19 +133,6 @@ class Extras(
     private fun box(): LinearLayout = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(22), dp(8), dp(22), dp(4))
-    }
-
-    private fun label(text: String, size: Float = 14f): TextView = TextView(a).apply {
-        this.text = text
-        textSize = size
-        setPadding(0, dp(8), 0, dp(4))
-    }
-
-    private fun button(text: String, action: () -> Unit): Button = Button(a).apply {
-        this.text = text
-        setAllCaps(false)
-        setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     /** the phone's screen lock (fingerprint / PIN / pattern) must be confirmed before a password is shown or copied */
@@ -315,86 +293,29 @@ class Extras(
             .show()
     }
 
-    // ---------- Privacy & security ----------
-    fun showSecurity(onPullChanged: () -> Unit) {
-        val sv = ScrollView(a)
-        val v = box()
-        sv.addView(v)
-
-        val swSave = SwitchCompat(a).apply { text = "Offer to save passwords"; isChecked = Store.savePasswords }
-        val swPull = SwitchCompat(a).apply { text = "Pull down to refresh (beta)"; isChecked = Store.pullRefresh }
-        val swHttps = SwitchCompat(a).apply { text = "HTTPS-only mode (needs restart)"; isChecked = Store.httpsOnly }
-        val swVgest = SwitchCompat(a).apply { text = "Video gestures (volume, brightness, skip)"; isChecked = Store.videoGestures }
-        val swVland = SwitchCompat(a).apply { text = "Full screen video turns to landscape"; isChecked = Store.videoAutoLandscape }
-        for (s in listOf(swSave, swPull, swHttps, swVgest, swVland)) {
-            s.setPadding(0, dp(10), 0, dp(10))
-            v.addView(s)
-        }
-        v.addView(label("Pull to refresh reloads the page when you pull down at its very top. Some web apps with their own scrolling can trigger it by mistake, so it is off by default.", 12f))
-        v.addView(label("HTTPS-only mode opens sites only over a secure connection. Sites that only work with http:// will not open while it is on.", 12f))
-
-        v.addView(label("Video: in full screen slide up/down on the right for volume, on the left for brightness, slide sideways to jump, double tap the left or right side to skip 10 seconds. Buttons at the top right turn the screen and change the speed.", 12f))
-        v.addView(label("Secure DNS (needs restart)", 15f))
-        val rg = RadioGroup(a)
-        val names = listOf("Off (use the network's DNS)", "Cloudflare", "Google", "Quad9")
-        for ((i, n) in names.withIndex()) {
-            rg.addView(RadioButton(a).apply { id = 1000 + i; text = n })
-        }
-        rg.check(1000 + Store.dohMode.coerceIn(0, 3))
-        v.addView(rg)
-
-        v.addView(label("Passwords, bookmarks and backup", 15f))
-        v.addView(button("Saved passwords") { showPasswords() })
-        v.addView(button("Export bookmarks (HTML file)") {
-            exportBookmarksLauncher.launch("Rayan-bookmarks.html")
-        })
-        v.addView(button("Import bookmarks (HTML file)") {
-            importBookmarksLauncher.launch(arrayOf("text/html", "text/*", "*/*"))
-        })
-        v.addView(button("Backup everything (encrypted file)") {
-            askPassphrase("Backup", "New passphrase (min 6 characters)", confirm = true, offerPasswords = true) { pass, withPw ->
-                pendingPass = pass
-                pendingWithPasswords = withPw
-                val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                backupSaveLauncher.launch("Rayan-backup-$day.rayanbak")
-            }
-        })
-        v.addView(button("Restore from backup file") {
-            backupOpenLauncher.launch(arrayOf("*/*"))
-        })
-        v.addView(label("A backup is one encrypted file. Save it to Google Drive or any cloud app from the file screen, and restore it on another phone with the same passphrase. It is not automatic sync.", 12f))
-
-        AlertDialog.Builder(a)
-            .setTitle("Privacy & security")
-            .setView(sv)
-            .setPositiveButton("Done") { _, _ ->
-                Store.savePasswords = swSave.isChecked
-                Store.videoGestures = swVgest.isChecked
-                Store.videoAutoLandscape = swVland.isChecked
-                if (swPull.isChecked != Store.pullRefresh) {
-                    Store.pullRefresh = swPull.isChecked
-                    onPullChanged()
-                }
-                val doh = (rg.checkedRadioButtonId - 1000).coerceIn(0, 3)
-                val engineChanged = swHttps.isChecked != Store.httpsOnly || doh != Store.dohMode
-                Store.httpsOnly = swHttps.isChecked
-                Store.dohMode = doh
-                if (engineChanged) {
-                    AlertDialog.Builder(a)
-                        .setTitle("Restart needed")
-                        .setMessage("HTTPS-only and Secure DNS start working after the browser restarts. Restart now?")
-                        .setPositiveButton("Restart now") { _, _ -> restart() }
-                        .setNegativeButton("Later", null)
-                        .show()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+    // ---------- bookmarks file, backup ----------
+    private fun start(run: () -> Unit) = try {
+        run()
+    } catch (e: Exception) {
+        toast("No file app found on this phone")
     }
+
+    fun exportBookmarks() = start { exportBookmarksLauncher.launch("Rayan-bookmarks.html") }
+
+    fun importBookmarks() = start { importBookmarksLauncher.launch(arrayOf("text/html", "text/*", "*/*")) }
+
+    fun backup() = askPassphrase("Backup", "New passphrase (min 6 characters)", confirm = true, offerPasswords = true) { pass, withPw ->
+        pendingPass = pass
+        pendingWithPasswords = withPw
+        val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        start { backupSaveLauncher.launch("Rayan-backup-$day.rayanbak") }
+    }
+
+    fun restore() = start { backupOpenLauncher.launch(arrayOf("*/*")) }
 
     // ---------- screenshot ----------
     /** saves what is on the screen inside [view] (the page) as a picture */
-    fun screenshot(view: View) {
+    fun screenshot(view: View, done: (Uri) -> Unit) {
         if (view.width <= 0 || view.height <= 0) {
             toast("Nothing to capture")
             return
@@ -405,21 +326,22 @@ class Extras(
         val r = Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
         try {
             PixelCopy.request(a.window, r, bmp, { result ->
-                if (result == PixelCopy.SUCCESS) {
-                    Thread {
-                        val where = save(bmp)
-                        ui.post { toast(if (where != null) "Screenshot saved: $where" else "Could not save the screenshot") }
-                    }.start()
-                } else {
-                    toast("Could not capture the screen")
-                }
+                if (result == PixelCopy.SUCCESS) savePicture(bmp, done) else toast("Could not capture the screen")
             }, ui)
         } catch (e: Exception) {
             toast("Could not capture the screen")
         }
     }
 
-    private fun save(bmp: Bitmap): String? {
+    /** saves a picture in the phone's Pictures folder */
+    fun savePicture(bmp: Bitmap, done: (Uri) -> Unit) {
+        Thread {
+            val where = save(bmp)
+            ui.post { if (where != null) done(where) else toast("Could not save the screenshot") }
+        }.start()
+    }
+
+    private fun save(bmp: Bitmap): Uri? {
         val name = "Rayan-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".png"
         return try {
             if (Build.VERSION.SDK_INT >= 29) {
@@ -434,12 +356,12 @@ class Extras(
                 cv.clear()
                 cv.put(MediaStore.Images.Media.IS_PENDING, 0)
                 a.contentResolver.update(uri, cv, null, null)
-                "Pictures/RayanBrowser/$name"
+                uri
             } else {
                 val dir = a.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: return null
                 val f = File(dir, name)
                 f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                f.absolutePath
+                Uri.fromFile(f)
             }
         } catch (e: Exception) {
             null

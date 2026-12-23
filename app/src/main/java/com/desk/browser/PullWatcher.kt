@@ -1,49 +1,54 @@
 package com.desk.browser
 
-import android.graphics.Color
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.TextView
+import android.widget.ImageView
 
 /**
- * "Pull down to refresh". It is only used while the setting is ON. It WATCHES the touches of the page
- * view (the app always answers "not handled", so every touch still goes to the page exactly as before) and
- * shows a round arrow. When a finger starts while the page is at its very top and is pulled down far
- * enough, [onRefresh] is called when the finger lifts. While the setting is OFF nothing is installed.
- * (The page's touch listener itself is set by MainActivity, which also serves the video controls.)
+ * "Pull down to refresh". It WATCHES the touches of the page view (the app always answers "not handled", so every
+ * touch still goes to the page exactly as before) and shows a round arrow. The page reloads when the finger lifts
+ * after it was pulled down far enough. The engine itself says for every touch if the page is at its top and does
+ * not use the touch ([PageView.canPull]); that answer can come a moment after the finger starts.
  */
 class PullWatcher(private val container: FrameLayout) {
-    /** is the page scrolled to the very top right now */
-    var atTop: () -> Boolean = { false }
+    /** may this touch refresh the page (see above) */
+    var canPull: () -> Boolean = { false }
     var onRefresh: () -> Unit = {}
 
     private val density = container.resources.displayMetrics.density
-    private val threshold = 110 * density
+    private val threshold = 120 * density
     private var startY = 0f
     private var startX = 0f
     private var tracking = false
+    /** the engine said yes and the finger's place then was noted */
+    private var pulling = false
     private var armed = false
 
-    private val badge = TextView(container.context).apply {
-        text = "\u21BB"
-        textSize = 22f
-        gravity = Gravity.CENTER
-        setTextColor(Color.parseColor("#1a73e8"))
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.WHITE)
-        }
+    private val badge = ImageView(container.context).apply {
+        setImageResource(R.drawable.ic_refresh)
+        val pad = (9 * density).toInt()
+        setPadding(pad, pad, pad, pad)
         elevation = 6 * density
         alpha = 0f
         visibility = View.GONE
     }
 
+    fun colors(back: Int, arrow: Int) {
+        badge.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(back)
+        }
+        badge.imageTintList = ColorStateList.valueOf(arrow)
+    }
+
     fun attach() {
         if (badge.parent == null) {
-            val s = (40 * density).toInt()
+            val s = (42 * density).toInt()
             container.addView(badge, FrameLayout.LayoutParams(s, s, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         }
     }
@@ -55,8 +60,12 @@ class PullWatcher(private val container: FrameLayout) {
 
     private fun reset() {
         tracking = false
+        pulling = false
         armed = false
-        badge.visibility = View.GONE
+        if (badge.visibility == View.VISIBLE) {
+            badge.animate().cancel()
+            badge.visibility = View.GONE
+        }
         badge.alpha = 0f
     }
 
@@ -65,30 +74,40 @@ class PullWatcher(private val container: FrameLayout) {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 reset()
-                if (atTop()) {
-                    tracking = true
-                    startY = ev.y
-                    startX = ev.x
-                }
+                tracking = true
+                startY = ev.y
+                startX = ev.x
             }
             MotionEvent.ACTION_POINTER_DOWN -> reset()   // two fingers = zooming, never a refresh
             MotionEvent.ACTION_MOVE -> if (tracking) {
                 val dy = ev.y - startY
                 val dx = Math.abs(ev.x - startX)
-                if (dy < -8 * density || !atTop() || (dx > dy && dx > 24 * density)) {
+                if (dy < -8 * density || (!pulling && dx > dy && dx > 24 * density)) {
                     reset()
-                } else if (dy > 12 * density) {
+                } else if (!canPull()) {
+                    if (pulling) reset()
+                } else if (!pulling) {
+                    // the answer has come: from here on the way is counted
+                    pulling = true
+                    if (dy > 24 * density) startY = ev.y - 12 * density
+                } else if (dy > 14 * density) {
+                    badge.bringToFront()
                     badge.visibility = View.VISIBLE
-                    badge.alpha = Math.min(dy / threshold, 1f)
-                    badge.rotation = dy
-                    badge.translationY = Math.min(dy * 0.5f, threshold * 0.7f)
+                    val part = Math.min(dy / threshold, 1f)
+                    badge.alpha = 0.3f + 0.7f * part
+                    badge.rotation = dy * 1.2f
+                    badge.translationY = Math.min(dy * 0.55f, threshold * 0.75f) - 20 * density
+                    if (!armed && dy >= threshold) v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     armed = dy >= threshold
                 }
             }
             MotionEvent.ACTION_UP -> {
-                val fire = tracking && armed && atTop()
-                reset()
-                if (fire) onRefresh()
+                val fire = tracking && pulling && armed
+                tracking = false
+                if (fire) {
+                    onRefresh()
+                    badge.animate().rotationBy(540f).alpha(0f).setDuration(700).withEndAction { reset() }.start()
+                } else reset()
             }
             MotionEvent.ACTION_CANCEL -> reset()
         }

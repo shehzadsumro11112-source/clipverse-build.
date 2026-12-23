@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
 
+# a newer push stops the older test
+concurrency:
+  group: rayan-test
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -86,10 +91,11 @@ jobs:
           script: ${{ matrix.env }} python3 ci/run.py rayan-test.apk ${{ matrix.suites }}
       - name: Keep the pictures and logs
         if: always()
+        timeout-minutes: 6
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p out; adb logcat -d > out/logcat.txt 2>/dev/null || true
+          mkdir -p out
           tar czf "out_${{ matrix.name }}.tgz" out
           gh release view rayan-test -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create rayan-test -R "$GITHUB_REPOSITORY" --prerelease --target rayan-test --title "Rayan Browser test pictures" --notes "Pictures and logs of the emulator tests" || true

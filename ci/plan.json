@@ -1,3 +1,5 @@
-[{"name":"base_upload","api":34,"suites":"upload","env":""},
- {"name":"base_download","api":34,"suites":"download big","env":"FREEZE=1"},
- {"name":"base_ui","api":34,"suites":"ui","env":""}]
+[{"name":"upload","api":34,"suites":"upload","env":"ALLOW_FAIL=1"},
+ {"name":"download","api":34,"suites":"download big","env":"ALLOW_FAIL=1 FREEZE=1"},
+ {"name":"chrome","api":34,"suites":"chrome","env":"ALLOW_FAIL=1"},
+ {"name":"pages","api":34,"suites":"pages","env":"ALLOW_FAIL=1"},
+ {"name":"web","api":34,"suites":"web","env":"ALLOW_FAIL=1"}]

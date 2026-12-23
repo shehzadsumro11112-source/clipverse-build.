@@ -32,9 +32,13 @@ object Engine {
             .contentBlocking(blocking())
             .forceUserScalableEnabled(Store.alwaysZoom)
             .doubleTapZoomingEnabled(true)
+            .allowInsecureConnections(insecure())
+            .trustedRecursiveResolverMode(dohMode())
+            .trustedRecursiveResolverUri(dohUri())
             .build()
         val rt = GeckoRuntime.create(context.applicationContext, settings)
         runtime = rt
+        rt.webNotificationDelegate = SiteNotes(context.applicationContext)
         installHelper(rt)
         return rt
     }
@@ -63,9 +67,8 @@ object Engine {
             // like Chrome: if a page's touch code is slow, the finger moves the page after 0.2 s instead of waiting 0.4 s
             "  apz.content_response_timeout: 200\n" +
             "  browser.ui.zoom.force-user-scalable: " + Store.alwaysZoom + "\n" +
-            // 3.1: only written when the person turned them on (the engine's own defaults stay otherwise)
-            (if (Store.httpsOnly) "  dom.security.https_only_mode: true\n" else "") +
-            dohConfig() +
+            // the browser asks the person itself about files that come over http:// (see MainActivity.download)
+            "  dom.block_download_insecure: false\n" +
             // 3.2: faster loading. More requests at once, bigger network buffers, the engine learns which
             // servers a site needs and connects early, and video buffers a little more / resumes sooner.
             "  network.http.pacing.requests.enabled: false\n" +
@@ -85,18 +88,18 @@ object Engine {
     }
 
     /** Secure DNS (DNS over HTTPS): "TRR first" mode, so if the provider cannot be reached the normal DNS is used. */
-    private fun dohConfig(): String {
-        val uri = when (Store.dohMode) {
-            1 -> "https://mozilla.cloudflare-dns.com/dns-query"
-            2 -> "https://dns.google/dns-query"
-            3 -> "https://dns.quad9.net/dns-query"
-            else -> return ""
-        }
-        return "  network.trr.mode: 2\n  network.trr.uri: $uri\n"
+    private fun dohMode() = if (Store.dohMode in 1..3) GeckoRuntimeSettings.TRR_MODE_FIRST else GeckoRuntimeSettings.TRR_MODE_OFF
+
+    private fun dohUri() = when (Store.dohMode) {
+        2 -> "https://dns.google/dns-query"
+        3 -> "https://dns.quad9.net/dns-query"
+        else -> "https://mozilla.cloudflare-dns.com/dns-query"
     }
 
+    private fun insecure() = if (Store.httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL
+
     /** Version in assets/ext/clipverse/manifest.json: a phone with an older helper gets the new one. */
-    private const val HELPER_VERSION = "2.2"
+    private const val HELPER_VERSION = "2.3"
     private const val HELPER_ID = "helper@clipverse.app"
     private const val HELPER_URI = "resource://android/assets/ext/clipverse/"
 
@@ -239,6 +242,9 @@ object Engine {
         s.setPreferredColorScheme(colorScheme())
         s.contentBlocking.setAntiTracking(antiTracking())
         s.setForceUserScalableEnabled(Store.alwaysZoom)
+        s.setAllowInsecureConnections(insecure())
+        s.setTrustedRecursiveResolverMode(dohMode())
+        s.setTrustedRecursiveResolverUri(dohUri())
         pushSettings()
     }
 

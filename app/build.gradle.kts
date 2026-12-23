@@ -19,8 +19,8 @@ android {
         applicationId = "com.rayanbrowser.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "3.2.2"
+        versionCode = 32
+        versionName = "3.3.0"
     }
 
     signingConfigs {
@@ -75,6 +75,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.recyclerview:recyclerview:1.1.0")
     implementation("com.google.android.material:material:1.12.0")
     // QR codes: Google's scanner screen from Play services (no camera permission needed in the app)
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")

@@ -4,30 +4,53 @@ import android.net.Uri
 import java.net.URLEncoder
 
 object UrlUtil {
-    private val known = listOf("mailto:", "tel:", "sms:", "whatsapp:", "geo:", "javascript:", "view-source:")
-    private val domain = Regex("^([a-zA-Z0-9\\-]+\\.)+[a-zA-Z]{2,}(:\\d+)?([/?#].*)?$")
-    private val ip = Regex("^\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?([/?#].*)?$")
-    private val local = Regex("^localhost(:\\d+)?([/?#].*)?$")
+    private val known = listOf("mailto:", "tel:", "sms:", "whatsapp:", "geo:", "javascript:", "view-source:", "about:", "data:", "intent:", "market:", "blob:")
+    private val domain = Regex("^([\\p{L}\\p{N}_\\-]+\\.)+[\\p{L}][\\p{L}\\p{N}\\-]*\\.?(:\\d{1,5})?([/?#].*)?$")
+    private val ip = Regex("^\\d{1,3}(\\.\\d{1,3}){3}(:\\d{1,5})?([/?#].*)?$")
+    private val ip6 = Regex("^\\[[0-9a-fA-F:.]+](:\\d{1,5})?([/?#].*)?$")
+    private val local = Regex("^localhost(:\\d{1,5})?([/?#].*)?$", RegexOption.IGNORE_CASE)
+    /** "router:8080" */
+    private val port = Regex("^[a-zA-Z0-9\\-]+:\\d{2,5}([/?#].*)?$")
+
+    /** an address in the phone's own network (router, printer, test server): these have no https:// */
+    fun isLocal(host: String): Boolean {
+        val h = host.lowercase().trim('[', ']')
+        if (h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".internal")) return true
+        if (!h.contains('.')) return true
+        val p = h.split('.').map { it.toIntOrNull() ?: return false }
+        return p.size == 4
+    }
+
+    /** true when [input] is an address and not words to search for */
+    fun isAddress(input: String): Boolean {
+        val t = input.trim()
+        val lower = t.lowercase()
+        if (lower.startsWith("http://") || lower.startsWith("https://") || known.any { lower.startsWith(it) }) return true
+        if (t.isEmpty() || t.any { it.isWhitespace() }) return false
+        if (ip.matches(t)) return t.substringBefore(':').substringBefore('/').split('.').all { (it.toIntOrNull() ?: 999) <= 255 }
+        if (ip6.matches(t) || local.matches(t) || port.matches(t)) return true
+        if (!domain.matches(t)) return false
+        return Tlds.known(t.split('/', '?', '#', ':')[0])
+    }
 
     /**
-     * "youtube"        -> search with the chosen engine (Google, Bing or DuckDuckGo)
-     * "youtube.com"    -> https://youtube.com
-     * "http://x.com"   -> unchanged
+     * "youtube"          -> search with the chosen engine (Google, Bing or DuckDuckGo)
+     * "youtube.com"      -> https://youtube.com (and http:// if the site has no https, see MainActivity.onLoadError)
+     * "192.168.1.1"      -> http://192.168.1.1
+     * "http://x.com"     -> unchanged
      */
     fun toUrl(input: String, engine: String = SearchEngines.GOOGLE): String {
         val t = input.trim()
         if (t.isEmpty()) return ""
         val lower = t.lowercase()
-        if (lower.startsWith("http://") || lower.startsWith("https://") ||
-            lower.startsWith("about:") || lower.startsWith("data:") ||
-            lower.startsWith("intent:") || lower.startsWith("market:")
-        ) return t
+        if (lower.startsWith("http://") || lower.startsWith("https://")) return t.replace(" ", "%20").replace("\n", "")
         if (known.any { lower.startsWith(it) }) return t
-        if (!t.contains(' ')) {
-            if (domain.matches(t) || ip.matches(t) || local.matches(t)) return "https://$t"
-        }
-        return SearchEngines.searchUrl(engine, t)
+        if (!isAddress(t)) return SearchEngines.searchUrl(engine, t)
+        return if (isLocal(t.split('/', '?', '#')[0].let { if (it.startsWith("[")) it else it.substringBefore(':') })) "http://$t" else "https://$t"
     }
+
+    /** the person typed no https:// themselves: if the secure address does not answer, http:// is tried */
+    fun guessedHttps(input: String, url: String): Boolean = url.startsWith("https://") && !input.trim().lowercase().startsWith("https://") && isAddress(input)
 }
 
 /** The search engines the user can choose in Settings. */

@@ -1,0 +1,76 @@
+package com.desk.browser
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.view.MenuItem
+import android.view.MotionEvent
+import org.mozilla.geckoview.BasicSelectionActionDelegate
+import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.PanZoomController
+
+/**
+ * The view that shows the page. Every touch goes to the engine exactly as in the plain GeckoView; for the first
+ * touch the engine is also asked if a pull down may refresh the page (the page is at its top and does not use the
+ * touch itself: maps, games and boxes that scroll inside a page say no).
+ */
+@SuppressLint("ViewConstructor")
+class PageView(c: Context) : GeckoView(c) {
+    var canPull = false
+        private set
+    private var touch = 0
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked != MotionEvent.ACTION_DOWN) return super.onTouchEvent(ev)
+        if (session == null) return super.onTouchEvent(ev)
+        canPull = false
+        val my = ++touch
+        onTouchEventForDetailResult(ev).accept({ d ->
+            if (d != null && my == touch) {
+                val r = d.handledResult()
+                canPull = (r == PanZoomController.INPUT_RESULT_HANDLED || r == PanZoomController.INPUT_RESULT_UNHANDLED) &&
+                    d.scrollableDirections() and PanZoomController.SCROLLABLE_FLAG_TOP == 0 &&
+                    d.overscrollDirections() and PanZoomController.OVERSCROLL_FLAG_VERTICAL != 0
+            }
+        }, { })
+        return true
+    }
+}
+
+/** The bar over selected text: Copy, Paste, Select all … and also Share and Web search, like Chrome. */
+class PageSelection(
+    a: Activity, private val search: (String) -> Unit, private val share: (String) -> Unit
+) : BasicSelectionActionDelegate(a) {
+    private companion object {
+        const val SHARE = "com.desk.browser.SHARE"
+        const val SEARCH = "com.desk.browser.SEARCH"
+    }
+
+    override fun getAllActions(): Array<String> = super.getAllActions() + arrayOf(SHARE, SEARCH)
+
+    override fun isActionAvailable(id: String): Boolean {
+        if (id != SHARE && id != SEARCH) return super.isActionAvailable(id)
+        val s = mSelection ?: return false
+        return s.text.isNotBlank() && s.flags and org.mozilla.geckoview.GeckoSession.SelectionActionDelegate.FLAG_IS_PASSWORD == 0
+    }
+
+    override fun prepareAction(id: String, item: MenuItem) {
+        when (id) {
+            SHARE -> item.title = "Share"
+            SEARCH -> item.title = "Web search"
+            else -> super.prepareAction(id, item)
+        }
+    }
+
+    override fun performAction(id: String, item: MenuItem): Boolean {
+        val text = mSelection?.text?.trim() ?: ""
+        when (id) {
+            SHARE -> share(text)
+            SEARCH -> search(text.take(500))
+            else -> return super.performAction(id, item)
+        }
+        clearSelection()
+        return true
+    }
+}

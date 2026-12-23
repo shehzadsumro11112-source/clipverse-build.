@@ -382,7 +382,33 @@ def suite_ui():
 SUITES = {"upload": suite_upload, "download": suite_download, "big": suite_big, "ui": suite_ui}
 
 
+def write_results():
+    with open(OUT + "/results.json", "w") as f:
+        json.dump({"results": results, "logs": site.logs, "requests": site.requests[-200:], "hits": site.hits}, f, indent=1, ensure_ascii=False)
+
+
 def main():
+    try:
+        run()
+    except BaseException as e:
+        if not isinstance(e, SystemExit):
+            result("test run", False, "%s\n%s" % (e, traceback.format_exc()[-1500:]))
+            shot("run_error")
+            write_results()
+            save_log("end")
+        raise
+
+
+def save_log(name):
+    """the phone's log goes into the results (the emulator is gone after this script)"""
+    try:
+        with open(OUT + "/logcat_%s.txt" % name, "w") as f:
+            f.write(sh("logcat", "-d", timeout=60)[-3_000_000:])
+    except Exception as e:
+        note("no logcat", e)
+
+
+def run():
     global d
     apk, names = sys.argv[1], sys.argv[2:]
     try:
@@ -392,7 +418,8 @@ def main():
         pass
     site.start()
     note("installing", apk, sh("install", "-r", "-g", apk, timeout=300).strip()[-200:])
-    sh("reverse", "tcp:%d" % site.PORT, "tcp:%d" % site.PORT)
+    for p in (site.PORT, site.PORT + 1):
+        sh("reverse", "tcp:%d" % p, "tcp:%d" % p)
     shell("settings put secure immersive_mode_confirmations confirmed")
     shell("settings put system screen_off_timeout 1800000")
     shell("svc power stayon true")
@@ -415,9 +442,9 @@ def main():
             result("suite " + n, False, "%s\n%s" % (e, traceback.format_exc()[-900:]))
         c = crashes()
         result("no crash in " + n, not c, "\n".join(c)[:1500])
+        save_log(n)
         sh("logcat", "-c")
-    with open(OUT + "/results.json", "w") as f:
-        json.dump({"results": results, "logs": site.logs, "requests": site.requests[-200:]}, f, indent=1, ensure_ascii=False)
+        write_results()
     bad = [r for r in results if not r["ok"]]
     print("\n==== %d checks, %d failed" % (len(results), len(bad)))
     for r in results:

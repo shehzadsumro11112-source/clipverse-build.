@@ -90,6 +90,9 @@ import java.io.InputStream
 class MainActivity : AppCompatActivity() {
 
     companion object {
+        /** an address opened from a shortcut this browser put on the home screen */
+        const val EXTRA_PINNED = "pinned"
+
         /** tab group colours (the index is saved with the tab) */
         val GROUP_COLORS = listOf(
             Color.parseColor("#1A73E8"), Color.parseColor("#D93025"), Color.parseColor("#F9AB00"), Color.parseColor("#1E8E3E"),
@@ -107,25 +110,25 @@ class MainActivity : AppCompatActivity() {
     // ---------- Colors (Chrome light / dark / incognito purple) ----------
     class Palette(
         val frame: Int, val toolbar: Int, val omnibox: Int, val text: Int,
-        val icon: Int, val tabSel: Int, val home: Int, val hint: Int, val accent: Int
+        val icon: Int, val tabSel: Int, val home: Int, val hint: Int, val accent: Int, val menu: Int
     )
 
     private val light = Palette(
         0xFFDEE1E6.toInt(), 0xFFFFFFFF.toInt(), 0xFFF1F3F4.toInt(), 0xFF202124.toInt(),
-        0xFF5F6368.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFF80868B.toInt(), 0xFF1A73E8.toInt()
+        0xFF5F6368.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFF80868B.toInt(), 0xFF1A73E8.toInt(), 0xFFFFFFFF.toInt()
     )
     private val dark = Palette(
         0xFF202124.toInt(), 0xFF35363A.toInt(), 0xFF202124.toInt(), 0xFFE8EAED.toInt(),
-        0xFFC4C7C5.toInt(), 0xFF35363A.toInt(), 0xFF35363A.toInt(), 0xFF9AA0A6.toInt(), 0xFF8AB4F8.toInt()
+        0xFFC4C7C5.toInt(), 0xFF35363A.toInt(), 0xFF35363A.toInt(), 0xFF9AA0A6.toInt(), 0xFF8AB4F8.toInt(), 0xFF2B2C2F.toInt()
     )
     private val incog = Palette(
         0xFF1B0F2E.toInt(), 0xFF2E1A4F.toInt(), 0xFF22123D.toInt(), 0xFFEDE7F6.toInt(),
-        0xFFD1C4E9.toInt(), 0xFF2E1A4F.toInt(), 0xFF1B0F2E.toInt(), 0xFFB39DDB.toInt(), 0xFFB388FF.toInt()
+        0xFFD1C4E9.toInt(), 0xFF2E1A4F.toInt(), 0xFF1B0F2E.toInt(), 0xFFB39DDB.toInt(), 0xFFB388FF.toInt(), 0xFF2E1A4F.toInt()
     )
 
     data class Shortcut(val name: String, val url: String, val color: Int, val desktop: Boolean = false)
 
-    private val shortcuts = listOf(
+    private val standardShortcuts = listOf(
         Shortcut("YouTube", "https://www.youtube.com", 0xFFFF0000.toInt()),
         Shortcut("Facebook", "https://www.facebook.com", 0xFF1877F2.toInt()),
         Shortcut("WhatsApp Web", "https://web.whatsapp.com", 0xFF25D366.toInt(), desktop = true),
@@ -136,23 +139,55 @@ class MainActivity : AppCompatActivity() {
         Shortcut("GitHub", "https://github.com", 0xFF24292F.toInt())
     )
 
+    /** the shortcuts of the home page: the person's own list, or the standard one until it is changed */
+    private fun shortcuts(): List<Shortcut> {
+        val json = Store.shortcutsJson
+        if (json.isEmpty()) return standardShortcuts
+        return try {
+            val a = JSONArray(json)
+            (0 until a.length()).map { a.getJSONObject(it) }
+                .map { Shortcut(it.getString("n"), it.getString("u"), it.optInt("c"), it.optBoolean("d")) }
+        } catch (e: Exception) {
+            standardShortcuts
+        }
+    }
+
+    private fun saveShortcuts(l: List<Shortcut>) {
+        val a = JSONArray()
+        for (s in l) a.put(JSONObject().put("n", s.name).put("u", s.url).put("c", s.color).put("d", s.desktop))
+        Store.shortcutsJson = a.toString()
+        buildShortcuts(palette())
+    }
 
     // ---------- State ----------
     private val tabs = mutableListOf<Tab>()
     private var current: Tab? = null
     private var nextId = 1L
     private val handler = Handler(Looper.getMainLooper())
-    /** screens added in 3.1 (passwords, privacy & security, backup, screenshot) */
-    private val extras = Extras(this, { s -> toast(s) }, { restartApp() })
+    /** saved passwords, screenshots */
+    private val extras = Extras(this) { s -> toast(s) }
     private lateinit var pullWatch: PullWatcher
     private lateinit var videoCtl: VideoControls
     private var pendingSave: Runnable? = null
     private val runtime by lazy { Engine.get(this) }
-    private lateinit var geckoView: GeckoView
+    private lateinit var geckoView: PageView
+    private lateinit var selection: PageSelection
     private var fullScreenTab: Tab? = null
+    /** the screen with all tabs, the menu */
+    private var grid: TabGrid? = null
+    private var menu: PageMenu? = null
+    /** room for the status bar, camera and the phone's buttons: left, top, right, bottom */
+    private val edges = IntArray(4)
 
     private var pendingStorageAction: (() -> Unit)? = null
     private var pendingFile: Pair<PromptDelegate.FilePrompt, GeckoResult<PromptDelegate.PromptResponse>>? = null
+    /** where the camera puts a new photo or video for a website */
+    private var cameraFile: File? = null
+    /** files in the folder that was chosen last (for the question before they are sent) */
+    private var folderFiles = 0
+    /** pictures that a page's own script is reading for the app, by number */
+    private val grabbed = HashMap<Int, (String?) -> Unit>()
+    private var grabId = 0
 
     // ---------- Views ----------
     private lateinit var root: LinearLayout
@@ -167,8 +202,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnHome: ImageButton
     private lateinit var omnibox: LinearLayout
     private lateinit var ivSecure: ImageView
-    private lateinit var etAddress: EditText
+    private lateinit var etAddress: TextView
     private lateinit var btnStar: ImageButton
+    private lateinit var btnTabs: FrameLayout
     private lateinit var tvTabCount: TextView
     private lateinit var btnMenu: ImageButton
     private lateinit var progressBar: ProgressBar
@@ -180,86 +216,142 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvHomeSub: TextView
     private lateinit var homeSearchBox: LinearLayout
     private lateinit var ivHomeSearch: ImageView
-    private lateinit var etHomeSearch: EditText
+    private lateinit var etHomeSearch: TextView
     private lateinit var shortcutsGrid: LinearLayout
     private lateinit var homeCard: LinearLayout
     private lateinit var ivHomeQr: ImageView
+    private lateinit var ivHomeMic: ImageView
     private lateinit var accountBar: LinearLayout
     private lateinit var tvGmail: TextView
     private lateinit var tvImages: TextView
     private lateinit var tvAvatar: TextView
 
     // ---------- Activity results ----------
-    /** File upload (APK, picture, any file) for a website's file box. */
+    /** Files for a website's file box (APK, picture, any file), from the file screen or the camera. */
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-            val pending = pendingFile ?: return@registerForActivityResult
+            val (prompt, result) = pendingFile ?: return@registerForActivityResult
             pendingFile = null
-            val (prompt, result) = pending
-            var uris: Array<Uri>? = null
-            if (res.resultCode == RESULT_OK) {
-                val data = res.data
-                val clip = data?.clipData
-                uris = if (clip != null && clip.itemCount > 0) {
-                    Array(clip.itemCount) { clip.getItemAt(it).uri }
-                } else {
-                    data?.data?.let { arrayOf(it) }
-                }
+            val photo = cameraFile
+            cameraFile = null
+            val data = res.data
+            val clip = data?.clipData
+            val picked: List<Uri> = when {
+                res.resultCode != RESULT_OK -> emptyList()
+                clip != null && clip.itemCount > 0 -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                data?.data != null -> listOfNotNull(data.data)
+                photo != null && photo.length() > 0 -> listOf(Uri.fromFile(photo))
+                else -> emptyList()
             }
-            if (uris.isNullOrEmpty()) {
+            if (picked.isEmpty()) {
                 result.complete(prompt.dismiss())
                 return@registerForActivityResult
             }
             // the files are copied into the app first (like Chrome): the engine cannot read some phone
-            // folders (Downloads, other apps' files) itself, and the website then got an empty file
-            val picked: Array<Uri> = uris
-            Thread {
-                val copies = picked.mapNotNull { u -> try { FolderCopy.copyFile(this, u) } catch (e: Exception) { null } }
-                runOnUiThread {
-                    when {
-                        copies.isEmpty() -> {
-                            toast("This file could not be read")
-                            result.complete(prompt.dismiss())
-                        }
-                        copies.size == 1 -> result.complete(prompt.confirm(this, Uri.fromFile(copies[0])))
-                        else -> result.complete(prompt.confirm(this, copies.map { Uri.fromFile(it) }.toTypedArray()))
-                    }
+            // folders (Downloads, other apps' files) itself, and the website would get an empty file
+            prepare(if (picked.size == 1) "Preparing the file" else "Preparing ${picked.size} files", { p ->
+                p.total = picked.size
+                picked.map { Uploads.file(this, it, p) }
+            }) { files, error ->
+                if (files == null) {
+                    uploadProblem(error, if (picked.size == 1) "This file could not be read" else "These files could not be read")
+                    result.complete(prompt.dismiss())
+                } else if (files.size == 1) {
+                    result.complete(prompt.confirm(this, Uri.fromFile(files[0])))
+                } else {
+                    result.complete(prompt.confirm(this, files.map { Uri.fromFile(it) }.toTypedArray()))
                 }
-            }.start()
+            }
         }
 
-    /** Folder upload: the chosen folder (and everything inside) is copied into the app, then given to the website. */
+    /**
+     * Folder upload: the chosen folder is copied into the app with everything inside it, then given to the website.
+     * After this the engine asks [Prompts.onFolderUploadPrompt] if the files may be sent.
+     */
     private val folderLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-            val pending = pendingFile ?: return@registerForActivityResult
+            val (prompt, result) = pendingFile ?: return@registerForActivityResult
             pendingFile = null
-            val (prompt, result) = pending
             val tree = res.data?.data
             if (res.resultCode != RESULT_OK || tree == null) {
                 result.complete(prompt.dismiss())
                 return@registerForActivityResult
             }
-            // A normal folder is copied into the app first (with its sub-folders): the website then gets plain
-            // files from the app's own storage, which works for every folder of the phone. A very big folder
-            // is handed to the engine, which reads it itself.
-            toast("Preparing the folder…")
-            Thread {
-                val dir = try { FolderCopy.copy(this, tree, 400, 200L * 1024 * 1024) } catch (e: Exception) { null }
-                val hasFiles = dir != null && dir.walkTopDown().any { it.isFile }
-                runOnUiThread {
-                    if (dir != null && hasFiles) {
-                        result.complete(prompt.confirm(this, Uri.fromFile(dir)))
-                    } else {
-                        try {
-                            result.complete(prompt.confirm(this, tree))
-                        } catch (e: Exception) {
-                            toast("This folder could not be read")
-                            result.complete(prompt.dismiss())
-                        }
+            prepare("Preparing the folder", { p -> Uploads.folder(this, tree, p) to p.files.get() }) { r, error ->
+                when {
+                    r == null -> {
+                        uploadProblem(error, "This folder could not be read")
+                        result.complete(prompt.dismiss())
+                    }
+                    r.second == 0 -> {
+                        toast("This folder is empty")
+                        result.complete(prompt.dismiss())
+                    }
+                    else -> {
+                        folderFiles = r.second
+                        result.complete(prompt.confirm(this, Uri.fromFile(r.first)))
                     }
                 }
-            }.start()
+            }
         }
+
+    private fun uploadProblem(e: Throwable?, text: String) {
+        when (e) {
+            is Uploads.Cancelled -> return
+            is Uploads.NoSpace -> toast("Not enough free space on the phone (${FileJobs.size(e.need)} needed)")
+            else -> {
+                android.util.Log.e("RayanBrowser", "upload", e)
+                toast(text)
+            }
+        }
+    }
+
+    /** Runs [work] off the screen's thread; when it takes longer than a moment a window shows how far it is, with Cancel. */
+    private fun <T> prepare(title: String, work: (Uploads.Progress) -> T, done: (T?, Throwable?) -> Unit) {
+        val p = Uploads.Progress()
+        var dialog: AlertDialog? = null
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        val line = TextView(this).apply { setPadding(0, dp(6), 0, dp(6)) }
+        val tick = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                if (dialog == null) {
+                    val box = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                        addView(line)
+                    }
+                    dialog = AlertDialog.Builder(this@MainActivity).setTitle(title).setView(padded(box)).setCancelable(false)
+                        .setNegativeButton("Cancel") { _, _ -> p.cancelled.set(true) }.show()
+                }
+                val bytes = p.bytes.get()
+                bar.isIndeterminate = p.size <= 0
+                bar.max = 1000
+                if (p.size > 0) bar.progress = (bytes * 1000 / p.size).toInt()
+                line.text = (if (p.total > 1) "${p.files.get()} of ${p.total} files  ·  " else "") + FileJobs.size(bytes) +
+                    (if (p.size > 0) " / ${FileJobs.size(p.size)}" else "")
+                handler.postDelayed(this, 200)
+            }
+        }
+        handler.postDelayed(tick, 350)
+        Thread {
+            var value: T? = null
+            var error: Throwable? = null
+            try {
+                value = work(p)
+            } catch (e: Throwable) {
+                error = if (p.cancelled.get() && e !is Uploads.NoSpace) Uploads.Cancelled() else e
+            }
+            handler.post {
+                handler.removeCallbacks(tick)
+                try {
+                    dialog?.dismiss()
+                } catch (_: Exception) {
+                }
+                done(value, error)
+            }
+        }.start()
+    }
 
     /** The phone's own Google account picker (the same accounts Chrome and Gmail use). */
     private val accountLauncher =
@@ -285,8 +377,8 @@ class MainActivity : AppCompatActivity() {
                 val page = OfflinePages.load(this, offline)
                 if (page != null) showReader(page.title, page.paras) else toast("This saved page could not be opened")
             } else if (res.resultCode == RESULT_OK && !url.isNullOrBlank()) {
-                if (data?.getBooleanExtra(LibraryActivity.EXTRA_NEW_TAB, false) == true) {
-                    openNewTab(url, current?.incognito == true)
+                if (data.getBooleanExtra(LibraryActivity.EXTRA_NEW_TAB, false)) {
+                    openNewTab(url, data.getBooleanExtra(LibraryActivity.EXTRA_INCOGNITO, false) || current?.incognito == true)
                 } else {
                     loadInCurrent(url)
                 }
@@ -316,14 +408,30 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(R.layout.activity_main)
         bindViews()
-        geckoView = GeckoView(this)
+        geckoView = PageView(this)
+        // window.print() of websites, and "Print" in the menu, open the phone's print screen
+        geckoView.setActivityContextDelegate { this }
+        selection = PageSelection(this, { q -> openNewTab(SearchEngines.searchUrl(Store.searchEngine, q), current?.incognito == true) }) { t -> shareText(t, "", null) }
         webContainer.addView(
             geckoView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
-        // pull down to refresh: nothing is installed on the page unless the setting is ON
+        // security keys and passkeys: the engine asks the phone through this screen
+        runtime.activityDelegate = org.mozilla.geckoview.GeckoRuntime.ActivityDelegate { pi ->
+            val r = GeckoResult<Intent>()
+            keyResult?.completeExceptionally(IOException("replaced"))
+            keyResult = r
+            try {
+                keyLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build())
+            } catch (e: Exception) {
+                keyResult = null
+                r.completeExceptionally(e)
+            }
+            r
+        }
+        // pull down to refresh: the engine says for every touch if the page is at its top and does not use it itself
         pullWatch = PullWatcher(webContainer)
-        pullWatch.atTop = { (current?.scrollY ?: 0) <= 0 && current?.isHome == false }
-        pullWatch.onRefresh = { current?.let { if (!it.isHome && it.session.isOpen) it.session.reload() } }
+        pullWatch.canPull = { geckoView.canPull && current?.isHome == false && fullScreenTab == null }
+        pullWatch.onRefresh = { reload() }
         // full screen video: volume / brightness / jump gestures, turn-screen and speed buttons
         videoCtl = VideoControls(
             this, webContainer,
@@ -356,6 +464,7 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             if (Store.fullScreen || fullScreenTab != null) {
                 // whole screen: only the buttons keep clear of the camera; the page fills every edge
                 // the tabs still start below the camera, so nothing is hidden behind it
@@ -363,18 +472,21 @@ class MainActivity : AppCompatActivity() {
                 tabStrip.setPaddingRelative(stripStart + cut.left, 0, cut.right, 0)
                 toolbar.setPaddingRelative(barStart + cut.left, 0, barEnd + cut.right, 0)
             } else {
-                val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
                 v.setPadding(b.left, b.top, b.right, Math.max(b.bottom, ime.bottom))
                 tabStrip.setPaddingRelative(stripStart, 0, 0, 0)
                 toolbar.setPaddingRelative(barStart, 0, barEnd, 0)
             }
+            edges[0] = b.left
+            edges[1] = b.top
+            edges[2] = b.right
+            edges[3] = b.bottom
+            grid?.pad(b.left, b.top, b.right, b.bottom)
             WindowInsetsCompat.CONSUMED
         }
         applyFullScreen()
 
         Engine.onPicturesHeld = { sites -> runOnUiThread { picturesHeld(sites) } }
         setupToolbar()
-        setupHome()
         watchNetwork()
         reader.onMessage = { m -> toast(m) }
         reader.onProgress = { i, n, done -> readBarProgress(i, n, done) }
@@ -383,53 +495,114 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() = handleBack()
         })
 
-        // Restore last session's tabs (lazy: each loads when opened)
-        val saved = Store.savedTabs()
-        if (saved.isNotEmpty()) {
-            for (u in saved) {
-                val t = openNewTab(null, incognito = false, select = false)
-                if (u.isNotBlank()) {
-                    t.isHome = false
-                    t.pendingUrl = u
-                    t.pinned = u in Store.pinnedUrls
-                    t.url = u
-                    t.title = u
-                }
-            }
-            Store.savedGroups().forEachIndexed { i, g ->
-                val tab = tabs.getOrNull(i)
-                if (tab != null && g.isNotBlank()) {
-                    val parts = g.split("\t", limit = 2)
-                    tab.groupColor = (parts[0].toIntOrNull() ?: 0).coerceIn(0, GROUP_COLORS.size - 1)
-                    tab.group = parts.getOrElse(1) { "" }
-                }
-            }
-            selectTab(tabs[Store.savedTabIndex().coerceIn(0, tabs.size - 1)])
-        } else {
-            openNewTab(null, incognito = false)
-        }
-        if (savedInstanceState == null) handleIntent(intent)
         applyOrientationLayout()
-        applyPalette()
+        // started by a link from another app: only that page is loaded, the old tabs wait
+        val link = savedInstanceState == null && (intent?.action == Intent.ACTION_VIEW || intent?.action == Intent.ACTION_WEB_SEARCH)
+        val last = restoreTabs()
+        if (!link) selectTab(last)
+        if (savedInstanceState == null) handleIntent(intent)
+        if (current == null) selectTab(last)
+        applyPalette(true)
+
+        // downloads: tell when one ends; those that were cut off when the phone closed the browser go on
+        FileJobs.onEnd = { job, open -> downloadEnded(job, open) }
+        handler.postDelayed({ if (!isDestroyed) FileJobs.resumeInterrupted(this) }, 2500)
+        Thread { Uploads.cleanOld(applicationContext) }.start()
+    }
+
+    private var keyResult: GeckoResult<Intent>? = null
+    private val keyLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val k = keyResult
+        keyResult = null
+        val data = r.data
+        if (r.resultCode == RESULT_OK && data != null) k?.complete(data) else k?.completeExceptionally(IOException("cancelled"))
+    }
+
+    /** The tabs of the last time. Only the one on the screen is loaded; the others open when they are chosen. */
+    private fun restoreTabs(): Tab {
+        val saved = TabStore.load(this) ?: oldTabs()
+        for (s in saved.first) tabs.add(fromSaved(s))
+        if (tabs.isEmpty()) tabs.add(newTab(null, incognito = false))
+        return tabs[saved.second.coerceIn(0, tabs.size - 1)]
+    }
+
+    /** the list that versions before 3.3 kept */
+    private fun oldTabs(): Pair<List<TabStore.Saved>, Int> {
+        val groups = Store.savedGroups()
+        val list = Store.savedTabs().mapIndexed { i, u ->
+            val g = groups.getOrElse(i) { "" }.split("\t", limit = 2)
+            TabStore.Saved(
+                java.util.UUID.randomUUID().toString().take(13), u, "", g.getOrElse(1) { "" }, g[0].toIntOrNull() ?: 0,
+                u.isNotEmpty() && u in Store.pinnedUrls, false, null
+            )
+        }
+        return list to Store.savedTabIndex()
+    }
+
+    private fun fromSaved(s: TabStore.Saved): Tab {
+        val desktop = s.desktop || Store.forceDesktop
+        val t = Tab(nextId++, false, newSession(false, desktop))
+        t.desktop = desktop
+        t.key = s.key
+        t.url = s.url
+        t.title = s.title
+        t.group = s.group
+        t.groupColor = s.color.coerceIn(0, GROUP_COLORS.size - 1)
+        t.pinned = s.pinned
+        t.stateText = s.state
+        t.isHome = s.url.isEmpty()
+        t.asleep = !t.isHome
+        t.committed = !t.isHome
+        wire(t)
+        return t
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
     }
 
     private fun handleIntent(i: Intent?) {
-        if (i?.action == Intent.ACTION_VIEW) {
-            val u = i.dataString
-            if (!u.isNullOrBlank() && (u.startsWith("http://") || u.startsWith("https://"))) {
-                openNewTab(u, incognito = false)
-            }
+        if (i == null) return
+        @Suppress("DEPRECATION")
+        val note = try {
+            i.getParcelableExtra<org.mozilla.geckoview.WebNotification>(SiteNotes.EXTRA)
+        } catch (e: Exception) {
+            null
         }
+        if (note != null) {
+            i.removeExtra(SiteNotes.EXTRA)
+            val site = siteHost(note.source ?: "")
+            grid?.close()
+            val t = tabs.firstOrNull { !it.isHome && site.isNotEmpty() && siteHost(it.url) == site }
+            if (t != null) selectTab(t) else if ((note.source ?: "").startsWith("http")) openNewTab(note.source, false)
+            try {
+                note.click()
+            } catch (_: Exception) {
+            }
+            return
+        }
+        val text = when (i.action) {
+            Intent.ACTION_VIEW -> i.dataString?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+            Intent.ACTION_WEB_SEARCH -> i.getStringExtra(android.app.SearchManager.QUERY) ?: i.dataString
+            else -> null
+        }
+        if (text.isNullOrBlank()) return
+        fullScreenTab?.let { it.session.exitFullScreen() }
+        grid?.close()
+        // a shortcut on the home screen: the page is shown again if it is still open
+        if (i.hasExtra(EXTRA_PINNED)) tabs.firstOrNull { !it.incognito && !it.isHome && it.url == text }?.let {
+            selectTab(it)
+            return
+        }
+        // its own tab, like Chrome; Back on its first page goes back to the app it came from
+        openNewTab(text, incognito = false, atEnd = true).external = true
     }
 
     override fun onResume() {
         super.onResume()
-        current?.session?.setActive(true)
+        current?.let { if (it.session.isOpen && !it.isHome) it.session.setActive(true) }
         applyFullScreen()
         updateUi()
         if (current?.isHome == true) refreshHomeCard()
@@ -464,24 +637,10 @@ class MainActivity : AppCompatActivity() {
         if (level in 15..19) sleepOldTabs(1) else if (level in 10..14) sleepOldTabs(2) else if (level >= 60) sleepOldTabs(1)
     }
 
-    /** closes the app and starts it again (the engine reads HTTPS-only and secure DNS only when it starts) */
-    private fun restartApp() {
-        saveSession()
-        Store.flush()
-        val i = packageManager.getLaunchIntentForPackage(packageName) ?: return
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        val pi = android.app.PendingIntent.getActivity(
-            this, 7, i, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_CANCEL_CURRENT
-        )
-        (getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager)
-            .set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 500, pi)
-        finishAndRemoveTask()
-        handler.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 250)
-    }
-
     override fun onStart() {
         super.onStart()
         onScreen = true
+        current?.let { if (it.session.isOpen && !it.isHome) it.session.setActive(true) }
     }
 
     override fun onStop() {
@@ -496,6 +655,8 @@ class MainActivity : AppCompatActivity() {
         for (t in tabs) {
             if ((t.mediaPlaying || t.videoPlaying) && (isYouTube(t.url) || !Store.backgroundPlay)) t.media?.pause()
         }
+        // a page that plays nothing rests while the browser is not on the screen (it saves battery)
+        current?.let { if (it.session.isOpen && !it.mediaPlaying && !it.videoPlaying) it.session.setActive(false) }
     }
 
     /** Home button or app switch while a video plays: it becomes a small floating window. */
@@ -529,6 +690,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         Engine.onPicturesHeld = null
+        FileJobs.onEnd = null
+        runtime.activityDelegate = null
         unwatchNetwork()
         reader.shutdown()
         MediaService.stop(this)
@@ -548,17 +711,38 @@ class MainActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        menu?.close()
         applyOrientationLayout()
-        applyPalette()
+        applyPalette(true)
+        // the tab screen gets other columns when the phone is turned
+        if (grid?.open == true) {
+            grid?.close()
+            handler.postDelayed({ if (!isDestroyed) showTabGrid() }, 250)
+        }
+    }
+
+    private fun saved(t: Tab): TabStore.Saved {
+        val s = t.state
+        if (s != null && t.stateOf !== s) {
+            t.stateText = s.toString()
+            t.stateOf = s
+        }
+        val url = if (t.isHome) "" else if (t.committed) t.url else t.loadingUrl ?: t.url
+        return TabStore.Saved(t.key, url, t.title, t.group, t.groupColor, t.pinned, t.desktop, if (t.isHome) null else t.stateText)
     }
 
     private fun saveSession() {
+        handler.removeCallbacks(saveTask)
         val normal = tabs.filter { !it.incognito }
-        val urls = normal.map { t -> if (t.isHome) "" else (t.pendingUrl ?: t.url) }
-        val idx = normal.indexOf(current).coerceAtLeast(0)
-        Store.saveTabs(urls, idx)
-        Store.saveGroups(normal.map { if (it.group.isBlank()) "" else "${it.groupColor}\t${it.group}" })
-        Store.pinnedUrls = normal.filter { it.pinned }.map { it.pendingUrl ?: it.url }.toSet()
+        TabStore.save(this, normal.map { saved(it) }, normal.indexOf(current).coerceAtLeast(0))
+    }
+
+    private val saveTask = Runnable { if (!isDestroyed) saveSession() }
+
+    /** the open tabs are written a few seconds after a change, so nothing is lost if the phone closes the browser */
+    private fun saveSoon() {
+        handler.removeCallbacks(saveTask)
+        handler.postDelayed(saveTask, 4000)
     }
 
     // =====================================================================
@@ -579,6 +763,7 @@ class MainActivity : AppCompatActivity() {
         ivSecure = findViewById(R.id.ivSecure)
         etAddress = findViewById(R.id.etAddress)
         btnStar = findViewById(R.id.btnStar)
+        btnTabs = findViewById(R.id.btnTabs)
         tvTabCount = findViewById(R.id.tvTabCount)
         btnMenu = findViewById(R.id.btnMenu)
         progressBar = findViewById(R.id.progressBar)
@@ -595,6 +780,8 @@ class MainActivity : AppCompatActivity() {
         homeCard = findViewById(R.id.homeCard)
         ivHomeQr = findViewById(R.id.ivHomeQr)
         ivHomeQr.setOnClickListener { scanQr() }
+        ivHomeMic = findViewById(R.id.ivHomeMic)
+        ivHomeMic.setOnClickListener { startVoiceSearch() }
         accountBar = findViewById(R.id.accountBar)
         tvGmail = findViewById(R.id.tvGmail)
         tvImages = findViewById(R.id.tvImages)
@@ -607,34 +794,36 @@ class MainActivity : AppCompatActivity() {
     private fun setupToolbar() {
         btnNewTab.setOnClickListener { openNewTab(null, current?.incognito == true) }
         btnBack.setOnClickListener { goBack() }
-        btnForward.setOnClickListener { current?.let { if (it.canForward) it.session.goForward() } }
+        btnBack.setOnLongClickListener { historyMenu(it); true }
+        btnForward.setOnClickListener { goForward() }
+        btnForward.setOnLongClickListener { historyMenu(it); true }
         btnReload.setOnClickListener {
             val t = current ?: return@setOnClickListener
-            if (t.isHome) return@setOnClickListener
-            if (t.loading) t.session.stop() else t.session.reload()
+            if (t.loading && !t.isHome) t.session.stop() else reload()
         }
         btnHome.setOnClickListener { current?.let { showHome(it) } }
         btnStar.setOnClickListener { toggleBookmark() }
         btnMenu.setOnClickListener { showMenu() }
-        tvTabCount.setOnClickListener { showTabSwitcher() }
-
-        etAddress.setOnEditorActionListener { _, actionId, event ->
-            val enter = event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
-            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE || enter) {
-                loadInCurrent(etAddress.text.toString())
-                true
-            } else false
-        }
-        etAddress.setOnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus) updateUi()
-        }
+        btnTabs.setOnClickListener { showTabGrid() }
+        btnTabs.setOnLongClickListener { tabsMenu(it); true }
+        ivSecure.setOnClickListener { showPageInfo() }
         // typing happens on the browser's own search page (Rayan Search)
-        etAddress.isFocusable = false
-        etAddress.isFocusableInTouchMode = false
         etAddress.setOnClickListener {
             val t = current
-            openSearch(if (t == null || t.isHome) "" else (t.pendingUrl ?: t.url))
+            openSearch(if (t == null || t.isHome) "" else (t.loadingUrl ?: t.url))
         }
+        etAddress.setOnLongClickListener { addressMenu(it); true }
+        homeSearchBox.setOnClickListener { openSearch("") }
+        etHomeSearch.setOnClickListener { openSearch("") }
+        etHomeSearch.setOnLongClickListener { addressMenu(it); true }
+        ivHomeSearch.setOnClickListener { openSearch("") }
+        setHints()
+    }
+
+    private fun setHints() {
+        val hint = "Search ${SearchEngines.name(Store.searchEngine)} or type a URL"
+        etAddress.hint = hint
+        etHomeSearch.hint = hint
     }
 
     private val searchLauncher =
@@ -644,33 +833,79 @@ class MainActivity : AppCompatActivity() {
         }
 
     private fun openSearch(prefill: String) {
+        val t = current
         searchLauncher.launch(
             Intent(this, SearchActivity::class.java)
                 .putExtra(SearchActivity.EXTRA_TEXT, prefill)
-                .putExtra(SearchActivity.EXTRA_INCOGNITO, current?.incognito == true)
+                .putExtra(SearchActivity.EXTRA_TITLE, if (t == null || t.isHome) "" else t.title)
+                .putExtra(SearchActivity.EXTRA_INCOGNITO, t?.incognito == true)
         )
     }
 
-    private fun setupHome() {
-        etHomeSearch.isFocusable = false
-        etHomeSearch.isFocusableInTouchMode = false
-        etHomeSearch.setOnClickListener { openSearch("") }
-        homeSearchBox.setOnClickListener { openSearch("") }
-        ivHomeSearch.setOnClickListener { openSearch("") }
-        etHomeSearch.setOnEditorActionListener { _, actionId, event ->
-            val enter = event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
-            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE || enter) {
-                val q = etHomeSearch.text.toString()
-                etHomeSearch.setText("")
-                loadInCurrent(q)
-                true
-            } else false
+    /** long press on the address: copy, share, paste */
+    private fun addressMenu(anchor: View) {
+        val t = current ?: return
+        val pm = PopupMenu(this, anchor)
+        if (!t.isHome) {
+            pm.menu.add(0, 1, 0, "Copy address")
+            pm.menu.add(0, 2, 1, "Share")
         }
+        val clip = getSystemService(ClipboardManager::class.java)
+        val text = if (clip.hasPrimaryClip() && clip.primaryClipDescription?.hasMimeType("text/*") == true) "x" else ""
+        if (text.isNotEmpty()) pm.menu.add(0, 3, 2, "Paste and go")
+        pm.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> copyText(t.url)
+                2 -> sharePage(null)
+                3 -> clip.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+                    ?.takeIf { it.isNotEmpty() }?.let { loadInCurrent(it.take(4000)) }
+            }
+            true
+        }
+        if (pm.menu.size() > 0) pm.show()
+    }
+
+    /** long press on Back or Forward: the pages of this tab */
+    private fun historyMenu(anchor: View) {
+        val t = current ?: return
+        val st = t.state ?: return
+        if (t.isHome || st.size < 2 || !t.session.isOpen) return
+        val now = st.currentIndex
+        val pm = PopupMenu(this, anchor)
+        for (i in st.size - 1 downTo 0) {
+            if (i == now || Math.abs(i - now) > 10) continue
+            val h = st[i]
+            pm.menu.add(0, i, st.size - i, (h.title ?: "").ifBlank { h.uri ?: "" }.take(60))
+        }
+        pm.setOnMenuItemClickListener { item ->
+            if (t.session.isOpen) t.session.gotoHistoryIndex(item.itemId)
+            true
+        }
+        pm.show()
+    }
+
+    /** long press on the number of tabs */
+    private fun tabsMenu(anchor: View) {
+        val pm = PopupMenu(this, anchor)
+        pm.menu.add(0, 1, 0, "New tab")
+        pm.menu.add(0, 2, 1, "New Incognito tab")
+        if (closedTabs.isNotEmpty()) pm.menu.add(0, 3, 2, "Reopen closed tab")
+        pm.menu.add(0, 4, 3, "Close tab")
+        pm.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> openNewTab(null, false)
+                2 -> openNewTab(null, true)
+                3 -> reopenTab()
+                4 -> current?.let { closeTab(it, undo = true) }
+            }
+            true
+        }
+        pm.show()
     }
 
     private fun applyOrientationLayout() {
         val cfg = resources.configuration
-        val wide = cfg.orientation == Configuration.ORIENTATION_LANDSCAPE || cfg.screenWidthDp >= 600
+        val wide = cfg.screenWidthDp >= 560
         btnForward.isVisible = wide
         btnHome.isVisible = wide
     }
@@ -697,32 +932,89 @@ class MainActivity : AppCompatActivity() {
         return GeckoSession(b.build())
     }
 
-    private fun openNewTab(url: String?, incognito: Boolean, select: Boolean = true, blank: Boolean = false): Tab {
+    /** makes a tab (it is not in the list yet); [url] = null is the home page, [blank] an empty page for a pop-up */
+    private fun newTab(url: String?, incognito: Boolean, blank: Boolean = false): Tab {
         val desktop = Store.forceDesktop
         val t = Tab(nextId++, incognito, newSession(incognito, desktop))
         t.desktop = desktop
         wire(t)
-        val cur = current
-        val idx = if (cur != null && url != null) tabs.indexOf(cur) + 1 else tabs.size
-        tabs.add(idx.coerceIn(0, tabs.size), t)
         if (url != null) {
             t.isHome = false
             t.url = prepare(t, UrlUtil.toUrl(url, Store.searchEngine))
-            t.pendingUrl = t.url
+            if (UrlUtil.guessedHttps(url, t.url)) t.guessed = t.url
+            t.asleep = true
         } else if (blank) {
             t.isHome = false
         }
-        if (select) selectTab(t) else renderTabs()
         return t
     }
 
-    private fun ensureOpen(t: Tab) {
+    /**
+     * A new tab next to the open one (or at the end). A tab that is not selected loads its page behind the open one,
+     * like "Open in new tab" in Chrome.
+     */
+    private fun openNewTab(url: String?, incognito: Boolean, select: Boolean = true, blank: Boolean = false, atEnd: Boolean = false): Tab {
+        val t = newTab(url, incognito, blank)
+        val cur = current
+        val idx = if (cur != null && (url != null || blank) && !atEnd) {
+            // behind the tabs this page opened before, so they stay in their order
+            var i = tabs.indexOf(cur) + 1
+            while (i < tabs.size && tabs[i].opener === cur) i++
+            i
+        } else tabs.size
+        tabs.add(idx.coerceIn(0, tabs.size), t)
+        if (select) selectTab(t) else {
+            if (url != null) {
+                t.lastUsed = System.currentTimeMillis()
+                wake(t)
+                t.session.setActive(false)
+            }
+            renderTabs()
+        }
+        saveSoon()
+        return t
+    }
+
+    /** "Open in new tab" of a link: it loads behind the open page */
+    private fun openBehind(url: String, from: Tab, incognito: Boolean) {
+        val t = openNewTab(url, incognito, select = false)
+        t.opener = from
+        if (from.desktop && !t.desktop) setDesktop(t, true, reload = false)
+        snackAction(if (incognito && !from.incognito) "Incognito tab opened" else "Tab opened", "Switch") { if (t in tabs) selectTab(t) }
+    }
+
+    /** the tab's page is opened in the engine: as it was (with its back list and place on the page), or from its address */
+    private fun wake(t: Tab) {
         // a pop-up is opened by the engine, linked to its opener (sign-in windows need that link)
         if (t.opening) return
         if (!t.session.isOpen) t.session.open(runtime)
+        if (!t.asleep) return
+        t.asleep = false
+        if (t.isHome) return
+        val state = t.state ?: t.stateText?.let {
+            try {
+                GeckoSession.SessionState.fromString(it)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        if (state != null && state.size > 0) {
+            t.session.restoreState(state)
+        } else if (t.url.isNotEmpty()) {
+            t.loadingUrl = t.url
+            t.session.loadUri(prepare(t, t.url))
+        }
     }
 
     private fun selectTab(t: Tab) {
+        grid?.close()
+        if (t === current && !t.asleep && geckoView.session === t.session) {
+            updateUi()
+            renderTabs()
+            return
+        }
+        closeFindBar()
+        fullScreenTab?.let { if (it !== t) setPageFullScreen(it, false) }
         val prev = current
         current = t
         hideVideoButton()
@@ -731,52 +1023,54 @@ class MainActivity : AppCompatActivity() {
             geckoView.releaseSession()
         } catch (_: Exception) {
         }
-        ensureOpen(t)
+        wake(t)
         geckoView.coverUntilFirstPaint(palette().home)
         geckoView.setSession(t.session)
-        t.session.setActive(true)
-        t.pendingUrl?.let {
-            t.pendingUrl = null
-            t.session.loadUri(prepare(t, it))
-        }
-        if (etAddress.hasFocus()) etAddress.clearFocus()
-        closeFindBar()
+        t.session.setActive(!t.isHome)
         applyOrientation()
         applyPalette()
         t.lastUsed = System.currentTimeMillis()
         sleepOldTabs()
+        saveSoon()
     }
 
-    /** Keeps the 5 most recently used pages awake; older ones reload when opened again. */
+    /** Keeps the most recently used pages awake; older ones open again (as they were) when they are chosen. */
     private fun sleepOldTabs(keep: Int = 4) {
         tabs.filter {
-            it !== current && !it.pinned && !it.incognito && !it.isHome && !it.opening &&
-                !it.loading && !it.mediaPlaying && it.pendingUrl == null &&
-                it.session.isOpen && it.url.startsWith("http")
+            it !== current && !it.pinned && !it.incognito && !it.isHome && !it.opening && !it.asleep &&
+                !it.loading && !it.mediaPlaying && it.session.isOpen && it.url.startsWith("http")
         }.sortedByDescending { it.lastUsed }.drop(keep).forEach {
-            it.pendingUrl = it.url
+            it.asleep = true
             it.session.close()
             it.port = null
+            it.passPort = null
             it.videoPorts.clear()
             it.hasVideo = false
-            it.canBack = false
-            it.canForward = false
+            it.media = null
         }
     }
 
-    private val closedTabs = ArrayDeque<String>()
+    /** a tab that was closed, for "Undo" and "Reopen closed tab" (never an Incognito tab) */
+    private class Closed(val tab: TabStore.Saved, val index: Int)
 
-    private fun closeTab(t: Tab) {
+    private val closedTabs = ArrayDeque<Closed>()
+
+    private fun closeTab(t: Tab, undo: Boolean = false) {
         val idx = tabs.indexOf(t)
         if (idx < 0) return
-        if (!t.incognito && !t.isHome && t.url.startsWith("http")) {
-            closedTabs.addLast(t.url)
-            if (closedTabs.size > 20) closedTabs.removeFirst()
+        if (fullScreenTab === t) setPageFullScreen(t, false)
+        val gone = if (!t.incognito && !t.isHome && t.url.startsWith("http")) Closed(saved(t), idx) else null
+        if (gone != null) {
+            closedTabs.addLast(gone)
+            if (closedTabs.size > 25) closedTabs.removeFirst()
         }
         tabs.removeAt(idx)
         // its sound stops with it, and so does the notification
         if (t.media != null && NowPlaying.media === t.media) MediaService.stop(this)
-        if (current === t) {
+        val wasCurrent = current === t
+        if (wasCurrent) {
+            closeFindBar()
+            hideVideoButton()
             try {
                 geckoView.releaseSession()
             } catch (_: Exception) {
@@ -786,79 +1080,250 @@ class MainActivity : AppCompatActivity() {
             if (t.session.isOpen) t.session.close()
         } catch (_: Exception) {
         }
+        val opener = t.opener?.takeIf { it in tabs }
+        for (x in tabs) if (x.opener === t) x.opener = opener
+        val open = grid?.open == true
         if (tabs.isEmpty()) {
             current = null
-            openNewTab(null, incognito = false)
-            return
-        }
-        if (current === t) {
+            tabs.add(newTab(null, incognito = false))
+            showUnder(tabs[0], open)
+        } else if (wasCurrent) {
             current = null
-            selectTab(tabs[idx.coerceAtMost(tabs.size - 1)])
+            // like Chrome: back to the page the tab was opened from, else to its neighbour (of the same kind if there is one)
+            val near = tabs.withIndex().filter { it.value.incognito == t.incognito }
+                .minByOrNull { Math.abs(it.index - idx) }?.value
+            showUnder(opener ?: near ?: tabs[idx.coerceAtMost(tabs.size - 1)], open)
         } else {
+            renderTabs()
+        }
+        saveSoon()
+        if (undo && gone != null) snackAction("Closed ${tabTitle(t).take(40)}", "Undo") {
+            if (closedTabs.remove(gone)) reopen(gone)
+        }
+    }
+
+    /** chooses another tab; when that happens behind the tab screen, the tab screen stays open */
+    private fun showUnder(t: Tab, gridOpen: Boolean) {
+        val g = grid
+        if (gridOpen) grid = null
+        selectTab(t)
+        if (gridOpen) grid = g
+    }
+
+    private fun reopenTab() {
+        val last = closedTabs.removeLastOrNull()
+        if (last == null) toast("No closed tabs") else reopen(last)
+    }
+
+    private fun reopen(c: Closed) {
+        val t = fromSaved(c.tab)
+        tabs.add(c.index.coerceIn(0, tabs.size), t)
+        // an empty new tab that only took the place of the last closed one goes away again
+        val open = grid?.open == true
+        showUnder(t, open)
+        if (open) grid?.refresh()
+    }
+
+    // ---------- the screen with all tabs ----------
+    private fun showTabGrid() {
+        if (grid?.open == true) return
+        val t = current ?: return
+        hideVideoButton()
+        closeFindBar()
+        takePicture(t) {
+            if (isFinishing || isDestroyed || grid?.open == true) return@takePicture
+            val g = TabGrid(this, findViewById(android.R.id.content), if (isDark()) dark else light, incog, gridActions)
+            grid = g
+            g.pad(edges[0], edges[1], edges[2], edges[3])
+            g.show()
+            paintBars()
+        }
+    }
+
+    private val gridActions = object : TabGrid.Actions {
+        override fun tabs(): List<Tab> = tabs
+        override fun current(): Tab? = current
+        override fun title(t: Tab): String = tabTitle(t)
+        override fun open(t: Tab) = selectTab(t)
+        override fun close(t: Tab) = closeTab(t, undo = true)
+        override fun menu(t: Tab, anchor: View) = tabMenu(t, anchor)
+        override fun newTab(incognito: Boolean) {
+            openNewTab(null, incognito)
+        }
+
+        override fun gridMenu(anchor: View, incognito: Boolean) {
+            val pm = PopupMenu(this@MainActivity, anchor)
+            pm.menu.add(0, 1, 0, "New tab")
+            pm.menu.add(0, 2, 1, "New Incognito tab")
+            if (closedTabs.isNotEmpty()) pm.menu.add(0, 3, 2, "Reopen closed tab")
+            val n = tabs.count { it.incognito == incognito }
+            if (n > 0) pm.menu.add(0, 4, 3, if (incognito) "Close all Incognito tabs" else "Close all tabs")
+            pm.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> openNewTab(null, false)
+                    2 -> openNewTab(null, true)
+                    3 -> reopenTab()
+                    4 -> AlertDialog.Builder(this@MainActivity)
+                        .setTitle(if (incognito) "Close all $n Incognito tabs?" else "Close all $n tabs?")
+                        .setPositiveButton("Close all") { _, _ ->
+                            for (x in tabs.filter { it.incognito == incognito && !it.pinned }) closeTab(x)
+                            grid?.refresh()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+                true
+            }
+            pm.show()
+        }
+
+        override fun closed() {
+            grid = null
+            paintBars()
+            updateUi()
             renderTabs()
         }
     }
 
-    private fun showTabSwitcher() {
-        val titles = tabs.map { t ->
-            val name = tabTitle(t)
-            (if (t.incognito) "🕶 " else "") + (if (t === current) "● " else "") +
-                (if (t.group.isNotBlank()) "[${t.group}] " else "") + name
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("${tabs.size} tabs")
-            .setItems(titles) { _, which -> tabs.getOrNull(which)?.let { selectTab(it) } }
-            .setPositiveButton("New tab") { _, _ -> openNewTab(null, false) }
-            .setNeutralButton("Close current") { _, _ -> current?.let { closeTab(it) } }
-            .show()
+    /** a small picture of the open page for the tab screen; [then] always runs, at the latest after 0.3 seconds */
+    private fun takePicture(t: Tab, then: () -> Unit = {}) {
+        if (t !== current || inPip || fullScreenTab != null) {
+            then()
+            return
+        }
+        val width = 400
+        if (t.isHome) {
+            if (homeView.width > 0 && homeView.height > 0) try {
+                val k = width.toFloat() / homeView.width
+                val b = Bitmap.createBitmap(width, (homeView.height * k).toInt().coerceIn(1, 1200), Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(b)
+                c.scale(k, k)
+                c.translate(0f, -homeView.scrollY.toFloat())
+                homeView.draw(c)
+                t.thumb = b
+            } catch (_: Exception) {
+            }
+            then()
+            return
+        }
+        if (!t.session.isOpen || !t.committed || webContainer.width == 0) {
+            then()
+            return
+        }
+        var told = false
+        val once = Runnable {
+            if (!told) {
+                told = true
+                then()
+            }
+        }
+        handler.postDelayed(once, 300)
+        try {
+            geckoView.capturePixels().accept({ b ->
+                if (b != null && b.width > 0) {
+                    val small = Bitmap.createScaledBitmap(b, width, (b.height.toLong() * width / b.width).toInt().coerceIn(1, 1200), true)
+                    if (small !== b) b.recycle()
+                    t.thumb = small
+                    if (!t.incognito) TabStore.savePicture(this, t.key, small)
+                }
+                once.run()
+            }, { once.run() })
+        } catch (e: Exception) {
+            once.run()
+        }
     }
 
+    private val pictureTask = Runnable { current?.let { if (onScreen && !it.loading && !it.isHome && grid == null) takePicture(it) } }
+
+    // ---------- the row of tabs at the top ----------
     private fun tabTitle(t: Tab): String = when {
-        t.isHome -> if (t.incognito) "Incognito tab" else "New Tab"
+        t.isHome -> if (t.incognito) "Incognito tab" else "New tab"
         t.title.isNotBlank() -> t.title
-        else -> t.url
+        else -> shortAddress(t.loadingUrl ?: t.url).ifEmpty { "New tab" }
     }
+
+    private class StripItem(val view: View, val icon: ImageView, val title: TextView, val close: ImageButton)
+
+    /** the view of every tab is made once and only its text, icon and colours change after that */
+    private val strip = HashMap<Tab, StripItem>()
+
+    private fun stripItem(t: Tab): StripItem = strip.getOrPut(t) {
+        val v = layoutInflater.inflate(R.layout.item_tab, tabsContainer, false)
+        val i = StripItem(v, v.findViewById(R.id.ivTabIcon), v.findViewById(R.id.tvTabTitle), v.findViewById(R.id.btnTabClose))
+        v.setOnClickListener { selectTab(t) }
+        v.setOnLongClickListener {
+            tabMenu(t, v)
+            true
+        }
+        i.close.setOnClickListener { closeTab(t, undo = true) }
+        i
+    }
+
+    private fun paintTab(t: Tab) {
+        val i = strip[t] ?: return
+        val p = palette()
+        val selected = t === current
+        val name = tabTitle(t)
+        i.title.text = groupLabel(t, if (t.pinned) "📌 $name" else name)
+        i.view.contentDescription = name
+        i.close.contentDescription = "Close tab $name"
+        i.close.visibility = if (t.pinned) View.GONE else View.VISIBLE
+        val bmp = if (t.isHome) null else t.icon ?: Icons.get(this, t.url) { if (t in tabs) paintTab(t) }
+        if (bmp != null) {
+            i.icon.setImageBitmap(bmp)
+            i.icon.imageTintList = null
+        } else {
+            i.icon.setImageResource(if (t.incognito) R.drawable.ic_incognito else if (t.isHome) R.drawable.ic_home else R.drawable.ic_public)
+            i.icon.imageTintList = ColorStateList.valueOf(if (t.incognito) incog.accent else p.icon)
+        }
+        i.title.setTextColor(if (selected) p.text else withAlpha(p.text, 0.7f))
+        i.close.imageTintList = ColorStateList.valueOf(p.icon)
+        i.view.background = if (selected) {
+            val r = dp(10f)
+            GradientDrawable().apply {
+                setColor(if (t.incognito) incog.toolbar else p.tabSel)
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+        } else null
+    }
+
+    private var shownTab: Tab? = null
 
     private fun renderTabs() {
-        val p = palette()
-        tabsContainer.removeAllViews()
-        var selectedView: View? = null
-        val r = dp(10f)
-        for (t in tabs) {
-            val v = layoutInflater.inflate(R.layout.item_tab, tabsContainer, false)
-            val icon = v.findViewById<ImageView>(R.id.ivTabIcon)
-            val title = v.findViewById<TextView>(R.id.tvTabTitle)
-            val close = v.findViewById<ImageButton>(R.id.btnTabClose)
-            title.text = groupLabel(t, if (t.pinned) "📌 " + tabTitle(t) else tabTitle(t))
-            close.visibility = if (t.pinned) View.GONE else View.VISIBLE
-            val selected = t === current
-            val bmp = t.icon
-            if (bmp != null && !t.isHome) {
-                icon.setImageBitmap(bmp)
-                icon.imageTintList = null
-            } else {
-                icon.setImageResource(if (t.incognito) R.drawable.ic_incognito else R.drawable.ic_public)
-                icon.imageTintList = ColorStateList.valueOf(if (t.incognito) incog.accent else p.icon)
-            }
-            title.setTextColor(if (selected) p.text else withAlpha(p.text, 0.7f))
-            close.imageTintList = ColorStateList.valueOf(p.icon)
-            v.background = if (selected) {
-                GradientDrawable().apply {
-                    setColor(if (t.incognito) incog.toolbar else p.tabSel)
-                    cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-                }
-            } else null
-            v.setOnClickListener { selectTab(t) }
-            v.setOnLongClickListener {
-                tabMenu(t, v)
-                true
-            }
-            close.setOnClickListener { closeTab(t) }
-            tabsContainer.addView(v)
-            if (selected) selectedView = v
+        val want = tabs.map { stripItem(it).view }
+        val same = tabsContainer.childCount == want.size && want.indices.all { tabsContainer.getChildAt(it) === want[it] }
+        if (!same) {
+            tabsContainer.removeAllViews()
+            for (v in want) tabsContainer.addView(v)
+            strip.keys.retainAll(tabs.toSet())
         }
-        tvTabCount.text = if (tabs.size > 99) ":)" else tabs.size.toString()
-        selectedView?.let { sv -> tabScroll.post { tabScroll.smoothScrollTo((sv.left - dp(40)).coerceAtLeast(0), 0) } }
+        for (t in tabs) paintTab(t)
+        val n = tabs.count { it.incognito == (current?.incognito == true) }
+        tvTabCount.text = if (n > 99) ":D" else n.toString()
+        btnTabs.contentDescription = if (n == 1) "1 tab" else "$n tabs"
+        val cur = current
+        if (cur != null && (!same || shownTab !== cur)) {
+            shownTab = cur
+            strip[cur]?.view?.let { v ->
+                tabScroll.post { tabScroll.smoothScrollTo((v.left - (tabScroll.width - v.width) / 2).coerceAtLeast(0), 0) }
+            }
+        }
+    }
+
+    /** the page's helper found the site's icon */
+    private fun iconFound(t: Tab, url: String, data: String) {
+        val png = try {
+            android.util.Base64.decode(data.substringAfter("base64,", ""), android.util.Base64.DEFAULT)
+        } catch (e: Exception) {
+            return
+        }
+        if (png.isEmpty()) return
+        val b = Icons.put(this, url, png, keep = !t.incognito) ?: return
+        if (Icons.host(url) == Icons.host(t.url)) t.icon = b
+        paintTab(t)
+        // the same site in other tabs and on the home page
+        for (x in tabs) if (x !== t && x.icon == null && Icons.host(x.url) == Icons.host(url)) paintTab(x)
+        homeStale = true
     }
 
     // =====================================================================
@@ -870,10 +1335,10 @@ class MainActivity : AppCompatActivity() {
         s.progressDelegate = Progress(t)
         s.contentDelegate = Content(t)
         s.historyDelegate = History(t)
-        s.promptDelegate = Prompts()
+        s.promptDelegate = Prompts(t)
         s.permissionDelegate = Permissions()
         s.mediaSessionDelegate = Media(t)
-        applyScrollWatch(t)
+        s.selectionActionDelegate = selection
         Engine.withHelper { ext -> connectHelper(t, ext) }
     }
 
@@ -885,7 +1350,11 @@ class MainActivity : AppCompatActivity() {
                 port.setDelegate(object : WebExtension.PortDelegate {
                     override fun onPortMessage(message: Any, port: WebExtension.Port) {
                         val o = message as? JSONObject ?: return
-                        if (o.optString("type") == "reader") handler.post { readerReply(o.optJSONObject("data")) }
+                        when (o.optString("type")) {
+                            "reader" -> handler.post { readerReply(o.optJSONObject("data")) }
+                            "icon" -> handler.post { iconFound(t, o.optString("url"), o.optString("data")) }
+                            "grabbed" -> handler.post { grabbed.remove(o.optInt("id"))?.invoke(o.optString("data").takeIf { it.isNotEmpty() }) }
+                        }
                     }
 
                     override fun onDisconnect(port: WebExtension.Port) {
@@ -932,13 +1401,8 @@ class MainActivity : AppCompatActivity() {
         }, "rayan_pass")
     }
 
-    /**
-     * Only while "Pull down to refresh" is ON the page tells the app how far it is scrolled.
-     * When it is OFF no scroll listener is installed at all, so scrolling is exactly as before.
-     */
     private fun applyPull() {
         if (Store.pullRefresh) pullWatch.attach() else pullWatch.detach()
-        for (x in tabs) applyScrollWatch(x)
         updateTouchWatch()
     }
 
@@ -950,19 +1414,10 @@ class MainActivity : AppCompatActivity() {
     private fun updateTouchWatch() {
         geckoView.setOnTouchListener { v, ev ->
             if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) current?.let { if (it.hasVideo) showVideoButton(it) }
-            if (Store.pullRefresh) pullWatch.onTouch(v, ev)
+            if (Store.pullRefresh && fullScreenTab == null) pullWatch.onTouch(v, ev)
             if (fullScreenTab != null && Store.videoGestures) videoCtl.onTouch(v, ev)
             false
         }
-    }
-
-    private fun applyScrollWatch(t: Tab) {
-        t.scrollY = 0
-        t.session.scrollDelegate = if (Store.pullRefresh) object : GeckoSession.ScrollDelegate {
-            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
-                t.scrollY = scrollY
-            }
-        } else null
     }
 
     private fun passMessage(t: Tab, port: WebExtension.Port, o: JSONObject) {
@@ -1457,7 +1912,7 @@ class MainActivity : AppCompatActivity() {
         s.setViewportMode(if (on) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
         s.setUserAgentOverride(if (on) Engine.desktopUa() else null)
         if (t === current) applyOrientation()
-        if (reload && !t.isHome && t.pendingUrl == null && t.session.isOpen) t.session.reload()
+        if (reload && !t.isHome && !t.asleep && t.session.isOpen) t.session.reload()
     }
 
     private fun setForceDesktop(on: Boolean) {
@@ -1477,9 +1932,16 @@ class MainActivity : AppCompatActivity() {
             if (url == null || url == "about:blank") return
             // single-page sites change the address without loading a new page
             if (DesktopSites.realPage(url) != null && fixPage(tab, url)) return
+            if (Icons.host(url) != Icons.host(tab.url)) {
+                tab.icon = null
+                tab.appName = ""
+            }
+            if (url != tab.url) tab.noAlerts = false
             tab.url = url
-            if (!url.startsWith("about:")) tab.isHome = false
+            tab.committed = true
+            tab.loadingUrl = null
             if (tab === current) updateUi()
+            paintTab(tab)
         }
 
         override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
@@ -1498,19 +1960,38 @@ class MainActivity : AppCompatActivity() {
             if (scheme == "http" || scheme == "https") {
                 return if (fixPage(tab, uri)) GeckoResult.deny() else GeckoResult.allow()
             }
-            if (scheme in listOf("about", "data", "blob", "file", "resource", "moz-extension", "javascript")) return GeckoResult.allow()
+            if (scheme in inside) return GeckoResult.allow()
             // whatsapp:, tel:, mailto:, intent:, market: … open in their apps
-            handler.post { openExternal(uri) }
+            handler.post { leaveTo(uri, request.hasUserGesture || request.isDirectNavigation) }
             return GeckoResult.deny()
         }
 
+        /** addresses the browser shows itself */
+        private val inside = setOf("about", "data", "blob", "file", "resource", "moz-extension", "javascript", "view-source")
+
         override fun onSubframeLoadRequest(session: GeckoSession, request: NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
             val scheme = Uri.parse(request.uri).scheme?.lowercase()
-            if (scheme == "intent" || scheme == "market" || scheme == "whatsapp" || scheme == "tel" || scheme == "mailto") {
-                handler.post { openExternal(request.uri) }
+            if (scheme != null && scheme != "http" && scheme != "https" && scheme !in inside && scheme != "ws" && scheme != "wss") {
+                handler.post { leaveTo(request.uri, request.hasUserGesture) }
                 return GeckoResult.deny()
             }
             return GeckoResult.allow()
+        }
+
+        /** a page that opens another app without being touched must ask first (ads do that) */
+        private fun leaveTo(uri: String, touched: Boolean) {
+            if (tab !== current) return
+            if (touched && !tab.incognito) {
+                openExternal(uri)
+                return
+            }
+            val name = siteHost(tab.url).ifEmpty { "This page" }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Open another app?")
+                .setMessage("$name wants to open another app on your phone." + if (tab.incognito) "\n\nWhat you do there is not Incognito." else "")
+                .setPositiveButton("Open") { _, _ -> openExternal(uri) }
+                .setNegativeButton("Stay here", null)
+                .show()
         }
 
         // target=_blank / window.open -> new tab
@@ -1518,6 +1999,7 @@ class MainActivity : AppCompatActivity() {
             val nt = openNewTab(null, tab.incognito, select = false, blank = true)
             nt.url = uri
             nt.opener = tab
+            nt.loadingUrl = uri.takeIf { it.startsWith("http") }
             if (tab.desktop && !nt.desktop) setDesktop(nt, true, reload = false)
             // the engine opens the pop-up itself and keeps it linked to this page ("Continue with Google",
             // payment windows): it is shown only after that, never opened a second time by the browser
@@ -1534,51 +2016,64 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
-            val why = when (error.category) {
-                WebRequestError.ERROR_CATEGORY_NETWORK -> "No internet, or the site is not answering."
-                WebRequestError.ERROR_CATEGORY_SECURITY -> "The site's security certificate is not valid."
-                WebRequestError.ERROR_CATEGORY_URI -> "This address is not correct."
-                WebRequestError.ERROR_CATEGORY_CONTENT -> "The page could not be shown."
-                WebRequestError.ERROR_CATEGORY_PROXY -> "A proxy problem stopped the page."
-                WebRequestError.ERROR_CATEGORY_SAFEBROWSING -> "This site is reported as dangerous."
-                else -> "The page could not be opened."
+            // the address was typed without https:// and the secure one does not answer: the plain one is tried (like Chrome)
+            val typed = tab.guessed
+            tab.guessed = null
+            if (typed != null && uri != null && Icons.host(uri) == Icons.host(typed) && !Store.httpsOnly && online() &&
+                (error.category == WebRequestError.ERROR_CATEGORY_SECURITY || error.code in noHttps)
+            ) {
+                val plain = "http://" + typed.removePrefix("https://")
+                handler.post {
+                    if (tab in tabs && tab.session.isOpen) {
+                        tab.loadingUrl = plain
+                        tab.session.loadUri(plain)
+                    }
+                }
+                return GeckoResult.fromValue(null)
             }
-            val httpsNote = if (Store.httpsOnly && (uri ?: "").startsWith("http"))
-                "<p style='color:#5f6368'>HTTPS-only mode is ON (Menu, Privacy &amp; security). Sites that only work with http:// do not open while it is on.</p>"
-            else ""
-            val safe = (uri ?: "").replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
-            val html = "<html><head><meta name='viewport' content='width=device-width'><title>Page not opened</title></head>" +
-                "<body style='font-family:sans-serif;padding:24px;color:#202124'>" +
-                "<h2 style='font-weight:normal'>This page didn't open</h2><p>$why</p>" + httpsNote +
-                "<p style='color:#5f6368;word-break:break-all'>$safe</p>" +
-                "<p><a href=\"$safe\" style='display:inline-block;padding:10px 22px;background:#1a73e8;color:#fff;border-radius:20px;text-decoration:none'>Try again</a></p>" +
-                "</body></html>"
-            return GeckoResult.fromValue("data:text/html;charset=utf-8," + Uri.encode(html))
+            tab.offlineError = !online() || ErrorPages.offline(error)
+            return GeckoResult.fromValue(ErrorPages.make(uri, error, Store.httpsOnly, palette() !== light, online()))
         }
+
+        private val noHttps = setOf(
+            WebRequestError.ERROR_CONNECTION_REFUSED, WebRequestError.ERROR_NET_TIMEOUT, WebRequestError.ERROR_NET_RESET, WebRequestError.ERROR_NET_INTERRUPT
+        )
+    }
+
+    private fun online(): Boolean {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     // ---------- progress ----------
     inner class Progress(private val tab: Tab) : ProgressDelegate {
         override fun onPageStart(session: GeckoSession, url: String) {
-            tab.scrollY = 0
             tab.hasVideo = false
             tab.watching = false
             tab.videoRect = null
+            tab.offlineError = false
+            tab.alerts = 0
             if (tab === current) hideVideoButton()
             tab.loading = true
             tab.progress = 5
-            if (url != "about:blank") {
-                tab.url = url
-                tab.isHome = false
-            }
             if (tab === current) updateUi()
         }
 
         override fun onPageStop(session: GeckoSession, success: Boolean) {
             tab.loading = false
             tab.progress = 100
-            if (tab === current) updateUi()
-            renderTabs()
+            tab.loadingUrl = null
+            if (success) tab.guessed = null
+            if (tab === current) {
+                updateUi()
+                if (success) {
+                    handler.removeCallbacks(pictureTask)
+                    handler.postDelayed(pictureTask, 1500)
+                }
+            }
+            paintTab(tab)
+            saveSoon()
         }
 
         override fun onProgressChange(session: GeckoSession, progress: Int) {
@@ -1589,7 +2084,13 @@ class MainActivity : AppCompatActivity() {
 
         override fun onSecurityChange(session: GeckoSession, securityInfo: ProgressDelegate.SecurityInformation) {
             tab.secure = securityInfo.isSecure
+            tab.security = securityInfo
             if (tab === current) updateUi()
+        }
+
+        /** the back and forward list, the place on the page, typed text: kept so the tab can come back as it was */
+        override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) {
+            tab.state = sessionState
         }
     }
 
@@ -1600,7 +2101,8 @@ class MainActivity : AppCompatActivity() {
                 tab.title = title
                 if (!tab.incognito) Store.updateHistoryTitle(tab.url, title)
             }
-            renderTabs()
+            paintTab(tab)
+            grid?.let { if (it.open) it.refresh() }
         }
 
         override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
@@ -1611,20 +2113,32 @@ class MainActivity : AppCompatActivity() {
             showContextMenu(tab, element)
         }
 
-        override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
-            saveResponse(response)
-            // the link opened a new tab only to download: like Chrome, close it and stay on the page
-            val opener = tab.opener
-            if (opener != null && !tab.painted && tabs.contains(tab)) {
-                handler.post {
-                    closeTab(tab)
-                    if (tabs.contains(opener) && current !== opener) selectTab(opener)
-                }
-            }
+        override fun onWebAppManifest(session: GeckoSession, manifest: JSONObject) {
+            tab.appName = manifest.optString("short_name").ifBlank { manifest.optString("name") }
         }
 
-        override fun onFirstContentfulPaint(session: GeckoSession) {
-            tab.painted = true
+        override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+            val opener = tab.opener?.takeIf { it in tabs }
+            download(response, if (tab.committed) tab.url else opener?.url ?: "", tab.incognito)
+            tab.loadingUrl = null
+            tab.loading = false
+            if (tab.committed || tab !in tabs) {
+                if (tab === current) updateUi()
+                return
+            }
+            // nothing but the file was opened here. Like Chrome: a tab that a link opened only for the file closes again
+            // and the page it came from stays on the screen; in a new tab the home page comes back
+            handler.post {
+                if (tab !in tabs || tab.committed) return@post
+                if ((opener != null || tab.external) && tabs.size > 1) closeTab(tab)
+                else {
+                    tab.isHome = true
+                    tab.url = ""
+                    tab.title = ""
+                    if (tab === current) applyPalette()
+                    renderTabs()
+                }
+            }
         }
 
         override fun onCloseRequest(session: GeckoSession) {
@@ -1638,12 +2152,30 @@ class MainActivity : AppCompatActivity() {
         override fun onKill(session: GeckoSession) {
             restartTab(tab)
         }
+
+        /** a script of the page blocks it for a long time */
+        override fun onSlowScript(session: GeckoSession, scriptFileName: String): GeckoResult<org.mozilla.geckoview.SlowScriptResponse>? {
+            if (tab !== current) return null
+            val r = GeckoResult<org.mozilla.geckoview.SlowScriptResponse>()
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("This page isn't responding")
+                .setMessage(siteHost(tab.url))
+                .setPositiveButton("Wait") { _, _ -> r.complete(org.mozilla.geckoview.SlowScriptResponse.CONTINUE) }
+                .setNegativeButton("Stop its script") { _, _ -> r.complete(org.mozilla.geckoview.SlowScriptResponse.STOP) }
+                .setOnCancelListener { r.complete(org.mozilla.geckoview.SlowScriptResponse.CONTINUE) }
+                .show()
+            return r
+        }
     }
 
-    /** The page's engine stopped (crash or low memory): a fresh one loads the same page again. */
+    /**
+     * The page's engine stopped (crash or low memory): a fresh one opens the same page again. A tab that is not on the
+     * screen waits until it is chosen; a page that stops again and again is not opened a third time by itself.
+     */
     private fun restartTab(t: Tab) {
-        if (!tabs.contains(t)) return
+        if (t !in tabs) return
         val wasCurrent = t === current
+        if (fullScreenTab === t) setPageFullScreen(t, false)
         if (wasCurrent) {
             try {
                 geckoView.releaseSession()
@@ -1654,21 +2186,49 @@ class MainActivity : AppCompatActivity() {
             t.session.close()
         } catch (_: Exception) {
         }
+        val now = System.currentTimeMillis()
+        t.crashes = if (now - t.crashTime < 30_000) t.crashes + 1 else 1
+        t.crashTime = now
         t.session = newSession(t.incognito, t.desktop)
+        t.port = null
+        t.passPort = null
+        t.videoPorts.clear()
+        t.media = null
+        t.loading = false
+        t.opening = false
         wire(t)
-        if (!t.isHome && t.url.startsWith("http")) t.pendingUrl = t.url
-        if (wasCurrent) selectTab(t)
+        t.asleep = !t.isHome && t.url.startsWith("http")
+        if (!wasCurrent) return
+        if (t.crashes < 3 || !t.asleep) {
+            selectTab(t)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("This page keeps stopping")
+            .setMessage(siteHost(t.url))
+            .setPositiveButton("Try again") { _, _ -> if (t in tabs) selectTab(t) }
+            .setNegativeButton("Close tab") { _, _ -> closeTab(t) }
+            .setOnCancelListener { if (t in tabs) showHome(t) }
+            .show()
     }
 
     // ---------- history ----------
     inner class History(private val tab: Tab) : HistoryDelegate {
         override fun onVisited(session: GeckoSession, url: String, lastVisitedURL: String?, flags: Int): GeckoResult<Boolean>? {
             val top = flags and HistoryDelegate.VISIT_TOP_LEVEL != 0
-            val redirect = flags and HistoryDelegate.VISIT_REDIRECT_SOURCE != 0
-            if (!tab.incognito && top && !redirect && (url.startsWith("http://") || url.startsWith("https://"))) {
-                Store.addHistory(tab.title, url)
+            val redirect = flags and (HistoryDelegate.VISIT_REDIRECT_SOURCE or HistoryDelegate.VISIT_REDIRECT_SOURCE_PERMANENT) != 0
+            val error = flags and HistoryDelegate.VISIT_UNRECOVERABLE_ERROR != 0
+            if (!tab.incognito && top && !redirect && !error && (url.startsWith("http://") || url.startsWith("https://"))) {
+                // the title of the new page comes a moment later (onTitleChange)
+                Store.addHistory("", url)
             }
             return GeckoResult.fromValue(true)
+        }
+
+        override fun getVisited(session: GeckoSession, urls: Array<String>): GeckoResult<BooleanArray>? {
+            if (tab.incognito) return GeckoResult.fromValue(BooleanArray(urls.size))
+            val seen = Store.history().mapTo(HashSet()) { it.url }
+            return GeckoResult.fromValue(BooleanArray(urls.size) { urls[it] in seen })
         }
     }
 
@@ -1718,7 +2278,7 @@ class MainActivity : AppCompatActivity() {
         }
         t.lastFix = now
         val go = prepare(t, url)
-        t.url = go
+        t.loadingUrl = go
         handler.post { if (t.session.isOpen) t.session.loadUri(go) }
         return true
     }
@@ -1726,67 +2286,97 @@ class MainActivity : AppCompatActivity() {
     private fun loadInCurrent(input: String) {
         val typed = UrlUtil.toUrl(input, Store.searchEngine)
         if (typed.isEmpty()) return
+        // links to other apps typed or pasted here (tel:, whatsapp: …)
+        val scheme = Uri.parse(typed).scheme?.lowercase()
+        if (scheme in setOf("mailto", "tel", "sms", "whatsapp", "geo", "intent", "market")) {
+            openExternal(typed)
+            return
+        }
         val t = current ?: openNewTab(null, false)
         val url = prepare(t, typed)
+        val fromHome = t.isHome
         t.isHome = false
-        t.pendingUrl = null
-        t.url = url
-        ensureOpen(t)
+        t.loadingUrl = url
+        t.guessed = if (UrlUtil.guessedHttps(input, url)) url else null
+        if (!t.session.isOpen) t.session.open(runtime)
+        t.session.setActive(true)
         t.session.loadUri(url)
         hideKeyboard()
-        etAddress.clearFocus()
-        updateUi()
+        if (fromHome) applyPalette() else updateUi()
         renderTabs()
+    }
+
+    private fun reload() {
+        val t = current ?: return
+        if (t.isHome || !t.session.isOpen) return
+        if (t.committed) t.session.reload() else (t.loadingUrl ?: t.url).takeIf { it.isNotEmpty() }?.let { t.session.loadUri(it) }
     }
 
     private fun showHome(t: Tab) {
-        if (t.session.isOpen) t.session.stop()
+        if (t.isHome) return
+        if (t === current) takePicture(t)
+        closeFindBar()
+        hideVideoButton()
+        if (t.session.isOpen) {
+            t.session.stop()
+            if (t.mediaPlaying || t.videoPlaying) t.media?.pause()
+            t.session.setActive(false)
+        }
         t.isHome = true
         t.loading = false
-        t.pendingUrl = null
-        updateUi()
-        renderTabs()
+        t.loadingUrl = null
+        applyPalette()
         refreshHomeCard()
+        saveSoon()
     }
 
+    /** from the home page back to the page of this tab */
+    private fun leaveHome(t: Tab) {
+        t.isHome = false
+        if (t.session.isOpen) t.session.setActive(true)
+        applyPalette()
+    }
+
+    /** the tab still has a page behind its home page */
+    private fun hasPage(t: Tab) = t.isHome && t.committed && t.session.isOpen && t.url.startsWith("http")
+
+    private fun goForward() {
+        val t = current ?: return
+        if (hasPage(t)) leaveHome(t) else if (t.canForward && !t.isHome) t.session.goForward()
+    }
+
+    /** the Back button of the toolbar */
     private fun goBack() {
         val t = current ?: return
-        if (t.isHome) {
-            if (t.url.startsWith("http")) {
-                t.isHome = false
-                updateUi()
-                renderTabs()
-            }
-            return
+        when {
+            t.isHome -> if (hasPage(t)) leaveHome(t)
+            t.canBack -> t.session.goBack()
+            t.opener in tabs -> closeTab(t)
+            else -> showHome(t)
         }
-        if (t.canBack) t.session.goBack() else showHome(t)
     }
 
+    /** the phone's Back button or gesture */
     private fun handleBack() {
         val full = fullScreenTab
-        if (full != null) {
-            full.session.exitFullScreen(); return
-        }
-        if (findBar != null) {
-            closeFindBar(); return
-        }
-        if (etAddress.hasFocus()) {
-            etAddress.clearFocus(); hideKeyboard(); return
-        }
         val t = current
-        if (t == null) {
-            finish(); return
+        when {
+            grid?.open == true -> grid?.close()
+            full != null -> full.session.exitFullScreen()
+            findBar != null -> closeFindBar()
+            t == null -> finish()
+            !t.isHome && t.canBack -> t.session.goBack()
+            // the first page of a tab that a link opened: back to the page with the link
+            !t.isHome && t.opener in tabs -> closeTab(t)
+            // opened by another app: back to that app
+            !t.isHome && t.external -> {
+                moveTaskToBack(true)
+                handler.postDelayed({ closeTab(t) }, 400)
+            }
+            !t.isHome -> showHome(t)
+            // the home page: out of the browser, which stays ready in the background (like Chrome)
+            else -> moveTaskToBack(true)
         }
-        if (!t.isHome && t.canBack) {
-            t.session.goBack(); return
-        }
-        if (!t.isHome) {
-            showHome(t); return
-        }
-        if (tabs.size > 1) {
-            closeTab(t); return
-        }
-        finish()
     }
 
     private fun openExternal(url: String): Boolean {
@@ -1798,24 +2388,24 @@ class MainActivity : AppCompatActivity() {
                     selector = null
                 }
             } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
             }
+            // a link that leads back to this browser would go round in circles
+            if (intent.`package` == packageName) intent.`package` = null
             try {
                 startActivity(intent)
             } catch (e: ActivityNotFoundException) {
                 val fallback = intent.getStringExtra("browser_fallback_url")
-                if (!fallback.isNullOrBlank()) {
-                    current?.let { t -> t.session.loadUri(fallback) }
-                } else {
-                    val pkg = intent.`package`
-                    if (pkg != null) {
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")))
-                        } catch (_: Exception) {
-                            toast("No app can open this link")
-                        }
-                    } else toast("No app can open this link")
-                }
+                val pkg = intent.`package`
+                if (!fallback.isNullOrBlank() && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
+                    current?.let { t -> if (t.session.isOpen) t.session.loadUri(fallback) }
+                } else if (pkg != null) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")))
+                    } catch (_: Exception) {
+                        toast("No app can open this link")
+                    }
+                } else toast("No app can open this link")
             }
         } catch (_: Exception) {
             toast("Can't open this link")
@@ -1838,60 +2428,77 @@ class MainActivity : AppCompatActivity() {
         else -> light
     }
 
-    private fun applyPalette() {
+    private var painted: Palette? = null
+    /** the home page's shortcuts must be drawn again (a new icon, other colours) */
+    private var homeStale = true
+
+    /** Colours of the whole screen. They are only set again when they change (another kind of tab, another theme). */
+    private fun applyPalette(force: Boolean = false) {
         val p = palette()
-        root.setBackgroundColor(p.frame)
-        tabStrip.setBackgroundColor(p.frame)
-        toolbar.setBackgroundColor(p.toolbar)
-        omnibox.background = rounded(p.omnibox, dp(20f))
-        etAddress.setTextColor(p.text)
-        etAddress.setHintTextColor(p.hint)
-        val tint = ColorStateList.valueOf(p.icon)
-        for (b in listOf(btnBack, btnForward, btnReload, btnHome, btnMenu, btnNewTab)) b.imageTintList = tint
-        ivSecure.imageTintList = tint
-        tvTabCount.setTextColor(p.icon)
-        tvTabCount.background = GradientDrawable().apply {
-            setStroke(dp(2), p.icon)
-            cornerRadius = dp(5f)
-        }
-        progressBar.progressTintList = ColorStateList.valueOf(p.accent)
+        if (force || painted !== p) {
+            painted = p
+            homeStale = true
+            root.setBackgroundColor(p.frame)
+            tabStrip.setBackgroundColor(p.frame)
+            toolbar.setBackgroundColor(p.toolbar)
+            omnibox.background = rounded(p.omnibox, dp(20f))
+            etAddress.setTextColor(p.text)
+            etAddress.setHintTextColor(p.hint)
+            val tint = ColorStateList.valueOf(p.icon)
+            for (b in listOf(btnBack, btnForward, btnReload, btnHome, btnMenu, btnNewTab)) b.imageTintList = tint
+            ivSecure.imageTintList = tint
+            tvTabCount.setTextColor(p.icon)
+            tvTabCount.background = GradientDrawable().apply {
+                setStroke(dp(2), p.icon)
+                cornerRadius = dp(5f)
+            }
+            progressBar.progressTintList = ColorStateList.valueOf(p.accent)
+            pullWatch.colors(p.menu, p.accent)
 
-        // Home / New Tab page
-        homeView.setBackgroundColor(p.home)
-        homeSearchBox.background = rounded(p.omnibox, dp(24f)).apply {
-            if (p === light) setStroke(dp(1), 0xFFDADCE0.toInt())
-        }
-        etHomeSearch.setTextColor(p.text)
-        etHomeSearch.setHintTextColor(p.hint)
-        ivHomeSearch.imageTintList = ColorStateList.valueOf(p.hint)
-        ivHomeQr.imageTintList = ColorStateList.valueOf(p.hint)
-        buildHomeCard(p)
-        val inc = current?.incognito == true
-        accountBar.isVisible = !inc
-        showAccount(p)
-        ivIncognito.isVisible = inc
-        ivIncognito.imageTintList = ColorStateList.valueOf(p.accent)
-        tvHomeSub.isVisible = inc
-        tvHomeSub.setTextColor(p.hint)
-        if (inc) {
-            tvHomeTitle.text = "You've gone Incognito"
-            tvHomeTitle.textSize = 26f
-            tvHomeTitle.setTextColor(p.text)
+            // Home / New Tab page
+            homeView.setBackgroundColor(p.home)
+            homeSearchBox.background = rounded(p.omnibox, dp(24f)).apply {
+                if (p === light) setStroke(dp(1), 0xFFDADCE0.toInt())
+            }
+            etHomeSearch.setTextColor(p.text)
+            etHomeSearch.setHintTextColor(p.hint)
+            for (i in listOf(ivHomeSearch, ivHomeQr, ivHomeMic)) i.imageTintList = ColorStateList.valueOf(p.hint)
+            buildHomeCard(p)
+            val inc = current?.incognito == true
+            accountBar.isVisible = !inc
+            showAccount(p)
+            ivIncognito.isVisible = inc
+            ivIncognito.imageTintList = ColorStateList.valueOf(p.accent)
+            tvHomeSub.isVisible = inc
+            tvHomeSub.setTextColor(p.hint)
+            if (inc) {
+                tvHomeTitle.text = "You've gone Incognito"
+                tvHomeTitle.textSize = 26f
+                tvHomeTitle.setTextColor(p.text)
+                tvHomeSub.text = "History is not saved. Cookies and site data of Incognito tabs are kept separate and deleted when you close all Incognito tabs. Downloads stay in your Downloads folder."
+            } else {
+                tvHomeTitle.textSize = 46f
+                tvHomeTitle.setTextColor(p.text)
+                tvHomeTitle.text = if (Store.searchEngine == SearchEngines.GOOGLE) googleLogo(p === light) else SearchEngines.name(Store.searchEngine)
+            }
             tvHomeTitle.setTypeface(null, Typeface.NORMAL)
-            tvHomeSub.text = "History is not saved. Cookies and site data of Incognito tabs are kept separate and deleted when you close all Incognito tabs. Downloads stay in your Downloads folder."
-        } else {
-            tvHomeTitle.textSize = 46f
-            tvHomeTitle.setTypeface(null, Typeface.NORMAL)
-            tvHomeTitle.text = googleLogo(p === light)
         }
-        buildShortcuts(p)
-
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = p === light
-            isAppearanceLightNavigationBars = p === light
+        if (homeStale && current?.isHome == true) {
+            homeStale = false
+            buildShortcuts(p)
         }
+        paintBars()
         renderTabs()
         updateUi()
+    }
+
+    /** dark or light icons in the phone's status bar */
+    private fun paintBars() {
+        val bright = if (grid?.open == true) !isDark() && current?.incognito != true else palette() === light
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = bright
+            isAppearanceLightNavigationBars = bright
+        }
     }
 
 
@@ -1980,38 +2587,158 @@ class MainActivity : AppCompatActivity() {
         return s
     }
 
+    private val letterColors = intArrayOf(
+        0xFF1A73E8.toInt(), 0xFFD93025.toInt(), 0xFF188038.toInt(), 0xFFE37400.toInt(), 0xFF9334E6.toInt(), 0xFF007B83.toInt(), 0xFFC5221F.toInt(), 0xFF5F6368.toInt()
+    )
+
     private fun buildShortcuts(p: Palette) {
         shortcutsGrid.removeAllViews()
-        val perRow = 4
+        val list = shortcuts()
+        val perRow = if (resources.configuration.screenWidthDp >= 560) 6 else 4
+        val tiles = list.size + if (list.size < 24) 1 else 0
         var row: LinearLayout? = null
-        shortcuts.forEachIndexed { i, s ->
+        for (i in 0 until ((tiles + perRow - 1) / perRow) * perRow) {
             if (i % perRow == 0) {
-                val r = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    weightSum = perRow.toFloat()
-                }
+                val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 shortcutsGrid.addView(
                     r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 )
                 row = r
             }
             val v = layoutInflater.inflate(R.layout.item_shortcut, row, false)
-            val ic = v.findViewById<TextView>(R.id.tvIcon)
-            val label = v.findViewById<TextView>(R.id.tvLabel)
-            ic.text = s.name.take(1)
-            ic.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(s.color)
-            }
-            label.text = s.name
-            label.setTextColor(p.text)
-            v.setOnClickListener {
-                val t = current ?: return@setOnClickListener
-                if (s.desktop && !t.desktop) setDesktop(t, true, reload = false)
-                loadInCurrent(s.url)
-            }
             row?.addView(v)
+            val letter = v.findViewById<TextView>(R.id.tvIcon)
+            val pic = v.findViewById<ImageView>(R.id.ivIcon)
+            val label = v.findViewById<TextView>(R.id.tvLabel)
+            label.setTextColor(p.text)
+            fun circle(color: Int) = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color)
+            }
+            when {
+                i < list.size -> {
+                    val s = list[i]
+                    letter.text = s.name.take(1).uppercase()
+                    letter.background = circle(if (s.color != 0) s.color else letterColors[Math.abs(siteHost(s.url).hashCode()) % letterColors.size])
+                    label.text = s.name
+                    v.contentDescription = s.name
+                    // the site's own icon as soon as it was seen once
+                    fun show(b: Bitmap) {
+                        letter.text = ""
+                        letter.background = circle(if (p === light) 0xFFF1F3F4.toInt() else 0xFFE8EAED.toInt())
+                        pic.setImageBitmap(b)
+                        pic.isVisible = true
+                    }
+                    Icons.get(this, s.url) { show(it) }?.let { show(it) }
+                    v.setOnClickListener {
+                        val t = current ?: return@setOnClickListener
+                        if (s.desktop && !t.desktop) setDesktop(t, true, reload = false)
+                        loadInCurrent(s.url)
+                    }
+                    v.setOnLongClickListener {
+                        shortcutMenu(s, v)
+                        true
+                    }
+                }
+                i == list.size -> {
+                    letter.text = ""
+                    letter.background = circle(p.omnibox)
+                    pic.setImageResource(R.drawable.ic_add)
+                    pic.imageTintList = ColorStateList.valueOf(p.icon)
+                    pic.isVisible = true
+                    label.text = "Add"
+                    v.contentDescription = "Add shortcut"
+                    v.setOnClickListener { editShortcut(null) }
+                }
+                else -> v.visibility = View.INVISIBLE
+            }
         }
+    }
+
+    private fun shortcutMenu(s: Shortcut, anchor: View) {
+        val pm = PopupMenu(this, anchor)
+        pm.menu.add(0, 1, 0, "Open in new tab")
+        pm.menu.add(0, 2, 1, "Open in Incognito tab")
+        pm.menu.add(0, 3, 2, "Edit")
+        pm.menu.add(0, 4, 3, "Remove")
+        pm.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1, 2 -> {
+                    val t = openNewTab(null, item.itemId == 2)
+                    if (s.desktop && !t.desktop) setDesktop(t, true, reload = false)
+                    loadInCurrent(s.url)
+                }
+                3 -> editShortcut(s)
+                4 -> {
+                    val before = shortcuts()
+                    saveShortcuts(before - s)
+                    snackAction("Shortcut removed", "Undo") { saveShortcuts(before) }
+                }
+            }
+            true
+        }
+        pm.show()
+    }
+
+    /** a new shortcut on the home page ([old] = null), or another name and address for one */
+    private fun editShortcut(old: Shortcut?) {
+        val name = EditText(this).apply {
+            hint = "Name"
+            setSingleLine()
+            setText(old?.name ?: "")
+        }
+        val address = EditText(this).apply {
+            hint = "Address (example.com)"
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(old?.url ?: "")
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(name)
+            addView(address)
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle(if (old == null) "Add shortcut" else "Edit shortcut")
+            .setView(padded(box))
+            .setPositiveButton("Done", null)
+            .setNegativeButton("Cancel", null)
+            .show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val url = address.text.toString().trim()
+            if (!UrlUtil.isAddress(url)) {
+                address.error = "Type the address of a website"
+                return@setOnClickListener
+            }
+            val full = UrlUtil.toUrl(url)
+            val s = Shortcut(
+                name.text.toString().trim().ifEmpty { siteHost(full).ifEmpty { full } }.take(40), full,
+                if (old != null && siteHost(old.url) == siteHost(full)) old.color else 0, old?.desktop == true
+            )
+            val l = shortcuts().toMutableList()
+            val i = if (old == null) -1 else l.indexOf(old)
+            if (i >= 0) l[i] = s else l.add(s)
+            saveShortcuts(l)
+            d.dismiss()
+        }
+    }
+
+    /** "vercel.com/new": the address without https:// and www. */
+    private fun shortAddress(url: String): String {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return url
+        val s = url.substringAfter("://").removePrefix("www.")
+        return if (s.endsWith("/") && s.indexOf('/') == s.length - 1) s.dropLast(1) else s
+    }
+
+    /** the address for the bar: the site's name strong, the rest lighter, like Chrome */
+    private fun addressText(url: String, p: Palette): CharSequence {
+        if (url.isEmpty() || url.startsWith("about:")) return ""
+        val s = SpannableString(shortAddress(url).take(300))
+        if (url.startsWith("http")) {
+            val end = s.indexOfFirst { it == '/' || it == '?' || it == '#' }
+            if (end > 0) s.setSpan(ForegroundColorSpan(p.hint), end, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return s
     }
 
     private fun updateUi() {
@@ -2020,28 +2747,38 @@ class MainActivity : AppCompatActivity() {
         homeView.isVisible = t.isHome
         webContainer.isVisible = !t.isHome
         homeCard.isVisible = t.isHome && !t.incognito && Store.homeCard
-        if (!etAddress.hasFocus()) {
-            etAddress.setText(if (t.isHome) "" else (t.pendingUrl ?: t.url))
-        }
-        ivSecure.isVisible = !t.isHome && t.secure
-        val canBack = !t.isHome || t.url.startsWith("http")
+        val shown = t.loadingUrl ?: t.url
+        etAddress.text = if (t.isHome) "" else addressText(shown, p)
+        // lock: secure; triangle: http:// (others can read along); i: a page of the browser itself
+        ivSecure.isVisible = !t.isHome
+        val plain = t.committed && t.url.startsWith("http://") && !UrlUtil.isLocal(Uri.parse(t.url).host ?: "")
+        val bad = plain || t.security?.isException == true
+        ivSecure.setImageResource(if (bad) R.drawable.ic_warning else if (t.committed && t.secure) R.drawable.ic_lock else R.drawable.ic_info)
+        ivSecure.imageTintList = ColorStateList.valueOf(if (t.security?.isException == true) 0xFFD93025.toInt() else p.icon)
+        ivSecure.contentDescription = if (bad) "Not secure. Site information" else "Site information"
+        val canBack = !t.isHome || hasPage(t)
         btnBack.isEnabled = canBack
         btnBack.alpha = if (canBack) 1f else 0.4f
-        val canFwd = !t.isHome && t.canForward
+        val canFwd = (!t.isHome && t.canForward) || hasPage(t)
         btnForward.isEnabled = canFwd
         btnForward.alpha = if (canFwd) 1f else 0.4f
-        btnReload.setImageResource(if (t.loading && !t.isHome) R.drawable.ic_close else R.drawable.ic_refresh)
-        btnReload.imageTintList = ColorStateList.valueOf(p.icon)
+        val busy = t.loading && !t.isHome
+        btnReload.setImageResource(if (busy) R.drawable.ic_close else R.drawable.ic_refresh)
+        btnReload.contentDescription = if (busy) "Stop" else "Reload"
+        btnReload.isEnabled = !t.isHome
+        btnReload.alpha = if (t.isHome) 0.4f else 1f
         val marked = !t.isHome && Store.isBookmarked(t.url)
         btnStar.setImageResource(if (marked) R.drawable.ic_star else R.drawable.ic_star_border)
         btnStar.imageTintList = ColorStateList.valueOf(if (marked) p.accent else p.icon)
-        btnStar.isVisible = !t.isHome
+        btnStar.contentDescription = if (marked) "Remove bookmark" else "Bookmark"
+        // on a phone held upright the address needs the room: the star is in the menu's first row there
+        btnStar.isVisible = !t.isHome && resources.configuration.screenWidthDp >= 560
         updateProgress()
     }
 
     private fun updateProgress() {
         val t = current ?: return
-        val show = t.loading && !t.isHome && t.progress < 100 && fullScreenTab == null
+        val show = t.loading && !t.isHome && t.progress < 100 && fullScreenTab == null && !inPip
         progressBar.isVisible = show
         if (show) progressBar.progress = t.progress.coerceAtLeast(5)
     }
@@ -2069,45 +2806,53 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Long press on a tab: move it left or right. */
+    /** Long press on a tab (in the row at the top or on the tab screen). */
     private fun tabMenu(t: Tab, anchor: View) {
         val pm = PopupMenu(this, anchor)
         val i = tabs.indexOf(t)
         if (i > 0) pm.menu.add(0, 1, 0, "Move left")
         if (i >= 0 && i < tabs.size - 1) pm.menu.add(0, 2, 1, "Move right")
-        pm.menu.add(0, 3, 2, "Close tab")
-        if (!t.incognito && !t.isHome) pm.menu.add(0, 4, 3, if (t.pinned) "Unpin tab" else "Pin tab")
+        if (!t.incognito && !t.isHome) {
+            pm.menu.add(0, 4, 2, if (t.pinned) "Unpin tab" else "Pin tab")
+            pm.menu.add(0, 9, 3, "Duplicate tab")
+        }
         pm.menu.add(0, 5, 4, if (t.group.isBlank()) "Add to group…" else "Move to another group…")
         if (t.group.isNotBlank()) {
             pm.menu.add(0, 6, 5, "Remove from group")
             pm.menu.add(0, 7, 6, "Rename group…")
             pm.menu.add(0, 8, 7, "Close all tabs in group")
         }
+        val others = tabs.filter { it !== t && it.incognito == t.incognito && !it.pinned }
+        if (others.isNotEmpty()) pm.menu.add(0, 10, 8, "Close other tabs")
+        pm.menu.add(0, 3, 9, "Close tab")
         pm.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                3 -> closeTab(t)
+                3 -> closeTab(t, undo = true)
                 4 -> {
                     t.pinned = !t.pinned
                     tabs.remove(t)
                     tabs.add(tabs.count { it.pinned }, t)
-                    renderTabs()
-                    saveSession()
                 }
                 5 -> groupDialog(t)
-                6 -> {
-                    t.group = ""
-                    renderTabs()
-                    saveSession()
-                }
+                6 -> t.group = ""
                 7 -> renameGroup(t)
                 8 -> closeGroup(t)
-                else -> {
-                    val to = if (item.itemId == 1) i - 1 else i + 1
-                    java.util.Collections.swap(tabs, i, to)
-                    renderTabs()
-                    saveSession()
+                9 -> {
+                    val s = saved(t)
+                    val copy = fromSaved(TabStore.Saved(java.util.UUID.randomUUID().toString().take(13), s.url, s.title, s.group, s.color, false, s.desktop, s.state))
+                    tabs.add(tabs.indexOf(t) + 1, copy)
+                    selectTab(copy)
                 }
+                10 -> {
+                    if (current !== t) showUnder(t, grid?.open == true)
+                    for (x in others) closeTab(x)
+                    toast(if (others.size == 1) "1 tab closed" else "${others.size} tabs closed")
+                }
+                else -> java.util.Collections.swap(tabs, i, if (item.itemId == 1) i - 1 else i + 1)
             }
+            renderTabs()
+            grid?.refresh()
+            saveSoon()
             true
         }
         pm.show()
@@ -2206,94 +2951,160 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** the browser's menu (see [PageMenu]) */
     private fun showMenu() {
-        val t = current
-        val pm = PopupMenu(this, btnMenu)
-        pm.menuInflater.inflate(R.menu.menu_main, pm.menu)
-        val m = pm.menu
-        m.findItem(R.id.action_desktop).isChecked = t?.desktop == true
-        m.findItem(R.id.action_force_desktop).isChecked = Store.forceDesktop
-        m.findItem(R.id.action_auto_landscape).isChecked = Store.autoLandscape
-        m.findItem(R.id.action_bookmark_page).isChecked = t != null && !t.isHome && Store.isBookmarked(t.url)
-        m.findItem(R.id.action_bookmark_page).isVisible = t != null && !t.isHome
-        m.findItem(R.id.action_forward).isVisible = !btnForward.isVisible
-        m.findItem(R.id.action_forward).isEnabled = t?.canForward == true
-        m.findItem(R.id.action_home).isVisible = !btnHome.isVisible
-        m.findItem(R.id.action_page_dark).isChecked = Store.pageDark
-        m.findItem(R.id.action_reopen).isVisible = closedTabs.isNotEmpty()
-        val onPage = t != null && !t.isHome
-        for (id in listOf(
-            R.id.action_find, R.id.action_translate, R.id.action_reader, R.id.action_print, R.id.action_add_home,
-            R.id.action_video_download, R.id.action_listen, R.id.action_save_offline, R.id.action_source, R.id.action_site_clear
-        )) {
-            m.findItem(id).isVisible = onPage
-        }
-        m.findItem(R.id.action_pip).isVisible = t != null && canPip(t)
-        m.findItem(R.id.action_data_saver).isChecked = Store.dataSaver
-        val site = if (onPage) siteHost(t!!.url) else ""
-        m.findItem(R.id.action_site_images).isVisible = Engine.saverActive && site.isNotEmpty()
-        m.findItem(R.id.action_site_images).isChecked = site in Store.imageSites
-        pm.setOnMenuItemClickListener { item ->
-            onMenu(item.itemId)
-            true
-        }
-        pm.show()
+        val t = current ?: return
+        if (menu?.open == true) return
+        hideVideoButton()
+        val page = !t.isHome
+        val web = page && t.url.startsWith("http")
+        fun item(id: Int, icon: Int, title: String, checked: Boolean? = null, enabled: Boolean = true) = PageMenu.Item(id, icon, title, checked, enabled)
+        val marked = page && Store.isBookmarked(t.url)
+        val top = listOf(
+            item(M.FORWARD, R.drawable.ic_arrow_forward, "Forward", enabled = (page && t.canForward) || hasPage(t)),
+            item(M.STAR, if (marked) R.drawable.ic_star else R.drawable.ic_star_border, if (marked) "Remove bookmark" else "Bookmark", if (marked) true else null, page),
+            item(M.OFFLINE, R.drawable.ic_download, "Save page for offline reading", enabled = web),
+            item(M.INFO, R.drawable.ic_info, "Site information", enabled = page),
+            if (page && t.loading) item(M.RELOAD, R.drawable.ic_close, "Stop") else item(M.RELOAD, R.drawable.ic_refresh, "Reload", enabled = page)
+        )
+        val site = if (web) siteHost(t.url) else ""
+        val groups = listOf(
+            listOfNotNull(
+                item(M.NEW_TAB, R.drawable.ic_add, "New tab"),
+                item(M.NEW_PRIVATE, R.drawable.ic_incognito, "New Incognito tab"),
+                if (closedTabs.isNotEmpty()) item(M.REOPEN, R.drawable.ic_undo, "Reopen closed tab") else null
+            ),
+            listOf(
+                item(M.HISTORY, R.drawable.ic_history, "History"),
+                item(M.DOWNLOADS, R.drawable.ic_download, "Downloads"),
+                item(M.BOOKMARKS, R.drawable.ic_bookmarks, "Bookmarks")
+            ),
+            listOfNotNull(
+                if (page && !btnHome.isVisible) item(M.HOME, R.drawable.ic_home, "Home page") else null,
+                if (page) item(M.SHARE, R.drawable.ic_share, "Share…") else null,
+                if (page) item(M.FIND, R.drawable.ic_find, "Find in page") else null,
+                if (web) item(M.TRANSLATE, R.drawable.ic_translate, "Translate…") else null,
+                if (web) item(M.ADD_HOME, R.drawable.ic_addhome, "Add to Home screen") else null,
+                if (web && t.hasVideo && Store.videoButton && !isYouTube(t.url)) item(M.VIDEO, R.drawable.ic_video_download, "Download video") else null,
+                item(M.DESKTOP, R.drawable.ic_desktop, "Desktop site", t.desktop)
+            ),
+            listOf(
+                item(M.SETTINGS, R.drawable.ic_settings, "Settings"),
+                item(M.EXIT, R.drawable.ic_exit, "Exit")
+            )
+        )
+        val more = listOf(
+            listOfNotNull(
+                if (web) item(M.READER, R.drawable.ic_reader, "Reading mode") else null,
+                if (web) item(M.LISTEN, R.drawable.ic_volume, "Listen to this page") else null,
+                if (page) item(M.PDF, R.drawable.ic_pdf, "Save as PDF") else null,
+                if (page) item(M.PRINT, R.drawable.ic_doc, "Print…") else null,
+                item(M.SCREENSHOT, R.drawable.ic_screenshot, "Screenshot"),
+                if (web) item(M.LONG_SHOT, R.drawable.ic_image, "Screenshot of the whole page") else null,
+                if (canPip(t)) item(M.PIP, R.drawable.ic_pip, "Floating video") else null
+            ),
+            listOfNotNull(
+                item(M.DARK, R.drawable.ic_dark, "Dark websites", Store.pageDark),
+                item(M.SAVER, R.drawable.ic_saver, "Data Saver", Store.dataSaver),
+                if (Engine.saverActive && site.isNotEmpty()) item(M.PICTURES, R.drawable.ic_image, "Show pictures on this site", site in Store.imageSites) else null,
+                item(M.ALWAYS_DESKTOP, R.drawable.ic_desktop, "Always desktop site", Store.forceDesktop)
+            ),
+            listOf(
+                item(M.QR, R.drawable.ic_qr, "Scan QR code"),
+                item(M.VOICE, R.drawable.ic_mic, "Voice search"),
+                item(M.OFFLINE_PAGES, R.drawable.ic_offline, "Offline pages"),
+                item(M.PASSWORDS, R.drawable.ic_key, "Passwords")
+            ),
+            listOfNotNull(
+                if (page) item(M.WHATSAPP, R.drawable.ic_share, "Share on WhatsApp") else null,
+                if (web) item(M.SOURCE, R.drawable.ic_code, "View page source") else null,
+                if (web) item(M.CLEAR_SITE, R.drawable.ic_delete, "Delete this site's data") else null
+            )
+        )
+        val m = PageMenu(this, palette()) { id -> onMenu(id) }
+        menu = m
+        m.show(btnMenu, top, groups, more)
+    }
+
+    /** numbers of the menu's entries */
+    private object M {
+        const val FORWARD = 1
+        const val STAR = 2
+        const val OFFLINE = 3
+        const val INFO = 4
+        const val RELOAD = 5
+        const val NEW_TAB = 6
+        const val NEW_PRIVATE = 7
+        const val REOPEN = 8
+        const val HISTORY = 9
+        const val DOWNLOADS = 10
+        const val BOOKMARKS = 11
+        const val HOME = 12
+        const val SHARE = 13
+        const val FIND = 14
+        const val TRANSLATE = 15
+        const val ADD_HOME = 16
+        const val VIDEO = 17
+        const val DESKTOP = 18
+        const val SETTINGS = 19
+        const val EXIT = 20
+        const val READER = 21
+        const val LISTEN = 22
+        const val PDF = 23
+        const val PRINT = 24
+        const val SCREENSHOT = 25
+        const val PIP = 26
+        const val DARK = 27
+        const val SAVER = 28
+        const val PICTURES = 29
+        const val ALWAYS_DESKTOP = 30
+        const val QR = 31
+        const val VOICE = 32
+        const val OFFLINE_PAGES = 33
+        const val PASSWORDS = 34
+        const val WHATSAPP = 35
+        const val SOURCE = 36
+        const val CLEAR_SITE = 37
+        const val LONG_SHOT = 38
     }
 
     private fun onMenu(id: Int) {
-        val t = current
+        val t = current ?: return
         when (id) {
-            R.id.action_new_tab -> openNewTab(null, false)
-            R.id.action_new_incognito -> openNewTab(null, true)
-            R.id.action_forward -> t?.let { if (it.canForward) it.session.goForward() }
-            R.id.action_home -> t?.let { showHome(it) }
-            R.id.action_bookmark_page -> toggleBookmark()
-            R.id.action_bookmarks -> openLibrary(LibraryActivity.MODE_BOOKMARKS)
-            R.id.action_history -> openLibrary(LibraryActivity.MODE_HISTORY)
-            R.id.action_downloads -> openLibrary(LibraryActivity.MODE_DOWNLOADS)
-            R.id.action_video_download -> askVideo(fromMenu = true)
-            R.id.action_desktop -> t?.let {
-                setDesktop(it, !it.desktop)
-                // remembered for this site, like Chrome: next time it opens as desktop by itself
-                DesktopSites.remember(it.url, it.desktop)
-                toast(if (it.desktop) "Desktop site ON" else "Desktop site OFF")
+            M.FORWARD -> goForward()
+            M.STAR -> toggleBookmark()
+            M.OFFLINE -> askReader("offline")
+            M.INFO -> showPageInfo()
+            M.RELOAD -> if (t.loading) t.session.stop() else reload()
+            M.NEW_TAB -> openNewTab(null, false)
+            M.NEW_PRIVATE -> openNewTab(null, true)
+            M.REOPEN -> reopenTab()
+            M.HISTORY -> openLibrary(LibraryActivity.MODE_HISTORY)
+            M.DOWNLOADS -> openLibrary(LibraryActivity.MODE_DOWNLOADS)
+            M.BOOKMARKS -> openLibrary(LibraryActivity.MODE_BOOKMARKS)
+            M.HOME -> showHome(t)
+            M.SHARE -> sharePage(null)
+            M.WHATSAPP -> sharePage("com.whatsapp")
+            M.FIND -> showFindBar()
+            M.TRANSLATE -> translatePage()
+            M.ADD_HOME -> addToHomeScreen()
+            M.VIDEO -> askVideo()
+            M.DESKTOP -> switchDesktop(t)
+            M.SETTINGS -> openSettings()
+            M.EXIT -> finishAndRemoveTask()
+            M.READER -> askReader("view")
+            M.LISTEN -> askReader("listen")
+            M.PDF -> savePdf()
+            M.PRINT -> printPage()
+            M.SCREENSHOT -> extras.screenshot(content) { shotDone(it) }
+            M.LONG_SHOT -> longScreenshot()
+            M.PIP -> enterPip(fromUser = true)
+            M.DARK -> {
+                Store.pageDark = !Store.pageDark
+                Engine.applySettings(this)
+                toast(if (Store.pageDark) "Dark websites ON (light sites are turned dark too)" else "Dark websites OFF")
             }
-            R.id.action_force_desktop -> setForceDesktop(!Store.forceDesktop)
-            R.id.action_auto_landscape -> {
-                Store.autoLandscape = !Store.autoLandscape
-                applyOrientation()
-            }
-            R.id.action_share -> sharePage(null)
-            R.id.action_share_whatsapp -> sharePage("com.whatsapp")
-            R.id.action_find -> showFindBar()
-            R.id.action_voice -> startVoiceSearch()
-            R.id.action_site_clear -> t?.let { tab ->
-                val host = siteHost(tab.url)
-                if (!tab.isHome && host.isNotEmpty()) AlertDialog.Builder(this)
-                    .setTitle("Clear data of $host?")
-                    .setMessage("Cookies, sign-in, cache and permissions of this site will be removed.")
-                    .setPositiveButton("Clear") { _, _ ->
-                        runtime.storageController.clearDataFromHost(
-                            host, org.mozilla.geckoview.StorageController.ClearFlags.ALL
-                        ).accept {
-                            toast("Cleared: $host")
-                            if (tab.session.isOpen) tab.session.reload()
-                        }
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
-            }
-            R.id.action_source -> t?.let {
-                if (!it.isHome) openNewTab("view-source:" + it.url, it.incognito)
-            }
-            R.id.action_translate -> translatePage()
-            R.id.action_reader -> readingMode()
-            R.id.action_listen -> askReader("listen")
-            R.id.action_save_offline -> askReader("offline")
-            R.id.action_offline_pages -> openLibrary(LibraryActivity.MODE_OFFLINE)
-            R.id.action_qr -> scanQr()
-            R.id.action_pip -> enterPip(fromUser = true)
-            R.id.action_data_saver -> {
+            M.SAVER -> {
                 Store.dataSaver = !Store.dataSaver
                 Engine.updateSaver(this, metered)
                 toast(
@@ -2303,31 +3114,108 @@ class MainActivity : AppCompatActivity() {
                         else -> "Data Saver ON (works on mobile data; you are on Wi-Fi now)"
                     }
                 )
-                current?.let { if (!it.isHome) it.session.reload() }
+                reload()
             }
-            R.id.action_site_images -> t?.let {
-                val host = siteHost(it.url)
+            M.PICTURES -> {
+                val host = siteHost(t.url)
                 val set = Store.imageSites.toMutableSet()
                 if (!set.remove(host)) set.add(host)
                 Store.imageSites = set
                 Engine.pushSettings()
                 toast(if (host in set) "Pictures ON for $host" else "Pictures OFF for $host")
-                it.session.reload()
+                reload()
             }
-            R.id.action_print -> savePdf()
-            R.id.action_add_home -> addToHomeScreen()
-            R.id.action_reopen -> reopenTab()
-            R.id.action_page_dark -> {
-                Store.pageDark = !Store.pageDark
-                Engine.applySettings(this)
-                toast(if (Store.pageDark) "Dark websites ON (light sites are turned dark too)" else "Dark websites OFF")
-            }
-            R.id.action_screenshot -> extras.screenshot(content)
-            R.id.action_passwords -> extras.showPasswords()
-            R.id.action_security -> extras.showSecurity { applyPull() }
-            R.id.action_settings -> showSettings()
-            R.id.action_exit -> finishAndRemoveTask()
+            M.ALWAYS_DESKTOP -> setForceDesktop(!Store.forceDesktop)
+            M.QR -> scanQr()
+            M.VOICE -> startVoiceSearch()
+            M.OFFLINE_PAGES -> openLibrary(LibraryActivity.MODE_OFFLINE)
+            M.PASSWORDS -> extras.showPasswords()
+            M.SOURCE -> openNewTab("view-source:" + t.url, t.incognito).opener = t
+            M.CLEAR_SITE -> clearSite(t)
         }
+    }
+
+    private fun switchDesktop(t: Tab) {
+        setDesktop(t, !t.desktop)
+        // remembered for this site, like Chrome: next time it opens as desktop by itself
+        if (!t.isHome) DesktopSites.remember(t.url, t.desktop)
+        toast(if (t.desktop) "Desktop site ON" else "Desktop site OFF")
+    }
+
+    /** what the lock in the address bar opens */
+    private fun showPageInfo() {
+        val t = current ?: return
+        if (t.isHome) return
+        PageInfo(this, palette(), runtime).show(
+            t.url, t.title, t.icon ?: Icons.get(this, t.url), t.secure, t.security, t.desktop, t.incognito,
+            object : PageInfo.Actions {
+                override fun copy() = copyText(t.url)
+                override fun share() = sharePage(null)
+                override fun desktop() = switchDesktop(t)
+                override fun clear() = clearSite(t)
+            }
+        )
+    }
+
+    private fun clearSite(tab: Tab) {
+        val host = Uri.parse(tab.url).host ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Delete the data of ${host.removePrefix("www.")}?")
+            .setMessage("Cookies, sign-in, stored files and permissions of this site are deleted from the phone.")
+            .setPositiveButton("Delete") { _, _ ->
+                val sc = runtime.storageController
+                val all = StorageController.ClearFlags.ALL
+                val bare = host.removePrefix("www.")
+                sc.clearDataFromHost(bare, all).accept({
+                    sc.clearDataFromHost("www.$bare", all).accept({
+                        toast("Deleted: $bare")
+                        if (tab in tabs && tab.session.isOpen && !tab.isHome) tab.session.reload()
+                    }, { toast("Some data could not be deleted") })
+                }, { toast("The data could not be deleted") })
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ---------- settings page ----------
+    /** the settings as they were when the page was opened, to see what must be done after it */
+    private class Before {
+        val js = Store.javaScript
+        val force = Store.forceDesktop
+        val saver = Engine.saverActive
+        val fast = Store.fastMode
+        val https = Store.httpsOnly
+        val full = Store.fullScreen
+        val sites = Store.desktopSites
+    }
+
+    private var before: Before? = null
+
+    private val settingsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val b = before
+        before = null
+        if (b != null) settingsChanged(b)
+        res.data?.getStringExtra(SettingsActivity.EXTRA_URL)?.let { openNewTab(it, false) }
+    }
+
+    private fun openSettings() {
+        before = Before()
+        settingsLauncher.launch(Intent(this, SettingsActivity::class.java))
+    }
+
+    private fun settingsChanged(b: Before) {
+        Engine.updateSaver(this, metered)
+        if (b.js != Store.javaScript) for (t in tabs) t.session.settings.setAllowJavascript(Store.javaScript)
+        val desktop = b.force != Store.forceDesktop || b.sites != Store.desktopSites
+        if (desktop) for (t in tabs) setDesktop(t, Store.forceDesktop || DesktopSites.needs(t.url), reload = false)
+        if (b.full != Store.fullScreen) applyFullScreen()
+        if (!Store.backgroundPlay) MediaService.stop(this)
+        if (!Store.videoButton) hideVideoButton()
+        applyPull()
+        applyOrientation()
+        setHints()
+        applyPalette(true)
+        if (desktop || b.js != Store.javaScript || b.saver != Engine.saverActive || b.fast != Store.fastMode || b.https != Store.httpsOnly) reload()
     }
 
     private fun openLibrary(mode: String) {
@@ -2374,197 +3262,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     // =====================================================================
-    // Settings
-    // =====================================================================
-    private fun showSettings() {
-        val v = layoutInflater.inflate(R.layout.dialog_settings, null)
-        val swJs = v.findViewById<SwitchCompat>(R.id.swJs)
-        val swForce = v.findViewById<SwitchCompat>(R.id.swForceDesktop)
-        val swLand = v.findViewById<SwitchCompat>(R.id.swAutoLandscape)
-        val swFull = v.findViewById<SwitchCompat>(R.id.swFullScreen)
-        swFull.isChecked = Store.fullScreen
-        val swFast = v.findViewById<SwitchCompat>(R.id.swFast)
-        swFast.isChecked = Store.fastMode
-        val swZoom = v.findViewById<SwitchCompat>(R.id.swZoom)
-        swZoom.isChecked = Store.alwaysZoom
-        val swVideo = v.findViewById<SwitchCompat>(R.id.swVideoButton)
-        swVideo.isChecked = Store.videoButton
-        val swSaver = v.findViewById<SwitchCompat>(R.id.swDataSaver)
-        swSaver.isChecked = Store.dataSaver
-        val swSaverMobile = v.findViewById<SwitchCompat>(R.id.swSaverMobile)
-        swSaverMobile.isChecked = Store.saverMobileOnly
-        swSaverMobile.isEnabled = swSaver.isChecked
-        swSaver.setOnCheckedChangeListener { _, on -> swSaverMobile.isEnabled = on }
-        v.findViewById<TextView>(R.id.tvDataToday).text = dataTodayText()
-        val swBg = v.findViewById<SwitchCompat>(R.id.swBackgroundPlay)
-        swBg.isChecked = Store.backgroundPlay
-        val swPip = v.findViewById<SwitchCompat>(R.id.swAutoPip)
-        swPip.isChecked = Store.autoPip
-        val swCard = v.findViewById<SwitchCompat>(R.id.swHomeCard)
-        swCard.isChecked = Store.homeCard
-        val rgEngine = v.findViewById<android.widget.RadioGroup>(R.id.rgEngine)
-        rgEngine.check(
-            when (Store.searchEngine) {
-                SearchEngines.BING -> R.id.rbBing
-                SearchEngines.DUCKDUCKGO -> R.id.rbDuck
-                else -> R.id.rbGoogle
-            }
-        )
-        val tvText = v.findViewById<TextView>(R.id.tvTextSize)
-        val sbText = v.findViewById<SeekBar>(R.id.sbTextSize)
-        val rg = v.findViewById<RadioGroup>(R.id.rgTheme)
-
-        swJs.isChecked = Store.javaScript
-        swForce.isChecked = Store.forceDesktop
-        swLand.isChecked = Store.autoLandscape
-        sbText.progress = ((Store.textZoom - 50) / 10).coerceIn(0, 15)
-        tvText.text = "Text size: ${Store.textZoom}%"
-        sbText.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val z = 50 + progress * 10
-                tvText.text = "Text size: $z%"
-                Store.textZoom = z
-                Engine.applySettings(this@MainActivity)
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
-        rg.check(
-            when (Store.theme) {
-                1 -> R.id.rbLight
-                2 -> R.id.rbDark
-                else -> R.id.rbSystem
-            }
-        )
-
-        v.findViewById<View>(R.id.btnClearCache).setOnClickListener {
-            clearCache(); toast("Cache cleared")
-        }
-        v.findViewById<View>(R.id.btnClearCookies).setOnClickListener {
-            clearCookies(); toast("Cookies and site data cleared")
-        }
-        v.findViewById<View>(R.id.btnClearHistory).setOnClickListener {
-            Store.clearHistory()
-            toast("History deleted")
-        }
-        v.findViewById<View>(R.id.btnClearAll).setOnClickListener {
-            AlertDialog.Builder(this)
-                .setTitle("Clear all browsing data?")
-                .setMessage("History, cache, cookies and site data will be deleted. You will be signed out of websites. Bookmarks and downloaded files are kept.")
-                .setPositiveButton("Clear") { _, _ ->
-                    Store.clearHistory()
-                    clearCache()
-                    clearCookies()
-                    toast("All browsing data cleared")
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle("Settings")
-            .setView(v)
-            .setPositiveButton("Done") { _, _ ->
-                if (swJs.isChecked != Store.javaScript) {
-                    Store.javaScript = swJs.isChecked
-                    Engine.applySettings(this)
-                    for (t in tabs) t.session.settings.setAllowJavascript(Store.javaScript)
-                    current?.let { if (!it.isHome) it.session.reload() }
-                }
-                if (swForce.isChecked != Store.forceDesktop) setForceDesktop(swForce.isChecked)
-                if (swFull.isChecked != Store.fullScreen) {
-                    Store.fullScreen = swFull.isChecked
-                    applyFullScreen()
-                }
-                if (swSaver.isChecked != Store.dataSaver || swSaverMobile.isChecked != Store.saverMobileOnly) {
-                    Store.dataSaver = swSaver.isChecked
-                    Store.saverMobileOnly = swSaverMobile.isChecked
-                    val was = Engine.saverActive
-                    Engine.updateSaver(this, metered)
-                    if (was != Engine.saverActive) current?.let { if (!it.isHome) it.session.reload() }
-                }
-                Store.backgroundPlay = swBg.isChecked
-                if (!Store.backgroundPlay) MediaService.stop(this)
-                Store.autoPip = swPip.isChecked
-                Store.searchEngine = when (rgEngine.checkedRadioButtonId) {
-                    R.id.rbBing -> SearchEngines.BING
-                    R.id.rbDuck -> SearchEngines.DUCKDUCKGO
-                    else -> SearchEngines.GOOGLE
-                }
-                etHomeSearch.hint = "Search ${SearchEngines.name(Store.searchEngine)} or type a URL"
-                if (swCard.isChecked != Store.homeCard) {
-                    Store.homeCard = swCard.isChecked
-                    updateUi()
-                }
-                if (swVideo.isChecked != Store.videoButton) {
-                    Store.videoButton = swVideo.isChecked
-                    if (!Store.videoButton) hideVideoButton()
-                }
-                if (swZoom.isChecked != Store.alwaysZoom) {
-                    Store.alwaysZoom = swZoom.isChecked
-                    Engine.applySettings(this)
-                }
-                if (swFast.isChecked != Store.fastMode) {
-                    Store.fastMode = swFast.isChecked
-                    Engine.applySettings(this)
-                    current?.let { if (!it.isHome) it.session.reload() }
-                }
-                if (swLand.isChecked != Store.autoLandscape) {
-                    Store.autoLandscape = swLand.isChecked
-                    applyOrientation()
-                }
-                val theme = when (rg.checkedRadioButtonId) {
-                    R.id.rbLight -> 1
-                    R.id.rbDark -> 2
-                    else -> 0
-                }
-                if (theme != Store.theme) {
-                    Store.theme = theme
-                    AppCompatDelegate.setDefaultNightMode(nightModeFor(theme))
-                    applyPalette()
-                }
-            }
-            .show()
-    }
-
-    private fun clearCache() {
-        runtime.storageController.clearData(StorageController.ClearFlags.ALL_CACHES)
-    }
-
-    private fun clearCookies() {
-        runtime.storageController.clearData(StorageController.ClearFlags.COOKIES or StorageController.ClearFlags.SITE_DATA)
-    }
-
-    // =====================================================================
     // Page dialogs: alert, confirm, text, password, dropdown (<select>), date, colour, file upload
     // =====================================================================
-    inner class Prompts : PromptDelegate {
+    inner class Prompts(private val tab: Tab) : PromptDelegate {
         private fun dialog(title: String?, message: String?) = AlertDialog.Builder(this@MainActivity).apply {
             if (!title.isNullOrBlank()) setTitle(title)
             if (!message.isNullOrBlank()) setMessage(message)
         }
 
+        /** a page that opens one message window after the other can be stopped (from the third one on) */
+        private fun AlertDialog.Builder.stoppable(stop: () -> Unit) = apply {
+            if (++tab.alerts > 2) setNeutralButton("Block more messages") { _, _ ->
+                tab.noAlerts = true
+                stop()
+            }
+        }
+
         override fun onAlertPrompt(session: GeckoSession, prompt: PromptDelegate.AlertPrompt): GeckoResult<PromptDelegate.PromptResponse>? {
+            if (tab.noAlerts) return GeckoResult.fromValue(prompt.dismiss())
             val r = GeckoResult<PromptDelegate.PromptResponse>()
             dialog(prompt.title, prompt.message)
                 .setPositiveButton("OK") { _, _ -> r.complete(prompt.dismiss()) }
                 .setOnCancelListener { r.complete(prompt.dismiss()) }
+                .stoppable { r.complete(prompt.dismiss()) }
                 .show()
             return r
         }
 
         override fun onButtonPrompt(session: GeckoSession, prompt: PromptDelegate.ButtonPrompt): GeckoResult<PromptDelegate.PromptResponse>? {
+            if (tab.noAlerts) return GeckoResult.fromValue(prompt.dismiss())
             val r = GeckoResult<PromptDelegate.PromptResponse>()
             dialog(prompt.title, prompt.message)
                 .setPositiveButton("OK") { _, _ -> r.complete(prompt.confirm(PromptDelegate.ButtonPrompt.Type.POSITIVE)) }
                 .setNegativeButton("Cancel") { _, _ -> r.complete(prompt.confirm(PromptDelegate.ButtonPrompt.Type.NEGATIVE)) }
                 .setOnCancelListener { r.complete(prompt.dismiss()) }
+                .stoppable { r.complete(prompt.dismiss()) }
                 .show()
             return r
         }
 
         override fun onTextPrompt(session: GeckoSession, prompt: PromptDelegate.TextPrompt): GeckoResult<PromptDelegate.PromptResponse>? {
+            if (tab.noAlerts) return GeckoResult.fromValue(prompt.dismiss())
             val r = GeckoResult<PromptDelegate.PromptResponse>()
             val input = EditText(this@MainActivity)
             input.setText(prompt.defaultValue ?: "")
@@ -2574,6 +3312,7 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("OK") { _, _ -> r.complete(prompt.confirm(input.text.toString())) }
                 .setNegativeButton("Cancel") { _, _ -> r.complete(prompt.dismiss()) }
                 .setOnCancelListener { r.complete(prompt.dismiss()) }
+                .stoppable { r.complete(prompt.dismiss()) }
                 .show()
             return r
         }
@@ -2585,6 +3324,7 @@ class MainActivity : AppCompatActivity() {
             box.orientation = LinearLayout.VERTICAL
             val user = EditText(this@MainActivity)
             user.hint = "User name"
+            user.setSingleLine()
             user.setText(prompt.authOptions.username ?: "")
             val pass = EditText(this@MainActivity)
             pass.hint = "Password"
@@ -2607,29 +3347,29 @@ class MainActivity : AppCompatActivity() {
 
         override fun onChoicePrompt(session: GeckoSession, prompt: PromptDelegate.ChoicePrompt): GeckoResult<PromptDelegate.PromptResponse>? {
             val r = GeckoResult<PromptDelegate.PromptResponse>()
-            // groups (<optgroup>) are flattened; separators and disabled items are left out
-            val list = ArrayList<PromptDelegate.ChoicePrompt.Choice>()
-            fun add(items: Array<PromptDelegate.ChoicePrompt.Choice>?, indent: String) {
+            // groups (<optgroup>) are shown with their name in front; separators and disabled items are left out
+            val list = ArrayList<Pair<PromptDelegate.ChoicePrompt.Choice, String>>()
+            fun add(items: Array<PromptDelegate.ChoicePrompt.Choice>?, group: String) {
                 if (items == null) return
                 for (c in items) {
                     if (c.separator) continue
-                    if (c.items != null) add(c.items, "$indent  ") else if (!c.disabled) list.add(c)
+                    if (c.items != null) add(c.items, c.label) else if (!c.disabled) list.add(c to group)
                 }
             }
             add(prompt.choices, "")
-            val labels = list.map { it.label }.toTypedArray()
+            val labels = list.map { (c, g) -> if (g.isEmpty()) c.label else "$g  ›  ${c.label}" }.toTypedArray()
             val b = dialog(prompt.title, prompt.message)
             if (prompt.type == PromptDelegate.ChoicePrompt.Type.MULTIPLE) {
-                val checked = BooleanArray(list.size) { list[it].selected }
+                val checked = BooleanArray(list.size) { list[it].first.selected }
                 b.setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
                     .setPositiveButton("OK") { _, _ ->
-                        r.complete(prompt.confirm(list.filterIndexed { i, _ -> checked[i] }.toTypedArray()))
+                        r.complete(prompt.confirm(list.filterIndexed { i, _ -> checked[i] }.map { it.first }.toTypedArray()))
                     }
                     .setNegativeButton("Cancel") { _, _ -> r.complete(prompt.dismiss()) }
             } else {
-                val sel = list.indexOfFirst { it.selected }
+                val sel = list.indexOfFirst { it.first.selected }
                 b.setSingleChoiceItems(labels, sel) { d, i ->
-                    r.complete(prompt.confirm(list[i]))
+                    r.complete(prompt.confirm(list[i].first))
                     d.dismiss()
                 }
             }
@@ -2639,11 +3379,55 @@ class MainActivity : AppCompatActivity() {
 
         override fun onColorPrompt(session: GeckoSession, prompt: PromptDelegate.ColorPrompt): GeckoResult<PromptDelegate.PromptResponse>? {
             val r = GeckoResult<PromptDelegate.PromptResponse>()
+            val box = LinearLayout(this@MainActivity)
+            box.orientation = LinearLayout.VERTICAL
             val input = EditText(this@MainActivity)
+            input.setSingleLine()
             input.setText(prompt.defaultValue ?: "#000000")
-            dialog(prompt.title ?: "Colour (#rrggbb)", null)
-                .setView(padded(input))
-                .setPositiveButton("OK") { _, _ -> r.complete(prompt.confirm(input.text.toString())) }
+            val sample = View(this@MainActivity)
+            fun show() {
+                val c = try {
+                    Color.parseColor(input.text.toString().trim())
+                } catch (e: Exception) {
+                    return
+                }
+                sample.background = rounded(c, dp(8f))
+            }
+            input.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) = show()
+            })
+            val list = (prompt.predefinedValues ?: emptyArray()).toList().ifEmpty {
+                listOf(
+                    "#000000", "#5f6368", "#ffffff", "#d93025", "#e37400", "#f9ab00", "#188038", "#12b5cb",
+                    "#1a73e8", "#1a237e", "#9334e6", "#d01884", "#795548", "#ff8a80", "#a7ffeb", "#82b1ff"
+                )
+            }
+            for (part in list.take(32).chunked(8)) {
+                val row = LinearLayout(this@MainActivity)
+                for (c in part) {
+                    val v = View(this@MainActivity)
+                    v.contentDescription = c
+                    v.background = GradientDrawable().apply {
+                        cornerRadius = dp(6f)
+                        setColor(try { Color.parseColor(c) } catch (e: Exception) { 0 })
+                        setStroke(dp(1), 0x55808080)
+                    }
+                    v.setOnClickListener { input.setText(c) }
+                    row.addView(v, LinearLayout.LayoutParams(0, dp(32), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                }
+                box.addView(row)
+            }
+            box.addView(sample, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { topMargin = dp(8) })
+            box.addView(input)
+            show()
+            dialog(prompt.title?.ifBlank { null } ?: "Choose a colour", null)
+                .setView(padded(box))
+                .setPositiveButton("OK") { _, _ ->
+                    val c = input.text.toString().trim().lowercase()
+                    r.complete(if (Regex("#[0-9a-f]{6}").matches(c)) prompt.confirm(c) else prompt.dismiss())
+                }
                 .setNegativeButton("Cancel") { _, _ -> r.complete(prompt.dismiss()) }
                 .setOnCancelListener { r.complete(prompt.dismiss()) }
                 .show()
@@ -2652,46 +3436,55 @@ class MainActivity : AppCompatActivity() {
 
         override fun onDateTimePrompt(session: GeckoSession, prompt: PromptDelegate.DateTimePrompt): GeckoResult<PromptDelegate.PromptResponse>? {
             val r = GeckoResult<PromptDelegate.PromptResponse>()
+            val us = java.util.Locale.US
             val cal = java.util.Calendar.getInstance()
             val value = prompt.defaultValue ?: ""
+            Regex("(\\d{4,})-(\\d{2})(?:-(\\d{2}))?").find(value)?.let {
+                cal.set(it.groupValues[1].toInt(), it.groupValues[2].toInt() - 1, it.groupValues[3].toIntOrNull() ?: 1)
+            }
+            Regex("(\\d{2}):(\\d{2})").find(value)?.let {
+                cal.set(java.util.Calendar.HOUR_OF_DAY, it.groupValues[1].toInt())
+                cal.set(java.util.Calendar.MINUTE, it.groupValues[2].toInt())
+            }
+            fun day(then: (Int, Int, Int) -> Unit) {
+                val d = android.app.DatePickerDialog(
+                    this@MainActivity, { _, y, m, dd -> then(y, m + 1, dd) },
+                    cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)
+                )
+                // the first and last day the page allows
+                fun ms(s: String?): Long? = Regex("(\\d{4})-(\\d{2})-(\\d{2})").find(s ?: "")?.let {
+                    java.util.Calendar.getInstance().apply {
+                        clear()
+                        set(it.groupValues[1].toInt(), it.groupValues[2].toInt() - 1, it.groupValues[3].toInt())
+                    }.timeInMillis
+                }
+                try {
+                    ms(prompt.minValue)?.let { d.datePicker.minDate = it }
+                    ms(prompt.maxValue)?.let { d.datePicker.maxDate = it }
+                } catch (_: Exception) {
+                }
+                d.setButton(android.content.DialogInterface.BUTTON_NEUTRAL, "Clear") { _, _ -> r.complete(prompt.confirm("")) }
+                d.setOnCancelListener { r.complete(prompt.dismiss()) }
+                d.show()
+            }
+            fun time(then: (Int, Int) -> Unit) {
+                val d = android.app.TimePickerDialog(
+                    this@MainActivity, { _, h, m -> then(h, m) }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE),
+                    android.text.format.DateFormat.is24HourFormat(this@MainActivity)
+                )
+                d.setOnCancelListener { r.complete(prompt.dismiss()) }
+                d.show()
+            }
             when (prompt.type) {
-                PromptDelegate.DateTimePrompt.Type.DATE -> {
-                    Regex("(\\d{4})-(\\d{2})-(\\d{2})").find(value)?.let {
-                        cal.set(it.groupValues[1].toInt(), it.groupValues[2].toInt() - 1, it.groupValues[3].toInt())
-                    }
-                    val d = android.app.DatePickerDialog(this@MainActivity, { _, y, m, day ->
-                        r.complete(prompt.confirm(String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m + 1, day)))
-                    }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH))
-                    d.setOnCancelListener { r.complete(prompt.dismiss()) }
-                    d.show()
+                PromptDelegate.DateTimePrompt.Type.DATE -> day { y, m, d -> r.complete(prompt.confirm(String.format(us, "%04d-%02d-%02d", y, m, d))) }
+                PromptDelegate.DateTimePrompt.Type.TIME -> time { h, m -> r.complete(prompt.confirm(String.format(us, "%02d:%02d", h, m))) }
+                PromptDelegate.DateTimePrompt.Type.MONTH -> day { y, m, _ -> r.complete(prompt.confirm(String.format(us, "%04d-%02d", y, m))) }
+                PromptDelegate.DateTimePrompt.Type.WEEK -> day { y, m, d ->
+                    val date = java.time.LocalDate.of(y, m, d)
+                    val f = java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR
+                    r.complete(prompt.confirm(String.format(us, "%04d-W%02d", date.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR), date.get(f))))
                 }
-                PromptDelegate.DateTimePrompt.Type.TIME -> {
-                    Regex("(\\d{2}):(\\d{2})").find(value)?.let {
-                        cal.set(java.util.Calendar.HOUR_OF_DAY, it.groupValues[1].toInt())
-                        cal.set(java.util.Calendar.MINUTE, it.groupValues[2].toInt())
-                    }
-                    val d = android.app.TimePickerDialog(this@MainActivity, { _, h, min ->
-                        r.complete(prompt.confirm(String.format(java.util.Locale.US, "%02d:%02d", h, min)))
-                    }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), true)
-                    d.setOnCancelListener { r.complete(prompt.dismiss()) }
-                    d.show()
-                }
-                else -> {
-                    // month, week, date + time: typed as text in the format the page uses
-                    val input = EditText(this@MainActivity)
-                    input.setText(value)
-                    input.hint = when (prompt.type) {
-                        PromptDelegate.DateTimePrompt.Type.MONTH -> "2026-12"
-                        PromptDelegate.DateTimePrompt.Type.WEEK -> "2026-W51"
-                        else -> "2026-12-15T09:30"
-                    }
-                    dialog(prompt.title, null)
-                        .setView(padded(input))
-                        .setPositiveButton("OK") { _, _ -> r.complete(prompt.confirm(input.text.toString())) }
-                        .setNegativeButton("Cancel") { _, _ -> r.complete(prompt.dismiss()) }
-                        .setOnCancelListener { r.complete(prompt.dismiss()) }
-                        .show()
-                }
+                else -> day { y, m, d -> time { h, min -> r.complete(prompt.confirm(String.format(us, "%04d-%02d-%02dT%02d:%02d", y, m, d, h, min))) } }
             }
             return r
         }
@@ -2700,41 +3493,104 @@ class MainActivity : AppCompatActivity() {
         override fun onFilePrompt(session: GeckoSession, prompt: PromptDelegate.FilePrompt): GeckoResult<PromptDelegate.PromptResponse>? {
             val r = GeckoResult<PromptDelegate.PromptResponse>()
             pendingFile?.let { (p, old) -> old.complete(p.dismiss()) }
-            val accept = (prompt.mimeTypes ?: emptyArray()).flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }
-            // Only restrict when every accept type is a real MIME type (".apk" style extensions -> allow all files)
-            val onlyMimes = accept.isNotEmpty() && accept.all { it.contains('/') }
+            pendingFile = Pair(prompt, r)
+            fun none(text: String) {
+                pendingFile = null
+                toast(text)
+                r.complete(prompt.dismiss())
+            }
             // a website asks for a whole folder (Vercel Drop, Netlify Drop, Drive "upload folder"):
             // the phone's folder picker; the folder is copied for the website, with its sub-folders
             if (prompt.type == PromptDelegate.FilePrompt.Type.FOLDER) {
-                pendingFile = Pair(prompt, r)
                 try {
                     folderLauncher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
                 } catch (e: Exception) {
-                    pendingFile = null
-                    toast("No folder picker found")
-                    r.complete(prompt.dismiss())
+                    none("No folder picker found")
                 }
                 return r
             }
-            val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            val accept = (prompt.mimeTypes ?: emptyArray()).flatMap { it.split(',') }.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            // Only restrict when every accept type is a real MIME type (".apk" style extensions -> allow all files)
+            val onlyMimes = accept.isNotEmpty() && accept.all { it.contains('/') }
+            val many = prompt.type == PromptDelegate.FilePrompt.Type.MULTIPLE
+            val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
+                type = if (onlyMimes && accept.size == 1) accept[0] else "*/*"
                 if (onlyMimes) putExtra(Intent.EXTRA_MIME_TYPES, accept.toTypedArray())
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, prompt.type == PromptDelegate.FilePrompt.Type.MULTIPLE)
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many)
             }
-            pendingFile = Pair(prompt, r)
-            try {
-                fileChooserLauncher.launch(Intent.createChooser(intent, "Choose file"))
-            } catch (e: Exception) {
-                pendingFile = null
-                toast("No file picker found")
-                r.complete(prompt.dismiss())
+            // pictures and videos can also come from the camera
+            val photo = accept.any { it.startsWith("image/") || it in listOf(".jpg", ".jpeg", ".png") }
+            val film = accept.any { it.startsWith("video/") || it == ".mp4" }
+            if (!photo && !film) {
+                try {
+                    fileChooserLauncher.launch(Intent.createChooser(pick, "Choose file"))
+                } catch (e: Exception) {
+                    none("No file picker found")
+                }
+                return r
+            }
+            withCamera(prompt.capture != PromptDelegate.FilePrompt.Capture.NONE) { allowed ->
+                val shots = ArrayList<Intent>()
+                if (allowed) {
+                    val dir = File(cacheDir, "shared").apply { mkdirs() }
+                    val f = File(dir, (if (photo) "photo-" else "video-") + System.currentTimeMillis() + (if (photo) ".jpg" else ".mp4"))
+                    cameraFile = f
+                    val i = Intent(if (photo) MediaStore.ACTION_IMAGE_CAPTURE else MediaStore.ACTION_VIDEO_CAPTURE)
+                        .putExtra(MediaStore.EXTRA_OUTPUT, Shared.uri(this@MainActivity, f))
+                        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (i.resolveActivity(packageManager) != null) shots.add(i)
+                }
+                try {
+                    // the page asks for a new photo (capture): the camera opens at once
+                    if (prompt.capture != PromptDelegate.FilePrompt.Capture.NONE && shots.isNotEmpty()) fileChooserLauncher.launch(shots[0])
+                    else fileChooserLauncher.launch(
+                        Intent.createChooser(pick, "Choose file").putExtra(Intent.EXTRA_INITIAL_INTENTS, shots.toTypedArray<android.os.Parcelable>())
+                    )
+                } catch (e: Exception) {
+                    none("No file picker found")
+                }
             }
             return r
         }
 
-        override fun onPopupPrompt(session: GeckoSession, prompt: PromptDelegate.PopupPrompt): GeckoResult<PromptDelegate.PromptResponse>? =
-            GeckoResult.fromValue(prompt.confirm(AllowOrDeny.ALLOW))
+        /** after a folder was chosen: all files in it go to the site, so the person is asked first (as Chrome does) */
+        override fun onFolderUploadPrompt(session: GeckoSession, prompt: PromptDelegate.FolderUploadPrompt): GeckoResult<PromptDelegate.PromptResponse>? {
+            val r = GeckoResult<PromptDelegate.PromptResponse>()
+            val n = folderFiles
+            val name = prompt.directoryName?.substringAfterLast('/')?.ifBlank { null } ?: "this folder"
+            dialog(
+                if (n == 1) "Upload 1 file to this site?" else "Upload $n files to this site?",
+                "All files of \"$name\" are sent to ${siteHost(tab.url).ifEmpty { "this site" }}. Only do this if you trust the site."
+            )
+                .setPositiveButton("Upload") { _, _ -> r.complete(prompt.confirm(AllowOrDeny.ALLOW)) }
+                .setNegativeButton("Cancel") { _, _ -> r.complete(prompt.confirm(AllowOrDeny.DENY)) }
+                .setOnCancelListener { r.complete(prompt.confirm(AllowOrDeny.DENY)) }
+                .show()
+            return r
+        }
+
+        /** a window the page opens without being touched (mostly ads): held back, with "Show" */
+        override fun onPopupPrompt(session: GeckoSession, prompt: PromptDelegate.PopupPrompt): GeckoResult<PromptDelegate.PromptResponse>? {
+            val site = siteHost(tab.url)
+            if (site.isNotEmpty() && site in Store.popupSites) return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.ALLOW))
+            val target = prompt.targetUri
+            if (tab === current) snackAction("Pop-up blocked", "Show") {
+                if (site.isNotEmpty()) Store.popupSites = Store.popupSites + site
+                if (target != null && target.startsWith("http") && tab in tabs) openNewTab(target, tab.incognito).opener = tab
+                else toast("Pop-ups of $site are allowed now")
+            }
+            return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.DENY))
+        }
+
+        /** a frame of the page (mostly an ad) wants to send the whole page somewhere else */
+        override fun onRedirectPrompt(session: GeckoSession, prompt: PromptDelegate.RedirectPrompt): GeckoResult<PromptDelegate.PromptResponse>? {
+            val target = prompt.targetUri
+            if (tab === current && target != null && target.startsWith("http")) {
+                snackAction("Redirect blocked: ${siteHost(target)}", "Open") { if (tab in tabs) openNewTab(target, tab.incognito).opener = tab }
+            }
+            return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.DENY))
+        }
 
         override fun onBeforeUnloadPrompt(session: GeckoSession, prompt: PromptDelegate.BeforeUnloadPrompt): GeckoResult<PromptDelegate.PromptResponse>? {
             val r = GeckoResult<PromptDelegate.PromptResponse>()
@@ -2757,10 +3613,29 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onSharePrompt(session: GeckoSession, prompt: PromptDelegate.SharePrompt): GeckoResult<PromptDelegate.PromptResponse>? {
-            val text = listOfNotNull(prompt.text, prompt.uri).joinToString("\n")
+            val text = listOfNotNull(prompt.text, prompt.uri).filter { it.isNotBlank() }.joinToString("\n")
             shareText(text, prompt.title ?: "", null)
             return GeckoResult.fromValue(prompt.confirm(PromptDelegate.SharePrompt.Result.SUCCESS))
         }
+    }
+
+    // ---------- the camera for websites ----------
+    private var cameraAnswer: ((Boolean) -> Unit)? = null
+    private val cameraLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        cameraAnswer?.invoke(ok)
+        cameraAnswer = null
+    }
+
+    /** [then] hears if the camera may be used; the person is only asked when the page wants a new photo ([ask]) */
+    private fun withCamera(ask: Boolean, then: (Boolean) -> Unit) {
+        val ok = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (ok || (!ask && Store.cameraAsked)) {
+            then(ok)
+            return
+        }
+        Store.cameraAsked = true
+        cameraAnswer = then
+        cameraLauncher.launch(Manifest.permission.CAMERA)
     }
 
     private fun padded(v: View): View {
@@ -2798,10 +3673,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onContentPermissionRequest(session: GeckoSession, perm: PermissionDelegate.ContentPermission): GeckoResult<Int>? {
-            val host = Uri.parse(perm.uri).host ?: "This site"
+            val host = Uri.parse(perm.uri).host?.removePrefix("www.") ?: "This site"
             return when (perm.permission) {
                 PermissionDelegate.PERMISSION_GEOLOCATION -> ask("$host wants to know your location")
-                PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> GeckoResult.fromValue(PermissionDelegate.ContentPermission.VALUE_DENY)
+                PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> ask("$host wants to send you notifications") { askNotifications() }
+                PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS -> ask("$host wants to connect to apps and services on this phone")
+                PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS -> ask("$host wants to find and connect to devices in your home network")
                 // data saver: videos start only when you tap play
                 PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE, PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE ->
                     GeckoResult.fromValue(
@@ -2833,11 +3710,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun ask(title: String): GeckoResult<Int> {
+    private fun ask(title: String, then: () -> Unit = {}): GeckoResult<Int> {
         val r = GeckoResult<Int>()
         AlertDialog.Builder(this)
             .setTitle(title)
-            .setPositiveButton("Allow") { _, _ -> r.complete(PermissionDelegate.ContentPermission.VALUE_ALLOW) }
+            .setPositiveButton("Allow") { _, _ ->
+                r.complete(PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                then()
+            }
             .setNegativeButton("Block") { _, _ -> r.complete(PermissionDelegate.ContentPermission.VALUE_DENY) }
             .setOnCancelListener { r.complete(PermissionDelegate.ContentPermission.VALUE_DENY) }
             .show()
@@ -2848,22 +3728,41 @@ class MainActivity : AppCompatActivity() {
     // Long press menu (links and pictures)
     // =====================================================================
     private fun showContextMenu(tab: Tab, e: ContentDelegate.ContextElement) {
-        val link = e.linkUri
-        val src = if (e.type == ContentDelegate.ContextElement.TYPE_IMAGE) e.srcUri else null
+        val link = e.linkUri?.takeIf { it.isNotBlank() }
+        val src = if (e.type == ContentDelegate.ContextElement.TYPE_IMAGE) e.srcUri?.takeIf { it.isNotBlank() } else null
         val media = if (e.type == ContentDelegate.ContextElement.TYPE_VIDEO || e.type == ContentDelegate.ContextElement.TYPE_AUDIO) e.srcUri else null
         val items = ArrayList<Pair<String, () -> Unit>>()
-        if (!link.isNullOrBlank()) {
-            items.add("Open in new tab" to { openNewTab(link, tab.incognito); Unit })
-            if (!tab.incognito) items.add("Open in Incognito tab" to { openNewTab(link, true); Unit })
-            items.add("Copy link" to { copyText(link) })
-            items.add("Share link" to { shareText(link, "", null) })
-            items.add("Download link" to { downloadUrl(link, tab) })
+        if (link != null) {
+            val scheme = Uri.parse(link).scheme?.lowercase() ?: ""
+            when (scheme) {
+                "http", "https" -> {
+                    items.add("Open in new tab" to { openBehind(link, tab, tab.incognito) })
+                    if (!tab.incognito) items.add("Open in Incognito tab" to { openBehind(link, tab, true) })
+                }
+                "mailto", "tel", "sms" -> items.add((if (scheme == "mailto") "Send email" else if (scheme == "tel") "Call" else "Send message") to { openExternal(link); Unit })
+            }
+            val text = e.linkText?.trim() ?: ""
+            when (scheme) {
+                "mailto" -> items.add("Copy email address" to { copyText(Uri.decode(link.removePrefix("mailto:").substringBefore('?')), "Copied") })
+                "tel", "sms" -> items.add("Copy phone number" to { copyText(Uri.decode(link.substringAfter(':').substringBefore('?')), "Copied") })
+                else -> items.add("Copy link address" to { copyText(link) })
+            }
+            if (text.isNotEmpty()) items.add("Copy link text" to { copyText(text, "Copied") })
+            if (scheme == "http" || scheme == "https") {
+                items.add("Download link" to { downloadUrl(link, tab) })
+                items.add("Share link" to { shareText(link, text, null) })
+            }
         }
-        if (!src.isNullOrBlank()) {
+        if (src != null) {
+            if (src.startsWith("http")) items.add("Open image in new tab" to { openBehind(src, tab, tab.incognito) })
+            items.add("Copy image" to { copyImage(tab, src) })
             items.add("Download image" to { downloadUrl(src, tab) })
-            if (!src.startsWith("data:")) {
-                items.add("Open image in new tab" to { openNewTab(src, tab.incognito); Unit })
-                items.add("Copy image link" to { copyText(src) })
+            items.add("Share image" to { shareImage(tab, src) })
+            if (src.startsWith("http")) {
+                items.add("Search with Google Lens" to {
+                    openNewTab("https://lens.google.com/uploadbyurl?url=" + java.net.URLEncoder.encode(src, "UTF-8"), tab.incognito).opener = tab
+                })
+                items.add("Copy image address" to { copyText(src) })
             }
         }
         if (e.type == ContentDelegate.ContextElement.TYPE_VIDEO && Store.videoButton && !isYouTube(tab.url)) {
@@ -2877,198 +3776,277 @@ class MainActivity : AppCompatActivity() {
                 showVideoSheet(tab, o)
             })
         }
-        if (!media.isNullOrBlank() && media.startsWith("http")) items.add("Copy video link" to { copyText(media) })
+        if (!media.isNullOrBlank() && media.startsWith("http")) items.add("Copy video address" to { copyText(media) })
         if (items.isEmpty()) return
-        val title = (link ?: src ?: media ?: "").take(120)
+
+        // like Chrome: what was pressed at the top (its picture or icon, its text and address)
+        val p = palette()
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24), dp(20), dp(24), dp(8))
+        }
+        val pic = ImageView(this).apply {
+            val b = Icons.get(this@MainActivity, link ?: "")
+            if (b != null) setImageBitmap(b) else {
+                setImageResource(if (src != null) R.drawable.ic_image else R.drawable.ic_link)
+                imageTintList = ColorStateList.valueOf(p.hint)
+            }
+        }
+        head.addView(pic, LinearLayout.LayoutParams(dp(if (src != null) 48 else 28), dp(if (src != null) 48 else 28)))
+        if (src != null) picture(tab, src, 6_000_000) { bytes, _ ->
+            val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+            val small = bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size, if (it.size > 200_000) o else null) }
+            if (small != null) {
+                pic.imageTintList = null
+                pic.setImageBitmap(small)
+            }
+        }
+        val name = listOf(e.linkText, e.title, e.altText).firstOrNull { !it.isNullOrBlank() }?.trim() ?: ""
+        val where = link ?: src ?: media ?: ""
+        head.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            if (name.isNotEmpty()) addView(TextView(context).apply {
+                text = name
+                textSize = 16f
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            addView(TextView(context).apply {
+                text = if (where.startsWith("data:")) "Picture" else shortAddress(where)
+                textSize = 13f
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                alpha = 0.7f
+            })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(16) })
         AlertDialog.Builder(this)
-            .setTitle(title)
+            .setCustomTitle(head)
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
             .show()
     }
 
-    private fun copyText(text: String) {
+    private fun copyText(text: String, said: String = "Link copied") {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("link", text))
-        if (Build.VERSION.SDK_INT < 33) toast("Link copied")
+        try {
+            cm.setPrimaryClip(ClipData.newPlainText("text", text))
+        } catch (e: Exception) {
+            toast("This could not be copied")
+            return
+        }
+        // Android 13 and newer show it themselves
+        if (Build.VERSION.SDK_INT < 33) toast(said)
+    }
+
+    // ---------- pictures of a page, whatever kind of address they have ----------
+    /** the bytes and the type of a picture; null when it cannot be read or is bigger than [max] */
+    private fun picture(tab: Tab, src: String, max: Int, done: (ByteArray?, String) -> Unit) {
+        when {
+            src.startsWith("data:") -> {
+                val d = fromData(src)
+                done(d?.second?.takeIf { it.size <= max }, d?.first ?: "")
+            }
+            src.startsWith("blob:") -> grab(tab, src) { data ->
+                val d = data?.let { fromData(it) }
+                done(d?.second?.takeIf { it.size <= max }, d?.first ?: "")
+            }
+            src.startsWith("http") -> {
+                val b = WebRequest.Builder(src)
+                if (tab.url.startsWith("http")) b.referrer(tab.url)
+                val flags = if (tab.incognito) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_NONE
+                GeckoWebExecutor(runtime).fetch(b.build(), flags).accept({ res ->
+                    val body = res?.body
+                    if (res == null || body == null || res.statusCode !in 200..299) done(null, "") else Thread {
+                        val bytes = try {
+                            body.use { s ->
+                                val out = java.io.ByteArrayOutputStream()
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    val n = s.read(buf)
+                                    if (n < 0) break
+                                    out.write(buf, 0, n)
+                                    if (out.size() > max) throw IOException("too big")
+                                }
+                                out.toByteArray()
+                            }
+                        } catch (e: Exception) {
+                            null
+                        }
+                        val type = res.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value ?: ""
+                        handler.post { if (!isDestroyed) done(bytes, type.substringBefore(';').trim().lowercase()) }
+                    }.start()
+                }, { done(null, "") })
+            }
+            else -> done(null, "")
+        }
+    }
+
+    /** "data:image/png;base64,…" -> type and bytes */
+    private fun fromData(uri: String): Pair<String, ByteArray>? = try {
+        val comma = uri.indexOf(',')
+        val head = uri.substring(5, comma)
+        val type = head.substringBefore(';').lowercase().ifEmpty { "text/plain" }
+        val text = uri.substring(comma + 1)
+        type to if (head.endsWith(";base64", true)) android.util.Base64.decode(Uri.decode(text), android.util.Base64.DEFAULT)
+        else Uri.decode(text).toByteArray()
+    } catch (e: Exception) {
+        null
+    }
+
+    /** a picture or file that exists only inside the page ("blob:"): the page's helper reads it */
+    private fun grab(tab: Tab, url: String, done: (String?) -> Unit) {
+        val port = tab.port
+        if (port == null) {
+            done(null)
+            return
+        }
+        val id = ++grabId
+        grabbed[id] = done
+        try {
+            port.postMessage(JSONObject().put("type", "grab").put("url", url).put("id", id))
+        } catch (e: Exception) {
+            grabbed.remove(id)?.invoke(null)
+        }
+        handler.postDelayed({ grabbed.remove(id)?.invoke(null) }, 30_000)
+    }
+
+    private fun endingOf(type: String): String = when (type) {
+        "image/jpeg", "image/jpg" -> "jpg"
+        "image/svg+xml" -> "svg"
+        else -> android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "png"
+    }
+
+    private fun copyImage(tab: Tab, src: String) = picture(tab, src, 40_000_000) { bytes, type ->
+        if (bytes == null) toast("This picture could not be copied") else try {
+            val f = Shared.file(this, "image-${System.currentTimeMillis()}.${endingOf(type)}")
+            f.writeBytes(bytes)
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(contentResolver, "image", Shared.uri(this, f)))
+            if (Build.VERSION.SDK_INT < 33) toast("Image copied")
+        } catch (e: Exception) {
+            toast("This picture could not be copied")
+        }
+    }
+
+    private fun shareImage(tab: Tab, src: String) = picture(tab, src, 40_000_000) { bytes, type ->
+        if (bytes == null) shareText(src.takeIf { it.startsWith("http") } ?: tab.url, "", null) else try {
+            val f = Shared.file(this, "image-${System.currentTimeMillis()}.${endingOf(type)}")
+            f.writeBytes(bytes)
+            sharePicture(Shared.uri(this, f), type.ifEmpty { "image/*" })
+        } catch (e: Exception) {
+            toast("This picture could not be shared")
+        }
+    }
+
+    private fun sharePicture(uri: Uri, type: String) {
+        val i = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        i.clipData = ClipData.newRawUri("", uri)
+        startActivity(Intent.createChooser(i, "Share image"))
     }
 
     // =====================================================================
-    // Downloads (the engine hands the file over; it is saved in Downloads)
+    // Downloads (the engine hands the file over; FileJobs saves it in Downloads)
     // =====================================================================
     private fun needsStoragePermission(): Boolean =
         Build.VERSION.SDK_INT < 29 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
 
-    private fun snack(text: String) {
-        Snackbar.make(content, text, Snackbar.LENGTH_LONG)
-            .setAction("View") { openLibrary(LibraryActivity.MODE_DOWNLOADS) }
-            .show()
+    private fun snack(text: String) = snackAction(text, "View") { openLibrary(LibraryActivity.MODE_DOWNLOADS) }
+
+    private fun shut(r: WebResponse) {
+        Thread {
+            try {
+                r.body?.close()
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
-    /** "Download link" / "Download image": the engine fetches it with the site's cookies. */
-    private fun downloadUrl(url: String, tab: Tab, name: String? = null) {
-        if (url.startsWith("data:")) {
-            toast("This picture can't be saved")
-            return
-        }
-        val req = WebRequest.Builder(url).referrer(tab.url).build()
-        toast("Downloading…")
-        GeckoWebExecutor(runtime).fetch(req).accept({ res -> if (res != null) saveResponse(res, name) }, { e ->
-            toast("Download failed: ${e?.message ?: "error"}")
-        })
-    }
-
-    /** Name of the file from the server's headers or the address. */
-    private fun fileName(response: WebResponse, mime: String): String {
-        val cd = response.headers.entries.firstOrNull { it.key.equals("content-disposition", true) }?.value ?: ""
-        var name = Regex("filename\\*=(?:UTF-8'')?([^;]+)", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)
-            ?.let { Uri.decode(it.trim('"', ' ')) }
-            ?: Regex("filename=\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)?.trim()
-            ?: Uri.parse(response.uri).lastPathSegment
-            ?: ""
-        name = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(120)
-        if (name.isBlank()) name = "download_${System.currentTimeMillis()}"
-        if (!name.contains('.')) {
-            MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { name += ".$it" }
-        }
-        return name
-    }
-
-    private fun saveResponse(response: WebResponse, nameOverride: String? = null) {
-        val body: InputStream? = response.body
-        if (body == null) {
+    /** A file the server is sending: it is saved in Downloads, also while another app is open (see [FileJobs]). */
+    private fun download(response: WebResponse, page: String, incognito: Boolean, name: String? = null) {
+        if (response.body == null) {
             toast("Nothing to download")
             return
         }
         if (needsStoragePermission()) {
-            pendingStorageAction = { saveResponse(response, nameOverride) }
+            pendingStorageAction = { download(response, page, incognito, name) }
             storagePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             return
         }
-        val type = response.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
-        var mime = (type ?: "application/octet-stream").substringBefore(';').trim()
-        val name = nameOverride ?: fileName(response, mime)
-        if (name.endsWith(".apk", true)) mime = "application/vnd.android.package-archive"
-        val total = response.headers.entries.firstOrNull { it.key.equals("content-length", true) }?.value?.toLongOrNull() ?: -1L
-        // like Chrome: a short message, the progress is in the notification (nothing stays over the page)
+        if (response.statusCode >= 400) {
+            shut(response)
+            toast("The file could not be downloaded (the server answered ${response.statusCode})")
+            return
+        }
+        // a file that comes over http:// to a secure page could be changed on its way: the person decides (like Chrome)
+        val from = Uri.parse(response.uri)
+        if (page.startsWith("https://") && from.scheme == "http" && !UrlUtil.isLocal(from.host ?: "")) {
+            AlertDialog.Builder(this)
+                .setTitle("This file can't be downloaded securely")
+                .setMessage("${name ?: from.lastPathSegment ?: "The file"} comes from ${from.host} over a connection that is not private. Someone could have changed it on the way.")
+                .setPositiveButton("Keep") { _, _ -> keep(response, page, incognito, name) }
+                .setNegativeButton("Discard") { _, _ -> shut(response) }
+                .setOnCancelListener { shut(response) }
+                .show()
+            return
+        }
+        keep(response, page, incognito, name)
+    }
+
+    private fun keep(response: WebResponse, page: String, incognito: Boolean, name: String?) {
+        // the same link tapped twice
+        val same = FileJobs.list.firstOrNull { it.working && it.url.isNotEmpty() && it.url == response.uri }
+        if (same != null) {
+            shut(response)
+            snack("Already downloading ${same.name}")
+            return
+        }
+        val job = FileJobs.start(this, response, page, incognito, name)
+        if (job == null) {
+            toast("Nothing to download")
+            return
+        }
         askNotifications()
-        val noteId = 40_000 + (System.currentTimeMillis() % 100_000).toInt()
-        Snackbar.make(content, "Downloading $name…", Snackbar.LENGTH_SHORT).show()
-        FileNotes.progress(this, noteId, name, if (total > 0) 0 else -1)
-        Thread {
+        snack("Downloading ${job.name}" + if (job.total > 0) "  ·  ${FileJobs.size(job.total)}" else "")
+    }
+
+    /** "Download link", "Download image", videos: the engine fetches the file with the site's cookies. */
+    private fun downloadUrl(url: String, tab: Tab, name: String? = null) {
+        if (url.startsWith("data:") || url.startsWith("blob:")) {
+            val done = { d: Pair<String, ByteArray>? ->
+                if (d == null) toast("This file could not be saved") else {
+                    val n = name ?: ("image-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + "." + endingOf(d.first))
+                    FileJobs.startBytes(this, d.second.inputStream(), d.second.size.toLong(), n, d.first, tab.url, tab.incognito)
+                }
+            }
+            if (url.startsWith("data:")) done(fromData(url)) else grab(tab, url) { data -> done(data?.let { fromData(it) }) }
+            return
+        }
+        val b = WebRequest.Builder(url)
+        if (tab.url.startsWith("http")) b.referrer(tab.url)
+        val flags = if (tab.incognito) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_NONE
+        val page = tab.url
+        val incognito = tab.incognito
+        toast("Downloading…")
+        GeckoWebExecutor(runtime).fetch(b.build(), flags).accept({ res -> if (res != null) download(res, page, incognito, name) }, {
+            toast(if (online()) "The server does not answer. Try again." else "No internet")
+        })
+    }
+
+    /** a download ended: "Download complete" with Open (like Chrome), or why it stopped */
+    private fun downloadEnded(job: FileJob, open: Intent?) {
+        if (isFinishing || isDestroyed) return
+        if (job.state == FileJob.FAILED) {
+            snack("${job.name}: ${job.error}")
+            return
+        }
+        val can = open != null && open.resolveActivity(packageManager) != null
+        snackAction("Download complete: ${job.name}", if (can) "Open" else "View") {
             try {
-                val saved: String
-                if (Build.VERSION.SDK_INT >= 29) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                        put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    }
-                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: throw IOException("Could not create file")
-                    contentResolver.openOutputStream(uri)?.use { os -> copyWithProgress(body, os, total, name, noteId) }
-                        ?: throw IOException("Could not write file")
-                    saved = uri.toString()
-                } else {
-                    @Suppress("DEPRECATION")
-                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    dir.mkdirs()
-                    val f = File(dir, name)
-                    f.outputStream().use { os -> copyWithProgress(body, os, total, name, noteId) }
-                    saved = f.absolutePath
-                }
-                handler.post {
-                    Store.addDownload(-System.currentTimeMillis(), name, saved)
-                    val open = FileNotes.openIntent(saved, mime)
-                    FileNotes.done(this, noteId, name, open)
-                    downloadDone(name, open)
-                }
-            } catch (e: Exception) {
-                handler.post {
-                    FileNotes.cancel(this, noteId)
-                    toast("Download failed: ${e.message}")
-                }
-            } finally {
-                try {
-                    body.close()
-                } catch (_: Exception) {
-                }
-            }
-        }.start()
-    }
-
-    /** "Download complete" with Open (like Chrome); without an app for the file it opens Downloads. */
-    private fun downloadDone(name: String, open: Intent?) {
-        Snackbar.make(content, "Download complete: $name", Snackbar.LENGTH_LONG)
-            .setAction("Open") {
-                try {
-                    if (open != null) startActivity(open) else openLibrary(LibraryActivity.MODE_DOWNLOADS)
-                } catch (_: Exception) {
-                    openLibrary(LibraryActivity.MODE_DOWNLOADS)
-                }
-            }
-            .show()
-    }
-
-    private fun copyWithProgress(input: InputStream, out: java.io.OutputStream, total: Long, name: String, noteId: Int) {
-        val buf = ByteArray(64 * 1024)
-        var done = 0L
-        var lastShown = 0L
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) break
-            out.write(buf, 0, n)
-            done += n
-            val now = System.currentTimeMillis()
-            if (now - lastShown > 500) {
-                lastShown = now
-                FileNotes.progress(this, noteId, name, if (total > 0) (done * 100 / total).toInt() else -1)
+                if (can) startActivity(open) else openLibrary(LibraryActivity.MODE_DOWNLOADS)
+            } catch (_: Exception) {
+                openLibrary(LibraryActivity.MODE_DOWNLOADS)
             }
         }
-    }
-
-    /** Saves a stream (for example a page as PDF) into Downloads. */
-    private fun saveStream(input: InputStream, name: String, mime: String) {
-        val bar = Snackbar.make(content, "Saving $name", Snackbar.LENGTH_INDEFINITE)
-        bar.show()
-        Thread {
-            try {
-                val saved: String
-                if (Build.VERSION.SDK_INT >= 29) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                        put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    }
-                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: throw IOException("Could not create file")
-                    contentResolver.openOutputStream(uri)?.use { os -> input.copyTo(os) } ?: throw IOException("Could not write file")
-                    saved = uri.toString()
-                } else {
-                    @Suppress("DEPRECATION")
-                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    dir.mkdirs()
-                    val f = File(dir, name)
-                    f.outputStream().use { os -> input.copyTo(os) }
-                    saved = f.absolutePath
-                }
-                handler.post {
-                    bar.dismiss()
-                    Store.addDownload(-System.currentTimeMillis(), name, saved)
-                    snack("Saved to Downloads: $name")
-                }
-            } catch (e: Exception) {
-                handler.post {
-                    bar.dismiss()
-                    toast("Save failed: ${e.message}")
-                }
-            } finally {
-                try {
-                    input.close()
-                } catch (_: Exception) {
-                }
-            }
-        }.start()
     }
 
     // =====================================================================
@@ -3079,7 +4057,8 @@ class MainActivity : AppCompatActivity() {
     /** Find in page: a bar above the page, with the number of matches and up / down. */
     private fun showFindBar() {
         val t = current ?: return
-        findBar?.let { root.removeView(it) }
+        if (t.isHome || !t.session.isOpen) return
+        closeFindBar()
         val p = palette()
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
@@ -3092,22 +4071,28 @@ class MainActivity : AppCompatActivity() {
         input.setTextColor(p.text)
         input.setHintTextColor(p.hint)
         input.background = rounded(p.omnibox, dp(16f))
-        input.setPadding(dp(12), dp(6), dp(12), dp(6))
-        input.imeOptions = EditorInfo.IME_ACTION_SEARCH
+        input.setPadding(dp(14), dp(6), dp(14), dp(6))
+        input.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         val count = TextView(this)
         count.setTextColor(p.hint)
         count.setPadding(dp(8), 0, dp(4), 0)
-        fun button(text: String, action: () -> Unit) = TextView(this).apply {
-            this.text = text
-            textSize = 18f
-            setTextColor(p.icon)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+        fun button(icon: Int, name: String, turn: Float, action: () -> Unit) = ImageView(this).apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(p.icon)
+            contentDescription = name
+            rotation = turn
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             setOnClickListener { action() }
         }
         val finder = t.session.finder
+        // every match on the page is marked, like Chrome
+        finder.displayFlags = GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL
         fun show(r: GeckoSession.FinderResult?) {
             count.text = if (r == null || !r.found) "0/0" else "${r.current}/${r.total}"
+            count.setTextColor(if (r != null && r.found) p.hint else 0xFFD93025.toInt())
         }
+        var last = ""
         fun find(q: String?, flags: Int) {
             finder.find(q, flags).accept({ r -> show(r) }, { _ -> count.text = "" })
         }
@@ -3115,28 +4100,40 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) {
-                val q = s?.toString() ?: ""
-                if (q.isEmpty()) {
+                last = s?.toString() ?: ""
+                if (last.isEmpty()) {
                     finder.clear()
                     count.text = ""
-                } else find(q, 0)
+                } else find(last, 0)
             }
         })
-        input.setOnEditorActionListener { _, _, _ -> find(null, 0); true }
+        fun next(flags: Int) {
+            if (last.isNotEmpty()) find(null, flags)
+        }
+        input.setOnEditorActionListener { _, _, _ ->
+            next(0)
+            hideKeyboard()
+            true
+        }
         bar.addView(input, LinearLayout.LayoutParams(0, dp(40), 1f))
         bar.addView(count)
-        bar.addView(button("▲") { find(null, GeckoSession.FINDER_FIND_BACKWARDS) })
-        bar.addView(button("▼") { find(null, 0) })
-        bar.addView(button("✕") { closeFindBar() })
+        bar.addView(button(R.drawable.ic_chevron, "Previous match", -90f) { next(GeckoSession.FINDER_FIND_BACKWARDS) })
+        bar.addView(button(R.drawable.ic_chevron, "Next match", 90f) { next(0) })
+        bar.addView(button(R.drawable.ic_close, "Close", 0f) { closeFindBar() })
         root.addView(bar, root.indexOfChild(content))
         findBar = bar
+        findTab = t
         input.requestFocus()
-        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, 0)
+        handler.postDelayed({ (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, 0) }, 100)
     }
+
+    /** the tab the find bar belongs to */
+    private var findTab: Tab? = null
 
     private fun closeFindBar() {
         val bar = findBar ?: return
-        current?.let { t -> if (t.session.isOpen) t.session.finder.clear() }
+        findTab?.let { t -> if (t.session.isOpen) t.session.finder.clear() }
+        findTab = null
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(bar.windowToken, 0)
         root.removeView(bar)
         findBar = null
@@ -3161,15 +4158,44 @@ class MainActivity : AppCompatActivity() {
     /** The page as a PDF file in Downloads. */
     private fun savePdf() {
         val t = current ?: return
-        val name = (t.title.ifBlank { Uri.parse(t.url).host ?: "Page" })
-            .replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().take(60) + ".pdf"
-        toast("Making PDF…")
+        val name = FileNames.clean((t.title.ifBlank { siteHost(t.url).ifEmpty { "Page" } }).replace('/', ' ').take(80) + ".pdf")
+        if (needsStoragePermission()) {
+            pendingStorageAction = { savePdf() }
+            storagePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+        toast("Making the PDF…")
         t.session.saveAsPdf().accept({ stream ->
-            if (stream != null) saveStream(stream, name, "application/pdf") else toast("PDF could not be made")
-        }, { e -> toast("PDF could not be made: ${e?.message ?: "error"}") })
+            if (stream != null) FileJobs.startBytes(this, stream, -1L, name, "application/pdf", t.url, t.incognito) else toast("The PDF could not be made")
+        }, { e -> toast("The PDF could not be made: ${e?.message ?: "error"}") })
     }
 
-    /** A shortcut to this page on the phone's home screen. */
+    /** the phone's print screen (printers, or "Save as PDF" with a choice of pages and paper) */
+    private fun printPage() {
+        val t = current ?: return
+        t.session.didPrintPageContent().accept({ }, { toast("This page can't be printed") })
+    }
+
+    private fun shotDone(uri: Uri) = snackAction("Screenshot saved in Pictures", "Share") {
+        try {
+            sharePicture(if (uri.scheme == "file") Shared.uri(this, File(uri.path ?: "")) else uri, "image/png")
+        } catch (e: Exception) {
+            toast("The screenshot could not be shared")
+        }
+    }
+
+    private fun longScreenshot() {
+        toast("Taking a picture of the whole page…")
+        try {
+            geckoView.captureFullPage().accept({ b ->
+                if (b == null) toast("This page is too long for one picture") else extras.savePicture(b) { shotDone(it) }
+            }, { toast("This page is too long for one picture") })
+        } catch (e: Exception) {
+            toast("The picture could not be taken")
+        }
+    }
+
+    /** A shortcut to this page on the phone's home screen, with the site's own icon. */
     private fun addToHomeScreen() {
         val t = current ?: return
         val url = t.url
@@ -3177,33 +4203,53 @@ class MainActivity : AppCompatActivity() {
             toast("Your home screen does not allow shortcuts")
             return
         }
-        val size = dp(96)
-        val icon = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(icon)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        paint.color = 0xFF1A1333.toInt()
-        c.drawCircle(size / 2f, size / 2f, size / 2f, paint)
-        paint.color = 0xFFF2C14E.toInt()
-        paint.textSize = size * 0.5f
-        paint.textAlign = android.graphics.Paint.Align.CENTER
-        val letter = (Uri.parse(url).host ?: "W").removePrefix("www.").take(1).uppercase()
-        c.drawText(letter, size / 2f, size * 0.68f, paint)
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(this, MainActivity::class.java)
-        val info = androidx.core.content.pm.ShortcutInfoCompat.Builder(this, "page_" + url.hashCode())
-            .setShortLabel(t.title.ifBlank { Uri.parse(url).host ?: "Page" }.take(24))
-            .setIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(icon))
-            .setIntent(intent)
-            .build()
-        androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(this, info, null)
+        val name = EditText(this).apply {
+            setSingleLine()
+            setText(t.appName.ifBlank { t.title.ifBlank { siteHost(url) } }.take(40))
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Add to Home screen")
+            .setView(padded(name))
+            .setPositiveButton("Add") { _, _ ->
+                val label = name.text.toString().trim().ifEmpty { siteHost(url).ifEmpty { "Page" } }
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setClass(this, MainActivity::class.java).putExtra(EXTRA_PINNED, true)
+                val info = androidx.core.content.pm.ShortcutInfoCompat.Builder(this, "page_" + url.hashCode())
+                    .setShortLabel(label)
+                    .setIcon(androidx.core.graphics.drawable.IconCompat.createWithAdaptiveBitmap(launcherIcon(t)))
+                    .setIntent(intent)
+                    .build()
+                try {
+                    androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(this, info, null)
+                } catch (e: Exception) {
+                    toast("The home screen did not take the shortcut")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
-    private fun reopenTab() {
-        val url = closedTabs.removeLastOrNull()
-        if (url == null) {
-            toast("No closed tabs")
-            return
+    /** the site's icon on white (or its first letter in colour), in the shape the home screen cuts out itself */
+    private fun launcherIcon(t: Tab): Bitmap {
+        val size = dp(108)
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val icon = t.icon ?: Icons.get(this, t.url)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        if (icon != null) {
+            c.drawColor(Color.WHITE)
+            val s = dp(50f)
+            val at = (size - s) / 2f
+            c.drawBitmap(icon, null, android.graphics.RectF(at, at, at + s, at + s), paint)
+        } else {
+            val host = siteHost(t.url)
+            c.drawColor(letterColors[Math.abs(host.hashCode()) % letterColors.size])
+            paint.color = Color.WHITE
+            paint.textSize = size * 0.38f
+            paint.textAlign = android.graphics.Paint.Align.CENTER
+            c.drawText(host.take(1).uppercase().ifEmpty { "W" }, size / 2f, size * 0.63f, paint)
         }
-        openNewTab(url, false)
+        return b
     }
 
     // ---------- reading mode with read aloud ----------
@@ -3469,6 +4515,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            // the internet is back: a page that could not open without it is loaded again
+            override fun onAvailable(network: android.net.Network) {
+                handler.postDelayed({
+                    current?.let { if (it.offlineError && !it.isHome && it.session.isOpen) it.session.reload() }
+                }, 900)
+            }
+
             override fun onLost(network: android.net.Network) {
                 handler.post {
                     metered = cm.isActiveNetworkMetered
@@ -3590,7 +4643,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildHomeCard(p: Palette) {
         cardPalette = p
-        refreshHomeCard()
+        if (current?.isHome == true) refreshHomeCard()
         handler.removeCallbacks(cardTicker)
         handler.postDelayed(cardTicker, 60_000)
     }
@@ -3849,8 +4902,7 @@ class MainActivity : AppCompatActivity() {
     // =====================================================================
     private fun hideKeyboard() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(etAddress.windowToken, 0)
-        imm.hideSoftInputFromWindow(etHomeSearch.windowToken, 0)
+        imm.hideSoftInputFromWindow(root.windowToken, 0)
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()

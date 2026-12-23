@@ -78,28 +78,30 @@
             android:layout_weight="1"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingEnd="2dp">
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
 
+            <!-- lock: tap for what the site may do, its certificate and its data -->
             <ImageView
                 android:id="@+id/ivSecure"
-                android:layout_width="15dp"
-                android:layout_height="15dp"
-                android:layout_marginEnd="8dp"
-                android:contentDescription="Secure"
+                android:layout_width="34dp"
+                android:layout_height="match_parent"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Site information"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_lock" />
 
-            <EditText
+            <TextView
                 android:id="@+id/etAddress"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:background="@null"
+                android:ellipsize="end"
+                android:gravity="center_vertical"
                 android:hint="@string/search_hint"
-                android:imeOptions="actionGo"
-                android:importantForAutofill="no"
-                android:inputType="textUri"
-                android:selectAllOnFocus="true"
+                android:maxLines="1"
                 android:singleLine="true"
                 android:textSize="15sp" />
 
@@ -112,16 +114,25 @@
                 android:src="@drawable/ic_star_border" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvTabCount"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="8dp"
-            android:gravity="center"
-            android:text="1"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+        <FrameLayout
+            android:id="@+id/btnTabs"
+            android:layout_width="40dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Tabs">
+
+            <TextView
+                android:id="@+id/tvTabCount"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:includeFontPadding="false"
+                android:text="1"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </FrameLayout>
 
         <ImageButton
             android:id="@+id/btnMenu"
@@ -162,9 +173,9 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:paddingStart="24dp"
+                android:paddingStart="20dp"
                 android:paddingTop="10dp"
-                android:paddingEnd="16dp"
+                android:paddingEnd="20dp"
                 android:paddingBottom="24dp">
 
                 <!-- Google account bar, like the top of the Google home page -->
@@ -243,7 +254,7 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingEnd="16dp">
+                    android:paddingEnd="6dp">
 
                     <ImageView
                         android:id="@+id/ivHomeSearch"
@@ -252,19 +263,26 @@
                         android:contentDescription="Search"
                         android:src="@drawable/ic_search" />
 
-                    <EditText
+                    <TextView
                         android:id="@+id/etHomeSearch"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_marginStart="12dp"
                         android:layout_weight="1"
-                        android:background="@null"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
                         android:hint="@string/search_hint"
-                        android:imeOptions="actionGo"
-                        android:importantForAutofill="no"
-                        android:inputType="textUri"
                         android:singleLine="true"
                         android:textSize="16sp" />
+
+                    <ImageView
+                        android:id="@+id/ivHomeMic"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Voice search"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_mic" />
 
                     <ImageView
                         android:id="@+id/ivHomeQr"

@@ -35,7 +35,61 @@
     var port = browser.runtime.connectNative('clipverse');
     port.onMessage.addListener(function (msg) {
       if (msg && msg.type === 'reader') port.postMessage({ type: 'reader', data: article() });
+      if (msg && msg.type === 'grab') grab(msg.url, msg.id);
     });
+
+    // A picture or file that exists only inside the page (address "blob:…", for example in chat pages): the app
+    // cannot fetch it itself, so the page's script reads it and sends it over.
+    var grab = function (url, id) {
+      var answer = function (data) { port.postMessage({ type: 'grabbed', id: id, data: data || '' }); };
+      var get = function (f) {
+        return f(url).then(function (r) { return r.blob(); }).then(function (b) {
+          if (!b.size || b.size > 80000000) throw new Error('size');
+          return new Promise(function (ok, no) {
+            var fr = new FileReader();
+            fr.onload = function () { ok(fr.result); };
+            fr.onerror = no;
+            fr.readAsDataURL(b);
+          });
+        });
+      };
+      get(function (u) { return fetch(u); })
+        .catch(function () { return get(function (u) { return content.fetch(u); }); })
+        .then(answer, function () { answer(''); });
+    };
+
+    // The site's icon. The nearest size above 96 pixels is taken (the size the app keeps).
+    var iconSent = '';
+    var bestIcon = function () {
+      var links = document.querySelectorAll('link[rel~="icon" i], link[rel~="apple-touch-icon" i], link[rel~="apple-touch-icon-precomposed" i]');
+      var best = '', bestScore = -1;
+      for (var i = 0; i < links.length; i++) {
+        var l = links[i], href = l.href;
+        if (!/^(https?|data):/i.test(href || '')) continue;
+        if (l.media && !matchMedia(l.media).matches) continue;
+        var sizes = l.getAttribute('sizes') || '', n = 0;
+        if (/any/i.test(sizes) || /svg/i.test(l.type || '') || /\.svg(\?|#|$)/i.test(href)) n = 100;
+        else {
+          (sizes.match(/\d+(?=x\d+)/gi) || []).forEach(function (x) { n = Math.max(n, +x); });
+          if (!n) n = /apple/i.test(l.rel) ? 180 : 32;
+        }
+        var score = n >= 96 ? 2000 - Math.min(n, 1900) : n;
+        if (score > bestScore) { bestScore = score; best = href; }
+      }
+      return best || location.origin + '/favicon.ico';
+    };
+    var sendIcon = function () {
+      if (!/^https?:$/.test(location.protocol) || browser.extension.inIncognitoContext) return;
+      var u = bestIcon();
+      if (u === iconSent) return;
+      iconSent = u;
+      browser.runtime.sendMessage({ type: 'icon', url: u }).then(function (r) {
+        if (r && r.data) port.postMessage({ type: 'icon', url: location.href, data: r.data });
+      }, function () {});
+    };
+    setTimeout(sendIcon, 200);
+    // web apps often add their icon after they have started
+    setTimeout(sendIcon, 4000);
   }
 
   // ---------- video download button ----------

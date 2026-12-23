@@ -74,6 +74,21 @@ object Store {
         get() = p.getString("search_engine", SearchEngines.GOOGLE) ?: SearchEngines.GOOGLE
         set(v) { p.edit().putString("search_engine", v).apply() }
 
+    /** sites that may open pop-up windows by themselves */
+    var popupSites: Set<String>
+        get() = p.getStringSet("popup_sites", emptySet())?.toSet() ?: emptySet()
+        set(v) { p.edit().putStringSet("popup_sites", v).apply() }
+
+    /** the camera question was asked once for uploads: it does not come again before every picture */
+    var cameraAsked: Boolean
+        get() = p.getBoolean("camera_asked", false)
+        set(v) { p.edit().putBoolean("camera_asked", v).apply() }
+
+    /** the shortcuts on the home page as JSON ("" = the standard ones) */
+    var shortcutsJson: String
+        get() = p.getString("home_shortcuts", "") ?: ""
+        set(v) { p.edit().putString("home_shortcuts", v).apply() }
+
     /** what the user searched before (newest first), shown on the Rayan Search page */
     fun recentSearches(): List<String> = try {
         val a = org.json.JSONArray(p.getString("recent_searches", "[]"))
@@ -310,6 +325,39 @@ object Store {
 
     fun clearHistory() { drop("history") }
 
+    /** history entries of the last [ms] milliseconds */
+    fun clearHistorySince(ms: Long) {
+        val from = System.currentTimeMillis() - ms
+        val l = history()
+        if (l.removeAll { it.time >= from }) write("history", l)
+    }
+
+    /** pages from history and bookmarks that fit the typed words (address bar), best first */
+    fun matches(text: String, max: Int): List<Entry> {
+        val words = text.lowercase().split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) return emptyList()
+        class Hit(val e: Entry, var n: Int, val marked: Boolean)
+        val found = LinkedHashMap<String, Hit>()
+        fun fits(e: Entry): Boolean {
+            val u = e.url.lowercase()
+            val t = e.title.lowercase()
+            return words.all { u.contains(it) || t.contains(it) }
+        }
+        for (e in bookmarks()) if (fits(e)) found[e.url.trimEnd('/')] = Hit(e, 3, true)
+        for (e in history()) if (fits(e)) {
+            val k = e.url.trimEnd('/')
+            val h = found[k]
+            if (h == null) found[k] = Hit(e, 1, false) else h.n++
+        }
+        val first = words[0]
+        fun score(h: Hit): Int {
+            val host = h.e.url.substringAfter("://").removePrefix("www.").removePrefix("m.").lowercase()
+            return h.n.coerceAtMost(20) + (if (h.marked) 6 else 0) + (if (host.startsWith(first)) 40 else 0) +
+                (if (host.trimEnd('/').none { it == '/' || it == '?' }) 8 else 0) - (h.e.url.length / 60)
+        }
+        return found.values.sortedByDescending { score(it) }.take(max).map { it.e }
+    }
+
     // Bookmarks
     fun bookmarks(): MutableList<Entry> = read("bookmarks")
 
@@ -322,6 +370,21 @@ object Store {
         if (!had) l.add(0, Entry(title, url, System.currentTimeMillis()))
         write("bookmarks", l)
         return !had
+    }
+
+    /** another name or address for a bookmark; its folder and place in the list stay */
+    fun editBookmark(old: String, title: String, url: String) {
+        val l = bookmarks()
+        val i = l.indexOfFirst { it.url == old }
+        if (i < 0) return
+        val folder = folderOf(old)
+        l[i] = l[i].copy(title = title, url = url)
+        for (k in l.indices.reversed()) if (k != i && l[k].url == url) l.removeAt(k)
+        if (old != url) {
+            setFolder(old, "")
+            setFolder(url, folder)
+        }
+        write("bookmarks", l)
     }
 
     fun removeBookmark(url: String) {
@@ -368,17 +431,18 @@ object Store {
         get() = p.getBoolean("save_passwords", true)
         set(v) { p.edit().putBoolean("save_passwords", v).apply() }
 
-    /** pull the page down at its top to reload it (off by default: web apps with their own scrolling can misfire) */
+    /** pull the page down at its top to reload it (the engine says if a touch may do that, so maps, games and boxes
+     *  that scroll inside a page are safe; on by default since 3.3, like Chrome) */
     var pullRefresh: Boolean
-        get() = p.getBoolean("pull_refresh", false)
+        get() = p.getBoolean("pull_refresh", true)
         set(v) { p.edit().putBoolean("pull_refresh", v).apply() }
 
-    /** only https:// pages are opened (needs a restart of the engine) */
+    /** only https:// pages are opened */
     var httpsOnly: Boolean
         get() = p.getBoolean("https_only", false)
         set(v) { p.edit().putBoolean("https_only", v).apply() }
 
-    /** secure DNS (DNS over HTTPS): 0 = off, 1 = Cloudflare, 2 = Google, 3 = Quad9 (needs a restart of the engine) */
+    /** secure DNS (DNS over HTTPS): 0 = off, 1 = Cloudflare, 2 = Google, 3 = Quad9 */
     var dohMode: Int
         get() = p.getInt("doh_mode", 0)
         set(v) { p.edit().putInt("doh_mode", v).apply() }

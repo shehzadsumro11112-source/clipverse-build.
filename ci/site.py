@@ -18,6 +18,7 @@ logs = []            # what the pages said, in order
 uploads = []         # {"path", "size", "sha", "type"}
 requests = []        # (path, Range header) of every file request
 dropped = {}         # how often a "drop" address was already cut
+hits = {}            # how often every page was asked for
 lock = threading.Lock()
 
 
@@ -135,6 +136,8 @@ class Handler(BaseHTTPRequestHandler):
         u = urllib.parse.urlsplit(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
         p = urllib.parse.unquote(u.path)
+        with lock:
+            hits[p] = hits.get(p, 0) + 1
         try:
             if p in PAGES:
                 return self.send(200, PAGES[p])
@@ -266,13 +269,44 @@ LONG = HEAD % ("Long page", "gold") + "<div id=s>idle</div>" + "".join(
     "<p>Paragraph %d. %s</p>" % (i, "Rayan Browser scrolling test text. " * 12) for i in range(120)) + """
 <script>let last=0;addEventListener('scroll',()=>{const n=Date.now();if(n-last>400){last=n;fetch('/log',{method:'POST',body:'SCROLL '+Math.round(scrollY)})}})</script></body></html>"""
 
-PAGES = {"/": HOME, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
+MORE = HEAD % ("More tests", "red") + """
+<input type=date id=d value="2026-12-24" style="font-size:22px" onchange="say('DATE '+this.value)" aria-label="DATE FIELD"><br>
+<input type=datetime-local id=dt value="2026-12-24T09:30" style="font-size:22px" onchange="say('DATETIME '+this.value)" aria-label="DATETIME FIELD"><br>
+<input type=color id=c value="#ff0000" style="font-size:22px;width:90px;height:50px" onchange="say('COLOR '+this.value)" aria-label="COLOR FIELD"><br>
+<select id=g onchange="say('GROUP '+this.value)" style="font-size:22px" aria-label="GROUP LIST"><optgroup label="Fruit"><option>Apple<option>Mango</optgroup><optgroup label="Tree"><option>Oak</optgroup></select>
+<button onclick="setTimeout(()=>{const w=window.open('/page/popup');say('POPUP '+(w?'open':'blocked'))},6500)">LATE POPUP</button>
+<button onclick="Notification.requestPermission().then(p=>{say('NOTIFY '+p);if(p=='granted'){const n=new Notification('Hello from the site',{body:'A test message'});n.onshow=()=>say('NOTE shown');n.onclick=()=>say('NOTE clicked')}})">DO NOTIFY</button>
+<button onclick="navigator.geolocation.getCurrentPosition(p=>say('GEO ok'),e=>say('GEO '+e.code))">DO GEO</button>
+<img id=bi width=200 height=120 alt="BLOB PICTURE"><img width=200 height=120 alt="DATA PICTURE" src="DATAPIC">
+<a class=b href="tel:+923001234567">CALL LINK</a><a class=b href="/page/L">PLAIN LINK</a>
+<div id=s>idle</div><script>fetch('/pic-9.png').then(r=>r.blob()).then(b=>{bi.src=URL.createObjectURL(b)})</script></body></html>"""
+
+PAGES = {"/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
 
 
 def start():
+    import base64
+    PAGES["/more"] = PAGES["/more"].replace("DATAPIC", "data:image/png;base64," + base64.b64encode(png(300, 180, (30, 160, 90))).decode())
     s = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     s.daemon_threads = True
     threading.Thread(target=s.serve_forever, daemon=True).start()
+    # the same pages over https:// with a certificate nobody knows (port + 1)
+    try:
+        import os
+        import ssl
+        import subprocess
+        import tempfile
+        d = tempfile.mkdtemp()
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", d + "/k.pem", "-out", d + "/c.pem", "-days", "30",
+                        "-subj", "/CN=wrong.example/O=Test"], check=True, capture_output=True)
+        t = ThreadingHTTPServer(("0.0.0.0", PORT + 1), Handler)
+        t.daemon_threads = True
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(os.path.join(d, "c.pem"), os.path.join(d, "k.pem"))
+        t.socket = ctx.wrap_socket(t.socket, server_side=True)
+        threading.Thread(target=t.serve_forever, daemon=True).start()
+    except Exception as e:
+        print("no https test server:", e)
     return s
 
 

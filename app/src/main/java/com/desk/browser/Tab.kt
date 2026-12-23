@@ -13,16 +13,42 @@ class Tab(val id: Long, val incognito: Boolean, var session: GeckoSession) {
     var desktop: Boolean = false
     /** the page that opened this tab (link with target=_blank / window.open) */
     var opener: Tab? = null
-    /** the tab has shown a page (a tab that only downloads a file never does) */
-    var painted: Boolean = false
     var loading: Boolean = false
     var progress: Int = 0
     var secure: Boolean = false
     var canBack: Boolean = false
     var canForward: Boolean = false
     var icon: Bitmap? = null
-    /** URL restored from last session, loaded only when the tab is opened (saves memory). */
-    var pendingUrl: String? = null
+    /** name of this tab's picture and state on the phone */
+    var key: String = java.util.UUID.randomUUID().toString().take(13)
+    /** the page is not in memory (restored after a start, or put to sleep): it opens again when the tab is chosen */
+    var asleep: Boolean = false
+    /** the engine's own state of the tab: back and forward list, place on the page, typed text */
+    var state: GeckoSession.SessionState? = null
+    /** the same as text, for the phone's storage; [stateOf] says which state it was made from */
+    var stateText: String? = null
+    var stateOf: GeckoSession.SessionState? = null
+    /** address the person asked for that is still loading (the address bar shows it; [url] is the page on the screen) */
+    var loadingUrl: String? = null
+    /** "https://" was added by the browser: if it does not answer, http:// is tried */
+    var guessed: String? = null
+    /** a page has been opened in this tab (a tab that only downloads a file never does) */
+    var committed: Boolean = false
+    /** opened by another app: Back on its first page goes back to that app */
+    var external: Boolean = false
+    /** the page did not open because there was no internet: it is loaded again when the internet is back */
+    var offlineError: Boolean = false
+    /** small picture for the tab screen */
+    var thumb: Bitmap? = null
+    var security: GeckoSession.ProgressDelegate.SecurityInformation? = null
+    /** name from the site's own app manifest ("Add to Home screen") */
+    var appName: String = ""
+    /** times the page's engine stopped lately */
+    var crashes: Int = 0
+    var crashTime: Long = 0L
+    /** message windows of this page in a row, and "no more windows from this page" */
+    var alerts: Int = 0
+    var noAlerts: Boolean = false
     /** when the browser last sent this tab from a "use your computer" page to the real page */
     var lastFix: Long = 0L
     /** a pop-up (window.open): the engine opens it itself, linked to the page that opened it */
@@ -53,6 +79,4 @@ class Tab(val id: Long, val incognito: Boolean, var session: GeckoSession) {
     var groupColor: Int = 0
     /** the helper extension's connection for saved passwords */
     var passPort: WebExtension.Port? = null
-    /** how far the page is scrolled (pixels), used by pull to refresh */
-    var scrollY: Int = 0
 }
