@@ -29,14 +29,14 @@ test('frames: a file that fails is skipped, the next one is used', async () => {
 test('Gemini answer is read; 429 means "wait"', async () => {
   const ok = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"copyrighted":true,"confidence":0.93,"kind":"film_tv","reason":"A scene from a Bollywood film."}' }] } }] }) });
   const a = await askGemini([Buffer.alloc(600)], { title: 'x' }, { GEMINI_API_KEY: 'k' }, ok);
-  assert.deepEqual(a, { copyrighted: true, confidence: 0.93, kind: 'film_tv', reason: 'A scene from a Bollywood film.', model: 'gemini-flash-latest' });
+  assert.deepEqual(a, { copyrighted: true, confidence: 0.93, kind: 'film_tv', reason: 'A scene from a Bollywood film.', model: 'gemini-flash-lite-latest' });
   await assert.rejects(askGemini([Buffer.alloc(600)], {}, { GEMINI_API_KEY: 'k' }, async () => ({ ok: false, status: 429, json: async () => ({}) })), e => e instanceof QuotaError && !(e instanceof BusyError));
   // first model busy, second one answers
   const asked = [];
   const mixed = async (url) => { asked.push(url.match(/models\/([^:]+)/)[1]); return asked.length === 1 ? { ok: false, status: 503, json: async () => ({}) } : ok(); };
   const b = await askGemini([Buffer.alloc(600)], {}, { GEMINI_API_KEY: 'k' }, mixed);
-  assert.deepEqual(asked, ['gemini-flash-latest', 'gemini-flash-lite-latest']);
-  assert.equal(b.model, 'gemini-flash-lite-latest');
+  assert.deepEqual(asked, ['gemini-flash-lite-latest', 'gemini-3.1-flash-lite']);
+  assert.equal(b.model, 'gemini-3.1-flash-lite');
   await assert.rejects(askGemini([Buffer.alloc(600)], {}, { GEMINI_API_KEY: 'k' }, async () => ({ ok: false, status: 503, json: async () => ({}) })), BusyError);
 });
 
@@ -139,7 +139,7 @@ test('sound is cut from a video; a video without sound gives nothing', async () 
 test('music answer is read', async () => {
   const ok = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"music_copyrighted":true,"confidence":0.9,"song":"Song - Singer","reason":"A released film song plays."}' }] } }] }) });
   const r = await askGeminiMusic(Buffer.alloc(5000), {}, { GEMINI_API_KEY: 'k' }, ok);
-  assert.deepEqual(r, { music: true, confidence: 0.9, song: 'Song - Singer', reason: 'A released film song plays.', model: 'gemini-flash-latest' });
+  assert.deepEqual(r, { music: true, confidence: 0.9, song: 'Song - Singer', reason: 'A released film song plays.', model: 'gemini-flash-lite-latest' });
 });
 
 test('music scanner mutes copyrighted songs only, skips restored ones, tells the uploader', async () => {

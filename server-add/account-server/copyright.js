@@ -102,8 +102,12 @@ export class QuotaError extends Error {}
 
 export class BusyError extends QuotaError {}
 
-/** Gemini models tried in order: when one is busy (503) or missing (404), the next one is asked. */
-export const modelList = env => String(env.CR_MODEL || 'gemini-flash-latest,gemini-flash-lite-latest,gemini-2.5-flash,gemini-2.5-flash-lite')
+/**
+ * Gemini models tried in order: when one is busy (503), used up (429) or missing (404), the next one is asked.
+ * The Lite models come first: on the free plan they have about 500 requests a day each, Flash only about 20
+ * (and ClipClaud, which uses the same key, needs those).
+ */
+export const modelList = env => String(env.CR_MODEL || 'gemini-flash-lite-latest,gemini-3.1-flash-lite,gemini-flash-latest,gemini-3.6-flash')
   .split(',').map(x => x.trim()).filter(Boolean);
 
 /** One Gemini request with fallback models. Returns { json, model }. Busy / limit errors as above. */
