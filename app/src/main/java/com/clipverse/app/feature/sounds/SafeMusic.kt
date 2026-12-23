@@ -99,11 +99,11 @@ private fun mmss(ms: Long): String = if (ms <= 0) "" else "%d:%02d".format(ms / 
 
 /** Search + listen + pick a safe song. Full screen; only "Close" or Back closes it (a tap outside does not). */
 @Composable
-fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit) {
+fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit, initialMood: String = "happy") {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
-    var shown by remember { mutableStateOf("happy") }
+    var shown by remember { mutableStateOf(initialMood) }
     var tracks by remember { mutableStateOf<List<SafeMusicApi.Track>>(emptyList()) }
     var page by remember { mutableStateOf(1) }
     var more by remember { mutableStateOf(false) }
@@ -142,7 +142,7 @@ fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit) {
             loading = false
         }
     }
-    LaunchedEffect(Unit) { load("happy", 1) }
+    LaunchedEffect(Unit) { load(initialMood, 1) }
 
     fun toggle(t: SafeMusicApi.Track) {
         if (playing == t.id) { player.pause(); playing = null; return }

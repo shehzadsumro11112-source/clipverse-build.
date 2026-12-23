@@ -138,6 +138,7 @@ fun ProEditorScreen(
     var ttsBusy by remember { mutableStateOf(false) }   // Text to Speech screen: "Generating voice..."
     var musicSheet by remember { mutableStateOf(false) }
     var safeMusic by remember { mutableStateOf(false) }
+    var safeMood by remember { mutableStateOf("happy") }
     var bgDialog by remember { mutableStateOf(false) }
     var cropSheet by remember { mutableStateOf(false) }
     var templatesSheet by remember { mutableStateOf(false) }
@@ -435,6 +436,9 @@ fun ProEditorScreen(
         com.clipverse.app.core.ads.ExportAd.showThen(activityOf(context)) { runExport(q) }
     }
 
+    val generatePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        if (uris.isNotEmpty()) { controller.pause(); vm.generateFromPhotos(uris) }
+    }
     val actions = remember {
         object : EditorActions {
             override fun split() = vm.split(controller.positionMs)
@@ -484,6 +488,7 @@ fun ProEditorScreen(
             override fun textToSpeech() { controller.pause(); tab = null; dialog = EditorDialog.Tts }
 
             override fun addText(kind: TextKind) { dialog = EditorDialog.Text(null, kind) }
+            override fun addTextPreset(p: TextPreset) { vm.addTextPreset(p, controller.positionMs) }
             override fun setStyle(i: Int) = vm.setStyle(i)
             override fun setFont(i: Int) = vm.setFont(i)
             override fun setCurve(v: Float) = vm.setTextCurve(v)
@@ -504,7 +509,7 @@ fun ProEditorScreen(
                 if (id == null) vm.toast("Add another clip first") else transitionClipId = id
             }
             override fun templates() { if (!locked()) { tab = null; templatesSheet = true } }
-            override fun autoReframe() { if (!locked()) { vm.autoReframe(); vm.toast("Reframed to 9:16") } }
+            override fun autoReframe() { if (!locked()) { controller.pause(); vm.autoReframe() } }
             override fun backgroundRemove() { if (!locked()) { if (state.selectedClipId ?: playClipId == null) vm.toast("Add a clip first") else bgDialog = true } }
             override fun addSticker(emoji: String) { vm.addText(emoji, TextKind.STICKER, controller.positionMs) }
             override fun addAnimatedSticker(emoji: String, loop: Int) { vm.addAnimatedEmoji(emoji, loop, controller.positionMs) }
@@ -519,8 +524,7 @@ fun ProEditorScreen(
             }
 
             override fun addClip() { tab = null; showMediaPicker = true }
-            override fun generateMedia() = vm.toast("Open AI Lab on the home screen to make a video from a photo, then add it here with Add clip or Overlay > Video")
-            override fun aiAvatar() = vm.toast("AI avatar is coming soon")
+            override fun generateMedia() { tab = null; generatePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
             override fun setAdjust(kind: Int, v: Float) = vm.setAdjust(kind, v)
             override fun resetAdjust() = vm.resetAdjust()
             override fun autoEnhance() = vm.autoEnhance()
@@ -619,7 +623,9 @@ fun ProEditorScreen(
             onStyle = { tab = ToolTab.TEXT },
             onDuplicate = { vm.duplicateText(selText.id) },
             onDelete = { vm.removeText(selText.id) },
-            onAnim = if (selText.kind != TextKind.CAPTION) ({ dialog = EditorDialog.TextAnim(selText.id) }) else null
+            onAnim = if (selText.kind != TextKind.CAPTION) ({ dialog = EditorDialog.TextAnim(selText.id) }) else null,
+            onTrack = if (selText.kind != TextKind.CAPTION) ({ controller.pause(); vm.trackText(selText.id) }) else null,
+            onUntrack = if (selText.trackPts.isNotEmpty()) ({ vm.clearTrack(selText.id) }) else null
         ), { vm.selectText(null) })
         else -> null
     }
@@ -1055,7 +1061,7 @@ fun ProEditorScreen(
             onPickFromDevice = { musicPicker.launch(arrayOf("audio/*")) },
             onExtractFromVideo = { if (!locked()) pickVideoForExtract() },
             onUse = { if (musicReplace) vm.replaceSelectedTrack(it) else vm.useTrack(it); musicReplace = false; musicSheet = false },
-            onSafeMusic = { musicSheet = false; safeMusic = true }
+            onSafeMusic = { musicSheet = false; safeMood = "happy"; safeMusic = true }
         )
     }
     if (safeMusic) {
@@ -1077,7 +1083,8 @@ fun ProEditorScreen(
                     musicReplace = false
                 }
             },
-            onClose = { safeMusic = false; musicReplace = false }
+            onClose = { safeMusic = false; musicReplace = false },
+            initialMood = safeMood
         )
     }
     if (bgDialog) {
@@ -1321,7 +1328,11 @@ fun ProEditorScreen(
     if (cropSheet) CropSheet(state.crop, onPick = { vm.setCrop(it) }, onDismiss = { cropSheet = false }, fit = state.fitMode, onFit = vm::setFitMode)
     if (templatesSheet) {
         TemplatesSheet(
-            onPick = { vm.applyTemplate(it, controller.positionMs); templatesSheet = false },
+            onPick = {
+                vm.applyTemplate(it, controller.positionMs); templatesSheet = false
+                // the template's music mood: offer matching Safe music right away (only if there is no music yet)
+                if (it.mood != null && vm.state.value.audio == null) { safeMood = it.mood; musicReplace = false; safeMusic = true }
+            },
             onDismiss = { templatesSheet = false }
         )
     }

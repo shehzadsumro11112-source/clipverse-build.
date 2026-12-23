@@ -241,8 +241,29 @@ data class TextItem(
     val groupId: Long = 0L,       // word-by-word caption: all items of one caption group share it (0 = a plain text)
     val wordIndex: Int = -1,      // which word of the group this item is for
     val hiScale: Float = 1.2f,    // size of the spoken word (1.0 = same as the others); the pop is 2 steps: 1.4 then 1.2
-    val curve: Float = 0f         // curved text: -1..1 (0 = straight, 1 = half circle arching up, -1 = smiling down)
-)
+    val curve: Float = 0f,        // curved text: -1..1 (0 = straight, 1 = half circle arching up, -1 = smiling down)
+    val track: List<TrackPt>? = null   // motion tracking: how far it moves with the followed object (null / empty = still)
+) {
+    /** Points of the motion-tracking path (old saves read null). */
+    val trackPts: List<TrackPt> get() = track ?: emptyList()
+    /** Anything that changes its look while it plays (animations or a tracking path). */
+    val isMoving: Boolean get() = kind != TextKind.CAPTION && (animIn != 0 || animOut != 0 || animLoop != 0 || trackPts.isNotEmpty())
+}
+
+/** One point of a tracking path: [tMs] after the item starts it is moved by dx / dy (fractions of the frame). */
+data class TrackPt(val tMs: Long, val dx: Float, val dy: Float)
+
+/** Where the tracking path puts the item [relMs] after its start (straight line between points). */
+fun trackOffset(pts: List<TrackPt>, relMs: Long): Pair<Float, Float> {
+    if (pts.isEmpty()) return 0f to 0f
+    if (relMs <= pts.first().tMs) return pts.first().dx to pts.first().dy
+    if (relMs >= pts.last().tMs) return pts.last().dx to pts.last().dy
+    var lo = 0; var hi = pts.lastIndex
+    while (hi - lo > 1) { val m = (lo + hi) / 2; if (pts[m].tMs <= relMs) lo = m else hi = m }
+    val a = pts[lo]; val b = pts[hi]
+    val f = ((relMs - a.tMs).toFloat() / (b.tMs - a.tMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+    return (a.dx + (b.dx - a.dx) * f) to (a.dy + (b.dy - a.dy) * f)
+}
 
 /**
  * A picture on top of the video (overlay), like CapCut: drag, pinch, rotate, opacity, flip, mask, split, trim.
@@ -396,13 +417,52 @@ fun styleFor(item: TextItem): TextStyleSpec {
     return list[item.styleIndex.coerceIn(0, list.lastIndex)]
 }
 
-data class FontSpec(val name: String, val compose: FontFamily, val android: String)
+/** [compose] is made on first use (Android fonts cannot be loaded in plain unit tests). */
+class FontSpec(val name: String, private val make: () -> FontFamily, val android: String) {
+    constructor(name: String, family: FontFamily, android: String) : this(name, { family }, android)
+    val compose: FontFamily by lazy(make)
+}
 
+/** A font the phone already has (Android system families), so preview and export draw the same letters. */
+private fun systemFont(name: String, family: String) =
+    FontSpec(name, { FontFamily(androidx.compose.ui.text.font.Typeface(android.graphics.Typeface.create(family, android.graphics.Typeface.NORMAL))) }, family)
+
+/** The first 4 keep their place (old projects save the index). */
 val fontSpecs = listOf(
     FontSpec("Sans", FontFamily.SansSerif, "sans-serif"),
     FontSpec("Serif", FontFamily.Serif, "serif"),
     FontSpec("Mono", FontFamily.Monospace, "monospace"),
-    FontSpec("Cursive", FontFamily.Cursive, "cursive")
+    FontSpec("Cursive", FontFamily.Cursive, "cursive"),
+    systemFont("Heavy", "sans-serif-black"),
+    systemFont("Medium", "sans-serif-medium"),
+    systemFont("Light", "sans-serif-light"),
+    systemFont("Thin", "sans-serif-thin"),
+    systemFont("Narrow", "sans-serif-condensed"),
+    systemFont("Narrow Light", "sans-serif-condensed-light"),
+    systemFont("Casual", "casual"),
+    systemFont("Small Caps", "sans-serif-smallcaps"),
+    systemFont("Typewriter", "serif-monospace")
+)
+
+/**
+ * Animated text templates (CapCut "Text templates"): a ready look + animation in one tap.
+ * style = index in [textStyles], font = index in [fontSpecs], anim values as in [TextItem].
+ */
+data class TextPreset(val name: String, val text: String, val style: Int, val font: Int, val animIn: Int, val animOut: Int, val animLoop: Int, val size: Float = 0.08f, val curve: Float = 0f)
+
+val textPresets = listOf(
+    TextPreset("Pop Title", "WOW!", 4, 4, 2, 3, 0, 0.11f),
+    TextPreset("Typewriter", "Once upon a time...", 0, 12, 6, 1, 0),
+    TextPreset("Neon Glow", "NIGHT VIBES", 5, 4, 1, 1, 1, 0.09f),
+    TextPreset("Slide Caption", "New video out now", 3, 5, 3, 2, 0, 0.06f),
+    TextPreset("Breaking", "BREAKING NEWS", 8, 8, 4, 2, 0, 0.07f),
+    TextPreset("Love", "Love you ❤️", 9, 3, 5, 3, 3, 0.09f),
+    TextPreset("Shake", "OMG 😱", 4, 4, 2, 1, 2, 0.11f),
+    TextPreset("Floating", "Dreamy days", 7, 6, 1, 1, 3, 0.08f),
+    TextPreset("Subscribe", "FOLLOW ✅", 6, 4, 2, 3, 1, 0.08f),
+    TextPreset("Arc Title", "SUMMER", 4, 4, 5, 3, 0, 0.12f, 0.6f),
+    TextPreset("Quote", "\u201cBe yourself\u201d", 1, 1, 1, 1, 0, 0.07f),
+    TextPreset("Gaming", "LEVEL UP", 10, 8, 2, 3, 2, 0.1f)
 )
 
 val textColors = listOf(
@@ -549,11 +609,34 @@ data class EditorTemplate(
     val titleStyle: Int,
     val sticker: String,
     val crop: String = "orig",
-    val category: String = "Daily Life"
-)
+    val category: String = "Daily Life",
+    // the edit itself (filled by [recipe]): cut every [cutMs] (0 = no cuts), this transition on every cut,
+    // camera motion on every piece, an In animation on the first piece, and the Safe music mood to suggest
+    val cutMs: Long = 0L,
+    val transition: Int = 0,
+    val motion: Int = 0,
+    val animIn: String? = null,
+    val textAnim: Int = 2,
+    val mood: String? = null
+) {
+    /** Energetic templates cut fast with punchy transitions; calm ones cut slow with soft fades. */
+    fun recipe(): EditorTemplate {
+        val n = name.lowercase()
+        val fast = listOf("viral", "party", "hype", "street", "gym", "funny", "neon", "foodie", "desi")
+        val calm = listOf("cinematic", "golden", "love", "travel", "slowmo", "morning", "eid", "black", "retro", "vlog", "cool", "glam", "selfie", "pretty")
+        return when {
+            fast.any { it in n } -> copy(cutMs = 700L, transition = if ("neon" in n || "gym" in n) 13 else 1, motion = 5, animIn = "SimpleZoom", textAnim = 2,
+                mood = when { "desi" in n -> "dance"; "funny" in n -> "happy"; "gym" in n -> "rock"; "foodie" in n -> "happy"; "street" in n -> "hip hop"; else -> "electronic" })
+            calm.any { it in n } -> copy(cutMs = 2200L, transition = if ("black" in n || "cinematic" in n) 5 else 7, motion = 1, animIn = "Fade", textAnim = 1,
+                mood = when { "love" in n || "pretty" in n -> "romantic"; "cinematic" in n -> "cinematic"; "travel" in n -> "acoustic"; "morning" in n -> "happy"; "eid" in n -> "piano"; "retro" in n -> "lofi"; else -> "chill" })
+            else -> copy(cutMs = 1500L, transition = 7, motion = 1, animIn = "Fade", mood = "happy")
+        }
+    }
+}
 
-/** 15 Trending Templates */
-val editorTemplates = listOf(
+/** Trending Templates (each one is a real edit, see [EditorTemplate.recipe]) */
+val editorTemplates get() = baseTemplates.map { it.recipe() }
+private val baseTemplates = listOf(
     EditorTemplate("Viral Pop", "🔥", 5, 0.9f, "VIRAL", 4, "🔥"),
     EditorTemplate("Desi Vibes", "🇵🇰", 5, 1f, "Desi Vibes", 1, "🇵🇰"),
     EditorTemplate("Cinematic", "🎬", 2, 1f, "Cinematic", 7, "⭐"),
@@ -592,7 +675,12 @@ private fun easeOutQuad(t: Float) = 1f - (1f - t) * (1f - t)
 
 /** Same maths for the preview and the exported video. [ms] = timeline time. */
 fun textAnimAt(it: TextItem, ms: Long): TextAnimState {
-    if (it.animIn == 0 && it.animOut == 0 && it.animLoop == 0) return TextAnimState()
+    val tracked = it.trackPts
+    if (it.animIn == 0 && it.animOut == 0 && it.animLoop == 0) {
+        if (tracked.isEmpty()) return TextAnimState()
+        val (tx, ty) = trackOffset(tracked, ms - it.startMs)
+        return TextAnimState(dx = tx, dy = ty)
+    }
     val len = (it.endMs - it.startMs).coerceAtLeast(1L)
     val d = it.animMs.coerceIn(100L, maxOf(100L, len / 2)).toFloat()
     val t = (ms - it.startMs).toFloat().coerceAtLeast(0f)
@@ -622,5 +710,6 @@ fun textAnimAt(it: TextItem, ms: Long): TextAnimState {
         2 -> dx += 0.012f * kotlin.math.sin(t / 45f)
         3 -> dy += 0.015f * kotlin.math.sin(t / 300f)
     }
+    if (tracked.isNotEmpty()) { val (tx, ty) = trackOffset(tracked, ms - it.startMs); dx += tx; dy += ty }
     return TextAnimState(a.coerceIn(0f, 1f), s, dx, dy, chars)
 }

@@ -20,12 +20,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.max
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
 /** Holds the project (EditorState) and every edit operation. UI never edits lists directly. */
 /** Most music tracks that can play together (Pro). */
-const val MAX_TRACKS = 4
+const val MAX_TRACKS = 8
 
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -645,6 +646,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         return item.id
     }
 
+    /** Adds an animated text template at the play head (ready style, font and animation). */
+    fun addTextPreset(p: TextPreset, positionMs: Long) {
+        val id = addText(p.text, TextKind.TEXT, positionMs)
+        mutate { s ->
+            s.copy(texts = s.texts.map {
+                if (it.id != id) it
+                else it.copy(styleIndex = p.style.coerceIn(0, textStyles.lastIndex), fontIndex = p.font.coerceIn(0, fontSpecs.lastIndex),
+                    animIn = p.animIn, animOut = p.animOut, animLoop = p.animLoop, sizeFrac = p.size, curve = p.curve, y = 0.3f)
+            }, selectedTextId = id)
+        }
+    }
+
     private fun updateSelectedText(f: (TextItem) -> TextItem): Boolean {
         val id = _state.value.selectedTextId ?: return false
         mutate { s -> s.copy(texts = s.texts.map { if (it.id == id) f(it) else it }) }
@@ -997,28 +1010,121 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Template = filter + title + sticker (+ optional crop) in one tap. */
+    /**
+     * A template is a real edit (like CapCut): the video is cut into pieces of [EditorTemplate.cutMs], every cut gets the
+     * template's transition, every piece its camera motion, the first piece an In animation, plus the filter, the title
+     * (animated) and the sticker. One undo step brings everything back.
+     */
     fun applyTemplate(t: EditorTemplate, positionMs: Long) {
-        val total = _state.value.totalMs
+        val st = _state.value
+        if (st.clips.isEmpty()) { toast("Add a video first"); return }
+        val total = st.totalMs
+        // cut points (not inside the first / last 400 ms of a clip, at most 40 pieces)
+        val times = ArrayList<Long>()
+        if (t.cutMs > 0L) {
+            var at = t.cutMs
+            while (at < total - 400L && times.size < 40) { times += at; at += t.cutMs }
+        }
+        val cutClips = if (times.isEmpty()) st.clips else splitClipsAt(st.clips, times)
+        val last = cutClips.lastIndex
+        val pieces = cutClips.mapIndexed { i, c ->
+            var x = c.copy(filter = 0)
+            if (t.transition != 0 && i < last) x = x.copy(transition = t.transition, transitionMs = if (t.cutMs in 1L..900L) 300L else 600L)
+            if (t.motion != 0 && c.keyframes.isEmpty()) x = x.copy(keyframes = motionKeyframes(if (t.motion == 1 && i % 2 == 1) 2 else t.motion, x.timelineMs), motion = t.motion)
+            if (i == 0 && t.animIn != null) x = x.copy(animIn = ClipAnims.valid(t.animIn), animInMs = ClipAnims.DEFAULT_MS)
+            x
+        }
         val end = minOf(total, positionMs + 3000).coerceAtLeast(positionMs + 500)
         val title = TextItem(
             id = ids.getAndIncrement(), text = t.title, kind = TextKind.TEXT, startMs = positionMs, endMs = end,
-            styleIndex = t.titleStyle, sizeFrac = 0.09f, y = 0.2f
+            styleIndex = t.titleStyle, sizeFrac = 0.09f, y = 0.2f, animIn = t.textAnim, animOut = 1
         )
         val sticker = TextItem(
             id = ids.getAndIncrement(), text = t.sticker, kind = TextKind.STICKER, startMs = positionMs, endMs = end,
-            sizeFrac = 0.16f, y = 0.75f
+            sizeFrac = 0.16f, y = 0.75f, animIn = 2, animLoop = 1
         )
         mutate {
             it.copy(
+                clips = pieces,
                 filterIndex = t.filterIndex, filterIntensity = t.intensity,
                 crop = if (t.crop != "orig") t.crop else it.crop,
-                texts = it.texts.filter { x -> x.id != -1L } + title + sticker
+                texts = it.texts + title + sticker,
+                selectedClipId = null, selectedTextId = null
             )
+        }
+        toast(if (times.isEmpty()) "\"${t.name}\" applied" else "\"${t.name}\" applied: ${pieces.size} pieces with transitions")
+    }
+
+    /**
+     * Auto Reframe 9:16 (real): the picture becomes portrait and every wide clip moves left / right by itself so the
+     * person stays in the frame (ML Kit finds the person in a frame every 0.4 s, on the phone).
+     */
+    fun autoReframe() {
+        val st = _state.value
+        if (st.clips.isEmpty()) { toast("Add a video first"); return }
+        aiRun("Auto Reframe") { status ->
+            val app = getApplication<Application>()
+            val target = 9f / 16f
+            val wide = st.clips.filter { max(1, it.width).toFloat() / max(1, it.height) > target * 1.05f }
+            val found = HashMap<Long, List<ClipKf>>()
+            for ((n, c) in wide.withIndex()) {
+                val k = SubjectReframe.keyframes(app, c, target) { p -> status("clip ${n + 1} of ${wide.size} - $p%") }
+                if (k.isNotEmpty()) found[c.id] = k
+            }
+            mutate { s -> s.copy(crop = "9:16", clips = s.clips.map { c -> found[c.id]?.let { c.copy(keyframes = it, motion = 0) } ?: c }) }
+            toast(when {
+                wide.isEmpty() -> "Reframed to 9:16"
+                found.isEmpty() -> "Reframed to 9:16 (no person found, centre kept)"
+                else -> "Reframed to 9:16 - the person stays in the picture"
+            })
         }
     }
 
-    /** Auto Reframe: centre-crops the video to 9:16 (portrait). */
-    fun autoReframe() = mutate { it.copy(crop = "9:16") }
+    /**
+     * Motion tracking: the selected text / sticker follows the thing under it while it is on screen.
+     * The path is saved on the item (preview and export both use it).
+     */
+    fun trackText(id: Long) {
+        val st = _state.value
+        val t = st.texts.firstOrNull { it.id == id } ?: run { toast("Select a text or sticker first"); return }
+        if (st.clips.isEmpty()) { toast("Add a video first"); return }
+        aiRun("Tracking") { status ->
+            val app = getApplication<Application>()
+            val path = MotionTracker.track(app, st.clips, outputAspect(st), t.startMs, t.endMs, t.x, t.y) { p -> status("$p%") }
+            if (path.size < 3) { toast("Nothing to follow here. Put the text on the thing that moves and try again."); return@aiRun }
+            mutate { s -> s.copy(texts = s.texts.map { if (it.id == id) it.copy(track = path) else it }) }
+            toast("Tracking done - it follows the object now")
+        }
+    }
+
+    fun clearTrack(id: Long) = mutate { s -> s.copy(texts = s.texts.map { if (it.id == id) it.copy(track = null) else it }) }
+
+    /** Generate media (on the phone): photos become video clips with camera motion (zoom in / out, pan), like AI Lab. */
+    fun generateFromPhotos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        aiRun("Generate media") { status ->
+            val app = getApplication<Application>()
+            val made = ArrayList<Clip>()
+            val moves = listOf(1, 2, 3, 4, 1, 2)
+            for ((i, u) in uris.take(20).withIndex()) {
+                status("photo ${i + 1} of ${minOf(uris.size, 20)}")
+                val v = ImageToVideo.make(app, u) ?: continue
+                val c = withContext(Dispatchers.IO) { readClip(v) } ?: continue
+                val clip = c.copy(endMs = minOf(3_000L, c.sourceDurationMs))
+                val kind = moves[i % moves.size]
+                made += clip.copy(keyframes = motionKeyframes(kind, clip.timelineMs), motion = kind,
+                    transition = if (i < uris.size - 1) 5 else 0)
+            }
+            if (made.isEmpty()) { toast("The photos could not be used"); return@aiRun }
+            mutate { s ->
+                val before = s.clips
+                // the cut before the new clips gets a soft fade too
+                val fixed = if (before.isNotEmpty()) before.dropLast(1) + before.last().copy(transition = 5) else before
+                s.copy(clips = fixed + made, selectedClipId = made.last().id, selectedTextId = null, selectedImageId = null, selectedOverlayId = null)
+            }
+            toast("${made.size} photo clip(s) with motion added")
+        }
+    }
 
     /** kind: 0 brightness, 1 contrast, 2 saturation; v in -1..1 */
     fun setAdjust(kind: Int, v: Float) = mutate("adj$kind") {

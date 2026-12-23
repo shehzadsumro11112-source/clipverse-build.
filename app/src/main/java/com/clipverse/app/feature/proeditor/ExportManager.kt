@@ -888,7 +888,7 @@ private class TimedTextOverlay(private val item: TextItem, private val sizePx: F
     private val hidden = SpannableString(" ")
     private val typed = HashMap<Int, SpannableString>()
     private val isWordCaption = item.kind == TextKind.CAPTION && item.hiStart >= 0
-    private val animated = item.kind != TextKind.CAPTION && (item.animIn != 0 || item.animOut != 0 || item.animLoop != 0)
+    private val animated = item.isMoving   // animations or a motion-tracking path
     // NDC: y = +1 is the top of the frame, so flip our 0(top)..1(bottom) value
     private fun settingsFor(scale: Float, alpha: Float = 1f, dx: Float = 0f, dy: Float = 0f) = StaticOverlaySettings.Builder()
         .setBackgroundFrameAnchor((item.x + dx) * 2f - 1f, 1f - 2f * (item.y + dy)).setOverlayFrameAnchor(0f, 0f)

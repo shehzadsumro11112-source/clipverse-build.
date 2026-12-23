@@ -149,6 +149,7 @@ interface EditorActions {
     fun musicLibrary(); fun extractAudio(); fun voiceover(); fun soundEffects(); fun textToSpeech()
     // Text + Captions
     fun addText(kind: TextKind)
+    fun addTextPreset(p: TextPreset) {}
     fun setStyle(i: Int); fun setFont(i: Int); fun setColor(argb: Int?)
     fun autoCaptions(lang: CaptionLang)
     fun autoLyrics(lang: CaptionLang) {}
@@ -162,7 +163,7 @@ interface EditorActions {
     // Filters
     fun setFilter(i: Int); fun setFilterIntensity(v: Float); fun importLut(); fun removeLut()
     // Adjust / AI
-    fun setAdjust(kind: Int, v: Float); fun resetAdjust(); fun autoEnhance(); fun generateMedia(); fun aiAvatar()
+    fun setAdjust(kind: Int, v: Float); fun resetAdjust(); fun autoEnhance(); fun generateMedia()
 }
 
 private class Act(val label: String, val icon: ImageVector, val pro: Boolean = false, val onClick: () -> Unit)
@@ -254,7 +255,6 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                 ToolTab.AI -> ActionGrid(
                     listOf(
                         Act("Generate media", Icons.Filled.AutoAwesome, onClick = actions::generateMedia),
-                        Act("AI avatar", Icons.Filled.SmartToy, onClick = actions::aiAvatar),
                         Act("Background", Icons.Filled.PersonOff, pro = true, onClick = actions::backgroundRemove)
                     ),
                     isPro
@@ -308,6 +308,23 @@ private fun SectionLabel(text: String, icon: ImageVector? = null) {
 private fun TextOptions(state: EditorState, isPro: Boolean, actions: EditorActions) {
     val selected = state.texts.firstOrNull { it.id == state.selectedTextId && it.kind != TextKind.CAPTION }
     ActionGrid(listOf(Act("Add text", Icons.Filled.TextFields) { actions.addText(TextKind.TEXT) }), isPro)
+    SectionLabel("Animated templates")
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(textPresets) { _, p ->
+            val st = textStyles[p.style.coerceIn(0, textStyles.lastIndex)]
+            Column(
+                Modifier.width(96.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF26263A)).clickable { actions.addTextPreset(p) }.padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    p.text, color = st.color, fontFamily = fontSpecs[p.font.coerceIn(0, fontSpecs.lastIndex)].compose,
+                    fontWeight = if (st.bold) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp, maxLines = 1,
+                    modifier = Modifier.background(st.bg ?: Color.Transparent, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp)
+                )
+                Text(p.name, color = Color(0xFF9A9AAE), fontSize = 10.sp, maxLines = 1)
+            }
+        }
+    }
     SectionLabel("Templates")
     StyleRow(textStyles.drop(FIRST_TEMPLATE_STYLE), selected?.styleIndex?.minus(FIRST_TEMPLATE_STYLE), { actions.setStyle(it + FIRST_TEMPLATE_STYLE) }, named = true)
     SectionLabel("Styles")

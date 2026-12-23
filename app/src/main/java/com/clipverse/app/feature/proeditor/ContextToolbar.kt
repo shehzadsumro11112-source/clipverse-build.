@@ -20,6 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.GpsOff
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.CallSplit
@@ -147,10 +149,15 @@ fun clipToolbarItems(clip: Clip, a: EditorActions): List<CtxItem> = listOf(
 )
 
 /** Buttons shown while a text / caption / sticker is selected. */
-fun textToolbarItems(onEdit: () -> Unit, onStyle: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit, onAnim: (() -> Unit)? = null): List<CtxItem> = listOfNotNull(
+fun textToolbarItems(
+    onEdit: () -> Unit, onStyle: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit, onAnim: (() -> Unit)? = null,
+    onTrack: (() -> Unit)? = null, onUntrack: (() -> Unit)? = null
+): List<CtxItem> = listOfNotNull(
     CtxItem("Edit", Icons.Filled.Edit) { onEdit() },
     CtxItem("Style", Icons.Filled.Palette) { onStyle() },
     onAnim?.let { f -> CtxItem("Animation", Icons.Filled.Animation) { f() } },
+    onTrack?.let { f -> CtxItem("Tracking", Icons.Filled.GpsFixed) { f() } },
+    onUntrack?.let { f -> CtxItem("Stop tracking", Icons.Filled.GpsOff) { f() } },
     CtxItem("Duplicate", Icons.Filled.ContentCopy) { onDuplicate() },
     CtxItem("Delete", Icons.Filled.Delete, danger = true) { onDelete() }
 )

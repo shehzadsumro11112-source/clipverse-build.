@@ -266,7 +266,7 @@ fun TextLayerView(
     var size by remember { mutableStateOf(IntSize.Zero) }
     val style = styleFor(item)
     val color = item.colorArgb?.let { Color(it) } ?: style.color
-    val animated = item.kind != TextKind.CAPTION && (item.animIn != 0 || item.animOut != 0 || item.animLoop != 0)
+    val animated = item.isMoving   // animations or a motion-tracking path
     // typewriter: how many letters are shown now (only recomposes while the letters change)
     val shownChars by remember(item) {
         androidx.compose.runtime.derivedStateOf {
