@@ -60,6 +60,6 @@ fun WishBanner(onClick: () -> Unit, modifier: Modifier = Modifier) {
 fun WishPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val season = remember { WishDesigns.occasions().first() == WishOccasion.NEW_YEAR }
     Row(modifier.clip(RoundedCornerShape(50)).background(CvColors.Gradient).clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (season) "🎆 ${WishDesigns.year()}" else "🎁 Wish", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(if (season) "🎆 New Year video" else "🎁 Wish video", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
