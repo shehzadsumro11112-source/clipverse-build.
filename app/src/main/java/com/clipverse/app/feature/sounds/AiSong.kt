@@ -92,6 +92,28 @@ object AiSongApi {
         }
     }
 
+    @Volatile var knownOn = false
+        private set
+    @Volatile private var checkedAt = 0L
+
+    /**
+     * Does the AI song maker work right now? The server decides (making songs costs money there), so it can be switched
+     * on or off later without an app update. No answer = off. Asked again after 5 minutes.
+     */
+    suspend fun isOn(): Boolean {
+        if (checkedAt > 0 && System.currentTimeMillis() - checkedAt < 5 * 60_000L) return knownOn
+        val answer = withContext(Dispatchers.IO) {
+            runCatching {
+                client.newCall(Request.Builder().url("$BASE/on").build()).execute().use { r ->
+                    r.isSuccessful && JSONObject(r.body?.string().orEmpty()).optBoolean("on")
+                }
+            }.getOrNull()
+        }
+        if (answer != null) checkedAt = System.currentTimeMillis()
+        knownOn = answer ?: false
+        return knownOn
+    }
+
     suspend fun quota(): Quota = call("/quota").let { Quota(it.optBoolean("on"), it.optInt("left"), it.optInt("perDay", 10)) }
 
     suspend fun make(about: String, style: String, language: String, vocals: Boolean, lyrics: String, full: Boolean): Pair<String, Int> =
@@ -107,6 +129,14 @@ object AiSongApi {
     }
 
     suspend fun keep(id: String) { runCatching { call("/${id.removePrefix("ai:")}/keep", JSONObject()) } }
+}
+
+/** True while the AI song maker works (then the AI song button and labels are shown). */
+@Composable
+fun rememberAiSongsOn(): Boolean {
+    var on by remember { mutableStateOf(AiSongApi.knownOn) }
+    LaunchedEffect(Unit) { on = AiSongApi.isOn() }
+    return on
 }
 
 @Composable

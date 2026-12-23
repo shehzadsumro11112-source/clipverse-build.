@@ -1,7 +1,9 @@
 // ClipVerse "AI song": a user describes a song (or writes lyrics) and Google's Lyria music model makes it, through
-// OpenRouter's FREE Lyria models (google/lyria-3-clip-preview:free = about 30 s, google/lyria-3-pro-preview:free = full
-// song). Free means: the OpenRouter account may make about 50 free requests per day (failed ones count too), so the
-// whole app gets SONG_DAY_MAX songs per day (default 45) and each user SONG_USER_DAY (default 10).
+// OpenRouter. The free Lyria models ended on 23 Dec 2026, so this is OFF until .env names the models to use (paid):
+//   SONG_MODEL_SHORT=google/lyria-3-clip-preview (about 30 s, $0.04)   SONG_MODEL_FULL=google/lyria-3-pro-preview ($0.08)
+// The whole app gets SONG_DAY_MAX songs per day (default 45) and each user SONG_USER_DAY (default 10).
+// It also switches itself off when OpenRouter says the model is gone, or (for an hour) when the credit is used up.
+//   GET  /songs/on                        -> { on }   (public: the app shows the AI song button only when true)
 // Made songs are original, so a video that uses one is never muted by the music check.
 //   GET  /songs/quota            (login)  -> { left, appLeft, on }
 //   POST /songs/make  {about, style, language, vocals, lyrics, length:'short'|'full'}  (login) -> { id, left }
@@ -83,6 +85,12 @@ export function createSongs({ env = process.env, dir, ffmpeg = null, doFetch = f
   try { st = { ...st, ...JSON.parse(fs.readFileSync(stateFile, 'utf8')) }; } catch { /* first start */ }
   const save = () => { try { fs.writeFileSync(stateFile + '.tmp', JSON.stringify(st)); fs.renameSync(stateFile + '.tmp', stateFile); } catch (e) { console.error('[songs] save:', e.message); } };
   const key = () => String(env.OPENROUTER_API_KEY || '').trim();
+  const modelOf = length => String((length === 'full' ? env.SONG_MODEL_FULL : env.SONG_MODEL_SHORT) || '').trim();
+  // models that cannot be used now: name -> until when (0 = until another name is set in .env)
+  const usable = m => { if (!m) return false; const u = (st.gone || {})[m]; return u === undefined || (u > 0 && now() > u); };
+  const markGone = (m, ms) => { st.gone = { ...(st.gone || {}), [m]: ms ? now() + ms : 0 }; save(); };
+  const isOn = () => !!(key() && ffmpeg && usable(modelOf('short')));
+  const OFF = 'AI songs are not switched on right now.';
   const dayMax = () => Number(env.SONG_DAY_MAX) || 45;
   const userMax = () => Number(env.SONG_USER_DAY) || 10;
   const roll = () => { const d = utcDay(now()); if (st.day !== d) { st.day = d; st.total = 0; st.users = {}; st.pausedDay = ''; } };
@@ -102,7 +110,7 @@ export function createSongs({ env = process.env, dir, ffmpeg = null, doFetch = f
   });
 
   async function generate(j) {
-    const model = j.length === 'full' ? (env.SONG_MODEL_FULL || 'google/lyria-3-pro-preview:free') : (env.SONG_MODEL_SHORT || 'google/lyria-3-clip-preview:free');
+    const model = modelOf(j.length);
     const r = await doFetch(API, {
       method: 'POST',
       headers: { authorization: `Bearer ${key()}`, 'content-type': 'application/json', 'http-referer': 'https://clipverse.click', 'x-title': 'ClipVerse' },
@@ -114,13 +122,16 @@ export function createSongs({ env = process.env, dir, ffmpeg = null, doFetch = f
     if (!r.ok || !ans.audio) {
       const msg = ans.error || `status ${r.status}`;
       console.error('[songs] model:', r.status, msg.slice(0, 300));
-      if (r.status === 429 || /rate.?limit|quota|free-models-per-day/i.test(msg)) {
+      if (r.status === 404 && /unavailable|no endpoints|not a valid model|paid version/i.test(msg)) { markGone(model, 0); throw new Error(OFF); }
+      if (r.status === 402) { markGone(model, 3600_000); throw new Error(OFF); }   // the OpenRouter credit is used up
+      if (/safety|blocked|policy|recitation|copyright|flagged|moderation/i.test(msg)) throw new Error('This song idea was not allowed. Try other words (no real artists or famous songs).');
+      if (r.status === 401 || r.status === 403) throw new Error(OFF);
+      if (/free-models-per-day/i.test(msg) || (r.status === 429 && /:free$/.test(model))) {
         st.pausedDay = st.day; save();
-        throw Object.assign(new Error("Today's free AI songs are used up. Try again tomorrow."), { upstream: true });
+        throw new Error("Today's AI songs are used up. Try again tomorrow.");
       }
-      if (r.status === 401 || r.status === 403) throw Object.assign(new Error('AI songs are not switched on at the server yet.'), { upstream: true });
-      if (/safety|blocked|policy|recitation|copyright/i.test(msg)) throw new Error('This song idea was not allowed. Try other words (no real artists or famous songs).');
-      throw Object.assign(new Error('The AI could not make this song. Please try again.'), { upstream: true });
+      if (r.status === 429 || /rate.?limit/i.test(msg)) throw new Error('The song maker is busy right now. Try again in a few minutes.');
+      throw new Error('The AI could not make this song. Please try again.');
     }
     const id = j.id;
     const tmp = path.join(files, `${id}.src`);
@@ -165,14 +176,14 @@ export function createSongs({ env = process.env, dir, ffmpeg = null, doFetch = f
   const songOf = j => ({ id: `ai:${j.id}`, title: j.title, artist: 'ClipVerse AI', url: publicUrl(j.id), ms: j.ms || 0, license: 'AI song', lyrics: j.lyrics || '', by: `${j.title} · AI song` });
 
   return {
-    on: () => !!(key() && ffmpeg),
-    state: () => { roll(); return { on: !!(key() && ffmpeg), today: st.total, max: dayMax(), paused: st.pausedDay === st.day }; },
-    quota: uid => { roll(); return { on: !!(key() && ffmpeg), left: st.pausedDay === st.day ? 0 : left(uid), appLeft: st.pausedDay === st.day ? 0 : Math.max(0, dayMax() - st.total), perDay: userMax() }; },
+    on: isOn,
+    state: () => { roll(); return { on: isOn(), today: st.total, max: dayMax(), paused: st.pausedDay === st.day }; },
+    quota: uid => { roll(); return { on: isOn(), left: !isOn() || st.pausedDay === st.day ? 0 : left(uid), appLeft: st.pausedDay === st.day ? 0 : Math.max(0, dayMax() - st.total), perDay: userMax() }; },
 
     make(uid, input) {
-      if (!key() || !ffmpeg) throw Object.assign(new Error('AI songs are not switched on at the server yet.'), { status: 503 });
+      if (!isOn()) throw Object.assign(new Error(OFF), { status: 503 });
       roll();
-      if (st.pausedDay === st.day || st.total >= dayMax()) throw Object.assign(new Error("Today's free AI songs are used up. Try again tomorrow."), { status: 429 });
+      if (st.pausedDay === st.day || st.total >= dayMax()) throw Object.assign(new Error("Today's AI songs are used up. Try again tomorrow."), { status: 429 });
       if ((st.users[uid] || 0) >= userMax()) throw Object.assign(new Error(`You made ${userMax()} songs today. Try again tomorrow.`), { status: 429 });
       if ([...jobs.values()].some(j => j.uid === uid && (j.state === 'queued' || j.state === 'running'))) throw Object.assign(new Error('Your last song is still being made. Wait for it first.'), { status: 429 });
       const about = clean(input.about, 200);
@@ -180,6 +191,7 @@ export function createSongs({ env = process.env, dir, ffmpeg = null, doFetch = f
       const vocals = input.vocals !== false;
       if (!about && !(vocals && lyrics)) throw Object.assign(new Error('Write what the song should be about.'), { status: 400 });
       const length = input.length === 'full' ? 'full' : 'short';
+      if (!usable(modelOf(length))) throw Object.assign(new Error('Full songs are not available right now. Choose 30 seconds.'), { status: 503 });
       const id = crypto.randomBytes(10).toString('hex');
       const title = (about || lyrics.split('\n')[0]).replace(/\s+/g, ' ').slice(0, 40) || 'My AI song';
       const j = { id, uid, vocals, length, title: title.charAt(0).toUpperCase() + title.slice(1), state: 'queued', createdAt: now(),

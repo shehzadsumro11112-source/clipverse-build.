@@ -182,8 +182,9 @@ fun MusicLibrarySheet(
                 Icon(Icons.Filled.MusicNote, null, tint = Accent, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("✓ Safe music + ✨ AI song", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("Free songs, or make your own with AI. Never muted.", color = Color(0xFFB9B9CC), fontSize = 12.sp)
+                    val ai = com.clipverse.app.feature.sounds.rememberAiSongsOn()
+                    Text(if (ai) "✓ Safe music + ✨ AI song" else "✓ Safe music", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(if (ai) "Free songs, or make your own with AI. Never muted." else "Free songs for your videos. Never muted.", color = Color(0xFFB9B9CC), fontSize = 12.sp)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

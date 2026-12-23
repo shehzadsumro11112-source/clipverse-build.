@@ -193,7 +193,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
     });
   }
 
-  // AI songs (editor): free Lyria through OpenRouter, with a daily limit
+  // AI songs (editor): Lyria through OpenRouter, with a daily limit; off until .env names the models
   if (songs) {
     const uidOf = async req => {
       const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -208,6 +208,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
       res.set('Cache-Control', 'public, max-age=604800');
       res.type('audio/mp4').sendFile(f, e => { if (e && !res.headersSent) err(res, 404, 'not_found', 'This song is gone.'); });
     });
+    app.get('/songs/on', (req, res) => { res.set('Cache-Control', 'public, max-age=300'); res.json({ on: songs.on() }); });
     app.get('/songs/quota', async (req, res) => {
       const uid = await uidOf(req);
       if (!uid) return err(res, 401, 'login', 'Log in first.');

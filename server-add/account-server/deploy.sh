@@ -107,8 +107,8 @@ case "$H" in *'"copyright":{"on":true'*) say "Copyright check is ON (a few video
 case "$H" in *'"music":{"on":true'*) say "Music check is ON (copyrighted songs: video stays, sound off for others)" ;; esac
 case "$H" in *'"videos":true'*) say "Stock photos + videos are ON (Pixabay)" ;;
   *) say "Stock photos are ON. Stock videos need the free Pixabay key (PIXABAY command)." ;; esac
-case "$H" in *'"songs":{"on":true'*) say "AI songs: the OpenRouter key is set (if songs really work, tells: node ~/clipverse-account/tools/song-test.js)" ;;
-  *) say "AI songs are OFF (no OpenRouter key)." ;; esac
+case "$H" in *'"songs":{"on":true'*) say "AI songs are ON (paid model; the app shows the button)" ;;
+  *) say "AI songs are OFF: the free music model ended. The app (5.1.5 and newer) hides the button." ;; esac
 # a new address needs its HTTPS certificate first: wait up to a minute for it
 AL=""
 if getent hosts "$SHARE" >/dev/null 2>&1; then
@@ -121,4 +121,18 @@ elif getent hosts "$SHARE" >/dev/null 2>&1; then
   say "Share links: the DNS record is fine, only the HTTPS certificate is not ready yet. Look again in a few minutes: https://$SHARE/.well-known/assetlinks.json"
 else
   say "Share links: the DNS record is missing (Type CNAME, Name v, Value clipverse.duckdns.org). Add it, then deploy again."
+fi
+
+# ---- can a stranger (no login) read private data? Only asks "open or closed" (the HTTP status), reads nothing.
+PID="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).project_id' "$(getv FIREBASE_SERVICE_ACCOUNT_FILE "$ENV")" 2>/dev/null || true)"
+probe() { curl -s -m 10 -o /dev/null -w '%{http_code}' "https://firestore.googleapis.com/v1/projects/$PID/databases/(default)/documents/$1?pageSize=1" 2>/dev/null || true; }
+if [ -z "$PID" ] || [ "$(probe videos)" != 200 ]; then
+  say "Private data check: could not be done now (no answer from the database)."
+else
+  OPEN=""
+  for c in creator_applications users_private cv_password_codes videos_hidden videos_removed notifications visits reports; do
+    if [ "$(probe "$c")" = 200 ]; then OPEN="$OPEN $c"; fi
+  done
+  if [ -n "$OPEN" ]; then say "WARNING: anyone can read this WITHOUT login:$OPEN  (send this line to Claude)"
+  else say "Private data is CLOSED for people without login (applications, password codes, hidden videos, private profiles)"; fi
 fi

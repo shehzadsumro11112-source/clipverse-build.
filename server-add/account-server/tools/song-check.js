@@ -1,11 +1,12 @@
-// One test song (uses 1 of the ~50 free requests of the day):   node ~/clipverse-account/tools/song-test.js
+// One test song with the model from .env (a paid one costs about $0.04):   node ~/clipverse-account/tools/song-check.js [model]
 import 'dotenv/config';
 import fs from 'node:fs';
 import { readAnswer, buildPrompt } from '../songs.js';
 
 const key = String(process.env.OPENROUTER_API_KEY || '').trim();
 if (!key) { console.log('No OPENROUTER_API_KEY in ~/clipverse-account/.env (run the OPENROUTER command first).'); process.exit(1); }
-const model = process.argv[2] || 'google/lyria-3-clip-preview:free';
+const model = process.argv[2] || String(process.env.SONG_MODEL_SHORT || '').trim();
+if (!model) { console.log('AI songs are OFF: no SONG_MODEL_SHORT in ~/clipverse-account/.env (the free music model ended).'); process.exit(1); }
 console.log('model:', model, '... (can take up to a minute)');
 const t = Date.now();
 const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {

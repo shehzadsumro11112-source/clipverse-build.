@@ -112,6 +112,7 @@ fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit, i
     var playing by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var aiOpen by remember { mutableStateOf(false) }
+    val aiOn = rememberAiSongsOn()
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
     DisposableEffect(Unit) {
@@ -169,8 +170,8 @@ fun SafeMusicDialog(onPick: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit, i
                 }
                 TextButton(onClick = { player.pause(); onClose() }) { Text("Close", color = CvColors.Pink, fontWeight = FontWeight.Bold) }
             }
-            // make an own song with AI
-            Row(
+            // make an own song with AI (only while the server can really make songs)
+            if (aiOn) Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CvColors.Gradient)
                     .clickable { player.pause(); playing = null; aiOpen = true }.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically

@@ -289,7 +289,7 @@ private fun MusicPanel(vm: EditorViewModel, p: EditProject) {
             Modifier.horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            PillButton("✓ Safe music · ✨ AI", selected = com.clipverse.app.feature.sounds.isSafeSoundId(p.soundId)) { safe = true }
+            PillButton(if (com.clipverse.app.feature.sounds.rememberAiSongsOn()) "✓ Safe music · ✨ AI" else "✓ Safe music", selected = com.clipverse.app.feature.sounds.isSafeSoundId(p.soundId)) { safe = true }
             PillButton(if (p.musicPath == null) "From phone" else "Change song") { picker.launch("audio/*") }
             if (p.musicPath != null) PillButton("Remove") { vm.clearMusic() }
         }
