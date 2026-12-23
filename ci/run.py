@@ -334,6 +334,9 @@ def suite_download():
             if not find(button, 2):
                 d.swipe(500, 1700, 500, 700, 0.2)
                 time.sleep(1)
+            if button in ("DL NOEXT", "DL AGAIN"):
+                d.swipe(540, 1500, 540, 600, 0.2)
+                time.sleep(1.5)
             tap(button)
             ok, why = wait_file(name, sha(data), 30)
             if button in ("DL PLAIN", "DL NEWTAB"):
@@ -383,6 +386,27 @@ def suite_big():
         except AssertionError as e:
             result("download: " + label, False, e)
     shot("big_end")
+    # the browser is swiped away from the list of apps while a file is coming in
+    try:
+        open_url("/big", "BIG PAUSE")
+        tap("BIG PAUSE")
+        time.sleep(4)
+        d.press("recent")
+        time.sleep(3)
+        shot("recent_apps")
+        d.swipe(540, 1300, 540, 150, 0.15)
+        time.sleep(3)
+        shot("recent_apps_swiped")
+        note("tasks:", shell("dumpsys activity recents | grep -c '%s'" % PKG).strip(), "pid", shell("pidof " + PKG).strip())
+        d.press("home")
+        ok, why = wait_file("pause.apk", data("pause.apk", 40000000), 90)
+        result("download goes on after the browser is swiped away", ok, why)
+        shell("monkey -p %s -c android.intent.category.LAUNCHER 1" % PKG)
+        time.sleep(6)
+        shot("after_swiped_away")
+        result("the browser opens again", d(resourceId=PKG + ":id/btnMenu").exists, texts()[:300])
+    except AssertionError as e:
+        result("download goes on after the browser is swiped away", False, e)
 
 
 def suite_ui():

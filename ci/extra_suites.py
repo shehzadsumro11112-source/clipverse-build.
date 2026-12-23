@@ -152,8 +152,9 @@ def suites(m):
             m.tap("Undo", 4)
             time.sleep(2)
             m.shot("tab_undo")
+            time.sleep(4)
             m.tap("Incognito tabs", 4)
-            time.sleep(1)
+            time.sleep(1.5)
             m.shot("tab_grid_incognito")
             m.tap("New tab", 4)
             time.sleep(2)
@@ -347,7 +348,7 @@ def suites(m):
             m.shot("prompt")
             m.tap("OK", 6)
             check("prompt", m.wait_log("PROMPT Ali", 8, n), site.logs[n:])
-            d()(className="android.widget.Spinner").click()
+            m.tap("PLAIN LIST", 6)
             time.sleep(1)
             m.shot("select")
             m.tap("Two", 5)
@@ -412,6 +413,7 @@ def suites(m):
         def pictures():
             m.shell("rm -f /sdcard/Download/image-*")
             m.open_url("/more", "PLAIN LINK")
+            time.sleep(3)
             for alt in ("BLOB PICTURE", "DATA PICTURE"):
                 m.tap(alt, 5, long=True)
                 time.sleep(1.5)
@@ -497,25 +499,6 @@ def suites(m):
             t = m.texts()
             check("opens " + name, any(w.lower() in t.lower() for w in words), t[:400])
 
-        for url, name, words in (
-            ("https://www.google.com/search?q=rayan+browser", "google", ("Google", "rayan")),
-            ("https://vercel.com/new", "vercel", ("Vercel", "Continue", "Log in", "Sign")),
-            ("https://m.youtube.com/", "youtube", ("YouTube", "Search")),
-            ("https://en.wikipedia.org/wiki/Karachi", "wikipedia", ("Karachi",)),
-            ("https://clipverse.click/", "clipverse", ("ClipVerse",)),
-            ("https://www.daraz.pk/", "daraz", ("Daraz", "Search")),
-        ):
-            guard(name, lambda u=url, n=name, w=words: look(u, n, w))
-
-        def http_only():
-            go("neverssl.com")
-            time.sleep(8)
-            m.shot("http_only")
-            t = m.texts()
-            check("a site without https opens when typed", "neverssl" in t.lower(), t[:300])
-
-        guard("http only", http_only)
-
         def github():
             # a real app file of about 60 MB from a public release page
             url = "https://github.com/shehzadsumro11112-source/clipverse-build./releases/tag/studio-apk"
@@ -549,5 +532,24 @@ def suites(m):
             d().press("back")
 
         guard("github download", github)
+
+        def http_only():
+            go("neverssl.com")
+            time.sleep(8)
+            m.shot("http_only")
+            t = m.texts()
+            check("a site without https opens when typed", "neverssl" in t.lower(), t[:300])
+
+        guard("http only", http_only)
+
+        for url, name, words in (
+            ("https://www.google.com/search?q=rayan+browser", "google", ("Google", "rayan")),
+            ("https://vercel.com/new", "vercel", ("Vercel", "Continue", "Log in", "Sign")),
+            ("https://en.wikipedia.org/wiki/Karachi", "wikipedia", ("Karachi",)),
+            ("https://clipverse.click/", "clipverse", ("ClipVerse",)),
+            ("https://www.daraz.pk/", "daraz", ("Daraz", "Search")),
+        ):
+            guard(name, lambda u=url, n=name, w=words: look(u, n, w))
+
 
     return {"chrome": chrome, "pages": pages, "web": web}

@@ -92,6 +92,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** an address opened from a shortcut this browser put on the home screen */
         const val EXTRA_PINNED = "pinned"
+        /** long press on the browser's icon: "New tab", "New Incognito tab" */
+        const val ACTION_NEW_TAB = "com.desk.browser.NEW_TAB"
+        const val ACTION_NEW_PRIVATE = "com.desk.browser.NEW_INCOGNITO_TAB"
 
         /** tab group colours (the index is saved with the tab) */
         val GROUP_COLORS = listOf(
@@ -506,7 +509,38 @@ class MainActivity : AppCompatActivity() {
         // downloads: tell when one ends; those that were cut off when the phone closed the browser go on
         FileJobs.onEnd = { job, open -> downloadEnded(job, open) }
         handler.postDelayed({ if (!isDestroyed) FileJobs.resumeInterrupted(this) }, 2500)
-        Thread { Uploads.cleanOld(applicationContext) }.start()
+        Thread {
+            Uploads.cleanOld(applicationContext)
+            iconShortcuts()
+        }.start()
+    }
+
+    /** the entries that a long press on the browser's icon shows, like Chrome's */
+    private fun iconShortcuts() {
+        fun make(id: String, label: String, icon: Int, action: String): androidx.core.content.pm.ShortcutInfoCompat {
+            val size = dp(108)
+            val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(b)
+            c.drawColor(0xFFF1F3F4.toInt())
+            ContextCompat.getDrawable(this, icon)?.mutate()?.let {
+                it.setTint(0xFF1A73E8.toInt())
+                it.setBounds(size * 3 / 10, size * 3 / 10, size * 7 / 10, size * 7 / 10)
+                it.draw(c)
+            }
+            return androidx.core.content.pm.ShortcutInfoCompat.Builder(this, id).setShortLabel(label)
+                .setIcon(androidx.core.graphics.drawable.IconCompat.createWithAdaptiveBitmap(b))
+                .setIntent(Intent(action).setClass(this, MainActivity::class.java)).build()
+        }
+        try {
+            androidx.core.content.pm.ShortcutManagerCompat.setDynamicShortcuts(
+                this, listOf(
+                    make("new_tab", "New tab", R.drawable.ic_add, ACTION_NEW_TAB),
+                    make("new_incognito", "New Incognito tab", R.drawable.ic_incognito, ACTION_NEW_PRIVATE)
+                )
+            )
+        } catch (e: Exception) {
+            android.util.Log.w("RayanBrowser", "icon shortcuts", e)
+        }
     }
 
     private var keyResult: GeckoResult<Intent>? = null
@@ -562,6 +596,9 @@ class MainActivity : AppCompatActivity() {
         handleIntent(intent)
     }
 
+    /** when a website's notification was tapped: the page may then bring its own tab to the front */
+    private var noteTap = 0L
+
     private fun handleIntent(i: Intent?) {
         if (i == null) return
         @Suppress("DEPRECATION")
@@ -574,12 +611,21 @@ class MainActivity : AppCompatActivity() {
             i.removeExtra(SiteNotes.EXTRA)
             val site = siteHost(note.source ?: "")
             grid?.close()
-            val t = tabs.firstOrNull { !it.isHome && site.isNotEmpty() && siteHost(it.url) == site }
+            val t = tabs.filter { !it.isHome && site.isNotEmpty() && siteHost(it.url) == site }
+                .maxByOrNull { if (it === current) Long.MAX_VALUE else it.lastUsed }
+            noteTap = System.currentTimeMillis()
             if (t != null) selectTab(t) else if ((note.source ?: "").startsWith("http")) openNewTab(note.source, false)
             try {
                 note.click()
             } catch (_: Exception) {
             }
+            return
+        }
+        if (i.action == ACTION_NEW_TAB || i.action == ACTION_NEW_PRIVATE) {
+            val t = current
+            val inc = i.action == ACTION_NEW_PRIVATE
+            // an empty new tab that is open already is enough
+            if (t == null || !t.isHome || t.incognito != inc) openNewTab(null, inc) else grid?.close()
             return
         }
         val text = when (i.action) {
@@ -626,7 +672,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        // the engine tells the newest state of the page (it comes a moment later and is saved then)
+        current?.let { if (it.session.isOpen && !it.isHome) it.session.flushSessionState() }
         saveSession()
+        saving = true
+        handler.postDelayed(saveTask, 500)
         Store.flush()
     }
 
@@ -734,16 +784,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveSession() {
         handler.removeCallbacks(saveTask)
+        saving = false
         val normal = tabs.filter { !it.incognito }
         TabStore.save(this, normal.map { saved(it) }, normal.indexOf(current).coerceAtLeast(0))
     }
 
     private val saveTask = Runnable { if (!isDestroyed) saveSession() }
 
+    private var saving = false
+
     /** the open tabs are written a few seconds after a change, so nothing is lost if the phone closes the browser */
     private fun saveSoon() {
-        handler.removeCallbacks(saveTask)
-        handler.postDelayed(saveTask, 4000)
+        if (saving) return
+        saving = true
+        handler.postDelayed(saveTask, 3500)
     }
 
     // =====================================================================
@@ -1010,6 +1064,12 @@ class MainActivity : AppCompatActivity() {
         }
         if (state != null && state.size > 0) {
             t.session.restoreState(state)
+            // the browser was closed before the engine told about the last page: it is opened on top of the older ones
+            val at = state.getOrNull(state.currentIndex)?.uri ?: ""
+            if (t.url.startsWith("http") && at.isNotEmpty() && at.substringBefore('#') != t.url.substringBefore('#')) {
+                val url = t.url
+                handler.postDelayed({ if (t.session.isOpen && !t.asleep && t.url == url && t in tabs) t.session.loadUri(url) }, 600)
+            }
         } else if (t.url.isNotEmpty()) {
             t.loadingUrl = t.url
             t.session.loadUri(prepare(t, t.url))
@@ -1026,6 +1086,7 @@ class MainActivity : AppCompatActivity() {
         closeFindBar()
         fullScreenTab?.let { if (it !== t) setPageFullScreen(it, false) }
         val prev = current
+        if (prev != null && prev !== t && prev in tabs && !prev.isHome) takePicture(prev)
         current = t
         hideVideoButton()
         if (prev != null && prev !== t && prev.session.isOpen) prev.session.setActive(false)
@@ -1190,6 +1251,8 @@ class MainActivity : AppCompatActivity() {
             pm.show()
         }
 
+        override fun looks() = paintBars()
+
         override fun closed() {
             grid = null
             paintBars()
@@ -1219,7 +1282,9 @@ class MainActivity : AppCompatActivity() {
             then()
             return
         }
-        if (!t.session.isOpen || !t.committed || webContainer.width == 0) {
+        // the page is copied small, straight from its own surface (it costs a few thousandths of a second)
+        val surface = (0 until geckoView.childCount).map { geckoView.getChildAt(it) }.firstOrNull { it is android.view.SurfaceView } as? android.view.SurfaceView
+        if (!t.session.isOpen || !t.committed || !webContainer.isVisible || surface == null || surface.width == 0 || !surface.holder.surface.isValid) {
             then()
             return
         }
@@ -1232,19 +1297,19 @@ class MainActivity : AppCompatActivity() {
         }
         handler.postDelayed(once, 300)
         try {
-            geckoView.capturePixels().accept({ b ->
-                if (b != null && b.width > 0) {
+            val b = Bitmap.createBitmap(width, (surface.height.toLong() * width / surface.width).toInt().coerceIn(1, 1100), Bitmap.Config.ARGB_8888)
+            android.view.PixelCopy.request(surface, b, { result ->
+                if (result == android.view.PixelCopy.SUCCESS) {
                     // half the memory of a normal picture: many tabs can be open
-                    val small = Bitmap.createBitmap(width, (b.height.toLong() * width / b.width).toInt().coerceIn(1, 1100), Bitmap.Config.RGB_565)
-                    android.graphics.Canvas(small).drawBitmap(
-                        b, null, android.graphics.Rect(0, 0, small.width, small.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-                    )
-                    b.recycle()
-                    t.thumb = small
-                    if (!t.incognito) TabStore.savePicture(this, t.key, small)
+                    val small = b.copy(Bitmap.Config.RGB_565, false)
+                    if (small != null) {
+                        t.thumb = small
+                        if (!t.incognito) TabStore.savePicture(this, t.key, small)
+                    }
                 }
+                b.recycle()
                 once.run()
-            }, { once.run() })
+            }, handler)
         } catch (e: Exception) {
             once.run()
         }
@@ -2110,6 +2175,7 @@ class MainActivity : AppCompatActivity() {
         /** the back and forward list, the place on the page, typed text: kept so the tab can come back as it was */
         override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) {
             tab.state = sessionState
+            saveSoon()
         }
     }
 
@@ -2162,6 +2228,11 @@ class MainActivity : AppCompatActivity() {
 
         override fun onCloseRequest(session: GeckoSession) {
             closeTab(tab)
+        }
+
+        /** window.focus(): only followed right after a tap on the site's notification */
+        override fun onFocusRequest(session: GeckoSession) {
+            if (tab !== current && tab in tabs && System.currentTimeMillis() - noteTap < 4000) selectTab(tab)
         }
 
         override fun onCrash(session: GeckoSession) {
@@ -2523,7 +2594,8 @@ class MainActivity : AppCompatActivity() {
 
     /** dark or light icons in the phone's status bar */
     private fun paintBars() {
-        val bright = if (grid?.open == true) !isDark() && current?.incognito != true else palette() === light
+        val g = grid
+        val bright = if (g?.open == true) !isDark() && !g.incognito else palette() === light
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = bright
             isAppearanceLightNavigationBars = bright

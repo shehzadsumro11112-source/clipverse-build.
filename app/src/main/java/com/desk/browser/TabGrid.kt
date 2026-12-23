@@ -40,12 +40,15 @@ class TabGrid(
         fun menu(t: Tab, anchor: View)
         fun newTab(incognito: Boolean)
         fun gridMenu(anchor: View, incognito: Boolean)
+        /** the other list (normal or Incognito) is shown now */
+        fun looks()
         fun closed()
     }
 
     private val density = a.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
     private var private_ = acts.current()?.incognito == true
+    val incognito: Boolean get() = private_
     private val colors: MainActivity.Palette get() = if (private_) dark else p
     private var shown: List<Tab> = emptyList()
 
@@ -242,6 +245,7 @@ class TabGrid(
         shown = acts.tabs().filter { it.incognito == private_ }
         adapter.notifyDataSetChanged()
         paint()
+        acts.looks()
     }
 
     private fun remove(t: Tab) {

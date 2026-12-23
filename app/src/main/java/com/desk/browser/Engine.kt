@@ -71,6 +71,14 @@ object Engine {
             "  dom.block_download_insecure: false\n" +
             // a PDF that the site sends as a file is downloaded, like in Chrome (PDF links still open in the browser)
             "  browser.download.open_pdf_attachments_inline: false\n" +
+            // the back list and scroll place of a tab are told every 2 seconds (10 is the engine's own choice), so little
+            // is lost when the phone closes the browser
+            "  browser.sessionstore.interval: 2000\n" +
+            // "Find in page": yellow for all matches, orange for the one that is shown, like Chrome
+            "  ui.textHighlightBackground: '#ffff00'\n" +
+            "  ui.textHighlightForeground: '#000000'\n" +
+            "  ui.textSelectAttentionBackground: '#ff9632'\n" +
+            "  ui.textSelectAttentionForeground: '#000000'\n" +
             // 3.2: faster loading. More requests at once, bigger network buffers, the engine learns which
             // servers a site needs and connects early, and video buffers a little more / resumes sooner.
             "  network.http.pacing.requests.enabled: false\n" +

@@ -258,7 +258,7 @@ PROMPTS = HEAD % ("Prompt test", "blue") + """
 <button onclick="alert('hello from the page');say('ALERT done')">DO ALERT</button>
 <button onclick="say('CONFIRM '+confirm('Are you sure?'))">DO CONFIRM</button>
 <button onclick="say('PROMPT '+prompt('Your name?','Ali'))">DO PROMPT</button>
-<select id=sel onchange="say('SELECT '+this.value)" style="font-size:22px"><option>One<option>Two<option>Three</select>
+<select id=sel aria-label="PLAIN LIST" onchange="say('SELECT '+this.value)" style="font-size:22px"><option>One<option>Two<option>Three</select>
 <button onclick="navigator.share?navigator.share({title:'T',url:location.href}).then(()=>say('SHARE ok'),e=>say('SHARE '+e)):say('SHARE none')">DO SHARE</button>
 <button onclick="window.print();say('PRINT called')">DO PRINT</button>
 <button onclick="navigator.clipboard.writeText('copied text').then(()=>say('COPY ok'),e=>say('COPY '+e))">DO COPY</button>
