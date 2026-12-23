@@ -123,6 +123,13 @@ else
   say "Share links: the DNS record is missing (Type CNAME, Name v, Value clipverse.duckdns.org). Add it, then deploy again."
 fi
 
+# wish videos: the page behind the link that goes with every wish video
+if getent hosts "$SHARE" >/dev/null 2>&1; then
+  WC="$(curl -s -m 15 -o /dev/null -w '%{http_code}' "https://$SHARE/w/gold" 2>/dev/null || true)"
+  if [ "$WC" = 200 ]; then say "Wish videos are ON: https://$SHARE/w   (numbers: https://$SHARE/w/stats)"
+  else say "Wish videos: the page does not answer yet (${WC:-no answer}). Try again in a minute: https://$SHARE/w"; fi
+fi
+
 # ---- can a stranger (no login) read private data? Only asks "open or closed" (the HTTP status), reads nothing.
 PID="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).project_id' "$(getv FIREBASE_SERVICE_ACCOUNT_FILE "$ENV")" 2>/dev/null || true)"
 probe() { curl -s -m 10 -o /dev/null -w '%{http_code}' "https://firestore.googleapis.com/v1/projects/$PID/databases/(default)/documents/$1?pageSize=1" 2>/dev/null || true; }
