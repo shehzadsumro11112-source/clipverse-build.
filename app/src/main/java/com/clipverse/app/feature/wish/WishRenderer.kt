@@ -130,7 +130,7 @@ internal abstract class WishScene(val art: WishArt, val input: WishInput) {
 }
 
 /** Draws one wish video. Every picture depends only on the time, so the preview and the finished video are the same. */
-class WishRenderer(ctx: Context, val input: WishInput, px: Int = 720) {
+class WishRenderer(ctx: Context, val input: WishInput, px: Int = 720, private val withEnd: Boolean = true) {
     private val art = WishArt(ctx, px)
     private val scene: WishScene = wishScene(art, input)
 
@@ -141,45 +141,50 @@ class WishRenderer(ctx: Context, val input: WishInput, px: Int = 720) {
     private val blocks = ArrayList<Block>()
     private val plain = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private val logo: Sprite?
+    private val brand = art.asset(R.drawable.cv_logo)
     private val mark: Sprite?
-    private val invite: Sprite
-    private val pill: Sprite
-    private val link: Sprite
+    private val card: EndCard?
+
+    private class EndCard(val logo: Sprite?, val invite: Sprite, val pill: Sprite, val link: Sprite)
 
     init {
         scene.build()
         layOut()
-
-        val lg = art.asset(R.drawable.cv_logo)
-        logo = lg?.let { b ->
-            art.pic(380f, 380f) { c ->
-                art.radial(c, 190f, 190f, 190f, 0x88D13FC8.toInt(), 0x00D13FC8)
-                c.drawRoundRect(40f, 40f, 340f, 340f, 66f, 66f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(300f / b.width, 300f / b.height); postTranslate(40f, 40f) }) }
-                })
-                c.drawRoundRect(40f, 40f, 340f, 340f, 66f, 66f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = 0x55FFFFFF })
-            }
-        }
         mark = if (!input.mark) null else {
             val txt = art.text("ClipVerse", TextLook("wish_text", scene.markColor, shadow = if (scene.markColor == Color.WHITE) 0xAA000000.toInt() else 0xAAFFFFFF.toInt(), shadowR = .12f), 34f, 400f)
             art.pic(txt.w + 100f, 70f) { c ->
-                lg?.let { b -> c.drawRoundRect(12f, 12f, 58f, 58f, 13f, 13f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(46f / b.width, 46f / b.height); postTranslate(12f, 12f) }) } }) }
+                brand?.let { c.drawRoundRect(12f, 12f, 58f, 58f, 13f, 13f, brandPaint(it, 12f, 46f)) }
                 art.put(c, txt, 70f + txt.w / 2, 36f)
             }
         }
+        card = if (withEnd) endCard() else null
+    }
+
+    private fun brandPaint(b: Bitmap, at: Float, size: Float) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(size / b.width, size / b.height); postTranslate(at, at) }) }
+    }
+
+    /** the last 1.5 seconds: this is what brings the next person */
+    private fun endCard(): EndCard {
+        val logo = brand?.let { b ->
+            art.pic(380f, 380f) { c ->
+                art.radial(c, 190f, 190f, 190f, 0x88D13FC8.toInt(), 0x00D13FC8)
+                c.drawRoundRect(40f, 40f, 340f, 340f, 66f, 66f, brandPaint(b, 40f, 300f))
+                c.drawRoundRect(40f, 40f, 340f, 340f, 66f, 66f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = 0x55FFFFFF })
+            }
+        }
         val white = TextLook("wish_bold", Color.WHITE, shadow = 0x99000000.toInt(), shadowR = .10f, shadowDy = .04f, line = 1.18f)
-        invite = art.text(input.lang.invite, white, 88f, 900f, 3)
+        val invite = art.text(input.lang.invite, white, 88f, 900f, 3)
         val inPill = art.text(input.lang.free, TextLook("wish_bold", Color.WHITE), 50f, 640f)
-        pill = art.pic(inPill.w + 190f, 128f) { c ->
-            val w = inPill.w + 190f
+        val w = inPill.w + 190f
+        val pill = art.pic(w, 128f) { c ->
             c.drawRoundRect(8f, 8f, w - 8f, 120f, 56f, 56f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, w, 0f, 0xFFD13FC8.toInt(), 0xFF8B3DF0.toInt(), Shader.TileMode.CLAMP) })
             val tri = android.graphics.Path().apply { moveTo(58f, 40f); lineTo(58f, 88f); lineTo(98f, 64f); close() }
             c.drawPath(tri, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL_AND_STROKE; strokeWidth = 8f; strokeJoin = Paint.Join.ROUND })
             art.put(c, inPill, 126f + inPill.w / 2, 64f)
         }
-        link = art.text("v.clipverse.click/w", TextLook("wish_text", 0xFFEDE6FF.toInt(), shadow = 0x88000000.toInt(), shadowR = .1f), 46f, 800f)
+        val link = art.text("v.clipverse.click/w", TextLook("wish_text", 0xFFEDE6FF.toInt(), shadow = 0x88000000.toInt(), shadowR = .1f), 46f, 800f)
+        return EndCard(logo, invite, pill, link)
     }
 
     private fun layOut() {
@@ -220,10 +225,12 @@ class WishRenderer(ctx: Context, val input: WishInput, px: Int = 720) {
         s.placed()
     }
 
-    fun draw(c: Canvas, time: Float) {
+    /** Draws the picture of this moment into w x h, starting at the upper left corner. */
+    fun draw(c: Canvas, time: Float, w: Float = c.width.toFloat(), h: Float = c.height.toFloat()) {
         val t = time.coerceIn(0f, WishTime.TOTAL)
         c.save()
-        c.scale(c.width / W, c.height / H)
+        c.scale(w / W, h / H)
+        c.clipRect(0f, 0f, W, H)
         val cover = BEAT
         when {
             t < cover -> story(c, WishTime.POSTER + t)
@@ -300,16 +307,17 @@ class WishRenderer(ctx: Context, val input: WishInput, px: Int = 720) {
     }
 
     private fun end(c: Canvas, t: Float) {
+        val k = card ?: return
         val d = t - WishTime.END
         plain.color = argb(scene.endDim * smooth(seg(t, WishTime.END - .1f, WishTime.END + .2f)), 0xFF07040F.toInt()); c.drawRect(0f, 0f, W, H, plain)
         fun pop(at: Float) = backOut(clamp01((d - at) / .34f), 1.5f)
         fun a(at: Float) = clamp01((d - at) / .14f)
         val beatPulse = 1 + .02f * wave(t, BEAT * 2)
-        logo?.let { if (d > 0f) { art.put(c, art.glow(0xFFD13FC8.toInt()), CX, 640f, 4.4f * pop(0f), .5f * a(0f), add = true); art.put(c, it, CX, 640f, pop(0f), a(0f)) } }
-        if (d > .08f) art.put(c, invite, CX, 960f, .8f + .2f * pop(.08f), a(.08f))
-        val py = 960f + invite.h / 2 + 130f
-        if (d > .18f) art.put(c, pill, CX, py, pop(.18f) * beatPulse, a(.18f))
-        if (d > .28f) art.put(c, link, CX, py + 130f, 1f, a(.28f))
+        k.logo?.let { if (d > 0f) { art.put(c, art.glow(0xFFD13FC8.toInt()), CX, 640f, 4.4f * pop(0f), .5f * a(0f), add = true); art.put(c, it, CX, 640f, pop(0f), a(0f)) } }
+        if (d > .08f) art.put(c, k.invite, CX, 960f, .8f + .2f * pop(.08f), a(.08f))
+        val py = 960f + k.invite.h / 2 + 130f
+        if (d > .18f) art.put(c, k.pill, CX, py, pop(.18f) * beatPulse, a(.18f))
+        if (d > .28f) art.put(c, k.link, CX, py + 130f, 1f, a(.28f))
     }
 }
 

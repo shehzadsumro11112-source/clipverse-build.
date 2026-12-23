@@ -62,6 +62,7 @@ fun ShortsScreen(
     onLogin: () -> Unit = {},
     onOpenUser: (String) -> Unit = {},
     onOpenUpload: () -> Unit = {},
+    onWish: () -> Unit = {},
     vm: ShortsViewModel = viewModel()
 ) {
     val ctx = LocalContext.current
@@ -128,6 +129,7 @@ fun ShortsScreen(
             Text("|", color = Color.White.copy(alpha = 0.4f), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 14.dp))
             TopTab("For You", vm.tab == "foryou") { vm.selectTab("foryou") }
         }
+        com.clipverse.app.feature.wish.WishPill(onWish, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 10.dp, end = 10.dp))
     }
     // the banner only takes room once an ad has arrived; until then the video fills the screen as before
     var bannerShown by remember { mutableStateOf(false) }

@@ -102,7 +102,7 @@ private val MORE_TOOLS = listOf(
 
 /** "Edit" home: New video, Prime Live Beta (Live), Edit photo, the tools grid, projects and the Edit / My World / Templates / AI Lab / Me bar. */
 @Composable
-fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Unit, onLive: () -> Unit, onOpenProject: (String) -> Unit = {}) {
+fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Unit, onLive: () -> Unit, onWish: () -> Unit = {}, onOpenProject: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     var projectsVersion by remember { mutableStateOf(0) }
     val projects = rememberProjects(projectsVersion)
@@ -220,6 +220,8 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
                     }
                 }
             }
+
+            com.clipverse.app.feature.wish.WishBanner(onWish, Modifier.padding(top = 14.dp))
 
             // saved projects right under the big cards (CapCut style): tap = open in the editor, ✕ = remove
             ProjectsStrip(projects, onOpen = onOpenProject, onRemoved = { projectsVersion++ }, ink = HubInk, muted = HubMuted, compact = true)

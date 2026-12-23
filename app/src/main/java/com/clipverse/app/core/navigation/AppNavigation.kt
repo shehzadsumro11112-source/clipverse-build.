@@ -48,7 +48,7 @@ fun AppNavigation() {
     val route = backStack?.destination?.route
     val onShorts = route == Routes.SHORTS
     // the full player and the full-screen Editor hide the bottom bar
-    val onWatch = route == Routes.WATCH || ((route == Routes.UPLOAD || route == Routes.EDITOR) && EditorUi.fullScreen)
+    val onWatch = route == Routes.WATCH || route == Routes.WISH || ((route == Routes.UPLOAD || route == Routes.EDITOR) && EditorUi.fullScreen)
 
     // A video shared into ClipVerse (VEXORA "Post to ClipVerse", or another app): open the post screen
     val shared by com.clipverse.app.vexora.SharedVideo.uri.collectAsState()
@@ -119,6 +119,18 @@ fun AppNavigation() {
         }
     }
 
+    // A tapped wish link opens the wish videos, with that design.
+    val openWish by PendingOpen.wish.collectAsState()
+    LaunchedEffect(openWish) {
+        val d = openWish
+        if (d != null) {
+            nav.currentBackStackEntryFlow.first()
+            nav.navigate(Routes.wish(d)) { launchSingleTop = true }
+            PendingOpen.wish.value = null
+        }
+    }
+    val goWish = { nav.navigate(Routes.wish()) { launchSingleTop = true } }
+
     Scaffold(
         containerColor = CvColors.Background,
         bottomBar = {
@@ -147,7 +159,19 @@ fun AppNavigation() {
                         onOpenSearch = { nav.navigate(Routes.SEARCH) { launchSingleTop = true } },
                         onOpenProfile = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
-                        onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } }
+                        onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                        onWish = goWish
+                    )
+                }
+                composable(
+                    route = Routes.WISH,
+                    arguments = listOf(navArgument("design") { type = NavType.StringType; defaultValue = "" })
+                ) { entry ->
+                    com.clipverse.app.feature.wish.WishScreen(
+                        start = entry.arguments?.getString("design"),
+                        onBack = { nav.popBackStack() },
+                        // the finished video goes to the post screen, like a video shared from another app
+                        onPost = { com.clipverse.app.vexora.SharedVideo.uri.value = it }
                     )
                 }
                 composable(
@@ -164,6 +188,7 @@ fun AppNavigation() {
                 }
                 composable(Routes.SHORTS) {
                     ShortsScreen(
+                        onWish = goWish,
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
                         onOpenUpload = {
@@ -252,6 +277,7 @@ fun AppNavigation() {
                         onNewVideo = { nav.navigate(Routes.EDITOR) { launchSingleTop = true } },
                         onMyWorld = { nav.navigate(Routes.SHORTS) { launchSingleTop = true } },
                         onLive = { nav.navigate(Routes.LIVE) { launchSingleTop = true } },
+                        onWish = goWish,
                         onOpenProject = { id ->
                             com.clipverse.app.feature.proeditor.OpenProject.id = id
                             nav.navigate(Routes.EDITOR) { launchSingleTop = true }
@@ -291,7 +317,7 @@ fun AppNavigation() {
             // long-video mini player (after dragging the player down)
             MiniPlayerOverlay(
                 onWatchScreen = route == Routes.WATCH,
-                suspended = route == Routes.SHORTS || route == Routes.UPLOAD || route == Routes.EDITOR || route == Routes.AUTH,
+                suspended = route == Routes.SHORTS || route == Routes.WISH || route == Routes.UPLOAD || route == Routes.EDITOR || route == Routes.AUTH,
                 bottomPadding = if (onShorts) 72.dp else 0.dp,
                 onOpen = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
             )

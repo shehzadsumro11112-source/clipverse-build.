@@ -23,9 +23,11 @@ object Routes {
     const val EARN = "earnings"
     const val PRO = "pro"
     const val LIVE = "live"
+    const val WISH = "wish?design={design}"   // wish videos: a video with the friend's name
     const val EDITOR = "editor"      // the Pro editor on its own (Edit tab); "+" = quick upload
 
     fun user(uid: String) = "user/$uid"
     fun watch(id: String) = "watch/$id"
     fun list(kind: String) = "list/$kind"
+    fun wish(design: String = "") = "wish?design=$design"
 }

@@ -11,6 +11,9 @@ object PendingOpen {
     /** A tapped profile link (https://v.clipverse.click/u/<uid>/...) asks the app to open that person's page. */
     val userId = MutableStateFlow<String?>(null)
 
+    /** A tapped wish link (https://v.clipverse.click/w/<design>): the design to open, "" = the list of designs. */
+    val wish = MutableStateFlow<String?>(null)
+
     const val EXTRA_VID = "vid"
 
     /** Reads the video id that a push (or our own local notification) put into the launch intent. */
@@ -24,9 +27,10 @@ object PendingOpen {
 
     private val ID = Regex("^[A-Za-z0-9_-]{4,64}$")
 
-    /** /s/<video> or /u/<uid>/<name> on a ClipVerse address. */
+    /** /s/<video>, /u/<uid>/<name> or /w/<design> on a ClipVerse address. */
     fun fromLink(host: String?, segments: List<String>) {
         if (host == null || !(host == "clipverse.click" || host.endsWith(".clipverse.click"))) return
+        if (segments.firstOrNull() == "w") { wish.value = segments.getOrNull(1)?.takeIf { Regex("^[a-z]{2,20}$").matches(it) }.orEmpty(); return }
         val key = segments.getOrNull(1)?.takeIf { ID.matches(it) } ?: return
         when (segments.firstOrNull()) {
             "s", "v", "watch" -> videoId.value = key

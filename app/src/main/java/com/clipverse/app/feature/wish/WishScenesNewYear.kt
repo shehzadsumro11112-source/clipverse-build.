@@ -440,6 +440,7 @@ internal class PartyPop(art: WishArt, input: WishInput) : WishScene(art, input) 
     private val bal = ArrayList<Sprite>()
     private val conf = Confetti(intArrayOf(hex(0xFFFF2F86), hex(0xFF5B1FA8), hex(0xFF19C3FF), hex(0xFF2BD66B), hex(0xFFFFFFFF), hex(0xFFFF7A1A)), 40, 9, 1.15f)
     private val ray = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sun = Paint()
     private val path = Path()
 
     override fun photo(p: android.graphics.Bitmap?) = roundPhoto(p!!, photoSize, 20f, intArrayOf(Color.WHITE, Color.WHITE), hex(0x66300060))
@@ -471,7 +472,7 @@ internal class PartyPop(art: WishArt, input: WishInput) : WishScene(art, input) 
     private var cardY = 0f
 
     override fun back(c: Canvas, t: Float) {
-        c.drawColor(hex(0xFFFFCB1A))
+        sun.color = hex(0xFFFFCB1A); c.drawRect(full, sun)
         ray.color = hex(0xFFFFDD4A)
         val turn = t * 9f; val cy = 860f
         for (i in 0 until 12) { val a0 = (i * 30 + turn) * PI / 180; val a1 = (i * 30 + 15 + turn) * PI / 180; path.rewind(); path.moveTo(CX, cy); path.lineTo((CX + cos(a0) * 1500).toFloat(), (cy + sin(a0) * 1500).toFloat()); path.lineTo((CX + cos(a1) * 1500).toFloat(), (cy + sin(a1) * 1500).toFloat()); path.close(); c.drawPath(path, ray) }

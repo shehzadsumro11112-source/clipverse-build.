@@ -68,6 +68,17 @@ object ExportAd {
         slots.forEach { it.load(ctx) }
     }
 
+    /** Wish videos: only one ad is loaded ... */
+    fun preloadOne(ctx: Context) { if (BuildConfig.ADMOB_INTERSTITIAL_ID.isNotBlank()) slots[0].load(ctx) }
+
+    /** ... and shown while the video is being made. Nobody waits for it: when it is not ready there is no ad. */
+    fun showOne(activity: Activity?, onDone: () -> Unit = {}) {
+        val ad = slots.takeIf { BuildConfig.ADMOB_INTERSTITIAL_ID.isNotBlank() }?.get(0)?.ready
+        if (activity == null || ad == null || showing) { onDone(); return }
+        showing = true
+        present(activity, slots[0], ad) { showing = false; onDone() }
+    }
+
     /** True while the ads are on the screen (use it to ignore a second tap on Export). */
     val isShowing: Boolean get() = showing
 
