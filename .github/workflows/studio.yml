@@ -108,7 +108,11 @@ jobs:
           gh release view studio-apk --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create studio-apk --repo "$GITHUB_REPOSITORY" --prerelease --title "Studio APK" --notes "Latest debug APK" --target "$GITHUB_SHA"
           gh release upload studio-apk ClipVerse-phone.apk --repo "$GITHUB_REPOSITORY" --clobber
 
+  # These tests open the Studio editor (StudioActivity). That screen lives in the VEXORA app now, so on a ClipVerse build
+  # they can only fail. They run when the commit message has [studio-test] (needs a VEXORA build and its package name).
+  # ClipVerse itself is checked by release-phone-check.yml.
   studio-test:
+    if: contains(github.event.head_commit.message, '[studio-test]')
     needs: build
     permissions:
       contents: write
