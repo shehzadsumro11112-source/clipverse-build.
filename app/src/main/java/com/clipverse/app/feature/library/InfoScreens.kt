@@ -118,20 +118,20 @@ fun EarningsScreen(onBack: () -> Unit) {
                     modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF22C55E)).padding(horizontal = 18.dp, vertical = 8.dp)
                 )
                 Spacer(Modifier.height(16.dp))
-                Text("55% Creator ko, 45% ClipVerse ko", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text("55% to the creator, 45% to ClipVerse", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(4.dp))
-                Text("Jo Ad se aayega wohi bantega", color = Color(0xFFBFE8CF), fontSize = 14.sp, textAlign = TextAlign.Center)
+                Text("Only the money that ads bring in is shared", color = Color(0xFFBFE8CF), fontSize = 14.sp, textAlign = TextAlign.Center)
             }
 
             // 3b. numbers: today's views, points, money
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                EarnStat("Aaj ke Views", todayViews.toString(), Modifier.weight(1f))
+                EarnStat("Views today", todayViews.toString(), Modifier.weight(1f))
                 EarnStat("Total Points", points.toString(), Modifier.weight(1f))
-                EarnStat("Total Paisa", "Rs 0", Modifier.weight(1f))
+                EarnStat("Total money", "Rs 0", Modifier.weight(1f))
             }
             Text(
-                if (approved) "Paisa abhi 0 Rs hai kyunki Ad abhi shuru nahi hua. Points sirf Monetization ON wali videos ke views se jama hote hain."
-                else "Monetization Locked. Points tab shuru honge jab aap 500 Verscribers + 5000 Views poore karke Apply karein aur ClipVerse approve kar de. Paisa abhi 0 Rs hai kyunki Ad abhi shuru nahi hua.",
+                if (approved) "Money is Rs 0 for now because ads have not started yet. Points come only from views on videos with Monetization ON."
+                else "Monetization locked. Points start when you reach 500 Verscribers and 5000 Views, apply, and ClipVerse approves you. Money is Rs 0 for now because ads have not started yet.",
                 color = CvColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
 
@@ -173,11 +173,11 @@ fun EarningsScreen(onBack: () -> Unit) {
             ) {
                 Text("⭐ Points", color = CvColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Spacer(Modifier.height(10.dp))
-                Text("Abhi paise nahi, Points milenge", color = CvColors.TextPrimary, fontSize = 15.sp)
+                Text("No money yet: you get Points", color = CvColors.TextPrimary, fontSize = 15.sp)
                 Spacer(Modifier.height(8.dp))
                 Text("1000 Views = 100 Points", color = Color(0xFF22C55E), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                Text("Points ko baad me paise me badalenge", color = CvColors.TextSecondary, fontSize = 15.sp)
+                Text("Points will be changed into money later", color = CvColors.TextSecondary, fontSize = 15.sp)
             }
 
             Text(
@@ -254,13 +254,13 @@ private fun ApplyFormDialog(uid: String, verscribers: Long, views: Long, onDone:
         title = { Text("Creator Program - Apply", color = CvColors.TextPrimary) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FormField("Naam", name, { name = it.take(40) }, androidx.compose.ui.text.input.KeyboardType.Text)
+                FormField("Name", name, { name = it.take(40) }, androidx.compose.ui.text.input.KeyboardType.Text)
                 FormField("WhatsApp Number", whatsapp, { whatsapp = it.take(14) }, androidx.compose.ui.text.input.KeyboardType.Phone)
                 FormField("JazzCash / Easypaisa Number", pay, { pay = it.take(14) }, androidx.compose.ui.text.input.KeyboardType.Phone)
                 FormField("CNIC Last 4 Digit", cnic, { cnic = digits(it).take(4) }, androidx.compose.ui.text.input.KeyboardType.NumberPassword)
                 Row(Modifier.fillMaxWidth().clickable { own = !own }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(checked = own, onCheckedChange = { own = it })
-                    Text("Meri videos meri hain", color = CvColors.TextPrimary, fontSize = 15.sp)
+                    Text("My videos are my own", color = CvColors.TextPrimary, fontSize = 15.sp)
                 }
                 if (err != null) Text(err!!, color = Color(0xFFFF6B6B), fontSize = 13.sp)
             }

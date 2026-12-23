@@ -80,7 +80,7 @@ private val HOME_TOOLS = listOf(
     HubTool(Icons.Filled.ContentCut, "AutoCut", true),
     HubTool(Icons.Filled.AutoFixHigh, "Retouch", true, studio = StudioMode.RETOUCH),
     HubTool(Icons.Filled.AutoAwesome, "AI generator", false, ailab = true),
-    HubTool(Icons.Filled.ClosedCaption, "Auto captions (Urdu)", true, sub = "خودکار کیپشن"),
+    HubTool(Icons.Filled.ClosedCaption, "Auto captions", true, sub = "Urdu, English and more"),
     HubTool(Icons.Filled.Image, "Photo editor", false, studio = StudioMode.PHOTO),
     HubTool(Icons.Filled.Crop, "Cover maker", false, studio = StudioMode.COVER),
     HubTool(Icons.Filled.GraphicEq, "Extract Audio", true)

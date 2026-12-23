@@ -319,7 +319,7 @@ data class EditorState(
 
     val mirror: Boolean = false,
     val rotation: Int = 0,          // clockwise degrees: 0 / 90 / 180 / 270
-    val crop: String = "orig",      // orig, 1:1, 9:16, 16:9, 4:5
+    val crop: String = if (com.clipverse.app.BuildConfig.IS_VEXORA) "orig" else "9:16",   // orig, 1:1, 9:16, 16:9, 4:5 (ClipVerse: new projects open as 9:16)
     val voice: AudioItem? = null,   // voice-over recording
     val overlays: List<OverlayClip> = emptyList(),   // picture-in-picture videos (several layers)
     val selectedOverlayId: Long? = null,

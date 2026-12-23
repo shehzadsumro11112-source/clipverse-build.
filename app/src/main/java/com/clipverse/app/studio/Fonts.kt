@@ -107,7 +107,7 @@ private var fontChosen: ((String) -> Unit)? = null
 /** Every font, shown in its own letters, and "Import font" for a .ttf / .otf from the phone (like Jameel Noori Nastaleeq). */
 internal fun StudioActivity.fontPicker(current: String, onPick: (String) -> Unit) {
     val fonts = Fonts.all(this)
-    val names = fonts.map { (if (it == current) "✓ " else "    ") + Fonts.label(it) + if (it == NASTALEEQ) "  (اردو نستعلیق)" else "" } +
+    val names = fonts.map { (if (it == current) "✓ " else "    ") + Fonts.label(it) + if (it == NASTALEEQ) "  (Urdu Nastaliq)" else "" } +
         "＋ Import font (.ttf / .otf)…"
     list("Font", names.toTypedArray()) { i ->
         if (i < fonts.size) onPick(fonts[i])

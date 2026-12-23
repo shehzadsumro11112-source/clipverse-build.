@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 internal const val PICK_EXTRACT = 15
 internal const val PICK_EXTRACT_SYSTEM = 16
 
-// ---------- music from a gallery video ("Video se Audio nikalo") ----------
+// ---------- music from a gallery video ("Audio from a video") ----------
 
 /** Opens the app's picker; the sound of each video picked goes to the Music Library and the timeline. */
 internal fun StudioActivity.extractMusic() {

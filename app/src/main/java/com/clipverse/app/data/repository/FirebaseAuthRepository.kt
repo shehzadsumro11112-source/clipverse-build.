@@ -23,9 +23,21 @@ class FirebaseAuthRepository(
     private val _user = MutableStateFlow(auth.currentUser.toCv())
     override val user: StateFlow<CvUser?> = _user.asStateFlow()
 
+    private val _forcedOut = MutableStateFlow(false)
+    override val forcedOut: StateFlow<Boolean> = _forcedOut.asStateFlow()
+    override fun clearForcedOut() { _forcedOut.value = false }
+
+    /** Set while the user's own "Log out" runs, so only a logout the user did NOT ask for is reported. */
+    @Volatile private var leaving = false
+
     init {
         // Login / logout from anywhere updates the app at once.
-        auth.addAuthStateListener { _user.value = it.currentUser.toCv() }
+        auth.addAuthStateListener {
+            val now = it.currentUser
+            if (now == null && _user.value != null && !leaving) _forcedOut.value = true
+            if (now == null) leaving = false else _forcedOut.value = false
+            _user.value = now.toCv()
+        }
     }
 
     override suspend fun signInWithEmail(email: String, password: String): Result<Unit> = safe {
@@ -51,6 +63,7 @@ class FirebaseAuthRepository(
     }
 
     override fun signOut() {
+        leaving = true
         val uid = auth.currentUser?.uid
         if (uid == null) {
             auth.signOut()

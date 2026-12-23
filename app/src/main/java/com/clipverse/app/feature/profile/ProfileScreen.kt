@@ -155,6 +155,7 @@ private fun ProfileBody(
 
     var editing by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var askLogout by remember { mutableStateOf(false) }
     var showBell by remember { mutableStateOf(false) }
     var showBlocked by remember { mutableStateOf(false) }
     var showDash by remember { mutableStateOf(false) }
@@ -432,11 +433,19 @@ private fun ProfileBody(
             onTogglePrivate = { vm.togglePrivate() },
             onBlocked = { showBlocked = true },
             onInvite = { inviteFriends(ctx) },
-            onLogout = { ServiceLocator.auth.signOut() },
+            onLogout = { askLogout = true },
             onClose = { showMore = false },
             onSettings = onOpenSettings
         )
     }
+    if (askLogout) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { askLogout = false },
+        containerColor = CvColors.Surface,
+        title = { Text("Log out?", color = CvColors.TextPrimary) },
+        text = { Text("You will need your email and password (or Google) to log in again.", color = CvColors.TextSecondary) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { askLogout = false; ServiceLocator.auth.signOut() }) { Text("Log out", color = CvColors.Pink) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { askLogout = false }) { Text("Cancel", color = CvColors.TextSecondary) } }
+    )
     if (showBell && isMe) NotificationsDialog(vm = vm, onOpenVideo = onOpenWatch, onClose = { showBell = false })
     if (showBlocked && isMe) BlockedDialog(vm = vm, onClose = { showBlocked = false })
     if (showDash && isMe) DashboardDialog(vm = vm, onClose = { showDash = false })

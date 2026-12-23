@@ -73,6 +73,17 @@ fun AppNavigation() {
     }
     AskNotificationPermission(loggedIn = me != null)
 
+    // Logged out by Firebase itself (not by the user): say why, and offer to log in again.
+    val forcedOut by ServiceLocator.auth.forcedOut.collectAsState()
+    if (forcedOut) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { ServiceLocator.auth.clearForcedOut() },
+        containerColor = CvColors.Surface,
+        title = { androidx.compose.material3.Text("You were logged out", color = CvColors.TextPrimary) },
+        text = { androidx.compose.material3.Text("This happens when your password was changed (for example with \"Forgot password?\") or your account was changed on another phone. Please log in again.", color = CvColors.TextSecondary) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { ServiceLocator.auth.clearForcedOut(); nav.navigate(Routes.AUTH) { launchSingleTop = true } }) { androidx.compose.material3.Text("Log in", color = CvColors.Pink) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { ServiceLocator.auth.clearForcedOut() }) { androidx.compose.material3.Text("Later", color = CvColors.TextSecondary) } }
+    )
+
     // Left side bar (My Verse): one handler for the profile and the list pages.
     val railGo: (String) -> Unit = { key ->
         val target = when (key) {

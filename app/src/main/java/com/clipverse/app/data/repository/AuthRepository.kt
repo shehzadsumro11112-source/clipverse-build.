@@ -17,6 +17,10 @@ interface AuthRepository {
 
     fun signOut()
 
+    /** True after Firebase logged the user out by itself (password changed on another phone, account changed). */
+    val forcedOut: StateFlow<Boolean> get() = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun clearForcedOut() {}
+
     /** Firebase ID token (needed later for the upload API). Null when logged out. */
     suspend fun getIdToken(): String?
 }

@@ -187,8 +187,8 @@ fun MusicLibrarySheet(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LibraryButton(Icons.Filled.UploadFile, "Phone se music", onPickFromDevice, Modifier.weight(1f))
-                LibraryButton(Icons.Filled.GraphicEq, "Video se Audio nikalo", onExtractFromVideo, Modifier.weight(1f))
+                LibraryButton(Icons.Filled.UploadFile, "Music from phone", onPickFromDevice, Modifier.weight(1f))
+                LibraryButton(Icons.Filled.GraphicEq, "Audio from a video", onExtractFromVideo, Modifier.weight(1f))
             }
             if (tracks.isEmpty()) {
                 Text("Your library is empty. Add music from your phone or extract audio from a video.", color = Color(0xFF9A9AAE), fontSize = 14.sp)
