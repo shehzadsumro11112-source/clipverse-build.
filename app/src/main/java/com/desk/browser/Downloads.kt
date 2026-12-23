@@ -570,7 +570,9 @@ object FileJobs {
             }
         } else {
             val part = File(job.saved)
-            val name = FileNames.free(part.parentFile!!, part.name.removeSuffix(".part"))
+            val want = part.name.removeSuffix(".part")
+            // the ".part" file in the folder is this download itself: only a finished file takes the name away
+            val name = if (!File(part.parentFile, want).exists()) want else FileNames.free(part.parentFile!!, want)
             val to = File(part.parentFile, name)
             if (!part.renameTo(to)) throw IOException("The file could not be put into Downloads")
             job.name = name
