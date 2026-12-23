@@ -359,10 +359,16 @@ class Extras(
                 a.contentResolver.update(uri, cv, null, null)
                 uri
             } else {
-                val dir = a.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: return null
+                // Android 8 and 9: the phone's Pictures folder if the browser may write there, else its own folder
+                val may = androidx.core.content.ContextCompat.checkSelfPermission(a, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                @Suppress("DEPRECATION")
+                val dir = if (may) File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "RayanBrowser").apply { mkdirs() }
+                else a.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: return null
                 val f = File(dir, name)
                 f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                Uri.fromFile(f)
+                if (may) android.media.MediaScannerConnection.scanFile(a, arrayOf(f.path), null, null)
+                Shared.uri(a, f)
             }
         } catch (e: Exception) {
             null

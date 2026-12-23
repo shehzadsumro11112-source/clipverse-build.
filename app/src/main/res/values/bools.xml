@@ -1,0 +1,4 @@
+<resources>
+    <!-- dark icons in the status bar and navigation bar -->
+    <bool name="light_bars">true</bool>
+</resources>

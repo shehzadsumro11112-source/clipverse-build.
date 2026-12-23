@@ -604,13 +604,19 @@ object FileJobs {
     /** a content:// address for a saved file (older Android versions saved plain paths) */
     fun contentUri(c: Context, saved: String): Uri? {
         if (saved.startsWith("content://")) return Uri.parse(saved)
-        val path = saved.removePrefix("file://")
+        val path = FileNames.path(saved)
         if (path.isEmpty()) return null
-        return try {
+        val listed = try {
             c.contentResolver.query(
                 MediaStore.Files.getContentUri("external"), arrayOf(MediaStore.MediaColumns._ID),
-                @Suppress("DEPRECATION") (MediaStore.MediaColumns.DATA + "=?"), arrayOf(Uri.decode(path)), null
+                @Suppress("DEPRECATION") (MediaStore.MediaColumns.DATA + "=?"), arrayOf(path), null
             )?.use { if (it.moveToFirst()) ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), it.getLong(0)) else null }
+        } catch (e: Exception) {
+            null
+        }
+        // a file that was saved a moment ago is not in the phone's list yet
+        return listed ?: try {
+            File(path).takeIf { it.canRead() }?.let { Shared.uri(c, it) }
         } catch (e: Exception) {
             null
         }
@@ -646,6 +652,9 @@ object FileJobs {
 
 /** File names and types of downloads. */
 object FileNames {
+    /** the plain path of a file that was saved as a path or as a file:// address (Android 8 and 9) */
+    fun path(saved: String): String = if (saved.startsWith("file://")) Uri.decode(saved.removePrefix("file://")) else saved
+
     /** name from the server's headers, else from the address; the type adds a missing ending */
     fun fromResponse(disposition: String?, uri: String, type: String): String {
         val cd = disposition ?: ""

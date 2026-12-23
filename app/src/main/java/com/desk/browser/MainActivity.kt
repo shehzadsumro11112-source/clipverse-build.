@@ -655,7 +655,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) applyFullScreen()
+        if (hasFocus) {
+            applyFullScreen()
+            paintBars()
+        }
     }
 
     /** Full screen: status bar and navigation bar hidden; a swipe from the edge shows them for a moment. */

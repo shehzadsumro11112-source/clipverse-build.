@@ -47,10 +47,20 @@ jobs:
           gradle assembleLocal --no-daemon --stacktrace 2>&1 | tail -40
           cp app/build/outputs/apk/local/app-x86_64-local.apk rayan-test.apk
           ls -l rayan-test.apk
+      # the version that is on the phones now, for the update test (the same test key signs both)
+      - name: Build the last version
+        run: |
+          git fetch --quiet --depth=1 origin 9e92d8b5f1f3d509a5e67217a9a4dc99d85d6e84
+          git worktree add --detach /tmp/old 9e92d8b5f1f3d509a5e67217a9a4dc99d85d6e84
+          (cd /tmp/old && gradle assembleLocal --no-daemon 2>&1 | tail -5)
+          cp /tmp/old/app/build/outputs/apk/local/app-x86_64-local.apk rayan-old.apk
+          ls -l rayan-old.apk
       - uses: actions/upload-artifact@v4
         with:
           name: rayan-test-apk
-          path: rayan-test.apk
+          path: |
+            rayan-test.apk
+            rayan-old.apk
           retention-days: 1
           compression-level: 0
 

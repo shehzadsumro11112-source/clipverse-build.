@@ -421,7 +421,7 @@ class LibraryActivity : AppCompatActivity() {
         else if (r.url.startsWith("content://")) contentResolver.query(Uri.parse(r.url), arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
             if (it.moveToFirst()) it.getLong(0) else -1L
         } ?: -1L
-        else java.io.File(r.url.removePrefix("file://")).let { if (it.exists()) it.length() else -1L }
+        else java.io.File(FileNames.path(r.url)).let { if (it.exists()) it.length() else -1L }
     } catch (e: Exception) {
         -1L
     }
@@ -675,7 +675,7 @@ class LibraryActivity : AppCompatActivity() {
                 try {
                     if (r.id > 0) dm.remove(r.id)
                     else if (r.url.startsWith("content://")) contentResolver.delete(Uri.parse(r.url), null, null)
-                    else java.io.File(r.url.removePrefix("file://")).delete()
+                    else java.io.File(FileNames.path(r.url)).delete()
                 } catch (_: Exception) {
                 }
                 Store.removeDownload(r.id)

@@ -2,4 +2,7 @@
 <paths>
     <cache-path name="shared" path="shared/" />
     <external-files-path name="pictures" path="Pictures/" />
+    <!-- Android 8 and 9: a finished download is opened with this -->
+    <external-path name="downloads" path="Download/" />
+    <external-path name="gallery" path="Pictures/" />
 </paths>

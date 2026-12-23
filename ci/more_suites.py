@@ -1,0 +1,428 @@
+"""Checks for ci/run.py: cold starts, first use without any permission, update from the last version, videos."""
+import io
+import os
+import re
+import time
+
+
+def suites(m):
+    site = m.site
+    PKG = m.PKG
+
+    def d():
+        return m.d
+
+    def check(name, ok, why=""):
+        m.result(name, ok, why if not ok else "")
+
+    def guard(name, fn):
+        try:
+            fn()
+        except Exception as e:
+            m.shot("error_" + name)
+            m.result(name, False, "%s :: %s" % (e, m.texts()[:400]))
+            for _ in range(4):
+                if d()(resourceId=PKG + ":id/btnMenu").exists:
+                    break
+                d().press("back")
+                time.sleep(1)
+
+    def start():
+        m.shell("monkey -p %s -c android.intent.category.LAUNCHER 1" % PKG)
+
+    def rid(name, timeout=8):
+        e = d()(resourceId=PKG + ":id/" + name)
+        return e if e.wait(timeout=timeout) else None
+
+    def clean():
+        """the files that an earlier check saved on the emulator"""
+        for n in ("plain.apk", "newtab.aab", "pause.apk"):
+            m.shell("rm -f /sdcard/Download/" + n)
+
+    def marks():
+        """are the icons of the status bar dark or light?"""
+        from PIL import Image
+        import subprocess
+        raw = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=40).stdout
+        im = Image.open(io.BytesIO(raw)).convert("L")
+        w, h = im.size
+        px = list(im.crop((0, int(h * 0.012), w, int(h * 0.035))).getdata())
+        bg = sorted(px)[len(px) // 2]
+        dark, light = sum(1 for p in px if p < bg - 60), sum(1 for p in px if p > bg + 20)
+        return bg, dark, light
+
+    def looks_right():
+        bg, dark, light = marks()
+        return (dark > light if bg > 128 else light > dark), "background %d, dark %d, light %d" % (bg, dark, light)
+
+    # ------------------------------------------------------------------ cold starts
+    def cold():
+        wrong = []
+        for i in range(6):
+            m.shell("am force-stop " + PKG)
+            time.sleep(1.5)
+            out = m.shell("am start -W -n %s" % m.ACT)
+            t = re.search(r"TotalTime: (\d+)", out)
+            time.sleep(6)
+            ok, why = looks_right()
+            m.note("cold start", i, "ms:", t and t.group(1), why)
+            if not ok:
+                wrong.append("%d: %s" % (i, why))
+                m.shot("cold_%d_wrong" % i)
+        m.shot("cold_last")
+        check("status bar can be read after every start", not wrong, wrong)
+        # the same in the dark
+        m.shell("cmd uimode night yes")
+        time.sleep(3)
+        wrong = []
+        for i in range(3):
+            m.shell("am force-stop " + PKG)
+            time.sleep(1.5)
+            m.shell("am start -W -n %s" % m.ACT)
+            time.sleep(6)
+            ok, why = looks_right()
+            m.note("dark start", i, why)
+            if not ok:
+                wrong.append("%d: %s" % (i, why))
+                m.shot("dark_%d_wrong" % i)
+        m.shot("dark_last")
+        check("status bar can be read after a start in the dark", not wrong, wrong)
+        m.shell("cmd uimode night no")
+        time.sleep(3)
+        ok, why = looks_right()
+        m.shot("light_again")
+        check("status bar follows when the phone turns light again", ok, why)
+
+    # ------------------------------------------------------------------ nothing allowed yet
+    def first():
+        apk = m.sys.argv[1]
+        m.sh("uninstall", PKG, timeout=120)
+        clean()
+        m.note("install without permissions:", m.sh("install", apk, timeout=300).strip()[-100:])
+        start()
+        time.sleep(20)
+        m.shot("fresh")
+
+        def sys_buttons():
+            return [w for w in ("Allow", "Don't allow", "Don’t allow", "While using the app", "Only this time") if d()(text=w).exists]
+
+        def note_question():
+            m.open_url("/dl", "DL PLAIN")
+            time.sleep(2)
+            m.tap("DL PLAIN")
+            time.sleep(3)
+            m.shot("notification_question")
+            m.note("buttons:", sys_buttons(), m.texts()[:300])
+            for w in ("Don't allow", "Don’t allow"):
+                if d()(text=w).exists:
+                    d()(text=w).click()
+                    break
+            ok, why = m.wait_file("plain.apk", m.sha(site.file_bytes("plain.apk", 300000)), 40)
+            check("file is saved although notifications are not allowed", ok, why)
+            m.shot("after_no")
+            time.sleep(1)
+            m.tap("DL NEWTAB")
+            time.sleep(3)
+            check("the question does not come a second time", not sys_buttons(), m.texts()[:300])
+            ok, why = m.wait_file("newtab.aab", m.sha(site.file_bytes("newtab.aab", 400000)), 40)
+            check("second file is saved", ok, why)
+
+        def big_without_note():
+            m.open_url("/big", "BIG PAUSE")
+            m.tap("BIG PAUSE")
+            time.sleep(3)
+            d().press("home")
+            ok, why = m.wait_file("pause.apk", m.sha(site.file_bytes("pause.apk", 40000000)), 80)
+            check("big file in the background without notifications", ok, why)
+            start()
+            time.sleep(3)
+
+        def camera():
+            m.open_url("/files", "PICK PICTURE")
+            time.sleep(1.5)
+            m.tap("PICK PICTURE")
+            time.sleep(3)
+            m.shot("camera_question")
+            m.note("buttons:", sys_buttons(), m.texts()[:300])
+            for w in ("Don't allow", "Don’t allow"):
+                if d()(text=w).exists:
+                    d()(text=w).click()
+                    time.sleep(3)
+                    break
+            m.shot("picker_without_camera")
+            t = m.texts()
+            check("pictures can be chosen without the camera", not d()(resourceId=PKG + ":id/btnMenu").exists, t[:400])
+            d().press("back")
+            time.sleep(1.5)
+
+        def place():
+            m.open_url("/more", "DO GEO")
+            time.sleep(3)
+            n0 = len(site.logs)
+            m.tap("DO GEO")
+            time.sleep(2)
+            m.shot("place_question")
+            m.note("place:", m.texts()[-300:])
+            m.tap("Allow", 4, must=False)
+            time.sleep(2.5)
+            m.shot("place_question_phone")
+            m.note("buttons:", sys_buttons())
+            for w in ("Only this time", "While using the app"):
+                if d()(text=w).exists:
+                    d()(text=w).click()
+                    break
+            said = m.wait_log("GEO", 40, n0)
+            m.note("place answer:", said)
+            check("the page gets an answer about the place", said is not None, m.texts()[:300])
+
+        def note_site():
+            m.open_url("/more", "DO NOTIFY")
+            time.sleep(3)
+            n0 = len(site.logs)
+            m.tap("DO NOTIFY")
+            time.sleep(2)
+            m.shot("site_note_question")
+            m.tap("Allow", 4, must=False)
+            time.sleep(2.5)
+            m.shot("site_note_question_phone")
+            m.note("buttons:", sys_buttons(), m.texts()[:200])
+            if d()(text="Allow").exists:
+                d()(text="Allow").click()
+            said = m.wait_log("NOTIFY", 15, n0)
+            check("the page gets an answer about notifications", said is not None, m.texts()[:300])
+
+        guard("notification question", note_question)
+        guard("background without notifications", big_without_note)
+        guard("camera question", camera)
+        guard("place question", place)
+        guard("website notification question", note_site)
+
+    # ------------------------------------------------------------------ update from the last version
+    def upgrade():
+        old, new = os.environ.get("OLD_APK", "rayan-old.apk"), m.sys.argv[1]
+        if not os.path.exists(old):
+            check("the last version is there", False, old)
+            return
+        m.sh("uninstall", PKG, timeout=120)
+        clean()
+        m.note("last version:", m.sh("install", "-g", old, timeout=300).strip()[-60:],
+               m.shell("dumpsys package %s | grep versionName" % PKG).strip())
+        start()
+        time.sleep(22)
+        m.shot("old_first")
+        for p, w in (("/page/A", "NEXT A"), ("/page/B", "NEXT B"), ("/long", None)):
+            m.open_url(p, w)
+            time.sleep(2)
+            if p == "/page/B":
+                m.tap("Bookmark", 5, must=False)
+                time.sleep(1)
+                m.shot("old_bookmark")
+        m.open_url("/dl", "DL PLAIN")
+        time.sleep(1)
+        m.tap("DL PLAIN")
+        ok, why = m.wait_file("plain.apk", m.sha(site.file_bytes("plain.apk", 300000)), 40)
+        m.note("last version saved the file:", ok, why[:200])
+        time.sleep(3)
+        m.shot("old_end")
+        d().press("home")
+        time.sleep(4)
+        m.shell("am force-stop " + PKG)
+        m.note("update:", m.sh("install", "-r", "-g", new, timeout=300).strip()[-60:],
+               m.shell("dumpsys package %s | grep versionName" % PKG).strip())
+        start()
+        time.sleep(14)
+        m.shot("new_first")
+        t = m.texts()
+        check("open tabs are still there", "Download test" in t or "Long page" in t, t[:400])
+        rid("btnTabs").click()
+        time.sleep(2)
+        m.shot("new_tabs")
+        t = m.texts()
+        check("all tabs with their names", all(x in t for x in ("Page A", "Page B", "Long page")), t[:500])
+        m.tap("Page A", 5)
+        time.sleep(4)
+        m.shot("new_page")
+        check("an old tab opens", m.find("NEXT A", 15) is not None, m.texts()[:300])
+
+        def screen(name, want):
+            m.tap("Menu")
+            time.sleep(0.8)
+            m.tap(name)
+            time.sleep(1.5)
+            m.shot("new_" + name)
+            t = m.texts()
+            check("%s are still there" % name, all(x in t for x in want), t[:400])
+            d().press("back")
+            time.sleep(1)
+
+        guard("bookmarks after the update", lambda: screen("Bookmarks", ["Page B"]))
+        guard("history after the update", lambda: screen("History", ["Page A", "Page B", "Long page"]))
+        guard("downloads after the update", lambda: screen("Downloads", ["plain.apk"]))
+
+        def again():
+            m.open_url("/folder", "PICK FOLDER")
+            check("new pages open after the update", True)
+            m.open_url("/dl", "DL PLAIN")
+            m.tap("DL NEWTAB")
+            ok, why = m.wait_file("newtab.aab", m.sha(site.file_bytes("newtab.aab", 400000)), 40)
+            check("files are saved after the update", ok, why)
+
+        guard("work after the update", again)
+
+    # ------------------------------------------------------------------ videos
+    def seconds(since=0):
+        with site.lock:
+            t = [int(x[5:]) for x in site.logs[since:] if x.startswith("TIME ")]
+        return t[-1] if t else -1
+
+    def goes_on(wait=5):
+        a = seconds()
+        time.sleep(wait)
+        b = seconds()
+        return b > a, "%s -> %s" % (a, b)
+
+    def video():
+        def play(page, title):
+            m.open_url(page, "PLAY VIDEO")
+            time.sleep(2.5)
+            n0 = len(site.logs)
+            m.tap("PLAY VIDEO")
+            said = m.wait_log("PLAY", 20, n0)
+            m.note(title, said)
+            for _ in range(20):
+                if seconds(n0) >= 1:
+                    break
+                time.sleep(1)
+            return said == "PLAY ok" and seconds(n0) >= 1
+
+        def button():
+            for i in range(4):
+                e = d()(description="Download video")
+                if e.exists:
+                    m.shot("video_button")
+                    e.click()
+                    return True
+                # a tap on the page brings it back
+                b = m.find("PLAY VIDEO", 3).info["bounds"]
+                d().click(540, b["top"] - 260)
+                time.sleep(0.9)
+            return False
+
+        def normal():
+            check("video plays", play("/video", "video"), m.texts()[:300])
+            check("download button on the video", button(), m.texts()[:300])
+            time.sleep(1.6)
+            m.shot("video_sheet")
+            m.tap("Download to device", 5)
+            with open(os.path.join(os.path.dirname(__file__), "media", "clip.mp4"), "rb") as f:
+                want = m.sha(f.read())
+            ok, why = m.wait_file("Video test.mp4", want, 40)
+            check("video file is saved", ok, why)
+
+        def full():
+            m.open_url("/video", "PLAY VIDEO")
+            time.sleep(2)
+            n0 = len(site.logs)
+            m.tap("PLAY VIDEO")
+            m.wait_log("PLAY", 20, n0)
+            time.sleep(2)
+            m.tap("VIDEO FULL")
+            time.sleep(4)
+            m.shot("video_full")
+            i = d().info
+            check("full screen video turns to landscape", i["displayWidth"] > i["displayHeight"], i)
+            d().press("back")
+            time.sleep(3)
+            i = d().info
+            m.shot("video_full_end")
+            check("back leaves the full screen", i["displayWidth"] < i["displayHeight"] and d()(resourceId=PKG + ":id/btnMenu").exists, i)
+
+        def floating():
+            m.open_url("/video", "PLAY VIDEO")
+            time.sleep(2)
+            n0 = len(site.logs)
+            m.tap("PLAY VIDEO")
+            m.wait_log("PLAY", 20, n0)
+            time.sleep(3)
+            d().press("home")
+            time.sleep(4)
+            m.shot("floating")
+            st = m.shell("dumpsys activity activities | grep -iE 'pinned|inPip|pictureInPicture' | head -5")
+            check("floating window when the browser is left", "pinned" in st.lower(), st[:300])
+            ok, why = goes_on()
+            check("floating video plays on", ok, why)
+            start()
+            time.sleep(3)
+            m.shot("floating_end")
+            check("the browser is whole again", d()(resourceId=PKG + ":id/btnMenu").exists and m.find("PLAY VIDEO", 5) is not None, m.texts()[:300])
+
+        def dark_screen():
+            m.open_url("/video", "PLAY VIDEO")
+            time.sleep(2)
+            n0 = len(site.logs)
+            m.tap("PLAY VIDEO")
+            m.wait_log("PLAY", 20, n0)
+            time.sleep(3)
+            m.shell("input keyevent 223")
+            time.sleep(2)
+            m.note("screen:", m.shell("dumpsys power | grep -E 'mWakefulness='").strip())
+            ok, why = goes_on(6)
+            check("sound goes on with the screen off", ok, why)
+            m.shell("input keyevent 224")
+            m.shell("wm dismiss-keyguard")
+            time.sleep(2.5)
+            m.shot("screen_on_again")
+            d().open_notification()
+            time.sleep(1.5)
+            m.shot("playing_notification")
+            t = m.texts()
+            check("notification with Pause and Stop", "Pause" in t and "Video test" in t, t[:400])
+            m.tap("Pause", 3, must=False)
+            time.sleep(1.5)
+            d().press("back")
+            time.sleep(1)
+            a = seconds()
+            time.sleep(4)
+            check("Pause in the notification stops it", seconds() - a <= 1, "%s -> %s" % (a, seconds()))
+
+        def streamed():
+            check("streamed video plays", play("/hls", "stream"), m.texts()[:300])
+            check("download button on the streamed video", button(), m.texts()[:300])
+            assert m.find("Choose the quality:", 20), "no qualities"
+            time.sleep(0.6)
+            m.shot("stream_sheet")
+            t = m.texts()
+            check("qualities of the stream", "360p" in t and "180p" in t, t[:400])
+            m.tap("Download to device", 5)
+            size = ""
+            for _ in range(40):
+                time.sleep(1.5)
+                size = m.shell("stat -c %s '/sdcard/Download/Stream test.mp4'").strip()
+                if size.isdigit() and int(size) > 1_000_000:
+                    break
+            time.sleep(3)
+            m.shot("stream_saved")
+            m.sh("pull", "/sdcard/Download/Stream test.mp4", m.OUT + "/stream.mp4", timeout=60)
+            head = b""
+            try:
+                with open(m.OUT + "/stream.mp4", "rb") as f:
+                    head = f.read()
+            except OSError:
+                pass
+            check("streamed video is saved as one MP4", len(head) > 1_000_000 and head[4:8] == b"ftyp" and b"moov" in head, "size %s" % size)
+            m.tap("Menu")
+            time.sleep(0.8)
+            m.tap("Downloads")
+            time.sleep(1.5)
+            m.shot("stream_in_downloads")
+            check("it is in Downloads", "Stream test.mp4" in m.texts(), m.texts()[:400])
+            d().press("back")
+
+        guard("video", normal)
+        guard("full screen video", full)
+        if os.environ.get("NO_PIP") != "1":
+            guard("floating video", floating)
+        guard("video with the screen off", dark_screen)
+        guard("streamed video", streamed)
+
+    return {"cold": cold, "first": first, "upgrade": upgrade, "video": video}

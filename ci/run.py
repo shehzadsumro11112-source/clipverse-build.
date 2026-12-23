@@ -477,11 +477,10 @@ def save_log(name):
 def run():
     global d, H
     apk, names = sys.argv[1], sys.argv[2:]
-    try:
-        import extra_suites
-        SUITES.update(extra_suites.suites(sys.modules[__name__]))
-    except ImportError:
-        pass
+    import extra_suites
+    import more_suites
+    SUITES.update(extra_suites.suites(sys.modules[__name__]))
+    SUITES.update(more_suites.suites(sys.modules[__name__]))
     site.start()
     note("installing", apk, sh("install", "-r", "-g", apk, timeout=300).strip()[-200:])
     for p in (site.PORT, site.PORT + 1):

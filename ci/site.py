@@ -156,6 +156,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(302, "", "text/plain", {"Location": "/f/" + urllib.parse.quote(p[3:]) + "?" + u.query})
             if p.startswith("/f/"):
                 return self.file(p[3:], q)
+            if p.startswith("/media/"):
+                return self.media(p[7:])
             if p.startswith("/page/"):
                 n = p[6:]
                 return self.send(200, HEAD % ("Page " + n, "gold") + "<h2>Page %s</h2><a class=b href='/page/%s1'>NEXT %s</a>"
@@ -163,6 +165,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, "<h1>404</h1>")
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+    def media(self, name):
+        """the test videos in ci/media, in pieces when the player asks for pieces"""
+        import os
+        f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media", os.path.basename(name))
+        if not os.path.isfile(f):
+            return self.send(404, "none", "text/plain")
+        with open(f, "rb") as h:
+            data = h.read()
+        ctype = {"mp4": "video/mp4", "m3u8": "application/vnd.apple.mpegurl", "ts": "video/mp2t", "js": "text/javascript"}.get(name.rsplit(".", 1)[-1], "application/octet-stream")
+        rng = self.headers.get("Range") or ""
+        if not rng.startswith("bytes="):
+            return self.send(200, data, ctype, {"Accept-Ranges": "bytes"})
+        a, _, b = rng[6:].partition("-")
+        start = int(a or 0)
+        end = min(int(b) if b else len(data) - 1, len(data) - 1)
+        if start > end:
+            return self.send(416, "", "text/plain", {"Content-Range": "bytes */%d" % len(data)})
+        self.send(206, data[start:end + 1], ctype, {"Accept-Ranges": "bytes", "Content-Range": "bytes %d-%d/%d" % (start, end, len(data))})
 
     def file(self, name, q):
         size = int(q.get("size", 1000))
@@ -285,7 +306,15 @@ MORE = HEAD % ("More tests", "red") + """
 <a class=b href="tel:+923001234567">CALL LINK</a><a class=b href="/page/L">PLAIN LINK</a>
 <div id=s>idle</div><script>fetch('/pic-9.png').then(r=>r.blob()).then(b=>{bi.src=URL.createObjectURL(b)})</script></body></html>"""
 
-PAGES = {"/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
+PLAYER = """<video id=v controls playsinline preload=metadata style="width:100%%;background:#000" %s></video>
+<button onclick="v.muted=false;v.play().then(()=>say('PLAY ok'),e=>say('PLAY '+e))">PLAY VIDEO</button>
+<button onclick="v.requestFullscreen().then(()=>say('VFULL ok'),e=>say('VFULL '+e))">VIDEO FULL</button><div id=s>idle</div>
+<script>let n=-1;v.ontimeupdate=()=>{const t=Math.floor(v.currentTime);if(t!==n){n=t;fetch('/log',{method:'POST',body:'TIME '+t,keepalive:true})}}</script>"""
+VIDEO = HEAD % ("Video test", "red") + PLAYER % 'src="/media/clip.mp4"' + "</body></html>"
+STREAM = HEAD % ("Stream test", "red") + PLAYER % "" + """<script src="/media/hls.light.min.js"></script>
+<script>if(window.Hls&&Hls.isSupported()){const h=new Hls();h.loadSource('/media/master.m3u8');h.attachMedia(v)}else say('NO HLS')</script></body></html>"""
+
+PAGES = {"/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
 
 
 def start():

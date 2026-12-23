@@ -138,7 +138,9 @@ def suites(m):
             m.shot("tab_opened")
             check("open in new tab stays on the page", "page/C1" not in (address() or "") and m.find("Switch", 3) is not None, address())
             m.tap("Switch", 3)
-            check("Switch shows the new tab", m.find("NEXT C1", 10) is not None, m.texts()[:300])
+            time.sleep(1.2)
+            m.shot("switched")
+            check("Switch shows the new tab", "page/C1" in (address() or ""), m.texts()[:300])
 
         def tab_grid():
             rid("btnTabs").click()
@@ -421,8 +423,9 @@ def suites(m):
             m.shell("rm -f /sdcard/Download/image-*")
             m.open_url("/more", "PLAIN LINK")
             time.sleep(3)
-            for alt in ("BLOB PICTURE", "DATA PICTURE"):
-                m.tap(alt, 5, long=True)
+            for i, alt in enumerate(("BLOB PICTURE", "DATA PICTURE")):
+                b = m.find("DO GEO", 5).info["bounds"]
+                d().long_click(b["left"] + 200, b["bottom"] + 180 + i * 330, 0.9)
                 time.sleep(1.5)
                 m.shot("picture_menu_" + alt)
                 m.tap("Download image", 5)

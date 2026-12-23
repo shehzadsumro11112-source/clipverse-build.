@@ -19,6 +19,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.StatFs
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
@@ -85,8 +86,39 @@ private class Paused : IOException("Paused")
 class HlsService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
+    private var wake: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /** the phone's processor stays awake while a video is being saved (the screen may be off) */
+    private fun awake(on: Boolean) {
+        if (on && wake == null) {
+            wake = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RayanBrowser:video").apply {
+                    setReferenceCounted(false)
+                    acquire(6 * 60 * 60_000L)
+                }
+        } else if (!on) {
+            try {
+                wake?.release()
+            } catch (_: Exception) {
+            }
+            wake = null
+        }
+    }
+
+    /** Android 15+: the phone allows this kind of service six hours a day; "Resume" goes on from here */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        for (j in VideoJobs.list) {
+            if (j.state == VideoJob.QUEUED) j.state = VideoJob.PAUSED else if (j.state == VideoJob.RUNNING) j.pauseAsked = true
+        }
+        finish()
+    }
+
+    override fun onDestroy() {
+        awake(false)
+        super.onDestroy()
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -132,6 +164,7 @@ class HlsService : Service() {
         }
         if (VideoJobs.list.any { it.state == VideoJob.QUEUED } && !running) {
             running = true
+            awake(true)
             Thread { work() }.start()
         }
         if (!running) finish()
@@ -148,6 +181,7 @@ class HlsService : Service() {
     }
 
     private fun finish() {
+        awake(false)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -430,13 +464,14 @@ class HlsService : Service() {
         }
         @Suppress("DEPRECATION")
         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
-        val f = File(dir, name)
+        val f = File(dir, FileNames.free(dir, name))
         try {
             write(null, f.path)
         } catch (e: Throwable) {
             f.delete()
             throw e
         }
+        android.media.MediaScannerConnection.scanFile(this, arrayOf(f.path), null, null)
         return Uri.fromFile(f)
     }
 
@@ -456,8 +491,9 @@ class HlsService : Service() {
         }
         @Suppress("DEPRECATION")
         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
-        val f = File(dir, name)
+        val f = File(dir, FileNames.free(dir, name))
         file.copyTo(f, true)
+        android.media.MediaScannerConnection.scanFile(this, arrayOf(f.path), null, null)
         return Uri.fromFile(f)
     }
 
@@ -529,18 +565,29 @@ class HlsService : Service() {
         nm().notify(noteId(job), b.build())
     }
 
+    /** the name the file really got (the phone adds "(1)" when there is one with this name) */
+    private fun savedName(uri: Uri): String? = try {
+        if (uri.scheme == "file") uri.path?.let { File(it).name }
+        else contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (e: Exception) {
+        null
+    }
+
     private fun done(job: VideoJob, uri: Uri) {
+        val name = savedName(uri)?.takeIf { it.isNotBlank() } ?: safeName(job.title, "mp4")
+        val open = FileJobs.openIntent(this, uri.toString(), if (name.endsWith(".ts")) "video/mp2t" else "video/mp4")
         handler.post {
             val b = NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle("Saved to Downloads")
                 .setContentText(job.title)
                 .setAutoCancel(true)
-            val open = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/*")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            b.setContentIntent(PendingIntent.getActivity(this, noteId(job), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            b.setContentIntent(
+                if (open == null) openDownloads()
+                else PendingIntent.getActivity(this, noteId(job), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            )
             Store.init(this)
-            Store.addDownload(-job.id, safeName(job.title, "mp4"), uri.toString())
+            Store.addDownload(-job.id, name, uri.toString())
             // only now: the Downloads screen then finds the saved file in its list
             job.uri = uri
             job.state = VideoJob.DONE
