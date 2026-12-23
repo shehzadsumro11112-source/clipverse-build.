@@ -39,7 +39,34 @@ front | grep -q "$P" || bad=1
 adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://v.clipverse.click/u/rWMk4MDGGOM9xVlqIK9a291jfDU2/profile"
 sleep 15; say "profile link -> $(front)"; shot 4_profile
 
-# 6) crashes?
+# 6) a wish link: the design opens, a name is written, and THIS build makes the video (the Play build is shrunk, test builds are not)
+adb shell am force-stop $P; sleep 2
+adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://v.clipverse.click/w/neon"
+sleep 20; say "wish link -> $(front)"; shot 5_wish
+seen() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml 2>/dev/null | tr -d '\r' > u.xml; grep -q "$1" u.xml; }
+# the middle of the element with this text, from the screen's own list of elements
+mid() { python3 - "$1" <<'PY'
+import re, sys
+s = open('u.xml', encoding='utf-8', errors='ignore').read()
+for n in re.findall(r'<node [^>]*>', s):
+    if sys.argv[1] in n:
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        print((int(b[1]) + int(b[3])) // 2, (int(b[2]) + int(b[4])) // 2); break
+PY
+}
+seen "Make video" || { say "wish screen: NOT found"; bad=1; }
+adb shell input tap $(mid 'class="android.widget.EditText"'); sleep 3
+adb shell input text "Hamza"; sleep 4; shot 6_wish_typing
+adb shell input keyevent 4; sleep 5
+seen "Make video"; adb shell input tap $(mid "Make video"); sleep 4; shot 7_wish_making
+ok=0; for i in $(seq 1 30); do sleep 4; if seen "Send on WhatsApp"; then ok=1; break; fi; done
+sleep 3; shot 8_wish_done
+[ $ok = 1 ] && say "wish video: MADE" || { say "wish video: NOT made"; bad=1; }
+adb root >/dev/null 2>&1; sleep 5
+F=$(adb shell ls -t /data/data/$P/cache/wish/ 2>/dev/null | tr -d '\r' | head -1)
+[ -n "$F" ] && adb pull "/data/data/$P/cache/wish/$F" shot_wish.mp4 && ls -l shot_wish.mp4
+
+# 7) crashes?
 adb logcat -d > all.log
 if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi
 grep -E "ANR in $P" all.log | head -3

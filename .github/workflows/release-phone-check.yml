@@ -45,4 +45,4 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload studio-apk shot_*.png --repo "$GITHUB_REPOSITORY" --clobber || true
+        run: gh release upload studio-apk shot_* --repo "$GITHUB_REPOSITORY" --clobber || true
