@@ -17,7 +17,7 @@ const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
-export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null }) {
+export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
   const sender = () => env.CV_MAIL_FROM || env.CV_MAIL_USER;
   const col = () => db.collection('cv_password_codes');
@@ -66,6 +66,8 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
     res.json({
       ok: true, mail: mailReady(), from: mailReady() ? sender().replace(/^[^@]*/, '…') : '',
       copyright: st ? { on: true, checked: st.checked, hidden: st.hidden, removed: st.removed, oldDone: st.oldDone, paused: Date.now() < st.pauseUntil } : { on: false },
+      stock: stock ? { on: true, videos: stock.hasKey() } : { on: false },
+      voice: voice ? voice.ops() : [],
       ...(mu ? { music: { on: true, checked: mu.checked, muted: mu.muted, oldDone: mu.oldDone } } : {}),
     });
   });
@@ -173,6 +175,28 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
         err(res, e.status === 429 ? 429 : 502, 'music', e.status ? e.message : 'The music library is not answering. Try again.');
       }
     });
+  }
+
+  // Stock photos / videos for the editor
+  if (stock) {
+    app.use('/stock', rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false,
+      message: { error: 'too_many', message: 'Too many searches. Wait a minute.' } }));
+    app.get('/stock', async (req, res) => {
+      try {
+        res.set('Cache-Control', 'public, max-age=3600');
+        res.json(await stock.search(req.query.type, req.query.q));
+      } catch (e) {
+        console.error('[stock]', e.message);
+        err(res, e.status || 502, 'stock', e.status ? e.message : 'The stock library is not answering. Try again.');
+      }
+    });
+  }
+
+  // Voice only / Remove vocals (editor), the same job API as the AI server
+  if (voice) {
+    app.use('/ai', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
+      message: { error: 'Too many requests. Wait a minute.' } }));
+    voice.mount(app);
   }
 
   // ClipVerse legal pages (policy.clipverse.click): /privacy-policy, /terms, /child-safety, /delete-account

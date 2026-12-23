@@ -10,17 +10,17 @@ import java.util.concurrent.TimeUnit
 
 data class StockItem(val id: String, val thumb: String, val url: String, val sec: Int)
 
-/** Stock photos and videos from Pixabay through our server (https://clipverse.click/api/stock): the Pixabay key stays on the server. */
+/** Stock photos and videos through the ClipVerse account service (Pixabay; photos also from Openverse): keys stay on the server. */
 object StockApi {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
 
-    private val hosts = listOf("https://clipverse.click", "https://clipverse-pwa-v7.vercel.app")
+    private val hosts = listOf("https://account.clipverse.duckdns.org/stock", "https://clipverse.click/api/stock")
 
     suspend fun search(video: Boolean, query: String): List<StockItem> = withContext(Dispatchers.IO) {
         var last: Exception = IllegalStateException("Stock search failed")
         for (h in hosts) {
-            val url = "$h/api/stock".toHttpUrlOrNull()!!.newBuilder()
+            val url = h.toHttpUrlOrNull()!!.newBuilder()
                 .addQueryParameter("type", if (video) "video" else "photo")
                 .addQueryParameter("q", query.trim()).build()
             try {

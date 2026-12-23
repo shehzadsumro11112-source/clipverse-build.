@@ -91,7 +91,7 @@ fun StockDialog(onPick: (StockItem, Boolean) -> Unit, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                Text("Photos and videos from Pixabay", fontSize = 11.sp, color = Color(0xFF9A98B5))
+                Text("Free photos and videos (Pixabay, Openverse)", fontSize = 11.sp, color = Color(0xFF9A98B5))
             }
         }
     )

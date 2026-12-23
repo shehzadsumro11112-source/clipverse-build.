@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import admin from 'firebase-admin';
 import { createApp } from './app.js';
 import { createMusic } from './music.js';
+import { createStock } from './stock.js';
+import { createVoice } from './voice.js';
+import { createRequire } from 'node:module';
 import { createScanner, firestoreStore, geminiCheck, createMusicScanner, firestoreMusicStore, geminiMusicCheck } from './copyright.js';
 
 // Firebase admin access to the ClipVerse project: the service-account JSON file (chmod 600) next to this file.
@@ -10,6 +13,10 @@ const saFile = process.env.FIREBASE_SERVICE_ACCOUNT_FILE || new URL('./service-a
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(fs.readFileSync(saFile, 'utf8'))) });
 const db = admin.firestore();
 const safeMusic = createMusic();
+const stock = createStock();
+let ffmpegPath = null;
+try { ffmpegPath = createRequire(import.meta.url)('ffmpeg-static'); } catch { /* optional */ }
+const voice = createVoice({ auth: admin.auth(), dir: new URL('./voice', import.meta.url).pathname, ffmpeg: ffmpegPath });
 
 // Copyright check: on when a Gemini key is set (CR_ENABLED=0 turns it off). One round per minute.
 let scanner = null;
@@ -52,6 +59,6 @@ if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
 }
 
 const port = Number(process.env.PORT) || 3200;
-createApp({ db, auth: admin.auth(), scanner, music, safeMusic }).listen(port, '127.0.0.1', () => {
+createApp({ db, auth: admin.auth(), scanner, music, safeMusic, stock, voice }).listen(port, '127.0.0.1', () => {
   console.log(`clipverse-account on 127.0.0.1:${port}`);
 });

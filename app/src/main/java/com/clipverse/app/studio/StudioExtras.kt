@@ -852,7 +852,7 @@ private fun StudioActivity.gifSearch() {
 }
 
 private fun StudioActivity.stockSearch() {
-    list("Stock (Pixabay)", arrayOf("Videos", "Photos")) { kind ->
+    list("Stock", arrayOf("Videos", "Photos")) { kind ->
         val video = kind == 0
         askQuery(if (video) "Search stock videos" else "Search stock photos") { query ->
             busy("Stock") { status ->
@@ -863,10 +863,10 @@ private fun StudioActivity.stockSearch() {
                     throw e
                 } catch (e: Exception) {
                     throw IllegalStateException(if (e.message?.contains("404") == true)
-                        "Stock is not switched on at the server yet (api/stock is missing there)." else e.message ?: "Stock search failed.")
+                        "Stock is not switched on at the server yet." else e.message ?: "Stock search failed.")
                 }
                 val app = applicationContext
-                results("Pixabay: $query", found.map { item ->
+                results("Stock: $query", found.map { item ->
                     item.thumb to {
                         busy("Download") { progress ->
                             progress("Downloading…")

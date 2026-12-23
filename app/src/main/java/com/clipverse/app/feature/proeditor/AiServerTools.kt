@@ -30,8 +30,8 @@ import java.util.concurrent.TimeUnit
  * stabilize, smooth slow-mo (ffmpeg) and voice only / remove vocals (demucs). The server holds no keys; it checks the login.
  */
 object AiServer {
-    /** The new ARM server (voice tools, faster) first, then the video server. Each says in /ai/health which tools it has. */
-    private val HOSTS = listOf("https://clipverse-ai.duckdns.org/ai", "https://clipverse.duckdns.org/ai")
+    /** ClipVerse account service (voice tools), then the video server (stabilize, slow-mo). Each says in /ai/health which tools it has. */
+    private val HOSTS = listOf("https://account.clipverse.duckdns.org/ai", "https://clipverse.duckdns.org/ai")
     private var hostCache: Pair<Long, List<Pair<String, Set<String>>>>? = null
 
     /** The first server that is up and has [op]. */
@@ -54,7 +54,7 @@ object AiServer {
         hostCache = null
         throw IllegalStateException(
             if (list.isEmpty()) "The AI server cannot be reached. Please try again later."
-            else if (op == "vocals" || op == "novocals") "Voice tools need the new ClipVerse AI server (not set up yet)."
+            else if (op == "vocals" || op == "novocals") "The voice tools are being switched on at the server. Please try again a little later."
             else "This tool is not on the AI server yet."
         )
     }

@@ -27,7 +27,7 @@ test('code by email, wrong codes count down, right code sets the password once; 
   const post = (p, body) => fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     .then(async r => ({ status: r.status, body: await r.json() }));
   try {
-    assert.deepEqual(await (await fetch(url + '/health')).json(), { ok: true, mail: true, from: '…@clipverse.click', copyright: { on: false } });
+    assert.deepEqual(await (await fetch(url + '/health')).json(), { ok: true, mail: true, from: '…@clipverse.click', copyright: { on: false }, stock: { on: false }, voice: [] });
     
     assert.deepEqual((await post('/password/send', { email: 'nobody@x.com' })).body, { ok: true, minutes: 10 });
     assert.equal(sent.length, 0);

@@ -45,6 +45,16 @@ if [ -f "$OLD" ] && grep -qE '^CV_MAIL_' "$OLD"; then sed -i '/^CV_MAIL_USER=/d;
 say "Installing packages"
 npm install --omit=dev --no-audit --no-fund --loglevel=error   # also ffmpeg (pictures from videos for the copyright check)
 
+say "Voice tools (Voice only / Remove vocals)"
+mkdir -p "$DIR/voice"
+echo "server: $(uname -m), $(nproc) CPU, RAM $(awk '/MemTotal/{printf "%d", $2/1024}' /proc/meminfo) MB, free disk $(df -h "$HOME" | awk 'NR==2{print $4}')"
+if [ -f "$DIR/voice/ready" ]; then echo "voice tools: ON"
+elif pgrep -f setup-voice.sh >/dev/null; then echo "voice setup is still running. Check: tail -3 $DIR/voice/setup.log"
+else
+  nohup bash "$DIR/voice/setup-voice.sh" > "$DIR/voice/setup.log" 2>&1 < /dev/null &
+  echo "voice setup started in the background (10-20 minutes). Check later: tail -3 $DIR/voice/setup.log"
+fi
+
 say "Starting $APP"
 if pm2 describe "$APP" >/dev/null 2>&1; then pm2 restart "$APP" --update-env >/dev/null; else pm2 start server.js --name "$APP" --max-memory-restart 150M >/dev/null; fi
 pm2 save >/dev/null 2>&1 || true
@@ -90,3 +100,5 @@ case "$H" in *'"mail":true'*) say "Done. Forgot password codes are ON." ;;
 case "$H" in *'"copyright":{"on":true'*) say "Copyright check is ON (a few videos per minute; see: node ~/clipverse-account/tools/list.js)" ;;
   *) say "Copyright check is OFF: no Gemini key. Run the GEMINI command." ;; esac
 case "$H" in *'"music":{"on":true'*) say "Music check is ON (copyrighted songs: video stays, sound off for others)" ;; esac
+case "$H" in *'"videos":true'*) say "Stock photos + videos are ON (Pixabay)" ;;
+  *) say "Stock photos are ON. Stock videos need the free Pixabay key (PIXABAY command)." ;; esac
