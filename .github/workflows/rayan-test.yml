@@ -70,7 +70,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Test tools
-        run: pip install --quiet uiautomator2 2>&1 | tail -2; python3 -c "import uiautomator2; print('uiautomator2', uiautomator2.__version__)"
+        run: pip install --quiet uiautomator2 2>&1 | tail -2; pip list 2>/dev/null | grep -i uiautomator2
       - name: Run
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -89,7 +89,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          adb logcat -d > out/logcat.txt 2>/dev/null || true
+          mkdir -p out; adb logcat -d > out/logcat.txt 2>/dev/null || true
           tar czf "out_${{ matrix.name }}.tgz" out
           gh release view rayan-test -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create rayan-test -R "$GITHUB_REPOSITORY" --prerelease --target rayan-test --title "Rayan Browser test pictures" --notes "Pictures and logs of the emulator tests" || true
