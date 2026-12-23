@@ -24,7 +24,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          RUN=$(node -p 'JSON.parse(require("fs").readFileSync(".github/play/release.json", "utf8")).run')
+          get() { node -p "JSON.parse(require('fs').readFileSync('.github/play/release.json', 'utf8')).$1"; }
+          if [ "$(get status)" = check ]; then echo "only a check: no AAB needed"; mkdir -p aab; exit 0; fi
+          RUN=$(get run)
           gh run view "$RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headBranch,displayTitle
           gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n ClipVerse-release-aab -D aab
           ls -l aab

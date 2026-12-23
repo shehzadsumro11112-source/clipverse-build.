@@ -1,7 +1,8 @@
 // Puts a finished ClipVerse release (AAB) on Google Play through Google's own Play Developer API.
 // Runs only in the workflow play-upload.yml. No password, no key file: GitHub proves "I am this project, branch play"
 // and Google answers with a pass that is valid for one hour (Workload Identity Federation).
-//   release.json: { "run": 123, "track": "production" | "internal" | ..., "status": "draft" | "completed", "name": "5.2.0", "notes": "..." }
+//   release.json: { "run": 123, "track": "production" | "internal" | ..., "status": "check" | "draft" | "completed", "name": "5.2.0", "notes": "..." }
+//     check = only look (login, permission, what is on Play now), changes nothing;  draft = waits in Play Console;  completed = goes to Google's review
 //   google.json:  { "projectNumber": "...", "serviceAccount": "...@....iam.gserviceaccount.com" }
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,6 +44,30 @@ export async function login(google) {
   } catch (e) { throw new Stop(`${e.message}\n-> The helper account does not trust this project yet: run .github/play/setup.sh again (or wait 5 minutes after it).`); }
 }
 
+const apiOf = () => `${host('androidpublisher.googleapis.com')}/androidpublisher/v3/applications/${PKG}`;
+
+async function openEdit(auth) {
+  try { return await ask('Open an edit', `${apiOf()}/edits`, { method: 'POST', headers: auth, json: {} }); } catch (e) {
+    if (e.status === 401 || e.status === 403) throw new Stop(`${e.message}\n-> In Play Console: Users and permissions > Invite new users > the helper's email > App permissions > ClipVerse > "Release to production, exclude devices, and use Play App Signing". It can take a while until Google accepts it.`);
+    throw e;
+  }
+}
+
+/** Only looks: may this project release, and what is on Google Play now? Nothing is changed. */
+export async function look({ token, log = console.log }) {
+  const auth = { authorization: `Bearer ${token}` };
+  const edit = await openEdit(auth);
+  const base = `${apiOf()}/edits/${edit.id}`;
+  try {
+    const { tracks = [] } = await ask('Read the tracks', `${base}/tracks`, { headers: auth });
+    for (const t of tracks) for (const r of t.releases || []) log(`${t.track}: ${r.name || '(no name)'} [${(r.versionCodes || []).join(',')}] ${r.status}`);
+    const { bundles = [] } = await ask('Uploaded versions', `${base}/bundles`, { headers: auth });
+    const newest = Math.max(0, ...bundles.map(b => b.versionCode));
+    log(`newest version on Play: ${newest || 'none'}`);
+    return { tracks, newest };
+  } finally { await ask('Close the edit', base, { method: 'DELETE', headers: auth }).catch(() => {}); }
+}
+
 export async function publish({ token, aab, release, log = console.log }) {
   const { track, status, name, notes } = release;
   if (!['draft', 'completed'].includes(status)) throw new Stop(`status must be draft or completed, not "${status}"`);
@@ -50,12 +75,8 @@ export async function publish({ token, aab, release, log = console.log }) {
   if (!name || name.length > 50) throw new Stop('The release name is missing or longer than 50 letters');
   if (!notes || notes.length > 500) throw new Stop(`Release notes: 1 to 500 letters, these are ${notes?.length || 0}`);
   const auth = { authorization: `Bearer ${token}` };
-  const api = `${host('androidpublisher.googleapis.com')}/androidpublisher/v3/applications/${PKG}`;
-  let edit;
-  try { edit = await ask('Open an edit', `${api}/edits`, { method: 'POST', headers: auth, json: {} }); } catch (e) {
-    if (e.status === 401 || e.status === 403) throw new Stop(`${e.message}\n-> In Play Console: Users and permissions > Invite new users > the helper's email > App permissions > ClipVerse > "Release to production, exclude devices, and use Play App Signing". It can take a while until Google accepts it.`);
-    throw e;
-  }
+  const api = apiOf();
+  const edit = await openEdit(auth);
   const base = `${api}/edits/${edit.id}`;
   try {
     const before = await ask('Read the track', `${base}/tracks/${track}`, { headers: auth }).catch(e => { if (e.status === 404) return { releases: [] }; throw e; });
@@ -95,9 +116,12 @@ async function main() {
   const read = f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
   const release = read('release.json');
   const aab = process.argv[2];
-  if (!aab || !fs.existsSync(aab)) throw new Stop('The AAB of the release build was not found');
+  const only = release.status === 'check';
+  if (!only && (!aab || !fs.existsSync(aab))) throw new Stop('The AAB of the release build was not found');
   const token = await login(read('google.json'));
   if (env.GITHUB_ACTIONS) console.log(`::add-mask::${token}`);
+  console.log('LOGIN: Google knows this project');
+  if (only) { await look({ token }); console.log('PLAY CHECK: allowed to release ClipVerse'); return; }
   const r = await publish({ token, aab, release });
   console.log(`PLAY UPLOAD: version ${r.code} "${release.name}" is on ${r.track} as ${r.status}${r.status === 'completed' ? (r.review ? ' and was sent to Google for review' : '. In Play Console: Publishing overview > Send for review') : '. In Play Console: open the draft and roll it out'}`);
 }

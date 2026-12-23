@@ -18,6 +18,7 @@ const srv = http.createServer((q, s) => {
     if (q.method === 'POST' && /\/edits$/.test(u)) return play.forbidden ? send(403, { error: { message: 'The caller does not have permission' } }) : send(200, { id: 'e1' });
     if (q.method === 'POST' && u.includes('/upload/')) { play.got = body.length; return play.used ? send(403, { error: { message: 'Version code 83 has already been used.' } }) : send(200, { versionCode: 83 }); }
     if (q.method === 'GET' && /\/bundles$/.test(u)) return send(200, { bundles: [{ versionCode: 82 }, { versionCode: 83 }] });
+    if (q.method === 'GET' && u.endsWith('/tracks')) return send(200, { tracks: [{ track: 'production', releases: [{ name: '5.1.5', versionCodes: ['82'], status: 'completed' }] }, { track: 'internal' }] });
     if (q.method === 'GET' && u.includes('/tracks/')) return send(200, { releases: play.releases || [{ name: '5.1.5', versionCodes: ['82'], status: 'completed' }] });
     if (q.method === 'GET' && u.endsWith('/details')) return send(200, { defaultLanguage: 'en-US' });
     if (q.method === 'PUT') { play.put = JSON.parse(body); return send(200, play.put); }
@@ -29,7 +30,7 @@ const srv = http.createServer((q, s) => {
 await new Promise(r => srv.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 process.env.PLAY_TEST_BASE = base; process.env.ACTIONS_ID_TOKEN_REQUEST_URL = `${base}/gh?x=1`; process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN = 'ghtok';
-const { login, publish } = await import('./upload.mjs');
+const { login, look, publish } = await import('./upload.mjs');
 const google = { projectNumber: '42', serviceAccount: 'play-upload@x.iam.gserviceaccount.com' };
 const aab = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aab-')), 'a.aab'); fs.writeFileSync(aab, Buffer.alloc(3_000_000, 7));
 const release = { track: 'production', status: 'draft', name: '5.2.0', notes: 'New' }; const log = () => {};
@@ -55,4 +56,10 @@ test('clear words when a step of the setup is missing', async () => {
   fresh({ forbidden: true }); await assert.rejects(publish({ token: 'pass', aab, release, log }), /Users and permissions/);
   await assert.rejects(publish({ token: 'pass', aab, release: { ...release, notes: 'x'.repeat(501) }, log }), /500/);
   await assert.rejects(publish({ token: 'pass', aab, release: { ...release, status: 'live' }, log }), /draft or completed/);
+});
+test('check only looks: nothing is uploaded, changed or sent', async () => {
+  fresh({}); const lines = []; const r = await look({ token: 'pass', log: l => lines.push(l) });
+  assert.equal(r.newest, 83); assert.ok(lines.includes('production: 5.1.5 [82] completed'));
+  assert.ok(!calls.some(c => c.startsWith('PUT') || c.includes(':commit') || c.includes('/upload/'))); assert.ok(calls.at(-1).startsWith('DELETE'));
+  fresh({ forbidden: true }); await assert.rejects(look({ token: 'pass', log }), /Users and permissions/);
 });
