@@ -84,8 +84,9 @@ POLICY=policy.clipverse.click
 if getent hosts "$POLICY" >/dev/null 2>&1; then add_site "$POLICY"; else echo "(skipping $POLICY: its DNS record is not there yet; run deploy again after adding it)"; fi
 
 say "Checking"
-sleep 2
-H="$(curl -fsS "http://127.0.0.1:$PORT/health" 2>/dev/null || true)"
+# the server can be slow while the voice setup installs in the background: wait up to 60 s
+H=""
+for i in $(seq 1 20); do sleep 3; H="$(curl -fsS -m 5 "http://127.0.0.1:$PORT/health" 2>/dev/null || true)"; [ -n "$H" ] && break; done
 [ -n "$H" ] || { pm2 logs "$APP" --lines 20 --nostream; fail "$APP did not start (see above)."; }
 echo "local: $H"
 for i in 1 2 3 4 5 6; do
