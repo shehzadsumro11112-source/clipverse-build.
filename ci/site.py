@@ -88,7 +88,7 @@ DL = HEAD % ("Download test", "green") + """
 <a class=b href="/r/redirect.apk?size=500000">DL REDIRECT</a>
 <a class=b href="/f/inline.txt?size=1500&inline=1" download="saved-name.txt">DL ATTR</a>
 <button onclick="window.open('/f/opened.zip?size=250000')">DL WINDOW</button>
-<button id=bl>DL BLOB</button><button id=da>DL DATA</button>
+<button id=bb>DL BIG BLOB</button><button id=bl>DL BLOB</button><button id=da>DL DATA</button>
 <form method=post action="/f/posted.bin?size=120000"><button>DL POST</button></form>
 <a class=b href="/f/chunked.apk?size=700000&chunked=1">DL CHUNKED</a>
 <a class=b href="/f/%D8%A7%D8%B1%D8%AF%D9%88%20file.pdf?size=9000">DL URDU</a>
@@ -98,6 +98,10 @@ DL = HEAD % ("Download test", "green") + """
 bl.onclick=()=>{const u=new Uint8Array(800000);for(let i=0;i<u.length;i++)u[i]=(i*7)&255;
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u],{type:'application/octet-stream'}));a.download='from-blob.aab';
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);};
+// how web apps give a big file: it is put together in the page and its address is taken back at once
+bb.onclick=()=>{const k=new Uint8Array(1<<20);for(let i=0;i<k.length;i++)k[i]=(i*31+(i>>8))&255;const parts=[];for(let j=0;j<64;j++)parts.push(k);
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(parts,{type:'application/vnd.android.package-archive'}));a.download='big-blob.apk';
+ a.click();URL.revokeObjectURL(a.href);};
 da.onclick=()=>{const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent('a,b\\n1,2\\n');a.download='table.csv';a.click();};
 </script></body></html>"""
 

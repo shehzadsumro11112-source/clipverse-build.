@@ -769,6 +769,9 @@ class MainActivity : AppCompatActivity() {
         menu?.close()
         applyOrientationLayout()
         applyPalette(true)
+        // the row of tabs has another width now
+        tabScroll.removeCallbacks(showTabTask)
+        tabScroll.postDelayed(showTabTask, 250)
         // the tab screen gets other columns when the phone is turned
         if (grid?.open == true) {
             grid?.close()
@@ -1217,6 +1220,8 @@ class MainActivity : AppCompatActivity() {
             grid = g
             g.pad(edges[0], edges[1], edges[2], edges[3])
             g.show()
+            // screen readers must not read the page behind the tab screen
+            root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             paintBars()
         }
     }
@@ -1262,6 +1267,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun closed() {
             grid = null
+            root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
             paintBars()
             updateUi()
             renderTabs()
@@ -1393,10 +1399,14 @@ class MainActivity : AppCompatActivity() {
         val cur = current
         if (cur != null && (!same || shownTab !== cur)) {
             shownTab = cur
-            strip[cur]?.view?.let { v ->
-                tabScroll.post { tabScroll.smoothScrollTo((v.left - (tabScroll.width - v.width) / 2).coerceAtLeast(0), 0) }
-            }
+            tabScroll.post(showTabTask)
         }
+    }
+
+    /** the open tab is brought into the middle of the row */
+    private val showTabTask = Runnable {
+        val v = strip[current ?: return@Runnable]?.view ?: return@Runnable
+        tabScroll.smoothScrollTo((v.left - (tabScroll.width - v.width) / 2).coerceAtLeast(0), 0)
     }
 
     /** the page's helper found the site's icon */

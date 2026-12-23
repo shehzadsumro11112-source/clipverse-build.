@@ -328,6 +328,7 @@ def suite_download():
         ("DL ATTR", "saved-name.txt", site.file_bytes("inline.txt", 1500)),
         ("DL WINDOW", "opened.zip", site.file_bytes("opened.zip", 250000)),
         ("DL BLOB", "from-blob.aab", blob),
+        ("DL BIG BLOB", "big-blob.apk", bytes((i * 31 + (i >> 8)) & 255 for i in range(1 << 20)) * 64),
         ("DL DATA", "table.csv", b"a,b\n1,2\n"),
         ("DL POST", "posted.bin", site.file_bytes("posted.bin", 120000)),
         ("DL CHUNKED", "chunked.apk", site.file_bytes("chunked.apk", 700000)),
@@ -345,7 +346,7 @@ def suite_download():
                 d.swipe(540, 1500, 540, 600, 0.2)
                 time.sleep(1.5)
             tap(button)
-            ok, why = wait_file(name, sha(data), 30)
+            ok, why = wait_file(name, sha(data), 60 if len(data) > 5_000_000 else 30)
             if button in ("DL PLAIN", "DL NEWTAB"):
                 shot("after_" + button)
             result("download " + button, ok, why)

@@ -62,7 +62,8 @@ class Extras(
                 toast("Could not open the file")
             } else {
                 val found = Backup.parseBookmarksHtml(String(bytes, Charsets.UTF_8))
-                val added = Store.importBookmarks(found)
+                val added = Store.importBookmarks(found.map { it.first })
+                for ((e, folder) in found) if (folder.isNotEmpty() && Store.folderOf(e.url).isEmpty()) Store.setFolder(e.url, folder)
                 Store.flush()
                 toast(if (found.isEmpty()) "No bookmarks found in this file" else "$added new bookmarks added (${found.size - added} were already saved)")
             }

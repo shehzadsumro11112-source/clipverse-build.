@@ -166,11 +166,13 @@ def suites(m):
             time.sleep(1)
             m.tap("Tabs", 4, must=False)
             time.sleep(1)
-            for _ in range(6):
+            for _ in range(5):
+                d().swipe(540, 700, 540, 1900, 0.1)
+            for _ in range(8):
                 if m.find("Page A1", 1):
                     break
-                d().swipe(540, 700, 540, 1700, 0.2)
-                time.sleep(0.6)
+                d().swipe(540, 1500, 540, 900, 0.3)
+                time.sleep(0.8)
             m.tap("Page A1", 5)
             time.sleep(1.5)
             check("a card opens its tab", "page/A1" in (address() or ""), address())
@@ -501,7 +503,9 @@ def suites(m):
             m.open_url("/prompts", "DO ALERT")
             time.sleep(2)
             n = len(site.logs)
-            m.tap("TEXT FIELD", 6)
+            # the field stands right below the last button
+            b = m.find("DO FULL", 6).info["bounds"]
+            d().click(b["left"] + 200, b["bottom"] + (b["bottom"] - b["top"]) // 2 + 10)
             time.sleep(1.5)
             m.shot("keyboard")
             m.shell("input text hello123")
