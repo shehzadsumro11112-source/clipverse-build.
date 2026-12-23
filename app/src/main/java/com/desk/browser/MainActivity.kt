@@ -1065,8 +1065,9 @@ class MainActivity : AppCompatActivity() {
         if (state != null && state.size > 0) {
             t.session.restoreState(state)
             // the browser was closed before the engine told about the last page: it is opened on top of the older ones
+            fun plain(u: String) = Uri.decode(u.substringBefore('#')).trimEnd('/')
             val at = state.getOrNull(state.currentIndex)?.uri ?: ""
-            if (t.url.startsWith("http") && at.isNotEmpty() && at.substringBefore('#') != t.url.substringBefore('#')) {
+            if (t.url.startsWith("http") && at.isNotEmpty() && plain(at) != plain(t.url)) {
                 val url = t.url
                 handler.postDelayed({ if (t.session.isOpen && !t.asleep && t.url == url && t in tabs) t.session.loadUri(url) }, 600)
             }
@@ -2101,7 +2102,8 @@ class MainActivity : AppCompatActivity() {
             // the address was typed without https:// and the secure one does not answer: the plain one is tried (like Chrome)
             val typed = tab.guessed
             tab.guessed = null
-            if (typed != null && uri != null && Icons.host(uri) == Icons.host(typed) && !Store.httpsOnly && online() &&
+            // with "Always use secure connections" on, the engine then shows its question (ErrorPages, HTTPS_ONLY)
+            if (typed != null && uri != null && Icons.host(uri) == Icons.host(typed) && online() &&
                 (error.category == WebRequestError.ERROR_CATEGORY_SECURITY || error.code in noHttps)
             ) {
                 val plain = "http://" + typed.removePrefix("https://")

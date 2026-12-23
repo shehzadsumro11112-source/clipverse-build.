@@ -239,7 +239,9 @@ def suite_upload():
     goto_downloads_in_picker()
     tap("SiteFolder")
     time.sleep(1.5)
-    tap("USE THIS FOLDER", 10)
+    # Android 10 says "Allow access to SiteFolder"
+    if not tap("USE THIS FOLDER", 6, must=False):
+        tap("Allow access to", 6, exact=False)
     tap("ALLOW", 10)
     time.sleep(1.2)
     shot("folder_after_allow")
@@ -394,7 +396,14 @@ def suite_big():
         d.press("recent")
         time.sleep(3)
         shot("recent_apps")
-        d.swipe(540, 1300, 540, 150, 0.15)
+        # "Clear all" stands before the first card
+        for _ in range(6):
+            if tap("Clear all", 1, must=False):
+                break
+            d.swipe(200, 1200, 1000, 1200, 0.1)
+            time.sleep(1)
+        else:
+            d.swipe(540, 1300, 540, 100, 0.06)
         time.sleep(3)
         shot("recent_apps_swiped")
         note("tasks:", shell("dumpsys activity recents | grep -c '%s'" % PKG).strip(), "pid", shell("pidof " + PKG).strip())

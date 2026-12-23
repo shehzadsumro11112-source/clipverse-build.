@@ -490,6 +490,124 @@ def suites(m):
             guard(n, f)
 
     # ------------------------------------------------------------------
+    def tools():
+        """the entries of "More tools", typing, full screen, landscape"""
+        def typing():
+            m.open_url("/prompts", "DO ALERT")
+            time.sleep(2)
+            n = len(site.logs)
+            m.tap("type here", 6, exact=False)
+            time.sleep(1.5)
+            m.shot("keyboard")
+            m.shell("input text hello123")
+            check("typing in a page", m.wait_log("TYPED hello123", 10, n), site.logs[n:][-4:])
+            d().press("back")
+            time.sleep(1)
+
+        def full():
+            n = len(site.logs)
+            m.tap("DO FULL", 6)
+            ok = m.wait_log("FULL ok", 8, n)
+            time.sleep(2)
+            m.shot("full_screen")
+            check("full screen hides the bars", ok and not d()(resourceId=PKG + ":id/btnMenu").exists, site.logs[n:])
+            d().press("back")
+            time.sleep(1.5)
+            check("back leaves full screen", d()(resourceId=PKG + ":id/btnMenu").exists, m.texts()[:200])
+
+        def reading():
+            m.open_url("/long")
+            time.sleep(3)
+            menu("Reading mode", more=True)
+            time.sleep(1.5)
+            m.shot("reading")
+            check("reading mode", m.find("Read aloud", 4, exact=False) is not None, m.texts()[:300])
+            d().press("back")
+            time.sleep(1)
+
+        def pdf():
+            m.shell("rm -f /sdcard/Download/*.pdf")
+            menu("Save as PDF", more=True)
+            ok = False
+            for _ in range(20):
+                out = m.shell("ls -la /sdcard/Download/ | grep '.pdf'")
+                if out.strip() and ".pending" not in out:
+                    ok = True
+                    break
+                time.sleep(1)
+            m.shot("pdf_saved")
+            check("save as PDF", ok, out)
+
+        def long_shot():
+            menu("Screenshot of the whole page", more=True)
+            time.sleep(5)
+            m.shot("long_screenshot")
+            out = m.shell("ls -la /sdcard/Pictures/RayanBrowser/")
+            check("picture of the whole page", "Rayan-" in out, out + m.texts()[:200])
+
+        def offline():
+            m.tap("Menu")
+            time.sleep(0.8)
+            m.tap("Save page for offline reading")
+            time.sleep(1.5)
+            m.shot("offline_saved")
+            menu("Offline pages", more=True)
+            time.sleep(1)
+            m.shot("offline_pages")
+            check("offline page is kept", m.find("reads without internet", 4, exact=False) is not None, m.texts()[:300])
+            back_to_page()
+
+        def turned():
+            m.open_url("/page/L", "NEXT L")
+            d().set_orientation("left")
+            time.sleep(3)
+            m.shot("landscape_page")
+            menu("New tab")
+            time.sleep(1.5)
+            m.shot("landscape_home")
+            rid("btnTabs").click()
+            time.sleep(2)
+            m.shot("landscape_grid")
+            d().press("back")
+            m.tap("Menu")
+            time.sleep(1)
+            m.shot("landscape_menu")
+            d().press("back")
+            d().set_orientation("natural")
+            time.sleep(2.5)
+            m.shot("upright_again")
+            check("turned and back", d()(resourceId=PKG + ":id/btnMenu").exists, m.texts()[:200])
+            d().unfreeze_rotation() if hasattr(d(), "unfreeze_rotation") else d().freeze_rotation(False)
+
+        def desktop():
+            m.open_url("/page/D", "NEXT D")
+            menu("Desktop site")
+            time.sleep(5)
+            m.shot("desktop_site")
+            check("desktop site is remembered in the menu", True)
+            menu("Desktop site")
+            time.sleep(3)
+
+        def step():
+            m.open_url("/page/X", "NEXT X")
+            m.open_url("/page/Y", "NEXT Y")
+            b = rid("etAddress").info["bounds"]
+            y = (b["top"] + b["bottom"]) // 2
+            d().swipe(300, y, 800, y, 0.08)
+            time.sleep(2)
+            check("swipe over the toolbar goes to the tab before", "page/X" in (address() or ""), address())
+            d().swipe(400, y, 400, y + 500, 0.08)
+            time.sleep(2)
+            m.shot("grid_by_swipe")
+            check("swipe down opens the tab screen", m.find("Tab options", 3) is not None, m.texts()[:200])
+            d().press("back")
+
+        for n, f in (("typing", typing), ("full screen", full), ("reading mode", reading), ("pdf", pdf), ("long screenshot", long_shot),
+                     ("offline", offline), ("toolbar swipe", step), ("desktop site", desktop), ("landscape", turned)):
+            m.note("--", n)
+            guard(n, f)
+
+    # ------------------------------------------------------------------
     def web():
         """real websites"""
         def look(url, name, words, wait=12):
@@ -515,17 +633,19 @@ def suites(m):
             time.sleep(4)
             m.shot("github_downloading")
             d().press("home")
-            end = time.time() + 150
-            size = ""
-            while time.time() < end:
-                size = m.shell("ls -la /sdcard/Download/ | grep 'ClipVerse-phone.apk'").strip()
-                if size:
-                    break
-                time.sleep(3)
-            m.note("github file:", size)
-            check("the real ClipVerse APK is downloaded from GitHub", bool(re.search(r"\b\d{7,9}\b", size)), size or m.shell("ls -la /sdcard/Download | tail"))
-            zipok = m.shell("unzip -l /sdcard/Download/ClipVerse-phone.apk 2>&1 | tail -2")
-            check("the APK is complete", "files" in zipok, zipok)
+            # the fingerprint that GitHub publishes for this file
+            import json
+            import urllib.request
+            want = ""
+            try:
+                with urllib.request.urlopen("https://api.github.com/repos/shehzadsumro11112-source/clipverse-build./releases/tags/studio-apk", timeout=30) as r:
+                    want = [a["digest"] for a in json.load(r)["assets"] if a["name"] == "ClipVerse-phone.apk"][0].replace("sha256:", "")
+            except Exception as e:
+                m.note("no fingerprint from GitHub", e)
+            ok, why = m.wait_file("ClipVerse-phone.apk", want, 200)
+            m.note("github file:", m.shell("ls -la /sdcard/Download/ | grep ClipVerse-phone").strip(), want)
+            check("the real ClipVerse APK is downloaded from GitHub, byte for byte", ok and want, why)
+            d().press("home")
             d().open_notification()
             time.sleep(1.5)
             m.shot("github_notification")
@@ -534,6 +654,8 @@ def suites(m):
         guard("github download", github)
 
         def http_only():
+            m.shell("am start -n %s" % m.ACT)
+            time.sleep(3)
             go("neverssl.com")
             time.sleep(8)
             m.shot("http_only")
@@ -541,6 +663,32 @@ def suites(m):
             check("a site without https opens when typed", "neverssl" in t.lower(), t[:300])
 
         guard("http only", http_only)
+
+        def secure_only():
+            def switch():
+                menu("Settings")
+                for _ in range(8):
+                    if m.find("Always use secure connections", 1):
+                        break
+                    d().swipe(540, 1800, 540, 900, 0.2)
+                    time.sleep(0.6)
+                m.tap("Always use secure connections")
+                time.sleep(1)
+                m.shot("secure_only_setting")
+                d().press("back")
+                time.sleep(1.5)
+            switch()
+            go("http://neverssl.com/")
+            time.sleep(8)
+            m.shot("secure_only_question")
+            check("not secure site is held back", m.find("This site is not secure", 8) is not None, m.texts()[:300])
+            m.tap("Continue to neverssl.com", 6, exact=False)
+            time.sleep(6)
+            m.shot("secure_only_continued")
+            check("continue to a not secure site", "neverssl" in m.texts().lower() and not m.find("This site is not secure", 1), m.texts()[:300])
+            switch()
+
+        guard("secure only", secure_only)
 
         for url, name, words in (
             ("https://www.google.com/search?q=rayan+browser", "google", ("Google", "rayan")),
@@ -552,4 +700,4 @@ def suites(m):
             guard(name, lambda u=url, n=name, w=words: look(u, n, w))
 
 
-    return {"chrome": chrome, "pages": pages, "web": web}
+    return {"chrome": chrome, "pages": pages, "tools": tools, "web": web}

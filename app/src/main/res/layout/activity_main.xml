@@ -141,15 +141,6 @@
             android:src="@drawable/ic_more_vert" />
     </com.desk.browser.SwipeBar>
 
-    <ProgressBar
-        android:id="@+id/progressBar"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:indeterminate="false"
-        android:max="100"
-        android:visibility="gone" />
-
     <FrameLayout
         android:id="@+id/content"
         android:layout_width="match_parent"
@@ -311,5 +302,17 @@
                     android:orientation="vertical" />
             </LinearLayout>
         </ScrollView>
+
+        <!-- over the page, not above it: the page keeps its size while it loads (a page that changes its size is
+             laid out twice and jumps) -->
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_gravity="top"
+            android:indeterminate="false"
+            android:max="100"
+            android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>

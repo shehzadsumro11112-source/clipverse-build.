@@ -17,6 +17,10 @@
         <item name="colorSurfaceContainerHigh">@color/surface_menu</item>
         <item name="colorSurfaceContainerHighest">@color/surface_field</item>
         <item name="colorOutline">@color/outline</item>
+        <item name="colorSurfaceInverse">@color/note</item>
+        <item name="colorOnSurfaceInverse">@color/on_note</item>
+        <item name="colorPrimaryInverse">@color/note_action</item>
+        <item name="android:textColorHighlight">@color/marked</item>
         <item name="android:colorBackground">@color/surface</item>
         <!-- the pages are drawn behind the phone's own bars, which take their colours -->
         <item name="android:statusBarColor">@android:color/transparent</item>
