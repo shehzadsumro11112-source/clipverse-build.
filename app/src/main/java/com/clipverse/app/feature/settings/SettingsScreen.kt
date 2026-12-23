@@ -73,6 +73,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpenProfile: () -> Unit = {}, onLogin: 
             )
             Spacer(Modifier.height(8.dp))
             SmallPill("Open ClipVerse web") { WebLauncher.openWebApp(ctx) }
+            Spacer(Modifier.height(22.dp))
+            // the licence of the instrument sounds asks for this line
+            Text(
+                "Wish video music: instrument sounds from FluidR3 GM by Frank Wen (Creative Commons Attribution 3.0). Fonts: Great Vibes, Pacifico, Cinzel, Lilita One, Tilt Neon, Caveat, Poppins, Noto Nastaliq Urdu (SIL Open Font License).",
+                color = CvColors.TextSecondary.copy(alpha = 0.7f), fontSize = 11.sp, lineHeight = 15.sp
+            )
         }
     }
 }

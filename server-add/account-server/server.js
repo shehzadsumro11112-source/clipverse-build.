@@ -7,6 +7,7 @@ import { createStock } from './stock.js';
 import { createVoice } from './voice.js';
 import { createSongs } from './songs.js';
 import { createShare } from './share.js';
+import { createWish } from './wish.js';
 import { createRequire } from 'node:module';
 import { createScanner, firestoreStore, geminiCheck, createMusicScanner, firestoreMusicStore, geminiMusicCheck } from './copyright.js';
 
@@ -20,6 +21,7 @@ let ffmpegPath = null;
 try { ffmpegPath = createRequire(import.meta.url)('ffmpeg-static'); } catch { /* optional */ }
 const songs = createSongs({ dir: new URL('./data', import.meta.url).pathname, ffmpeg: ffmpegPath });
 const share = createShare({ db, dir: new URL('./data', import.meta.url).pathname, ffmpeg: ffmpegPath, logo: new URL('./public/logo.png', import.meta.url).pathname });
+const wish = createWish({ dir: new URL('./data', import.meta.url).pathname, img: new URL('./public/wish', import.meta.url).pathname });
 const voice = createVoice({ auth: admin.auth(), dir: new URL('./voice', import.meta.url).pathname, ffmpeg: ffmpegPath });
 
 // Copyright check: on when a Gemini key is set (CR_ENABLED=0 turns it off). One round per minute.
@@ -66,6 +68,7 @@ if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
 }
 
 const port = Number(process.env.PORT) || 3200;
-createApp({ db, auth: admin.auth(), scanner, music, safeMusic, stock, voice, songs, share }).listen(port, '127.0.0.1', () => {
+createApp({ db, auth: admin.auth(), scanner, music, safeMusic, stock, voice, songs, share, wish }).listen(port, '127.0.0.1', () => {
   console.log(`clipverse-account on 127.0.0.1:${port}`);
 });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { wish.save(); process.exit(0); });   // pm2 restart: keep the last numbers
