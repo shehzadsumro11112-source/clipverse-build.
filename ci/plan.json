@@ -1,0 +1,3 @@
+[{"name":"base_upload","api":34,"suites":"upload","env":""},
+ {"name":"base_download","api":34,"suites":"download big","env":"FREEZE=1"},
+ {"name":"base_ui","api":34,"suites":"ui","env":""}]
