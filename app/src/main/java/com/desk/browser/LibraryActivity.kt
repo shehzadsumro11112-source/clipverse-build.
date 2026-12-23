@@ -87,7 +87,7 @@ class LibraryActivity : AppCompatActivity() {
     private val dayFmt: DateFormat = DateFormat.getDateInstance(DateFormat.FULL)
     private val dateFmt: DateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM)
     private val dm by lazy { getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager }
-    private val accent = 0xFF1A73E8.toInt()
+    private val accent by lazy { attr(androidx.appcompat.R.attr.colorPrimary) }
     private val dim by lazy { attr(android.R.attr.textColorSecondary) }
 
     private fun attr(id: Int): Int {

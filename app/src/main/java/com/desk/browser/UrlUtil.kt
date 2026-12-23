@@ -26,7 +26,8 @@ object UrlUtil {
         val t = input.trim()
         val lower = t.lowercase()
         if (lower.startsWith("http://") || lower.startsWith("https://") || known.any { lower.startsWith(it) }) return true
-        if (t.isEmpty() || t.any { it.isWhitespace() }) return false
+        // words with spaces are a search; a space after the first "/" belongs to the address
+        if (t.isEmpty() || t.split('/', '?', '#')[0].any { it.isWhitespace() }) return false
         if (ip.matches(t)) return t.substringBefore(':').substringBefore('/').split('.').all { (it.toIntOrNull() ?: 999) <= 255 }
         if (ip6.matches(t) || local.matches(t) || port.matches(t)) return true
         if (!domain.matches(t)) return false
@@ -46,7 +47,8 @@ object UrlUtil {
         if (lower.startsWith("http://") || lower.startsWith("https://")) return t.replace(" ", "%20").replace("\n", "")
         if (known.any { lower.startsWith(it) }) return t
         if (!isAddress(t)) return SearchEngines.searchUrl(engine, t)
-        return if (isLocal(t.split('/', '?', '#')[0].let { if (it.startsWith("[")) it else it.substringBefore(':') })) "http://$t" else "https://$t"
+        val local = isLocal(t.split('/', '?', '#')[0].let { if (it.startsWith("[")) it else it.substringBefore(':') })
+        return (if (local) "http://" else "https://") + t.replace(" ", "%20")
     }
 
     /** the person typed no https:// themselves: if the secure address does not answer, http:// is tried */

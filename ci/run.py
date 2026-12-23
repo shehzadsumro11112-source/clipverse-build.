@@ -49,6 +49,7 @@ def result(name, ok, why=""):
 
 
 shots = 0
+H = 2400
 
 
 def shot(name):
@@ -62,6 +63,20 @@ def shot(name):
 
 def esc(t):
     return re.escape(t)
+
+
+def clear_way():
+    """the slow emulator shows "... isn't responding" over everything: away with it"""
+    try:
+        if d(textContains="isn't responding").exists:
+            note("a phone window in the way:", d(textContains="isn't responding").get_text())
+            for w in ("Close app", "Wait"):
+                if d(text=w).exists:
+                    d(text=w).click()
+                    time.sleep(1)
+                    break
+    except Exception as e:
+        note("clear_way", e)
 
 
 def find(text, timeout=10, exact=True, cls=None):
@@ -78,6 +93,7 @@ def find(text, timeout=10, exact=True, cls=None):
                     return e
             except Exception as ex:
                 note("find error", ex)
+        clear_way()
         if time.time() > end:
             return None
         time.sleep(0.4)
@@ -92,6 +108,17 @@ def tap(text, timeout=12, exact=True, must=True, long=False):
         return False
     try:
         b = e.info["bounds"]
+        for _ in range(4):
+            # a place below the edge of the screen (web pages tell about those too): scroll to it
+            if b["bottom"] < H - 60 and b["top"] > 0:
+                break
+            up = b["bottom"] >= H - 60
+            d.swipe(540, 1500 if up else 900, 540, 900 if up else 1500, 0.3)
+            time.sleep(1)
+            e = find(text, 3, exact)
+            if not e:
+                raise AssertionError("lost while scrolling")
+            b = e.info["bounds"]
         x, y = (b["left"] + b["right"]) // 2, (b["top"] + b["bottom"]) // 2
         if long:
             d.long_click(x, y, 0.9)
@@ -184,10 +211,10 @@ def sha(b):
 
 
 # ---------------------------------------------------------------- suites
-def goto_downloads_in_picker():
+def goto_downloads_in_picker(want="SiteFolder"):
     """the phone's file screen: open "Download" whatever it shows first"""
     for _ in range(4):
-        if find("SiteFolder", 2) or find("two.txt", 1):
+        if want == "SiteFolder" and find("SiteFolder", 2) or find("two.txt", 1):
             return
         if tap("Download", 3, must=False) or tap("Downloads", 2, must=False):
             time.sleep(1.5)
@@ -198,7 +225,7 @@ def goto_downloads_in_picker():
             if e:
                 e.click()
                 time.sleep(1.5)
-    if not (find("SiteFolder", 3) or find("two.txt", 2)):
+    if not (want == "SiteFolder" and find("SiteFolder", 3) or find("two.txt", 2)):
         shot("picker_lost")
         raise AssertionError("file screen: " + texts()[:500])
 
@@ -243,7 +270,7 @@ def suite_upload():
         if find("Choose file", 1) or find("Files", 1):
             tap("Files", 2, must=False)
             time.sleep(2)
-        goto_downloads_in_picker()
+        goto_downloads_in_picker("two.txt")
         if len(names) == 1:
             tap(names[0])
         else:
@@ -409,7 +436,7 @@ def save_log(name):
 
 
 def run():
-    global d
+    global d, H
     apk, names = sys.argv[1], sys.argv[2:]
     try:
         import extra_suites
@@ -422,11 +449,13 @@ def run():
         sh("reverse", "tcp:%d" % p, "tcp:%d" % p)
     shell("settings put secure immersive_mode_confirmations confirmed")
     shell("settings put system screen_off_timeout 1800000")
+    shell("settings put global hide_error_dialogs 1")
     shell("svc power stayon true")
     sh("logcat", "-c")
     push_files()
     import uiautomator2 as u2
     d = u2.connect()
+    H = d.info.get("displayHeight") or H
     note("phone:", d.info.get("productName"), "android", shell("getprop ro.build.version.release").strip(), "sdk", shell("getprop ro.build.version.sdk").strip())
     # the first start of the engine takes long on an emulator
     shell("monkey -p %s -c android.intent.category.LAUNCHER 1" % PKG)

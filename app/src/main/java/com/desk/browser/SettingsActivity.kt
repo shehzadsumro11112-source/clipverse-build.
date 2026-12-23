@@ -40,7 +40,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var scroll: ScrollView
     private val textColor by lazy { attr(android.R.attr.textColorPrimary) }
     private val dimColor by lazy { attr(android.R.attr.textColorSecondary) }
-    private val accent = 0xFF1A73E8.toInt()
+    private val accent by lazy { attr(androidx.appcompat.R.attr.colorPrimary) }
 
     private val roleLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { build() }
 

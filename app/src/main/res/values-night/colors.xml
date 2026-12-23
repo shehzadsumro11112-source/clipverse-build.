@@ -1,0 +1,11 @@
+<resources>
+    <color name="accent">#8AB4F8</color>
+    <color name="on_accent">#202124</color>
+    <color name="accent_soft">#3C4A63</color>
+    <color name="surface">#202124</color>
+    <color name="surface_field">#303134</color>
+    <color name="surface_menu">#2B2C2F</color>
+    <color name="text">#E8EAED</color>
+    <color name="text_dim">#9AA0A6</color>
+    <color name="outline">#80868B</color>
+</resources>

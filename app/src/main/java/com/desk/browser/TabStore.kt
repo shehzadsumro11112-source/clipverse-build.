@@ -87,7 +87,8 @@ object TabStore {
         val ui = android.os.Handler(android.os.Looper.getMainLooper())
         disk.execute {
             val f = File(pics(app), "$key.jpg")
-            val b = if (f.exists()) try { BitmapFactory.decodeFile(f.path) } catch (e: Exception) { null } else null
+            val o = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+            val b = if (f.exists()) try { BitmapFactory.decodeFile(f.path, o) } catch (e: Exception) { null } else null
             if (b != null) ui.post { then(b) }
         }
     }

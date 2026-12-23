@@ -347,7 +347,7 @@ def suites(m):
             m.shot("prompt")
             m.tap("OK", 6)
             check("prompt", m.wait_log("PROMPT Ali", 8, n), site.logs[n:])
-            m.tap("One", 6)
+            d()(className="android.widget.Spinner").click()
             time.sleep(1)
             m.shot("select")
             m.tap("Two", 5)
@@ -376,14 +376,21 @@ def suites(m):
             m.tap("#188038", 5)
             m.tap("OK", 5)
             check("colour", m.wait_log("COLOR #188038", 8, n), site.logs[n:])
-            m.tap("DATETIME FIELD", 5)
-            time.sleep(1)
-            m.shot("datetime")
-            m.tap("OK", 5)
-            time.sleep(1)
-            m.tap("OK", 5)
-            time.sleep(1)
-            m.note("datetime:", site.logs[n:])
+            for k, y in (("DATE", 0), ("DATETIME", 1)):
+                # the little calendar at the end of the field
+                cal = d()(textMatches="(?i)Calendar") if d()(textMatches="(?i)Calendar").exists else d()(descriptionMatches="(?i)Calendar")
+                if cal.count > y:
+                    cal[y].click()
+                    time.sleep(1.2)
+                    m.shot("picker_" + k)
+                    m.tap("OK", 5)
+                    time.sleep(1)
+                    if k == "DATETIME":
+                        m.tap("OK", 5)
+                        time.sleep(1)
+                else:
+                    m.note("no calendar button", k, m.texts()[:300])
+            m.note("dates:", site.logs[n:])
             m.tap("DO NOTIFY", 5)
             time.sleep(1)
             m.shot("notify_question")

@@ -39,8 +39,8 @@ object ErrorPages {
                 listOf("Turn on Wi-Fi or mobile data", "Check if Airplane mode is on"), "NO_INTERNET"
             )
             httpsOnly && e.code == ERROR_HTTPS_ONLY -> Text(
-                "This site is not secure", "<b>$host</b> only works over http://, and \"Always use secure connections\" is on in Settings.",
-                listOf("Turn the setting off if you trust this site"), "HTTPS_ONLY"
+                "This site is not secure", "<b>$host</b> has no secure connection (https://). Others on the network could read or change what you see and type there.",
+                listOf("\"Always use secure connections\" is on in Settings"), "HTTPS_ONLY"
             )
             e.code == ERROR_SECURITY_BAD_CERT || e.code == ERROR_BAD_HSTS_CERT -> Text(
                 "Your connection is not private",
@@ -75,6 +75,8 @@ object ErrorPages {
                 "<div id=m style='display:none'><p class=d>The browser could not check that this server is really <b>$host</b>. This can be a mistake of the site, or someone reading along. " +
                 "Continue only if you know this site, for example your own router.</p><p><a href='#' onclick=\"go();return false\">Continue to $host (unsafe)</a></p></div>" +
                 "<script>function go(){document.addCertException(true).then(function(){location.reload()},function(x){document.getElementById('m').textContent='This site does not allow it.'})}</script>"
+        else if (httpsOnly && e.code == ERROR_HTTPS_ONLY)
+            "<p><a href='#' onclick=\"document.reloadWithHttpsOnlyException();return false\">Continue to $host (not secure)</a></p>"
         else ""
         val html = "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>${t.title}</title><style>" +
             "body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:12vh 28px 28px;background:$bg;color:$fg;max-width:600px}" +

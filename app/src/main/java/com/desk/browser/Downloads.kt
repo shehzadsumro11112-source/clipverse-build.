@@ -60,6 +60,9 @@ class FileJob(val id: Long, name: String, mime: String, val url: String, val pag
     /** the file in Downloads: a content:// address, or a path on Android 9 and older */
     @Volatile var saved = ""
 
+    /** the page asked to open the file with another app ("Open in app" of the PDF viewer) */
+    var openAfter = false
+
     /** changes with every start, pause and cancel: an older worker of this job then stops writing */
     var run = 0
     var body: InputStream? = null
@@ -185,6 +188,7 @@ object FileJobs {
         val name = wantedName ?: FileNames.fromResponse(header(response, "content-disposition"), response.uri, type)
         val job = FileJob(newId(), name, FileNames.mimeFor(name, type), response.uri.takeIf { it.startsWith("http") } ?: "", page, incognito)
         readHeaders(job, response)
+        job.openAfter = response.requestExternalApp
         response.setReadTimeoutMillis(if (job.ranges) 45_000L else 180_000L)
         launch(job, body)
         return job
@@ -647,7 +651,14 @@ object FileNames {
             ?: Regex("filename\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)?.replace(Regex("\\\\(.)"), "$1")
             ?: Regex("filename\\s*=\\s*([^\";]+)", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)?.trim()
             ?: ""
-        if (name.isBlank() && uri.startsWith("http")) name = Uri.parse(uri).lastPathSegment ?: ""
+        if (name.isBlank() && uri.startsWith("http")) {
+            name = Uri.parse(uri).lastPathSegment ?: ""
+            // "image.php" that sends a picture is saved as "image.jpg"
+            val real = MimeTypeMap.getSingleton().getExtensionFromMimeType(type)
+            if (real != null && ext(name) in setOf("php", "asp", "aspx", "ashx", "jsp", "cgi", "do", "html", "htm") && type != "text/html" && type != "application/octet-stream") {
+                name = name.substringBeforeLast('.') + "." + if (real == "jpeg") "jpg" else real
+            }
+        }
         name = clean(name)
         if (name.isBlank()) name = "download"
         // no ending ("app"): take it from the type the server sent

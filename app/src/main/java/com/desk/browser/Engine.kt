@@ -69,6 +69,8 @@ object Engine {
             "  browser.ui.zoom.force-user-scalable: " + Store.alwaysZoom + "\n" +
             // the browser asks the person itself about files that come over http:// (see MainActivity.download)
             "  dom.block_download_insecure: false\n" +
+            // a PDF that the site sends as a file is downloaded, like in Chrome (PDF links still open in the browser)
+            "  browser.download.open_pdf_attachments_inline: false\n" +
             // 3.2: faster loading. More requests at once, bigger network buffers, the engine learns which
             // servers a site needs and connects early, and video buffers a little more / resumes sooner.
             "  network.http.pacing.requests.enabled: false\n" +

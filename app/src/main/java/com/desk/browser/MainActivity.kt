@@ -195,7 +195,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabScroll: HorizontalScrollView
     private lateinit var tabsContainer: LinearLayout
     private lateinit var btnNewTab: ImageButton
-    private lateinit var toolbar: LinearLayout
+    private lateinit var toolbar: SwipeBar
     private lateinit var btnBack: ImageButton
     private lateinit var btnForward: ImageButton
     private lateinit var btnReload: ImageButton
@@ -502,7 +502,6 @@ class MainActivity : AppCompatActivity() {
         if (!link) selectTab(last)
         if (savedInstanceState == null) handleIntent(intent)
         if (current == null) selectTab(last)
-        applyPalette(true)
 
         // downloads: tell when one ends; those that were cut off when the phone closed the browser go on
         FileJobs.onEnd = { job, open -> downloadEnded(job, open) }
@@ -635,6 +634,8 @@ class MainActivity : AppCompatActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level in 15..19) sleepOldTabs(1) else if (level in 10..14) sleepOldTabs(2) else if (level >= 60) sleepOldTabs(1)
+        // the small pictures of the tabs are on the phone's storage too
+        if (level >= 10) for (t in tabs) if (t !== current && !t.incognito) t.thumb = null
     }
 
     override fun onStart() {
@@ -806,6 +807,8 @@ class MainActivity : AppCompatActivity() {
         btnMenu.setOnClickListener { showMenu() }
         btnTabs.setOnClickListener { showTabGrid() }
         btnTabs.setOnLongClickListener { tabsMenu(it); true }
+        toolbar.onSide = { step -> stepTab(step) }
+        toolbar.onDown = { showTabGrid() }
         ivSecure.setOnClickListener { showPageInfo() }
         // typing happens on the browser's own search page (Rayan Search)
         etAddress.setOnClickListener {
@@ -818,6 +821,13 @@ class MainActivity : AppCompatActivity() {
         etHomeSearch.setOnLongClickListener { addressMenu(it); true }
         ivHomeSearch.setOnClickListener { openSearch("") }
         setHints()
+    }
+
+    /** a swipe over the toolbar: the next or previous tab of the same kind */
+    private fun stepTab(step: Int) {
+        val t = current ?: return
+        val same = tabs.filter { it.incognito == t.incognito }
+        same.getOrNull(same.indexOf(t) + step)?.let { selectTab(it) }
     }
 
     private fun setHints() {
@@ -1107,7 +1117,10 @@ class MainActivity : AppCompatActivity() {
         val g = grid
         if (gridOpen) grid = null
         selectTab(t)
-        if (gridOpen) grid = g
+        if (gridOpen) {
+            grid = g
+            paintBars()
+        }
     }
 
     private fun reopenTab() {
@@ -1191,11 +1204,11 @@ class MainActivity : AppCompatActivity() {
             then()
             return
         }
-        val width = 400
+        val width = 360
         if (t.isHome) {
             if (homeView.width > 0 && homeView.height > 0) try {
                 val k = width.toFloat() / homeView.width
-                val b = Bitmap.createBitmap(width, (homeView.height * k).toInt().coerceIn(1, 1200), Bitmap.Config.ARGB_8888)
+                val b = Bitmap.createBitmap(width, (homeView.height * k).toInt().coerceIn(1, 1100), Bitmap.Config.RGB_565)
                 val c = android.graphics.Canvas(b)
                 c.scale(k, k)
                 c.translate(0f, -homeView.scrollY.toFloat())
@@ -1221,8 +1234,12 @@ class MainActivity : AppCompatActivity() {
         try {
             geckoView.capturePixels().accept({ b ->
                 if (b != null && b.width > 0) {
-                    val small = Bitmap.createScaledBitmap(b, width, (b.height.toLong() * width / b.width).toInt().coerceIn(1, 1200), true)
-                    if (small !== b) b.recycle()
+                    // half the memory of a normal picture: many tabs can be open
+                    val small = Bitmap.createBitmap(width, (b.height.toLong() * width / b.width).toInt().coerceIn(1, 1100), Bitmap.Config.RGB_565)
+                    android.graphics.Canvas(small).drawBitmap(
+                        b, null, android.graphics.Rect(0, 0, small.width, small.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+                    )
+                    b.recycle()
                     t.thumb = small
                     if (!t.incognito) TabStore.savePicture(this, t.key, small)
                 }
@@ -1980,7 +1997,7 @@ class MainActivity : AppCompatActivity() {
 
         /** a page that opens another app without being touched must ask first (ads do that) */
         private fun leaveTo(uri: String, touched: Boolean) {
-            if (tab !== current) return
+            if (tab !== current || isFinishing || isDestroyed) return
             if (touched && !tab.incognito) {
                 openExternal(uri)
                 return
@@ -2031,6 +2048,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 return GeckoResult.fromValue(null)
             }
+            tab.failed = true
             tab.offlineError = !online() || ErrorPages.offline(error)
             return GeckoResult.fromValue(ErrorPages.make(uri, error, Store.httpsOnly, palette() !== light, online()))
         }
@@ -2053,6 +2071,7 @@ class MainActivity : AppCompatActivity() {
             tab.watching = false
             tab.videoRect = null
             tab.offlineError = false
+            tab.failed = false
             tab.alerts = 0
             if (tab === current) hideVideoButton()
             tab.loading = true
@@ -2067,7 +2086,7 @@ class MainActivity : AppCompatActivity() {
             if (success) tab.guessed = null
             if (tab === current) {
                 updateUi()
-                if (success) {
+                if (success && !tab.failed) {
                     handler.removeCallbacks(pictureTask)
                     handler.postDelayed(pictureTask, 1500)
                 }
@@ -2099,7 +2118,7 @@ class MainActivity : AppCompatActivity() {
         override fun onTitleChange(session: GeckoSession, title: String?) {
             if (!title.isNullOrBlank()) {
                 tab.title = title
-                if (!tab.incognito) Store.updateHistoryTitle(tab.url, title)
+                if (!tab.incognito && !tab.failed) Store.updateHistoryTitle(tab.url, title)
             }
             paintTab(tab)
             grid?.let { if (it.open) it.refresh() }
@@ -2298,7 +2317,16 @@ class MainActivity : AppCompatActivity() {
         t.isHome = false
         t.loadingUrl = url
         t.guessed = if (UrlUtil.guessedHttps(input, url)) url else null
+        t.asleep = false
         if (!t.session.isOpen) t.session.open(runtime)
+        if (geckoView.session !== t.session) {
+            // the page's engine had stopped: the new one gets the screen
+            try {
+                geckoView.releaseSession()
+            } catch (_: Exception) {
+            }
+            geckoView.setSession(t.session)
+        }
         t.session.setActive(true)
         t.session.loadUri(url)
         hideKeyboard()
@@ -2486,6 +2514,7 @@ class MainActivity : AppCompatActivity() {
         if (homeStale && current?.isHome == true) {
             homeStale = false
             buildShortcuts(p)
+            refreshHomeCard()
         }
         paintBars()
         renderTabs()
@@ -3266,7 +3295,10 @@ class MainActivity : AppCompatActivity() {
     // =====================================================================
     inner class Prompts(private val tab: Tab) : PromptDelegate {
         private fun dialog(title: String?, message: String?) = AlertDialog.Builder(this@MainActivity).apply {
-            if (!title.isNullOrBlank()) setTitle(title)
+            // "The page at https://www.example.com says:" -> "example.com says"
+            val site = Regex("^The page at (\\S+) says:?$").find(title?.trim() ?: "")?.groupValues?.get(1)
+            if (site != null) setTitle("${shortAddress(site)} says")
+            else if (!title.isNullOrBlank()) setTitle(title)
             if (!message.isNullOrBlank()) setMessage(message)
         }
 
@@ -4040,6 +4072,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val can = open != null && open.resolveActivity(packageManager) != null
+        if (job.openAfter && can && onScreen) {
+            try {
+                startActivity(open)
+                return
+            } catch (_: Exception) {
+            }
+        }
         snackAction("Download complete: ${job.name}", if (can) "Open" else "View") {
             try {
                 if (can) startActivity(open) else openLibrary(LibraryActivity.MODE_DOWNLOADS)
@@ -4468,6 +4507,8 @@ class MainActivity : AppCompatActivity() {
             if (fromUser) toast(if (isYouTube(t.url)) "Floating video is not available for YouTube" else "No video on this page")
             return
         }
+        grid?.close()
+        menu?.close()
         for (p in t.videoPorts) p.postMessage(JSONObject().put("type", "pip").put("on", true))
         val ok = try {
             enterPictureInPictureMode(pipParams(t))

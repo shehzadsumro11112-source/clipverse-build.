@@ -36,7 +36,7 @@
     </LinearLayout>
 
     <!-- Toolbar: back / forward / reload / home / address bar / tabs / menu -->
-    <LinearLayout
+    <com.desk.browser.SwipeBar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="52dp"
@@ -139,7 +139,7 @@
             style="@style/ToolBtn"
             android:contentDescription="Menu"
             android:src="@drawable/ic_more_vert" />
-    </LinearLayout>
+    </com.desk.browser.SwipeBar>
 
     <ProgressBar
         android:id="@+id/progressBar"

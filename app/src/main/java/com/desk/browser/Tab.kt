@@ -38,6 +38,8 @@ class Tab(val id: Long, val incognito: Boolean, var session: GeckoSession) {
     var external: Boolean = false
     /** the page did not open because there was no internet: it is loaded again when the internet is back */
     var offlineError: Boolean = false
+    /** the browser's own "This site can't be reached" page is shown */
+    var failed: Boolean = false
     /** small picture for the tab screen */
     var thumb: Bitmap? = null
     var security: GeckoSession.ProgressDelegate.SecurityInformation? = null

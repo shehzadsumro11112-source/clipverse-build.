@@ -1,3 +1,13 @@
 <resources>
     <color name="launcher_bg">#1A73E8</color>
+    <!-- like Chrome: white pages, grey fields, blue for what can be tapped (dark colours are in values-night) -->
+    <color name="accent">#1A73E8</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="accent_soft">#D3E3FD</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_field">#F1F3F4</color>
+    <color name="surface_menu">#FFFFFF</color>
+    <color name="text">#202124</color>
+    <color name="text_dim">#5F6368</color>
+    <color name="outline">#80868B</color>
 </resources>
