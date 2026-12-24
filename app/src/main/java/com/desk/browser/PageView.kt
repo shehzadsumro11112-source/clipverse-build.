@@ -3,6 +3,7 @@ package com.desk.browser
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.os.SystemClock
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.inputmethod.BaseInputConnection
@@ -20,6 +21,11 @@ import org.mozilla.geckoview.PanZoomController
  */
 @SuppressLint("ViewConstructor")
 class PageView(c: Context) : GeckoView(c) {
+    private companion object {
+        /** the longest time that a touch waits for the last letter */
+        const val HOLD = 400L
+    }
+
     var canPull = false
         private set
     private var touch = 0
@@ -42,8 +48,39 @@ class PageView(c: Context) : GeckoView(c) {
         if (told !is KeyboardLink) session.textInput.setDelegate(KeyboardLink(told))
     }
 
+    /** touches that wait for the last letter, so that a "Send" button sends all that was typed (some thousandths of a second) */
+    private val held = ArrayList<MotionEvent>()
+    private var heldSince = 0L
+    private val release: Runnable = object : Runnable {
+        override fun run() {
+            if (typing?.open() == true && SystemClock.uptimeMillis() - heldSince < HOLD) {
+                postDelayed(this, 8L)
+                return
+            }
+            val all = ArrayList(held)
+            held.clear()
+            for (e in all) {
+                touchPage(e)
+                e.recycle()
+            }
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (held.isNotEmpty() && SystemClock.uptimeMillis() - heldSince > 3 * HOLD) held.clear()     // (the view was away meanwhile)
+        if (held.isEmpty()) {
+            val t = typing
+            if (ev.actionMasked != MotionEvent.ACTION_DOWN || t == null || !t.open()) return touchPage(ev)
+            t.hurry()
+            heldSince = SystemClock.uptimeMillis()
+            postDelayed(release, 8L)
+        }
+        held.add(MotionEvent.obtain(ev))
+        return true
+    }
+
+    private fun touchPage(ev: MotionEvent): Boolean {
         if (ev.actionMasked != MotionEvent.ACTION_DOWN) return super.onTouchEvent(ev)
         typing?.touch()
         if (session == null) return super.onTouchEvent(ev)

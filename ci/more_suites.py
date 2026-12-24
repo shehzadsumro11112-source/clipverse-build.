@@ -814,7 +814,8 @@ def suites(m):
             ("tags", "one two six ", "one|two|six>"), ("lines", "one/two/six", "one/two/six"), ("rich", "hello there you", "hello there you"),
             ("digits", "123456789012", "1234 5678 9012"),
             # a page that does nothing for 3 seconds after the first letter; a "Send" button pressed right after the last letter
-            ("stall", "hello world again", "hello world again"), ("send", "ok thanks", "ok thanks"))]
+            ("stall", "hello world again", "hello world again"), ("send", "ok thanks", "ok thanks"), ("send", "come home now", "come home now"),
+            ("send", "ok", "ok"))]
         letters = keys
         for i, (path, text, want) in enumerate(jobs):
             if not field(path + "&n=%d" % (i + 1)):

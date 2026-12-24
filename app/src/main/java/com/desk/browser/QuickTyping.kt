@@ -20,8 +20,6 @@ import android.view.inputmethod.SurroundingText
 import android.view.inputmethod.TextAttribute
 import androidx.annotation.RequiresApi
 import org.mozilla.geckoview.GeckoSession
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * Quick typing in a page.
@@ -49,6 +47,8 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
         /** the longest wait for the answer to a letter; after [SILENT] letters without an answer nothing waits for it */
         private const val ANSWER_WAIT = 600L
         private const val SILENT = 3
+        /** but no letter comes later than this because of the answer: on a slow page several letters are on their way */
+        private const val LAG = 250L
         /** so long after the last step the text is taken as it is */
         private const val FORGET = 3000L
         /** the states before the last [NEAR] steps can come back at any time, older ones only for [SHORTLY] */
@@ -81,7 +81,9 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
     private class Left(val place: Place, val at: Long)
 
     /** one step of the keyboard; [kind] = what is known after it */
-    private class Step(val kind: Int, val name: String, val run: () -> Unit)
+    private class Step(val kind: Int, val name: String, val run: () -> Unit) {
+        val at = SystemClock.uptimeMillis()
+    }
 
     /** what the keyboard expects after its last step (also read by the screen's thread); [busy] = steps are waiting */
     private class Expected(val cursor: Int, val from: Int, val to: Int, val older: IntArray, val at: Long, val busy: Boolean)
@@ -175,7 +177,7 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
     private var lastAt = 0L
     private val past = ArrayDeque<Left>()
     /** when the text was changed last; 0 = the page has answered */
-    private var changedAt = 0L
+    @Volatile private var changedAt = 0L
     private var silent = 0
     /** since when the text is seen in an older state (0 = it is not) */
     private var oldSince = 0L
@@ -216,7 +218,7 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
     }
 
     /** false = something that was typed is still on its way to the page and back */
-    private fun settled(key: Boolean = false): Boolean {
+    private fun settled(key: Boolean = false, came: Long = SystemClock.uptimeMillis()): Boolean {
         if (touched) {
             touched = false
             forget()
@@ -238,7 +240,7 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
             if (refused > 0 && now - lastAt > 100L) refused--
             if (changedAt == 0L || key) return true
             if (heardAt >= changedAt && heardCursor == h.cursor) silent = 0
-            else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT
+            else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT || now - came > LAG
             else if (silent < SILENT) silent++
             changedAt = 0L
             return true
@@ -430,7 +432,8 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
         override fun run() {
             while (waiting.isNotEmpty()) {
                 val now = SystemClock.uptimeMillis()
-                if (!settled(waiting.first().kind == KEY)) {
+                val next = waiting.first()
+                if (!settled(next.kind == KEY, next.at)) {
                     handler?.postDelayed(this, STEP)
                     return
                 }
@@ -458,20 +461,25 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
         done()
     }
 
-    /** The page is touched (on the screen's thread): what was typed goes first, so that a "Send" button sends all of it. */
+    // the next three are called on the screen's thread, see PageView
+
+    /** something that was typed has not reached the page yet */
+    fun open(): Boolean {
+        if (busy) return true
+        val c = changedAt
+        if (c == 0L || SystemClock.uptimeMillis() - c > ANSWER_WAIT) return false
+        val x = expected
+        return heardAt < c || x != null && heardCursor != x.cursor && heardCursor in x.older
+    }
+
+    /** what still waits goes to the page now */
+    fun hurry() {
+        val h = handler ?: return
+        if (h.looper.thread === Thread.currentThread()) flush() else h.postAtFrontOfQueue { flush() }
+    }
+
+    /** the page is touched */
     fun touch() {
-        val h = handler
-        if (busy && h != null) {
-            if (h.looper.thread === Thread.currentThread()) flush()
-            else {
-                val written = CountDownLatch(1)
-                h.postAtFrontOfQueue {
-                    flush()
-                    written.countDown()
-                }
-                written.await(150L, TimeUnit.MILLISECONDS)
-            }
-        }
         expected = null
         touched = true
     }
