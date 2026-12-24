@@ -1,5 +1,6 @@
 package com.desk.browser
 
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,7 +15,9 @@ import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.SurroundingText
 import android.view.inputmethod.TextAttribute
+import androidx.annotation.RequiresApi
 import org.mozilla.geckoview.GeckoSession
 
 /**
@@ -24,11 +27,12 @@ import org.mozilla.geckoview.GeckoSession
  * later. Until that answer is there, the copy can go back to an older state: the last letter is missing, or it is there
  * but the cursor stands before it. A quick next letter was then written in front of it ("hello wordl"), and the
  * keyboard was told that the cursor had moved. So here
+ *  - a letter waits until the page has answered the one before it (or Delete, or Enter). On a phone that is mostly the
+ *    case long before the next letter comes,
  *  - the cursor is put back behind the last letter,
- *  - when the letter itself is missing, the next step of the keyboard waits for it,
- *  - after Delete and Enter the next letter waits until the page has done them,
  *  - the keyboard is not told of older states (see [KeyboardLink]).
- * All waits are short and have an end: a page may really want the older text (only digits allowed, the field is full).
+ * All waits are short and have an end: a page may really want the older text (only digits allowed, the field is full),
+ * and some pages do not answer at all.
  *
  * Everything here runs on the one thread that the engine uses for the keyboard, except where it is said.
  */
@@ -38,9 +42,10 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         /** the longest wait for a missing letter; shorter every time that the older text was really the page's wish */
         private val LIMITS = longArrayOf(500L, 250L, 0L)
         /** the longest wait for Delete, Enter … */
-        private const val KEY_WAIT = 300L
-        /** the longest wait for the answer of a page that changes what is typed (card numbers in groups of four) */
-        private const val ANSWER_WAIT = 250L
+        private const val KEY_WAIT = 700L
+        /** the longest wait for the answer to a letter; after [SILENT] letters without an answer nothing waits for it */
+        private const val ANSWER_WAIT = 300L
+        private const val SILENT = 3
         /** so long after the last step the text is taken as it is */
         private const val FORGET = 3000L
         /** the states before the last [NEAR] steps can come back at any time, older ones only for [SHORTLY] */
@@ -56,6 +61,8 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         private const val WRITES = 1
         /** a key: the page decides what it does */
         private const val KEY = 2
+        /** only the cursor moves */
+        private const val MOVES = 3
 
         /** only for tests: adb shell setprop log.tag.RayanTyping DEBUG */
         val LOG = Log.isLoggable("RayanTyping", Log.DEBUG)
@@ -83,8 +90,9 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
     /** where the last step left the text, and where it was before the last steps */
     private var last: Place? = null
     private var lastAt = 0L
-    /** when the text or the cursor was changed last */
+    /** when the text was changed last; 0 = the page has answered */
     private var changedAt = 0L
+    private var silent = 0
     private val past = ArrayDeque<Left>()
     /** since when the text is seen in an older state (0 = it is not) */
     private var oldSince = 0L
@@ -95,8 +103,7 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
     private var keyTo = -1
     private var keyAt = 0L
 
-    /** this page changes what is typed; the last answer of the page */
-    private var changes = false
+    /** the last answer of the page */
     @Volatile private var heardAt = 0L
     @Volatile private var heardCursor = -1
 
@@ -113,6 +120,7 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         expected = null
         keyFrom = null
         oldSince = 0L
+        changedAt = 0L
     }
 
     private fun here(): Place? {
@@ -155,10 +163,15 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         if (now - lastAt > FORGET) return true
         if (h == l) {
             if (refused > 0 && now - lastAt > 100L) refused--
-            return !changes || key || now - changedAt > ANSWER_WAIT || heardAt >= changedAt && heardCursor == h.cursor
+            if (changedAt == 0L || key) return true
+            if (heardAt >= changedAt && heardCursor == h.cursor) silent = 0
+            else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT
+            else if (silent < SILENT) silent++
+            changedAt = 0L
+            return true
         }
         if (!isOlder(h, now)) {
-            if (!changes && now - lastAt < 1000L) changes = true
+            changedAt = 0L
             return true
         }
         if (repair(l)) return true
@@ -213,17 +226,34 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
     /** the keyboard was not told of an older state: if that state stays, it is the truth */
     private val check: Runnable = object : Runnable {
         override fun run() {
-            if (waiting.isNotEmpty() || settled(true)) return
-            handler?.postDelayed(this, 40L)
+            if (waiting.isNotEmpty()) return
+            if (!settled(true)) {
+                handler?.postDelayed(this, 40L)
+                return
+            }
+            val x = expected ?: return
+            val h = here()
+            if (h == null || h.cursor != x.cursor) tellNow()
         }
     }
 
     private fun run(s: Step) {
-        if (s.kind != WRITES) {
-            s.run()
-            if (LOG) log("${s.name} ${here()}")
-            return
+        when (s.kind) {
+            WRITES -> {
+                // inside a bundle the engine takes in no answers: so the place after the step can be seen
+                super.beginBatchEdit()
+                write(s)
+                super.endBatchEdit()
+            }
+            MOVES -> write(s)
+            else -> {
+                s.run()
+                if (LOG) log("${s.name} ${here()}")
+            }
         }
+    }
+
+    private fun write(s: Step) {
         val before = here()
         s.run()
         val e = ic.editable
@@ -237,7 +267,7 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
             return
         }
         if (before != null && before != l) {
-            changedAt = now
+            if (s.kind == WRITES) changedAt = now
             past.addLast(Left(before, now))
             if (past.size > KEEP) past.removeFirst()
         }
@@ -317,7 +347,7 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         step(WRITES, if (LOG) "region3 $start $end" else "") { super.setComposingRegion(start, end, textAttribute) }
 
     override fun finishComposingText() = step(WRITES, "finish") { super.finishComposingText() }
-    override fun setSelection(start: Int, end: Int) = step(WRITES, if (LOG) "select $start $end" else "") { super.setSelection(start, end) }
+    override fun setSelection(start: Int, end: Int) = step(MOVES, if (LOG) "select $start $end" else "") { super.setSelection(start, end) }
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) =
         step(WRITES, if (LOG) "delete $beforeLength $afterLength" else "") { super.deleteSurroundingText(beforeLength, afterLength) }
 
@@ -365,6 +395,12 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
     override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? {
         look()
         return super.getTextAfterCursor(n, flags)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? {
+        look()
+        return super.getSurroundingText(beforeLength, afterLength, flags)
     }
 
     override fun getCursorCapsMode(reqModes: Int): Int {

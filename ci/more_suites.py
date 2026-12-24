@@ -770,7 +770,7 @@ def suites(m):
             name = (n.get("content-desc") or n.get("text") or "").strip()
             rid = (n.get("resource-id") or "").rsplit("/", 1)[-1]
             at = ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
-            if len(name) == 1 and name.isalpha():
+            if len(name) == 1 and name.isalnum():
                 keys[name.lower()] = at
             elif "space" in rid or name.lower().startswith("space"):
                 keys[" "] = at
@@ -811,13 +811,20 @@ def suites(m):
         jobs = [("/type?busy=%d" % b, k, w) for b in (0, 40, 90) for k, w in (("hello world again", "hello world again"), ("hellpp<<o there you", "hello there you"))]
         jobs += [("/hard?f=%s&busy=20" % f, k, w) for f, k, w in (
             ("noz", "abzcdzef", "abcdef"), ("five", "abcdefgh", "abcde"), ("four", "abcdefghijkl", "abcd efgh ijkl"),
-            ("tags", "one two six ", "one|two|six>"), ("lines", "one/two/six", "one/two/six"), ("rich", "hello there you", "hello there you"))]
+            ("tags", "one two six ", "one|two|six>"), ("lines", "one/two/six", "one/two/six"), ("rich", "hello there you", "hello there you"),
+            ("digits", "123456789012", "1234 5678 9012"))]
+        letters = keys
         for i, (path, text, want) in enumerate(jobs):
-            if any(c not in keys for c in text):
-                m.note("no key for", [c for c in text if c not in keys], path)
-                continue
             if not field(path + "&n=%d" % (i + 1)):
                 check("typing " + path, False, "no field")
+                continue
+            keys = letters
+            if "f=digits" in path:
+                keys = gboard()     # (another keyboard)
+                m.shot("phone_keyboard_digits")
+                m.note("keys:", str(sorted(keys.items()))[:600])
+            if any(c not in keys for c in text):
+                m.note("no key for", [c for c in text if c not in keys], path)
                 continue
             n1 = len(site.logs)
             m.shell(";".join("input tap %d %d" % keys[c] for c in text), timeout=90)
