@@ -547,6 +547,14 @@ private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
             }
         }
 
+        // ---- who can watch, who can comment (starts with the choices of Safe Mode) ----
+        Spacer(Modifier.height(18.dp))
+        val safe by com.clipverse.app.core.safe.SafeMode.prefs.collectAsState()
+        var watch by remember(safe.watch) { mutableStateOf(safe.watch) }
+        var cm by remember(safe.comments) { mutableStateOf(safe.comments) }
+        var duet by remember(safe.duet) { mutableStateOf(safe.duet) }
+        com.clipverse.app.feature.safe.PostPrivacy(watch, { watch = it }, cm, { cm = it }, duet, { duet = it })
+
         // ---- upload ----
         Spacer(Modifier.height(24.dp))
         GradientButton(
@@ -557,7 +565,7 @@ private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
                 if (req == null) {
                     Toast.makeText(ctx, vm.problem() ?: "Choose a video first.", Toast.LENGTH_SHORT).show()
                 } else {
-                    UploadManager.start(ctx, req)
+                    UploadManager.start(ctx, req.copy(audience = watch, comments = cm, noDuet = !duet))
                 }
             }
         )
@@ -647,7 +655,9 @@ private fun ProgressView(state: UploadState, isLong: Boolean, onOpenFeed: () -> 
                 Text("Uploaded!", color = CvColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = if (state.ready) "Your video is live in the app and on the website."
+                    text = if (com.clipverse.app.data.model.VideoPlace.audience(state.videoId) == com.clipverse.app.data.model.Audience.FOLLOWERS) "Your followers can watch it now: in \"Following\" and on your profile."
+                    else if (com.clipverse.app.data.model.VideoPlace.audience(state.videoId) == com.clipverse.app.data.model.Audience.ONLY_ME) "Only you can watch it. You find it on your profile."
+                    else if (state.ready) "Your video is live in the app and on the website."
                     else "Your video is still being processed. It will appear in the app and on the website in a few minutes.",
                     color = CvColors.TextSecondary,
                     textAlign = TextAlign.Center

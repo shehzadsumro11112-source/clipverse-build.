@@ -494,7 +494,8 @@ private fun WatchContent(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                            ActionPill(
+                            if (!v.isPublic) com.clipverse.app.feature.safe.AudienceBadge(v.audience)
+                            if (v.isPublic) ActionPill(
                                 label = "Share",
                                 onClick = {
                                     val send = Intent(Intent.ACTION_SEND).apply {
@@ -504,7 +505,7 @@ private fun WatchContent(
                                     ctx.startActivity(Intent.createChooser(send, "Share"))
                                 }
                             ) { Icon(Icons.Filled.Share, contentDescription = "Share", tint = Color.White, modifier = Modifier.size(20.dp)) }
-                            ActionPill(
+                            if (v.isPublic) ActionPill(
                                 label = if (vm.isSaved()) "Saved" else "Save",
                                 onClick = { if (loggedIn) vm.toggleSave() else onLogin() }
                             ) {
@@ -568,9 +569,12 @@ private fun WatchContent(
                 showComments = false
                 onLogin()
             },
-            onDismiss = { showComments = false }
+            onDismiss = { showComments = false },
+            follower = vm.isFollowing(),
+            onDeleted = { vm.commentDeleted(it) }
         )
     }
+    com.clipverse.app.core.safe.NoScreenshots(!v.isPublic)
 }
 
 @Composable

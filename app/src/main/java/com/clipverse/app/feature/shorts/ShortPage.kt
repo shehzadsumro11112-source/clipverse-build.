@@ -202,7 +202,8 @@ fun ShortPage(
             Spacer(Modifier.height(18.dp))
             ActionButton(count = commentCount, onClick = onComments) { CommentIcon() }
             Spacer(Modifier.height(18.dp))
-            ActionButton(count = null, label = "Share", onClick = onShare) {
+            // Safe Mode: a video that is not public has no link that others could open
+            if (video.isPublic) ActionButton(count = null, label = "Share", onClick = onShare) {
                 Icon(
                     Icons.Filled.Share,
                     contentDescription = "Share",
@@ -236,6 +237,10 @@ fun ShortPage(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (!video.isPublic) {
+                Spacer(Modifier.height(5.dp))
+                com.clipverse.app.feature.safe.AudienceBadge(video.audience)
+            }
             if (video.pro) {
                 Spacer(Modifier.height(4.dp))
                 Text(

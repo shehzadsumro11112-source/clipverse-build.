@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 
 /** Plays one video full screen (opened from a profile grid) with the same player, like and comments as the Shorts feed. */
 @Composable
-fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> Unit) {
+fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> Unit, follower: Boolean = false, onMore: ((ShortVideo) -> Unit)? = null) {
     val ctx = LocalContext.current
     val repo = ServiceLocator.videos
     val me by ServiceLocator.auth.user.collectAsState()
@@ -96,6 +96,7 @@ fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> U
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        com.clipverse.app.core.safe.NoScreenshots(!v.isPublic)
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             ShortPage(
                 video = v,
@@ -115,6 +116,7 @@ fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> U
                 onLikeButton = { like(true) },
                 onFollow = {},
                 onComments = { showComments = true },
+                onMore = { onMore?.invoke(v) },
                 onShare = {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -143,7 +145,9 @@ fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> U
                 showComments = false
                 onLogin()
             },
-            onDismiss = { showComments = false }
+            onDismiss = { showComments = false },
+            follower = follower,
+            onDeleted = { cid -> v = v.copy(comments = v.comments.filterNot { c -> c.cid == cid || c.re == cid }) }
         )
     }
 }

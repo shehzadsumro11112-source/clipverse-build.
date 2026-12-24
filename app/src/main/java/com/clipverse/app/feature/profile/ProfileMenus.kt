@@ -56,7 +56,7 @@ internal fun ProfileTopButtons(unread: Int, onBell: () -> Unit, onMore: () -> Un
 }
 
 @Composable
-private fun MenuLine(text: String, danger: Boolean = false, onClick: () -> Unit) {
+internal fun MenuLine(text: String, danger: Boolean = false, onClick: () -> Unit) {
     Text(
         text,
         color = if (danger) CvColors.Error else CvColors.TextPrimary,
@@ -77,7 +77,8 @@ internal fun ProfileMoreDialog(
     onInvite: () -> Unit,
     onLogout: () -> Unit,
     onClose: () -> Unit,
-    onSettings: () -> Unit = {}
+    onSettings: () -> Unit = {},
+    onSafe: () -> Unit = {}
 ) {
     AlertDialog(
         onDismissRequest = onClose,
@@ -86,7 +87,8 @@ internal fun ProfileMoreDialog(
         text = {
             Column {
                 MenuLine("📊  Creator Dashboard") { onClose(); onDashboard() }
-                if (isAdmin) MenuLine("🛡️  Admin Panel") { onClose(); onAdmin() }
+                if (isAdmin) MenuLine("🗂️  Admin Panel") { onClose(); onAdmin() }
+                MenuLine("🛡️  Safe Mode") { onClose(); onSafe() }
                 MenuLine(if (isPrivate) "🔒  Profile: Private (tap to make Public)" else "🌐  Profile: Public (tap to make Private)") { onTogglePrivate() }
                 MenuLine("🚫  Blocked users") { onClose(); onBlocked() }
                 MenuLine("🔗  Invite Friends") { onClose(); onInvite() }

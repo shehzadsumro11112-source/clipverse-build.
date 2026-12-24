@@ -212,6 +212,7 @@ private fun FeedPager(
     var menuFor by remember { mutableStateOf<ShortVideo?>(null) }
     var reportFor by remember { mutableStateOf<ShortVideo?>(null) }
     var deleteFor by remember { mutableStateOf<ShortVideo?>(null) }
+    var privacyFor by remember { mutableStateOf<ShortVideo?>(null) }
     var soundFor by remember { mutableStateOf<ShortVideo?>(null) }
 
     // feed interstitial: after every 5 videos, when the person moves on (never in the middle of a video)
@@ -293,7 +294,9 @@ private fun FeedPager(
             containerColor = CvColors.Surface,
             text = {
                 Column {
-                    MenuRow("↗  Share") {
+                    // a video that is not public cannot be shared, saved or used by others
+                    if (vm.isMine(fresh)) MenuRow("🔒  Privacy: " + fresh.audience.label) { menuFor = null; privacyFor = fresh }
+                    if (fresh.isPublic) MenuRow("↗  Share") {
                         menuFor = null
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -301,7 +304,7 @@ private fun FeedPager(
                         }
                         ctx.startActivity(Intent.createChooser(send, "Share"))
                     }
-                    MenuRow("🎭  Duet") {
+                    if (fresh.isPublic && (!fresh.noDuet || vm.isMine(fresh))) MenuRow("🎭  Duet") {
                         menuFor = null
                         if (loggedIn) {
                             SoundHub.pending = null
@@ -310,7 +313,7 @@ private fun FeedPager(
                             onOpenUpload()
                         } else onLogin()
                     }
-                    MenuRow("♪  Use this sound") {
+                    if (fresh.isPublic) MenuRow("♪  Use this sound") {
                         menuFor = null
                         if (loggedIn) {
                             SoundHub.duet = null
@@ -319,11 +322,11 @@ private fun FeedPager(
                             onOpenUpload()
                         } else onLogin()
                     }
-                    MenuRow(if (vm.isSoundSaved(fresh)) "♪  Remove saved sound" else "♪  Save sound") {
+                    if (fresh.isPublic) MenuRow(if (vm.isSoundSaved(fresh)) "♪  Remove saved sound" else "♪  Save sound") {
                         menuFor = null
                         if (loggedIn) vm.toggleSaveSound(fresh) else onLogin()
                     }
-                    MenuRow(if (vm.isSaved(fresh)) "🔖  Remove from saved" else "🔖  Save") {
+                    if (fresh.isPublic) MenuRow(if (vm.isSaved(fresh)) "🔖  Remove from saved" else "🔖  Save") {
                         menuFor = null
                         if (loggedIn) vm.toggleSave(fresh) else onLogin()
                     }
@@ -348,7 +351,9 @@ private fun FeedPager(
             }
         )
     }
-    soundFor?.let { v ->
+    privacyFor?.let { v -> com.clipverse.app.feature.safe.VideoPrivacySheet(v, onChanged = { now -> privacyFor = null; vm.privacyChanged(v, now) }, onDismiss = { privacyFor = null }) }
+    com.clipverse.app.core.safe.NoScreenshots(items.getOrNull(current)?.isPublic == false)
+    soundFor?.takeIf { it.isPublic }?.let { v ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { soundFor = null },
             confirmButton = { TextButton(onClick = { soundFor = null }) { Text("Close", color = CvColors.TextSecondary) } },
@@ -421,7 +426,10 @@ private fun FeedPager(
                 commentsFor = null
                 onLogin()
             },
-            onDismiss = { commentsFor = null }
+            onDismiss = { commentsFor = null },
+            follower = fresh.uid in vm.following,
+            onDeleted = { vm.commentDeleted(fresh.id, it) },
+            onBlock = { vm.blockedPerson(it.uid) }
         )
     }
 }

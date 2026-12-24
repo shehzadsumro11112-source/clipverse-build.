@@ -96,6 +96,7 @@ class WatchViewModel : ViewModel() {
     fun isLiked(): Boolean = video?.let { v -> me?.uid?.let { it in v.likedBy } } == true
     fun isSaved(): Boolean = video?.let { v -> me?.uid?.let { it in v.savedBy } } == true
     fun canFollow(): Boolean = video?.let { it.uid.isNotBlank() && it.uid != me?.uid } == true
+    fun commentDeleted(cid: String) = setLocal { it.copy(comments = it.comments.filterNot { c -> c.cid == cid || c.re == cid }) }
     fun isFollowing(): Boolean = video?.uid?.let { it in following } == true
 
     fun toggleLike() {

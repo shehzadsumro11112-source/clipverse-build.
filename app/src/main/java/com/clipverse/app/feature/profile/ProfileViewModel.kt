@@ -90,6 +90,10 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
                 saved = null
                 val me = auth.user.value
                 iFollow = if (me != null && me.uid != target) target in videosRepo.loadFollowing(me.uid) else false
+                // Safe Mode: my own videos that are not public; or the followers' videos of somebody I follow
+                val more = if (me?.uid == target) videosRepo.videosNotPublic(target, com.clipverse.app.data.model.Audience.FOLLOWERS) + videosRepo.videosNotPublic(target, com.clipverse.app.data.model.Audience.ONLY_ME)
+                    else if (iFollow) videosRepo.videosNotPublic(target, com.clipverse.app.data.model.Audience.FOLLOWERS) else emptyList()
+                if (more.isNotEmpty()) videos = (videos + more).sortedByDescending { it.createdAt }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -114,6 +118,18 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
                 videos = videos.map { v -> if (v.id == videoId) v.copy(monetized = !on) else v }
                 message = "Could not change monetization. Check your internet and try again."
             }
+        }
+    }
+
+    /** The privacy of a video was changed: reload, because it may lie in another place now. */
+    fun privacyChanged() { reload(); com.clipverse.app.feature.upload.UploadManager.bump() }
+
+    fun deleteVideo(v: ShortVideo) {
+        val before = videos
+        videos = videos.filter { it.id != v.id }
+        viewModelScope.launch {
+            videosRepo.deleteVideo(v.id).onSuccess { message = "Video deleted"; com.clipverse.app.feature.upload.UploadManager.bump() }
+                .onFailure { videos = before; message = "Could not delete this video. Try again." }
         }
     }
 

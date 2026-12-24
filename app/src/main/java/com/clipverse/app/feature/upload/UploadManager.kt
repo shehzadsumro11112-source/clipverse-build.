@@ -20,7 +20,12 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /** Everything the upload needs: the edited project (video parts, effects, title, caption, cover). */
-data class UploadRequest(val project: EditProject)
+data class UploadRequest(
+    val project: EditProject,
+    val audience: com.clipverse.app.data.model.Audience = com.clipverse.app.data.model.Audience.EVERYONE,
+    val comments: com.clipverse.app.data.model.CommentRule = com.clipverse.app.data.model.CommentRule.EVERYONE,
+    val noDuet: Boolean = false
+)
 
 sealed interface UploadState {
     data object Idle : UploadState
@@ -125,8 +130,18 @@ object UploadManager {
                     soundUrl = p.soundUrl,
                     soundBy = p.soundBy,
                     soundId = p.soundId,
-                    pro = com.clipverse.app.core.pro.ProAccess.isPaidPro
-                ).getOrElse { throw UploadException("The video was uploaded but could not be saved. Please try again.") }
+                    pro = com.clipverse.app.core.pro.ProAccess.isPaidPro,
+                    audience = req.audience,
+                    comments = req.comments,
+                    noDuet = req.noDuet
+                ).getOrElse { e ->
+                    // the database does not know the private folders yet (its rules are older than this app): never post it publicly instead
+                    val shut = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    throw UploadException(
+                        if (shut && req.audience != com.clipverse.app.data.model.Audience.EVERYONE) "Videos for \"" + req.audience.label + "\" are not switched on yet. Your video was not posted."
+                        else "The video was uploaded but could not be saved. Please try again."
+                    )
+                }
                 val ready = true
                 EditorFiles.clear(app) // the draft is not needed any more
                 _published.value = _published.value + 1

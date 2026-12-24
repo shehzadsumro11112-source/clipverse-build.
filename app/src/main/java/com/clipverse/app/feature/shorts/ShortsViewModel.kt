@@ -30,7 +30,8 @@ class ShortsViewModel : ViewModel() {
     val items: List<ShortVideo>
         get() {
             val visible = feed.filter { it.uid !in blocked && it.id !in hidden }
-            return if (tab == "following") visible.filter { it.uid in following } else visible
+            return if (tab != "following") visible
+            else (visible.filter { it.uid in following } + forFollowers.filter { it.uid !in blocked && it.id !in hidden && it.uid in following }).sortedByDescending { it.createdAt }
         }
 
     /** creators I blocked, and videos I reported (hidden for me) */
@@ -69,6 +70,8 @@ class ShortsViewModel : ViewModel() {
                 following = if (u == null) emptySet() else repo.loadFollowing(u.uid)
                 blocked = if (u == null) emptySet() else repo.loadBlocked(u.uid)
                 if (u != null) SoundHub.ensureLoaded(u.uid)
+                com.clipverse.app.core.safe.SafeMode.ensure(u?.uid.orEmpty())
+                loadForFollowers()
                 myName = if (u == null) "" else repo.loadProfileName(u.uid)
             }
         }
@@ -102,7 +105,38 @@ class ShortsViewModel : ViewModel() {
                 error = "Could not load videos. Check your internet and try again."
             }
             loading = false
+            loadForFollowers()
         }
+    }
+
+    /** Safe Mode: videos that creators I follow made only for their followers. They are shown in "Following", not in "For you". */
+    private var forFollowers by mutableStateOf<List<ShortVideo>>(emptyList())
+    private var followersAskedAt = 0L
+    private var followersAskedFor: Set<String> = emptySet()
+    private suspend fun loadForFollowers() {
+        val now = System.currentTimeMillis()
+        if (following.isEmpty() || user == null) { forFollowers = emptyList(); return }
+        // one small question per creator, at most 20, and not again for five minutes
+        if (following == followersAskedFor && now - followersAskedAt < 300_000L) return
+        followersAskedFor = following; followersAskedAt = now
+        val found = ArrayList<ShortVideo>()
+        for (uid in following.take(20)) found += repo.videosNotPublic(uid, com.clipverse.app.data.model.Audience.FOLLOWERS).filter { it.type == "short" }.take(10)
+        forFollowers = found.sortedByDescending { it.createdAt }
+    }
+
+    /** A video was changed on the Privacy page (its id is new when it moved to another place). */
+    fun privacyChanged(old: ShortVideo, now: ShortVideo) {
+        feed = if (now.isPublic && now.id == old.id) feed.map { if (it.id == old.id) now else it } else feed.filter { it.id != old.id }
+        com.clipverse.app.feature.upload.UploadManager.bump()
+    }
+
+    fun commentDeleted(id: String, cid: String) = update(id) { it.copy(comments = it.comments.filterNot { c -> c.cid == cid || c.re == cid }) }
+    fun blockedPerson(uid: String) { blocked = blocked + uid }
+
+    /** changes one video, wherever it is in the lists */
+    private fun update(id: String, change: (ShortVideo) -> ShortVideo) {
+        feed = feed.map { if (it.id == id) change(it) else it }
+        if (forFollowers.any { it.id == id }) forFollowers = forFollowers.map { if (it.id == id) change(it) else it }
     }
 
     /** Called by the screen every time a new Short settles; loads the next page when the end is near. */
@@ -165,10 +199,7 @@ class ShortsViewModel : ViewModel() {
     }
 
     private fun setLikedLocal(id: String, uid: String, liked: Boolean) {
-        feed = feed.map {
-            if (it.id != id) it
-            else it.copy(likedBy = if (liked) (it.likedBy - uid) + uid else it.likedBy - uid)
-        }
+        update(id) { it.copy(likedBy = if (liked) (it.likedBy - uid) + uid else it.likedBy - uid) }
     }
 
     // ---------- Follow ----------
@@ -221,7 +252,7 @@ class ShortsViewModel : ViewModel() {
         val u = user ?: return
         if (!canFollow(v)) return
         blocked = blocked + v.uid
-        message = "@" + v.user + " blocked. You can undo it on the ClipVerse website: Menu > Blocked users."
+        message = "@" + v.user + " is blocked. You can undo it in your profile: Safe Mode > Blocked users."
         viewModelScope.launch {
             repo.setBlocked(u.uid, v.uid, true).onFailure {
                 blocked = blocked - v.uid
@@ -268,10 +299,10 @@ class ShortsViewModel : ViewModel() {
         if (text.isBlank()) return
         val name = myName.ifBlank { u.name }.ifBlank { "User" }
         val c = CommentOps.build(u.uid, name, text, replyTo)
-        feed = feed.map { if (it.id == v.id) it.copy(comments = it.comments + c) else it }
+        update(v.id) { it.copy(comments = it.comments + c) }
         viewModelScope.launch {
             CommentOps.send(repo, v, c, replyTo).onFailure {
-                feed = feed.map { x -> if (x.id == v.id) x.copy(comments = x.comments - c) else x }
+                update(v.id) { x -> x.copy(comments = x.comments - c) }
                 message = "Could not send your comment. Try again."
             }
         }
@@ -281,10 +312,10 @@ class ShortsViewModel : ViewModel() {
         val u = user ?: return
         val name = myName.ifBlank { u.name }.ifBlank { "User" }
         val on = u.uid !in c.lk
-        feed = feed.map { if (it.id == v.id) it.copy(comments = CommentOps.withLike(it.comments, c.cid, u.uid, on)) else it }
+        update(v.id) { it.copy(comments = CommentOps.withLike(it.comments, c.cid, u.uid, on)) }
         viewModelScope.launch {
             CommentOps.like(repo, v, c, u.uid, name, on).onFailure {
-                feed = feed.map { x -> if (x.id == v.id) x.copy(comments = CommentOps.withLike(x.comments, c.cid, u.uid, !on)) else x }
+                update(v.id) { x -> x.copy(comments = CommentOps.withLike(x.comments, c.cid, u.uid, !on)) }
             }
         }
     }

@@ -73,6 +73,38 @@ import kotlinx.coroutines.launch
 
 internal fun Audience.icon(): ImageVector = when (this) { Audience.EVERYONE -> Icons.Filled.Public; Audience.FOLLOWERS -> Icons.Filled.Group; Audience.ONLY_ME -> Icons.Filled.Lock }
 
+/** "Followers" or "Only me" on a video or a picture of it. */
+@Composable
+fun AudienceBadge(a: Audience, small: Boolean = false) {
+    Row(Modifier.clip(RoundedCornerShape(50)).background(Color(0xB3000000)).padding(horizontal = if (small) 6.dp else 9.dp, vertical = if (small) 3.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(a.icon(), a.label, tint = Color.White, modifier = Modifier.size(if (small) 12.dp else 14.dp))
+        if (!small) Text(a.label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 5.dp))
+    }
+}
+
+/** The privacy of a new post: one line that opens. */
+@Composable
+fun PostPrivacy(watch: Audience, onWatch: (Audience) -> Unit, comments: CommentRule, onComments: (CommentRule) -> Unit, duet: Boolean, onDuet: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CvColors.Surface).border(1.dp, CvColors.Outline, RoundedCornerShape(16.dp))) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(watch.icon(), null, tint = CvColors.Pink, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Privacy", color = CvColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    when (watch) {
+                        Audience.ONLY_ME -> "Only you can watch"
+                        Audience.FOLLOWERS -> "Followers can watch" + if (comments == CommentRule.OFF) ", comments are off" else ""
+                        Audience.EVERYONE -> "Everyone can watch" + when (comments) { CommentRule.OFF -> ", comments are off"; CommentRule.FOLLOWERS -> ", followers can comment"; else -> "" }
+                    }, color = CvColors.TextSecondary, fontSize = 12.sp
+                )
+            }
+            Text(if (open) "Done" else "Change", color = CvColors.Pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        if (open) SafetyChooser(watch, onWatch, comments, onComments, duet, onDuet, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp))
+    }
+}
+
 /** The three questions of Safe Mode: who can watch, who can comment, may others make a Duet. Used for a new post, a posted video and the page. */
 @Composable
 fun SafetyChooser(

@@ -158,6 +158,10 @@ private fun ProfileBody(
     var askLogout by remember { mutableStateOf(false) }
     var showBell by remember { mutableStateOf(false) }
     var showBlocked by remember { mutableStateOf(false) }
+    var showSafe by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<ShortVideo?>(null) }
+    var privacyFor by remember { mutableStateOf<ShortVideo?>(null) }
+    var deleteFor by remember { mutableStateOf<ShortVideo?>(null) }
     var showDash by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<ShortVideo?>(null) }
 
@@ -385,8 +389,8 @@ private fun ProfileBody(
         } else {
             items(list, key = { it.id }) { v ->
                 Column {
-                    VideoTile(v) { if (v.type == "long") onOpenWatch(v.id) else viewing = v }
-                    if (isMe) MonetizeToggle(vm.monetizationApproved, v.monetized) { vm.setMonetized(v.id, it) }
+                    VideoTile(v, if (isMe && (vm.tab == 0 || vm.tab == 1)) ({ menuFor = v }) else null) { if (v.type == "long") onOpenWatch(v.id) else viewing = v }
+                    if (isMe && v.isPublic) MonetizeToggle(vm.monetizationApproved, v.monetized) { vm.setMonetized(v.id, it) }
                 }
             }
         }
@@ -435,7 +439,8 @@ private fun ProfileBody(
             onInvite = { inviteFriends(ctx) },
             onLogout = { askLogout = true },
             onClose = { showMore = false },
-            onSettings = onOpenSettings
+            onSettings = onOpenSettings,
+            onSafe = { showSafe = true }
         )
     }
     if (askLogout) androidx.compose.material3.AlertDialog(
@@ -447,10 +452,38 @@ private fun ProfileBody(
         dismissButton = { androidx.compose.material3.TextButton(onClick = { askLogout = false }) { Text("Cancel", color = CvColors.TextSecondary) } }
     )
     if (showBell && isMe) NotificationsDialog(vm = vm, onOpenVideo = onOpenWatch, onClose = { showBell = false })
-    if (showBlocked && isMe) BlockedDialog(vm = vm, onClose = { showBlocked = false })
+    if (showBlocked && isMe && !showSafe) BlockedDialog(vm = vm, onClose = { showBlocked = false })
     if (showDash && isMe) DashboardDialog(vm = vm, onClose = { showDash = false })
 
-    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onLogin = onLogin) }
+    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onLogin = onLogin, follower = vm.iFollow, onMore = if (isMe) ({ x -> menuFor = x }) else null) }
+
+    // ---- menu of my own video: Privacy, Delete ----
+    menuFor?.let { v ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { menuFor = null }, containerColor = CvColors.Surface,
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { menuFor = null }) { Text("Close", color = CvColors.TextSecondary) } },
+            text = {
+                Column {
+                    MenuLine("🔒  Privacy: " + v.audience.label) { menuFor = null; viewing = null; privacyFor = v }
+                    MenuLine("🗑  Delete video", danger = true) { menuFor = null; viewing = null; deleteFor = v }
+                }
+            }
+        )
+    }
+    privacyFor?.let { v -> com.clipverse.app.feature.safe.VideoPrivacySheet(v, onChanged = { privacyFor = null; vm.privacyChanged() }, onDismiss = { privacyFor = null }) }
+    deleteFor?.let { v ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deleteFor = null }, containerColor = CvColors.Surface,
+            title = { Text("Delete this video?", color = CvColors.TextPrimary) },
+            text = { Text("This cannot be undone.", color = CvColors.TextSecondary) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { deleteFor = null; vm.deleteVideo(v) }) { Text("Delete", color = CvColors.Error) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { deleteFor = null }) { Text("Cancel", color = CvColors.TextSecondary) } }
+        )
+    }
+    if (showSafe && isMe) androidx.compose.ui.window.Dialog(onDismissRequest = { showSafe = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        com.clipverse.app.feature.safe.SafeModeScreen(vm.user?.uid.orEmpty().ifBlank { ServiceLocator.auth.user.value?.uid.orEmpty() }, u?.isPrivate, { vm.togglePrivate() }, { showBlocked = true }, { showSafe = false })
+        if (showBlocked) BlockedDialog(vm = vm, onClose = { showBlocked = false })
+    }
 
     if (editing && isMe) {
         EditProfileSheet(
@@ -525,7 +558,7 @@ private fun MonetizeToggle(approved: Boolean, on: Boolean, onChange: (Boolean) -
 }
 
 @Composable
-private fun VideoTile(v: ShortVideo, onClick: () -> Unit) {
+private fun VideoTile(v: ShortVideo, onMore: (() -> Unit)? = null, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -551,6 +584,9 @@ private fun VideoTile(v: ShortVideo, onClick: () -> Unit) {
         ) {
             Text("▶ ${count(v.views)}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
+        if (!v.isPublic) Box(Modifier.align(Alignment.TopStart).padding(5.dp)) { com.clipverse.app.feature.safe.AudienceBadge(v.audience, small = true) }
+        if (onMore != null) Text("⋮", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(32.dp).clip(CircleShape).background(Color(0x66000000)).clickable(onClickLabel = "Privacy and delete", onClick = onMore).padding(top = 2.dp))
     }
 }
 
