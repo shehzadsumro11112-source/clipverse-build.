@@ -643,13 +643,17 @@ def suites(m):
             d().unfreeze_rotation() if hasattr(d(), "unfreeze_rotation") else d().freeze_rotation(False)
 
         def desktop():
-            m.open_url("/page/D", "NEXT D")
+            # (a site is only remembered by a real address, not by "localhost")
+            base = "http://127.0.0.1:%d" % site.PORT
+            m.open_url(base + "/page/D", "NEXT D")
             menu("Desktop site")
             time.sleep(5)
             m.shot("desktop_site")
+            check("desktop site turns the phone", d().info["displayWidth"] > d().info["displayHeight"], d().info)
             # typing on a desktop page (the phone is turned: little room above the keyboard)
-            m.open_url("/prompts")
+            m.open_url(base + "/prompts")
             time.sleep(4)
+            check("the site is remembered as a desktop site", d().info["displayWidth"] > d().info["displayHeight"], d().info)
             for _ in range(8):
                 e = m.find("DO FULL", 1)
                 if e is not None and e.info["bounds"]["bottom"] < d().info["displayHeight"] - 150:
