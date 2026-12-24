@@ -64,6 +64,41 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  # Android's own checker: calls that older phones do not have, missing permissions and the like
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      # GeckoView needs the Android 37 SDK; this Gradle plugin looks for it as "android-37"
+      - name: Install the Android 37 SDK platform
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          P=$("$SDKM" --list 2>/dev/null | grep -o "platforms;android-37[^ ]*" | head -1)
+          yes | "$SDKM" "$P" >/dev/null
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            cp -r "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
+            sed -i 's/path="platforms;android-37.0"/path="platforms;android-37"/' "$ANDROID_HOME/platforms/android-37/package.xml" || true
+          fi
+      - name: Lint
+        run: gradle lintLocal --no-daemon 2>&1 | tail -15
+      - name: Keep the report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          cp app/build/reports/lint-results-local.* out/ || true
+          tar czf out_lint.tgz out
+          gh release upload rayan-test out_lint.tgz -R "$GITHUB_REPOSITORY" --clobber
+
   phone:
     needs: build
     runs-on: ubuntu-24.04

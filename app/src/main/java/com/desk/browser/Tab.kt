@@ -34,6 +34,8 @@ class Tab(val id: Long, val incognito: Boolean, var session: GeckoSession) {
     var guessed: String? = null
     /** a page has been opened in this tab (a tab that only downloads a file never does) */
     var committed: Boolean = false
+    /** opened again from its address after a start, and its page has not come yet */
+    var woken: Boolean = false
     /** opened by another app: Back on its first page goes back to that app */
     var external: Boolean = false
     /** the page did not open because there was no internet: it is loaded again when the internet is back */
@@ -67,9 +69,9 @@ class Tab(val id: Long, val incognito: Boolean, var session: GeckoSession) {
     var videoReports: Int = 0
     var playerEvents: Int = 0
     /** the page's sound/video player (for Play/Pause from the notification and the floating window) */
-    var media: org.mozilla.geckoview.MediaSession? = null
-    var mediaPlaying: Boolean = false
-    var mediaTitle: String = ""
+    var play: Playing? = null
+    val media: org.mozilla.geckoview.MediaSession? get() = play?.media
+    val mediaPlaying: Boolean get() = play?.playing == true
     /** what the page's own script says about its main video */
     var videoPlaying: Boolean = false
     /** the user is really watching a stream here (playing with sound, long, big): only then the ⬇ button */

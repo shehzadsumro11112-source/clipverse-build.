@@ -156,6 +156,7 @@ def suites(m):
             time.sleep(1.5)
 
         def place():
+            m.note("place of the emulator:", m.sh("emu", "geo", "fix", "74.35", "31.55", timeout=20).strip())
             m.open_url("/more", "DO GEO")
             time.sleep(3)
             n0 = len(site.logs)
@@ -171,7 +172,10 @@ def suites(m):
                 if d()(text=w).exists:
                     d()(text=w).click()
                     break
-            said = m.wait_log("GEO", 40, n0)
+            for _ in range(6):
+                time.sleep(1.5)
+                m.sh("emu", "geo", "fix", "74.35", "31.55", timeout=20)
+            said = m.wait_log("GEO", 30, n0)
             m.note("place answer:", said)
             check("the page gets an answer about the place", said is not None, m.texts()[:300])
 
@@ -233,7 +237,9 @@ def suites(m):
         time.sleep(14)
         m.shot("new_first")
         t = m.texts()
-        check("open tabs are still there", "Download test" in t or "Long page" in t, t[:400])
+        # (the old version kept the address of the last file as a page: that tab is left out)
+        check("open tabs are still there", "Page B" in t and "Long page" in t, t[:400])
+        check("no file is downloaded again", "plain (1)" not in m.shell("ls /sdcard/Download"), m.shell("ls /sdcard/Download"))
         rid("btnTabs").click()
         time.sleep(2)
         m.shot("new_tabs")
@@ -297,11 +303,14 @@ def suites(m):
 
         def button():
             for i in range(4):
-                e = d()(description="Download video")
-                if e.exists:
-                    m.shot("video_button")
-                    e.click()
-                    return True
+                try:
+                    e = d()(description="Download video")
+                    if e.exists:
+                        b = e.info["bounds"]
+                        d().click((b["left"] + b["right"]) // 2, (b["top"] + b["bottom"]) // 2)
+                        return True
+                except Exception as ex:
+                    m.note("the button went away", ex)
                 # a tap on the page brings it back
                 b = m.find("PLAY VIDEO", 3).info["bounds"]
                 d().click(540, b["top"] - 260)
@@ -311,7 +320,8 @@ def suites(m):
         def normal():
             check("video plays", play("/video", "video"), m.texts()[:300])
             check("download button on the video", button(), m.texts()[:300])
-            time.sleep(1.6)
+            assert m.find("Download to device", 8), "no sheet"
+            time.sleep(0.6)
             m.shot("video_sheet")
             m.tap("Download to device", 5)
             with open(os.path.join(os.path.dirname(__file__), "media", "clip.mp4"), "rb") as f:
@@ -373,17 +383,60 @@ def suites(m):
             time.sleep(2.5)
             m.shot("screen_on_again")
             d().open_notification()
-            time.sleep(1.5)
+            time.sleep(2)
             m.shot("playing_notification")
             t = m.texts()
-            check("notification with Pause and Stop", "Pause" in t and "Video test" in t, t[:400])
-            m.tap("Pause", 3, must=False)
-            time.sleep(1.5)
+            check("player controls of the phone", "Pause" in t and "Video test" in t, t[:600])
             d().press("back")
             time.sleep(1)
+
+        def stopped(what, wait=4):
+            """the video stands still after [what]"""
+            time.sleep(1.5)
             a = seconds()
+            time.sleep(wait)
+            b = seconds()
+            check(what, b - a <= 1, "%s -> %s" % (a, b))
+
+        def controls():
+            m.open_url("/video", "PLAY VIDEO")
+            time.sleep(2)
+            n0 = len(site.logs)
+            m.tap("PLAY VIDEO")
+            m.wait_log("PLAY", 20, n0)
+            time.sleep(3)
+            st = m.shell("dumpsys media_session | grep -A28 '%s' | head -60" % PKG)
+            m.note("session:", re.sub(r"\s+", " ", st)[:900])
+            check("the phone knows what plays", "Video test" in st and "state=" in st, st[:500])
+            m.shell("cmd media_session dispatch pause")
+            stopped("headphone button pauses")
+            m.shell("cmd media_session dispatch play")
+            time.sleep(1.5)
+            ok, why = goes_on(4)
+            check("headphone button plays", ok, why)
+            # a phone call
+            m.note("call:", m.sh("emu", "gsm", "call", "5551234", timeout=20).strip())
+            time.sleep(3)
+            m.shot("phone_call")
+            stopped("a phone call pauses the video")
+            m.note("call ends:", m.sh("emu", "gsm", "cancel", "5551234", timeout=20).strip())
             time.sleep(4)
-            check("Pause in the notification stops it", seconds() - a <= 1, "%s -> %s" % (a, seconds()))
+            ok, why = goes_on(5)
+            m.shot("phone_call_end")
+            check("after the call the video goes on", ok, why)
+            # headphones are pulled out
+            m.note(m.shell("su 0 am broadcast -a android.media.AUDIO_BECOMING_NOISY").strip()[-120:])
+            stopped("pulling out the headphones pauses")
+
+        def silent():
+            m.shell("am force-stop " + PKG)
+            time.sleep(1)
+            n0 = len(site.logs)
+            m.open_url("/silent")
+            said = m.wait_log("SILENT 2", 25, n0)
+            st = m.shell("dumpsys audio | grep -iA12 'Audio Focus stack' | head -16")
+            m.note("focus:", re.sub(r"\s+", " ", st)[:500])
+            check("a silent clip leaves the phone's music alone", said is not None and PKG not in st, "%s %s" % (said, st[:400]))
 
         def streamed():
             check("streamed video plays", play("/hls", "stream"), m.texts()[:300])
@@ -423,6 +476,8 @@ def suites(m):
         if os.environ.get("NO_PIP") != "1":
             guard("floating video", floating)
         guard("video with the screen off", dark_screen)
+        guard("player controls", controls)
+        guard("silent clip", silent)
         guard("streamed video", streamed)
 
     return {"cold": cold, "first": first, "upgrade": upgrade, "video": video}

@@ -314,7 +314,10 @@ VIDEO = HEAD % ("Video test", "red") + PLAYER % 'src="/media/clip.mp4"' + "</bod
 STREAM = HEAD % ("Stream test", "red") + PLAYER % "" + """<script src="/media/hls.light.min.js"></script>
 <script>if(window.Hls&&Hls.isSupported()){const h=new Hls();h.loadSource('/media/master.m3u8');h.attachMedia(v)}else say('NO HLS')</script></body></html>"""
 
-PAGES = {"/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
+SILENT = HEAD % ("Silent clip", "red") + """<video id=v autoplay muted loop playsinline src="/media/clip.mp4" style="width:100%%"></video><div id=s>idle</div>
+<script>let n=-1;v.ontimeupdate=()=>{const t=Math.floor(v.currentTime);if(t!==n){n=t;fetch('/log',{method:'POST',body:'SILENT '+t,keepalive:true})}}</script></body></html>"""
+
+PAGES = {"/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
 
 
 def start():

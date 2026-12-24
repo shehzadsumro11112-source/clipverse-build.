@@ -84,6 +84,11 @@ object Store {
         get() = p.getBoolean("camera_asked", false)
         set(v) { p.edit().putBoolean("camera_asked", v).apply() }
 
+    /** the first download asked if the browser may show notifications: it does not ask before every file */
+    var noteAsked: Boolean
+        get() = p.getBoolean("note_asked", false)
+        set(v) { p.edit().putBoolean("note_asked", v).apply() }
+
     /** the shortcuts on the home page as JSON ("" = the standard ones) */
     var shortcutsJson: String
         get() = p.getString("home_shortcuts", "") ?: ""

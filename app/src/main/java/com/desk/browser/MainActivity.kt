@@ -95,6 +95,8 @@ class MainActivity : AppCompatActivity() {
         /** long press on the browser's icon: "New tab", "New Incognito tab" */
         const val ACTION_NEW_TAB = "com.desk.browser.NEW_TAB"
         const val ACTION_NEW_PRIVATE = "com.desk.browser.NEW_INCOGNITO_TAB"
+        /** the phone may allow only the approximate place: that is enough for a website */
+        private val PLACE = setOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
 
         /** tab group colours (the index is saved with the tab) */
         val GROUP_COLORS = listOf(
@@ -562,14 +564,24 @@ class MainActivity : AppCompatActivity() {
     /** the list that versions before 3.3 kept */
     private fun oldTabs(): Pair<List<TabStore.Saved>, Int> {
         val groups = Store.savedGroups()
-        val list = Store.savedTabs().mapIndexed { i, u ->
+        val names = HashMap<String, String>()
+        for (e in Store.history()) if (e.title.isNotBlank() && e.url !in names) names[e.url] = e.title
+        val files = setOf("apk", "aab", "apks", "xapk", "zip", "rar", "7z", "gz", "tar", "exe", "msi", "dmg", "iso", "bin", "jar", "docx", "xlsx", "pptx")
+        val shown = Store.savedTabIndex()
+        var index = 0
+        val list = ArrayList<TabStore.Saved>()
+        Store.savedTabs().forEachIndexed { i, u ->
+            if (i == shown) index = list.size
+            if (FileNames.ext(Uri.parse(u).lastPathSegment ?: "") in files) return@forEachIndexed
             val g = groups.getOrElse(i) { "" }.split("\t", limit = 2)
-            TabStore.Saved(
-                java.util.UUID.randomUUID().toString().take(13), u, "", g.getOrElse(1) { "" }, g[0].toIntOrNull() ?: 0,
-                u.isNotEmpty() && u in Store.pinnedUrls, false, null
+            list.add(
+                TabStore.Saved(
+                    java.util.UUID.randomUUID().toString().take(13), u, names[u] ?: "", g.getOrElse(1) { "" }, g[0].toIntOrNull() ?: 0,
+                    u.isNotEmpty() && u in Store.pinnedUrls, false, null
+                )
             )
         }
-        return list to Store.savedTabIndex()
+        return list to index.coerceAtMost((list.size - 1).coerceAtLeast(0))
     }
 
     private fun fromSaved(s: TabStore.Saved): Tab {
@@ -753,6 +765,7 @@ class MainActivity : AppCompatActivity() {
         unwatchNetwork()
         reader.shutdown()
         MediaService.stop(this)
+        sound.ended()
         try {
             geckoView.releaseSession()
         } catch (_: Exception) {
@@ -1083,6 +1096,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else if (t.url.isNotEmpty()) {
             t.loadingUrl = t.url
+            t.woken = true
             t.session.loadUri(prepare(t, t.url))
         }
     }
@@ -1130,8 +1144,16 @@ class MainActivity : AppCompatActivity() {
             it.passPort = null
             it.videoPorts.clear()
             it.hasVideo = false
-            it.media = null
+            playerGone(it)
         }
+    }
+
+    /** the tab's page is closed: its sound ended, and the phone's player controls for it go away */
+    private fun playerGone(t: Tab) {
+        val p = t.play ?: return
+        t.play = null
+        if (NowPlaying.now === p) MediaService.stop(this)
+        handler.post { if (!isDestroyed) soundGone() }
     }
 
     /** a tab that was closed, for "Undo" and "Reopen closed tab" (never an Incognito tab) */
@@ -1149,8 +1171,7 @@ class MainActivity : AppCompatActivity() {
             if (closedTabs.size > 25) closedTabs.removeFirst()
         }
         tabs.removeAt(idx)
-        // its sound stops with it, and so does the notification
-        if (t.media != null && NowPlaying.media === t.media) MediaService.stop(this)
+        playerGone(t)
         val wasCurrent = current === t
         if (wasCurrent) {
             closeFindBar()
@@ -1584,6 +1605,10 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { askVideo() }
         }
         webContainer.addView(videoBtn, FrameLayout.LayoutParams(dp(44), dp(44)))
+        // the page got another size (phone turned, full screen): the button goes to its new place
+        webContainer.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if ((r - l != or - ol || b - t != ob - ot) && videoBtn.visibility == View.VISIBLE) handler.post { current?.let { showVideoButton(it) } }
+        }
         // a tap on the page shows the button again while the page has a video (done in updateTouchWatch)
         updateTouchWatch()
     }
@@ -1719,6 +1744,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     // the page's sound and video player: a playing video shows the download button
+    /** the sound of the pages next to other apps and phone calls */
+    private val sound by lazy { SoundFocus(applicationContext) { tabs.filter { it.mediaPlaying }.mapNotNull { it.media } } }
+
+    /** a page's player is closed: when no other page has one, the phone's sound is given back */
+    private fun soundGone() {
+        if (tabs.none { it.play != null }) sound.ended()
+    }
+
     inner class Media(private val tab: Tab) : org.mozilla.geckoview.MediaSession.Delegate {
         private fun seen() {
             tab.playerEvents++
@@ -1726,55 +1759,91 @@ class MainActivity : AppCompatActivity() {
             if (tab === current) showVideoButton(tab)
         }
 
+        /** the page's player; a new one when the page starts another */
+        private fun of(m: org.mozilla.geckoview.MediaSession): Playing =
+            tab.play?.takeIf { it.media === m } ?: Playing(m).also { tab.play = it }
+
+        /** the phone's controls show this page: tell them the news */
+        private fun tell(p: Playing) {
+            if (NowPlaying.now === p) MediaService.refresh(this@MainActivity, onScreen)
+        }
+
+        private fun gone(m: org.mozilla.geckoview.MediaSession) {
+            val p = tab.play ?: return
+            if (p.media !== m) return
+            tab.play = null
+            if (NowPlaying.now === p) MediaService.stop(this@MainActivity)
+            soundGone()
+        }
+
         override fun onActivated(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
-            tab.media = mediaSession
+            of(mediaSession)
             seen()
         }
 
-        override fun onDeactivated(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
-            if (tab.media === mediaSession) tab.media = null
-            tab.mediaPlaying = false
-            if (NowPlaying.media === mediaSession) MediaService.stop(this@MainActivity)
-        }
+        override fun onDeactivated(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) = gone(mediaSession)
 
         override fun onMetadata(
             session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession,
             meta: org.mozilla.geckoview.MediaSession.Metadata
         ) {
-            tab.mediaTitle = meta.title ?: ""
-            if (NowPlaying.media === mediaSession) {
-                NowPlaying.title = tab.mediaTitle.ifBlank { tab.title }
-                MediaService.refresh(this@MainActivity, onScreen)
-            }
+            val p = of(mediaSession)
+            p.title = meta.title ?: ""
+            p.artist = meta.artist ?: ""
+            if (meta.artwork == null) p.art = null
+            else meta.artwork?.getBitmap(512)?.accept({ b ->
+                if (b != null && tab.play === p) {
+                    p.art = b
+                    tell(p)
+                }
+            }, { })
+            tell(p)
+        }
+
+        override fun onFeatures(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession, features: Long) {
+            val p = of(mediaSession)
+            p.can = features
+            tell(p)
+        }
+
+        override fun onPositionState(
+            session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession,
+            state: org.mozilla.geckoview.MediaSession.PositionState
+        ) {
+            val p = of(mediaSession)
+            val place = p.now()
+            val long = p.length
+            val speed = p.speed
+            p.position(state.position, state.duration, state.playbackRate)
+            // the phone counts the seconds itself: it only needs to hear about jumps
+            if (Math.abs(place - p.now()) > 1.5 || long != p.length || speed != p.speed) tell(p)
         }
 
         override fun onPlay(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
-            tab.media = mediaSession
-            tab.mediaPlaying = true
+            val p = of(mediaSession)
+            p.playing(true)
             seen()
-            // notification with Play / Pause, so it can go on in the background (never for YouTube)
-            if (Store.backgroundPlay && !isYouTube(tab.url) && !tab.incognito) {
-                NowPlaying.media = mediaSession
-                NowPlaying.title = tab.mediaTitle.ifBlank { tab.title }
-                NowPlaying.site = Uri.parse(tab.url).host?.removePrefix("www.") ?: ""
-                NowPlaying.playing = true
+            sound.started(mediaSession)
+            // the phone's player controls, so it can go on in the background (never for YouTube)
+            if (Store.backgroundPlay && !isYouTube(tab.url)) {
+                NowPlaying.now = p
+                NowPlaying.incognito = tab.incognito
+                NowPlaying.page = tab.title
+                NowPlaying.site = siteHost(tab.url).removePrefix("www.")
+                NowPlaying.icon = tab.icon
                 MediaService.refresh(this@MainActivity, onScreen)
             }
         }
 
         override fun onPause(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
-            tab.mediaPlaying = false
+            val p = of(mediaSession)
+            p.playing(false)
             seen()
-            if (NowPlaying.media === mediaSession) {
-                NowPlaying.playing = false
-                MediaService.refresh(this@MainActivity, onScreen)
-            }
+            tell(p)
         }
 
-        override fun onStop(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
-            tab.mediaPlaying = false
-            if (NowPlaying.media === mediaSession) MediaService.stop(this@MainActivity)
-        }
+        override fun onStop(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) = gone(mediaSession)
+
         override fun onFullscreen(
             session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession, enabled: Boolean,
             meta: org.mozilla.geckoview.MediaSession.ElementMetadata?
@@ -1984,21 +2053,38 @@ class MainActivity : AppCompatActivity() {
         val size = when {
             bytes <= 0 -> ""
             bytes >= 1L shl 30 -> String.format(java.util.Locale.US, "  ·  ~%.1f GB", bytes / 1073741824.0)
+            bytes < 10L shl 20 -> String.format(java.util.Locale.US, "  ·  ~%.1f MB", bytes / 1048576.0)
             else -> "  ·  ~${bytes / 1048576} MB"
         }
         return name + size
     }
 
-    /** Android 13+: the download notification needs this permission (the download works without it). */
+    private fun mayNotify() = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** Android 13+: the first download asks if the browser may show notifications, once (downloads work without them) */
     private fun askNotifications() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notifyPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        if (mayNotify() || Store.noteAsked) return
+        Store.noteAsked = true
+        notifyPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    private val notifyPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private var noteAnswer: ((Boolean) -> Unit)? = null
+    private val notifyPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        noteAnswer?.invoke(ok)
+        noteAnswer = null
+    }
+
+    /** a website may send notifications only if the phone lets the browser show them: [then] hears the answer */
+    private fun withNotifications(then: (Boolean) -> Unit) {
+        if (mayNotify()) {
+            then(true)
+            return
+        }
+        noteAnswer?.invoke(false)
+        noteAnswer = then
+        notifyPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     private fun videoName(title: String, url: String): String {
         val ext = Uri.parse(url).lastPathSegment?.substringAfterLast('.', "")?.lowercase()
@@ -2041,6 +2127,7 @@ class MainActivity : AppCompatActivity() {
             if (url != tab.url) tab.noAlerts = false
             tab.url = url
             tab.committed = true
+            tab.woken = false
             tab.loadingUrl = null
             if (tab === current) updateUi()
             paintTab(tab)
@@ -2206,6 +2293,10 @@ class MainActivity : AppCompatActivity() {
             if (!title.isNullOrBlank()) {
                 tab.title = title
                 if (!tab.incognito && !tab.failed) Store.updateHistoryTitle(tab.url, title)
+                if (tab.play != null && NowPlaying.now === tab.play) {
+                    NowPlaying.page = title
+                    MediaService.refresh(this@MainActivity, onScreen)
+                }
             }
             paintTab(tab)
             grid?.let { if (it.open) it.refresh() }
@@ -2228,14 +2319,14 @@ class MainActivity : AppCompatActivity() {
             download(response, if (tab.committed) tab.url else opener?.url ?: "", tab.incognito)
             tab.loadingUrl = null
             tab.loading = false
-            if (tab.committed || tab !in tabs) {
+            if (tab.committed && !tab.woken || tab !in tabs) {
                 if (tab === current) updateUi()
                 return
             }
             // nothing but the file was opened here. Like Chrome: a tab that a link opened only for the file closes again
             // and the page it came from stays on the screen; in a new tab the home page comes back
             handler.post {
-                if (tab !in tabs || tab.committed) return@post
+                if (tab !in tabs || tab.committed && !tab.woken) return@post
                 if ((opener != null || tab.external) && tabs.size > 1) closeTab(tab)
                 else {
                     tab.isHome = true
@@ -2304,7 +2395,7 @@ class MainActivity : AppCompatActivity() {
         t.port = null
         t.passPort = null
         t.videoPorts.clear()
-        t.media = null
+        playerGone(t)
         t.loading = false
         t.opening = false
         wire(t)
@@ -3783,14 +3874,16 @@ class MainActivity : AppCompatActivity() {
             val cb = androidPermCallback
             androidPermCallback = null
             if (cb != null) {
-                if (result.values.all { it }) cb.grant() else cb.reject()
+                if (result.all { it.value || it.key in PLACE && hasPlace() }) cb.grant() else cb.reject()
             }
         }
+
+    private fun hasPlace() = PLACE.any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
 
     inner class Permissions : PermissionDelegate {
         override fun onAndroidPermissionsRequest(session: GeckoSession, permissions: Array<out String>?, callback: PermissionDelegate.Callback) {
             val missing = (permissions ?: emptyArray()).filter {
-                ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED
+                ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED && !(it in PLACE && hasPlace())
             }
             if (missing.isEmpty()) {
                 callback.grant(); return
@@ -3804,7 +3897,7 @@ class MainActivity : AppCompatActivity() {
             val host = Uri.parse(perm.uri).host?.removePrefix("www.") ?: "This site"
             return when (perm.permission) {
                 PermissionDelegate.PERMISSION_GEOLOCATION -> ask("$host wants to know your location")
-                PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> ask("$host wants to send you notifications") { askNotifications() }
+                PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> ask("$host wants to send you notifications") { withNotifications(it) }
                 PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS -> ask("$host wants to connect to apps and services on this phone")
                 PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS -> ask("$host wants to find and connect to devices in your home network")
                 // data saver: videos start only when you tap play
@@ -3838,13 +3931,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun ask(title: String, then: () -> Unit = {}): GeckoResult<Int> {
+    /** the browser's own question for a website; [phone] = the phone's permission that is needed for it too */
+    private fun ask(title: String, phone: (((Boolean) -> Unit) -> Unit)? = null): GeckoResult<Int> {
         val r = GeckoResult<Int>()
         AlertDialog.Builder(this)
             .setTitle(title)
             .setPositiveButton("Allow") { _, _ ->
-                r.complete(PermissionDelegate.ContentPermission.VALUE_ALLOW)
-                then()
+                if (phone == null) r.complete(PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                else phone { ok ->
+                    r.complete(if (ok) PermissionDelegate.ContentPermission.VALUE_ALLOW else PermissionDelegate.ContentPermission.VALUE_DENY)
+                }
             }
             .setNegativeButton("Block") { _, _ -> r.complete(PermissionDelegate.ContentPermission.VALUE_DENY) }
             .setOnCancelListener { r.complete(PermissionDelegate.ContentPermission.VALUE_DENY) }
