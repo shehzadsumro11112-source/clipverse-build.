@@ -30,7 +30,8 @@ import org.mozilla.geckoview.GeckoSession
  *  - a letter waits until the page has answered the one before it (or Delete, or Enter). On a phone that is mostly the
  *    case long before the next letter comes,
  *  - the cursor is put back behind the last letter,
- *  - the keyboard is not told of older states (see [KeyboardLink]).
+ *  - the keyboard is not told of older states (see [KeyboardLink]),
+ *  - when the page has changed the word that is being typed, only the new letters are written, not the whole word again.
  * All waits are short and have an end: a page may really want the older text (only digits allowed, the field is full),
  * and some pages do not answer at all.
  *
@@ -44,7 +45,7 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         /** the longest wait for Delete, Enter … */
         private const val KEY_WAIT = 700L
         /** the longest wait for the answer to a letter; after [SILENT] letters without an answer nothing waits for it */
-        private const val ANSWER_WAIT = 300L
+        private const val ANSWER_WAIT = 600L
         private const val SILENT = 3
         /** so long after the last step the text is taken as it is */
         private const val FORGET = 3000L
@@ -98,6 +99,10 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
     private var oldSince = 0L
     @Volatile private var expected: Expected? = null
 
+    /** the underlined word as the keyboard knows it, and how much of it the page has already made its own */
+    private var word: String? = null
+    private var taken = ""
+
     /** a key was sent: the text before it and where the cursor should be after it (-1 = not known) */
     private var keyFrom: Place? = null
     private var keyTo = -1
@@ -143,6 +148,8 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         if (touched) {
             touched = false
             forget()
+            word = null
+            taken = ""
         }
         if (depth > 0) return true      // (inside a bundle the engine takes in no answers)
         val now = SystemClock.uptimeMillis()
@@ -319,6 +326,32 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         if (waiting.isEmpty()) settled(true)
     }
 
+    /**
+     * The keyboard writes the underlined word again with every letter ("hel", "hell"). When the page has changed the text,
+     * the underline is gone and the word stands there already: then only what is new of the word is written.
+     */
+    private fun news(text: CharSequence?): CharSequence? {
+        val w = word
+        val e = ic.editable
+        if (text == null || e == null || w.isNullOrEmpty()) return text
+        if (BaseInputConnection.getComposingSpanStart(e) < 0) taken = w
+        if (taken.isEmpty()) return text
+        if (text.startsWith(taken)) return text.subSequence(taken.length, text.length)
+        if (taken.startsWith(text)) {       // letters were deleted
+            super.setComposingText("", 1)
+            super.deleteSurroundingText(taken.length - text.length, 0)
+            taken = text.toString()
+            return ""
+        }
+        taken = ""
+        return text
+    }
+
+    private fun wordIs(w: CharSequence?) {
+        word = w?.toString()
+        if (w == null) taken = ""
+    }
+
     // a bundle of steps begins only when the last letter is there: inside a bundle the engine does not take in answers
     override fun beginBatchEdit() = step(PLAIN, "begin") {
         super.beginBatchEdit()
@@ -331,22 +364,31 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
     }
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int) =
-        step(WRITES, if (LOG) "commit '$text' $newCursorPosition" else "") { super.commitText(text, newCursorPosition) }
+        step(WRITES, if (LOG) "commit '$text' $newCursorPosition" else "") { super.commitText(news(text), newCursorPosition); wordIs(null) }
 
     override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?) =
-        step(WRITES, if (LOG) "commit3 '$text' $newCursorPosition" else "") { super.commitText(text, newCursorPosition, textAttribute) }
+        step(WRITES, if (LOG) "commit3 '$text' $newCursorPosition" else "") { super.commitText(news(text) ?: "", newCursorPosition, textAttribute); wordIs(null) }
 
     override fun setComposingText(text: CharSequence?, newCursorPosition: Int) =
-        step(WRITES, if (LOG) "compose '$text' $newCursorPosition" else "") { super.setComposingText(text, newCursorPosition) }
+        step(WRITES, if (LOG) "compose '$text' $newCursorPosition" else "") { super.setComposingText(news(text), newCursorPosition); wordIs(text) }
 
     override fun setComposingText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?) =
-        step(WRITES, if (LOG) "compose3 '$text' $newCursorPosition" else "") { super.setComposingText(text, newCursorPosition, textAttribute) }
+        step(WRITES, if (LOG) "compose3 '$text' $newCursorPosition" else "") { super.setComposingText(news(text) ?: "", newCursorPosition, textAttribute); wordIs(text) }
 
-    override fun setComposingRegion(start: Int, end: Int) = step(WRITES, if (LOG) "region $start $end" else "") { super.setComposingRegion(start, end) }
+    override fun setComposingRegion(start: Int, end: Int) =
+        step(WRITES, if (LOG) "region $start $end" else "") { super.setComposingRegion(start, end); region(start, end) }
     override fun setComposingRegion(start: Int, end: Int, textAttribute: TextAttribute?) =
-        step(WRITES, if (LOG) "region3 $start $end" else "") { super.setComposingRegion(start, end, textAttribute) }
+        step(WRITES, if (LOG) "region3 $start $end" else "") { super.setComposingRegion(start, end, textAttribute); region(start, end) }
 
-    override fun finishComposingText() = step(WRITES, "finish") { super.finishComposingText() }
+    private fun region(start: Int, end: Int) {
+        val e = ic.editable
+        val from = minOf(start, end).coerceIn(0, e?.length ?: 0)
+        val to = maxOf(start, end).coerceIn(0, e?.length ?: 0)
+        wordIs(null)
+        if (e != null && from < to) wordIs(e.subSequence(from, to))
+    }
+
+    override fun finishComposingText() = step(WRITES, "finish") { super.finishComposingText(); wordIs(null) }
     override fun setSelection(start: Int, end: Int) = step(MOVES, if (LOG) "select $start $end" else "") { super.setSelection(start, end) }
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) =
         step(WRITES, if (LOG) "delete $beforeLength $afterLength" else "") { super.deleteSurroundingText(beforeLength, afterLength) }
@@ -360,16 +402,21 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
     override fun commitCompletion(text: CompletionInfo?) = step(WRITES, "completion") { super.commitCompletion(text) }
     override fun commitCorrection(correctionInfo: CorrectionInfo?) = step(WRITES, "correction") { super.commitCorrection(correctionInfo) }
 
-    // Enter, Delete and "Send" come after the last letter too
-    override fun sendKeyEvent(event: KeyEvent?) = step(KEY, if (LOG) "key ${event?.keyCode} ${event?.action}" else "") {
-        if (event != null && event.action == KeyEvent.ACTION_DOWN) keyDown(event.keyCode)
-        super.sendKeyEvent(event)
+    // Enter, Delete and "Send" come after the last letter too. The number keyboard sends its numbers as keys
+    override fun sendKeyEvent(event: KeyEvent?): Boolean {
+        val down = event != null && event.action == KeyEvent.ACTION_DOWN
+        val letter = down && runCatching { event?.unicodeChar ?: 0 }.getOrDefault(0) >= 32
+        return step(if (letter) WRITES else KEY, if (LOG) "key ${event?.keyCode} ${event?.action}" else "") {
+            if (down && !letter) keyDown(event?.keyCode ?: 0)
+            super.sendKeyEvent(event)
+        }
     }
 
     private fun keyDown(code: Int) {
         val from = keyFrom ?: last?.takeIf { SystemClock.uptimeMillis() - lastAt < FORGET } ?: here()
         val at = if (keyFrom != null) keyTo else from?.cursor ?: -1
         forget()
+        wordIs(null)
         if (from == null) return
         keyTo = when {
             at < 0 -> -1
