@@ -325,7 +325,6 @@ class QuickTyping(
         val l = last ?: return true
         if (now - lastAt > FORGET) return true
         if (h == l) {
-            if (since != 0L) android.util.Log.d("RayanTyping", "BACK after ${now - since} flying=$flying pace=$pace refused=$refused eats=$eats heard=${heardAt >= changedAt}")
             if (refused > 0 && now - lastAt > 100L) refused--
             if (changedAt == 0L || key) return true
             if (heardAt >= changedAt && heardCursor == h.cursor) {
@@ -346,14 +345,10 @@ class QuickTyping(
             flying = 0
             return true
         }
-        if (repair(l)) {
-            android.util.Log.d("RayanTyping", "REPAIRED after ${if (since != 0L) now - since else 0} flying=$flying pace=$pace heard=${heardAt >= changedAt}")
-            return true
-        }
+        if (repair(l)) return true
         val alone = flying <= 1
-        val limit = limit(refused)
+        val limit = if (alone) minOf(if (eats) ALONE else pace.coerceIn(ALONE, ALONE_SLOW), limit(refused)) else limit(refused)
         if (limit == 0L || since != 0L && now - since >= limit) {
-            android.util.Log.d("RayanTyping", "TAKEN after ${if (since != 0L) now - since else 0} flying=$flying pace=$pace refused=$refused eats=$eats heard=${heardAt >= changedAt} '${l.text}' -> '${h.text}'")
             if (alone) eats = true
             else if (refused < PATIENT - 1) refused++
             forget()
