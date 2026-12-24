@@ -83,7 +83,12 @@ def find(text, timeout=10, exact=True, cls=None):
     """an element by its text or its description"""
     end = time.time() + timeout
     pat = "(?is)^\\s*%s\\s*$" % esc(text) if exact else "(?is).*%s.*" % esc(text)
+    fresh = time.time() + 6
     while True:
+        if time.time() > fresh:
+            # the phone's list of what is on the screen can be old: reading all of it makes it new
+            fresh = time.time() + 6
+            texts()
         for kw in ({"textMatches": pat}, {"descriptionMatches": pat}):
             if cls:
                 kw["className"] = cls

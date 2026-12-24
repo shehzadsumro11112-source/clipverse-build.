@@ -51,7 +51,7 @@ class Extras(
     private val exportBookmarksLauncher = a.registerForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
         if (uri != null) {
             val n = Store.bookmarks().size
-            if (write(uri, Backup.bookmarksHtml(Store.bookmarks()))) toast("$n bookmarks saved") else toast("Could not save the file")
+            if (write(uri, Backup.bookmarksHtml(Store.bookmarks()))) toast(if (n == 1) "1 bookmark saved" else "$n bookmarks saved") else toast("Could not save the file")
         }
     }
 
@@ -65,7 +65,8 @@ class Extras(
                 val added = Store.importBookmarks(found.map { it.first })
                 for ((e, folder) in found) if (folder.isNotEmpty() && Store.folderOf(e.url).isEmpty()) Store.setFolder(e.url, folder)
                 Store.flush()
-                toast(if (found.isEmpty()) "No bookmarks found in this file" else "$added new bookmarks added (${found.size - added} were already saved)")
+                toast(if (found.isEmpty()) "No bookmarks found in this file" else (if (added == 1) "1 new bookmark added" else "$added new bookmarks added") +
+                    (if (found.size > added) " (${found.size - added} were already saved)" else ""))
             }
         }
     }

@@ -320,8 +320,8 @@ SILENT = HEAD % ("Silent clip", "red") + """<video id=v autoplay muted loop play
 <script>let n=-1;v.ontimeupdate=()=>{const t=Math.floor(v.currentTime);if(t!==n){n=t;fetch('/log',{method:'POST',body:'SILENT '+t,keepalive:true})}}</script></body></html>"""
 
 LOGIN = HEAD % ("Login test", "blue") + """
-<form method=post action="/signed"><input id=u name=user autocomplete=username aria-label="USER NAME" placeholder="user name" style="font-size:22px"><br><br>
-<input id=p type=password name=pass autocomplete=current-password aria-label="PASS WORD" placeholder="pass word" style="font-size:22px">
+<form method=post action="/signed"><label class=b style="display:block" for=u>USER NAME</label><input id=u name=user autocomplete=username style="font-size:22px"><br>
+<label class=b style="display:block" for=p>PASS WORD</label><input id=p type=password name=pass autocomplete=current-password style="font-size:22px">
 <button>SIGN IN</button></form><div id=s>idle</div>
 <script>p.oninput=()=>{fetch('/log',{method:'POST',body:'FILLED '+u.value+' '+p.value.length,keepalive:true})}</script></body></html>"""
 

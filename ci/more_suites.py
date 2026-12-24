@@ -431,9 +431,10 @@ def suites(m):
             st = m.shell("dumpsys media_session | grep -A28 '%s' | head -60" % PKG)
             m.note("session:", re.sub(r"\s+", " ", st)[:900])
             check("the phone knows what plays", "Video test" in st and "state=" in st, st[:500])
-            m.shell("cmd media_session dispatch pause || media dispatch pause")
+            keys = "media" if int(m.shell("getprop ro.build.version.sdk").strip() or 34) < 30 else "cmd media_session"
+            m.note("headphone:", m.shell(keys + " dispatch pause").strip())
             stopped("headphone button pauses")
-            m.shell("cmd media_session dispatch play || media dispatch play")
+            m.shell(keys + " dispatch play")
             time.sleep(1.5)
             ok, why = goes_on(4)
             check("headphone button plays", ok, why)
@@ -509,10 +510,9 @@ def suites(m):
         user, word = "ali", "test-pass-1"
 
         def field(name):
-            e = m.find(name, 5)
-            b = e.info["bounds"]
-            d().click(b["left"] + 60, (b["top"] + b["bottom"]) // 2)
-            time.sleep(1)
+            # a tap on its name puts the cursor into the field
+            m.tap(name, 5)
+            time.sleep(1.2)
 
         def filled(n0):
             return m.wait_log("FILLED %s %d" % (user, len(word)), 12, n0) is not None
@@ -626,7 +626,8 @@ def suites(m):
             time.sleep(16)
             settings("Restore a backup")
             time.sleep(1)
-            m.goto_downloads_in_picker("two.txt")
+            if m.find(name[0], 4) is None:
+                m.goto_downloads_in_picker("two.txt")
             for _ in range(4):
                 if m.find(name[0], 1.5) is not None:
                     break
