@@ -4,5 +4,7 @@
         <activity android:name="com.clipverse.app.TestHostActivity" android:exported="false" />
         <!-- debug builds only: the camera page alone (phone test of Glam Camera) -->
         <activity android:name="com.clipverse.app.GlamHostActivity" android:exported="false" android:theme="@style/Theme.ClipVerse" android:screenOrientation="portrait" />
+        <!-- debug builds only: one page alone (phone test of the style videos and Safe Mode) -->
+        <activity android:name="com.clipverse.app.PageHostActivity" android:exported="false" android:theme="@style/Theme.ClipVerse" android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

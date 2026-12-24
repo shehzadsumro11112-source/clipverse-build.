@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -47,10 +48,9 @@ import com.clipverse.app.feature.wish.WishBanner
 /** What can be made in ClipVerse, one card after the other (swipe): wish videos, Glam Camera, style videos, Hide My Face. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CreateRow(onWish: () -> Unit, onStyle: () -> Unit, onCamera: (GlamSheet) -> Unit, modifier: Modifier = Modifier, side: Dp = 14.dp) {
+fun CreateRow(onWish: () -> Unit, onStyle: () -> Unit, onCamera: (GlamSheet) -> Unit, modifier: Modifier = Modifier, side: Dp = 14.dp, list: LazyListState = rememberLazyListState()) {
     val wide = LocalConfiguration.current.screenWidthDp
     val card = Modifier.width(minOf(wide - 2 * side.value.toInt() - 26, 420).dp)       // the next card looks out a little at the right side
-    val list = rememberLazyListState()
     LazyRow(modifier, state = list, contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(10.dp), flingBehavior = rememberSnapFlingBehavior(list)) {
         item(key = "wish") { WishBanner(onWish, card) }
         item(key = "glam") {
