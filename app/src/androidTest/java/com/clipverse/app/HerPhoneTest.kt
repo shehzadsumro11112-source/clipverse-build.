@@ -123,7 +123,16 @@ class HerPhoneTest {
         show { Column(Modifier.padding(top = 60.dp)) { com.clipverse.app.feature.home.CreateRow({ went += "wish" }, { went += "style" }, { went += it.name }) } }
         Thread.sleep(2500); shot("7_cards"); dev.findObject(By.textContains("New Year videos"))?.click() ?: dev.findObject(By.textContains("Wish videos")).click()
         val y = (180 * ctx.resources.displayMetrics.density).toInt()
-        for (t in listOf("Glam Camera", "Style videos", "Hide My Face")) { var n = 0; while (dev.findObject(By.textContains(t)) == null && n++ < 6) { dev.swipe(dev.displayWidth * 8 / 10, y, dev.displayWidth * 2 / 10, y, 24); Thread.sleep(900) }; again { dev.findObject(By.textContains(t)).click() }; Thread.sleep(500) }
+        for (t in listOf("Glam Camera", "Style videos", "Hide My Face")) {
+            var n = 0
+            while (n++ < 12) {
+                // the card must stand in the picture, not only look out at the side
+                val o = runCatching { dev.findObject(By.textContains(t))?.takeIf { it.visibleBounds.width() > dev.displayWidth / 5 } }.getOrNull()
+                if (o != null) { Thread.sleep(700); if (runCatching { dev.findObject(By.textContains(t)).click() }.isSuccess) break }
+                dev.swipe(dev.displayWidth * 8 / 10, y, dev.displayWidth * 2 / 10, y, 24); Thread.sleep(1100)
+            }
+            Thread.sleep(500)
+        }
         shot("8_cards_end"); assertEquals(listOf("wish", "GLAM", "style", "HIDE"), went)
         // the page of Safe Mode without a login: it opens, and says so when it cannot save
         show { com.clipverse.app.feature.safe.SafeModeScreen("nobody", false, {}, {}, {}) }; assertNotNull(dev.wait(Until.findObject(By.text("Turn on Safe Mode")), 8000)); shot("9_safe")

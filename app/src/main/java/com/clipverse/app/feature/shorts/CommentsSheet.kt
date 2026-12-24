@@ -100,7 +100,8 @@ fun CommentsSheet(
     }
 
     actionsFor?.let { c -> CommentActions(video, c, myUid, onDeleted, onBlock) { actionsFor = null } }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = CvColors.Surface) {
+    // open at full height at once: otherwise the line to write in lies below the screen
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = CvColors.Surface) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp),

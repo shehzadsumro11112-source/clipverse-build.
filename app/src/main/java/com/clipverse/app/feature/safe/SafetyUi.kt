@@ -155,7 +155,7 @@ internal fun Toggle(title: String, sub: String, on: Boolean, onChange: (Boolean)
 fun VideoPrivacySheet(video: ShortVideo, onChanged: (ShortVideo) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var watch by remember { mutableStateOf(video.audience) }; var cm by remember { mutableStateOf(video.commentRule) }; var duet by remember { mutableStateOf(!video.noDuet) }; var busy by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, containerColor = CvColors.Surface) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = CvColors.Surface) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
             Text("Privacy", color = CvColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             SafetyChooser(watch, { watch = it }, cm, { cm = it }, duet, { duet = it })

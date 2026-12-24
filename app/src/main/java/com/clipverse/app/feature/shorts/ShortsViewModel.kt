@@ -56,6 +56,12 @@ class ShortsViewModel : ViewModel() {
 
     val user: CvUser? get() = auth.user.value
 
+    /** Safe Mode: videos that creators I follow made only for their followers. They are shown in "Following", not in "For you". */
+    private var forFollowers by mutableStateOf<List<ShortVideo>>(emptyList())
+    private var followersAskedAt = 0L
+    private var followersAskedFor: Set<String> = emptySet()
+
+    // stays below every field that it uses: it runs at once
     init {
         load()
         // a video was just uploaded and is ready: reload so it shows up in the feed
@@ -109,10 +115,6 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
-    /** Safe Mode: videos that creators I follow made only for their followers. They are shown in "Following", not in "For you". */
-    private var forFollowers by mutableStateOf<List<ShortVideo>>(emptyList())
-    private var followersAskedAt = 0L
-    private var followersAskedFor: Set<String> = emptySet()
     private suspend fun loadForFollowers() {
         val now = System.currentTimeMillis()
         if (following.isEmpty() || user == null) { forFollowers = emptyList(); return }

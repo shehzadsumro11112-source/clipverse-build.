@@ -14,7 +14,7 @@ import java.nio.ByteOrder
 
 /**
  * Cuts one of our tunes to the length of the video: longer videos repeat the middle part (it is composed so that it fits),
- * and the last second gets quieter. Works on raw sound, so there is no click and no gap.
+ * and the last second gets quieter. Works on raw sound, so there is no click and no gap where it repeats.
  */
 object StyleSound {
     /** the part that repeats: from beat 4 to beat 52 */
@@ -35,11 +35,17 @@ object StyleSound {
     fun place(t: Float): Float = if (t < LOOP_TO) t else LOOP_FROM + (t - LOOP_TO) % (LOOP_TO - LOOP_FROM)
 
     internal fun arrange(pcm: ShortArray, rate: Int, ch: Int, seconds: Float): ShortArray {
-        val n = (seconds * rate).toInt(); val out = ShortArray(n * ch); val a = Math.round(LOOP_FROM * rate); val b = minOf(Math.round(LOOP_TO * rate), pcm.size / ch); val fade = (FADE * rate).toInt()
+        val n = (seconds * rate).toInt(); val out = ShortArray(n * ch); val have = pcm.size / ch
+        val a = Math.round(LOOP_FROM * rate); val b = minOf(Math.round(LOOP_TO * rate), have); val fade = (FADE * rate).toInt()
+        // where the tune starts again, the old sound goes over into the new one within a quarter of a second: no click
+        val mix = minOf((.25f * rate).toInt(), have - b, b - a)
         for (i in 0 until n) {
-            val s = if (i < b) i else a + (i - b) % maxOf(1, b - a)
-            val g = if (i > n - fade) { val x = (n - i) / fade.toFloat(); x * x * (3 - 2 * x) } else 1f
-            for (c in 0 until ch) { val k = s * ch + c; out[i * ch + c] = if (k < pcm.size) (pcm[k] * g).toInt().toShort() else 0 }
+            val k = if (i < b) -1 else (i - b) % maxOf(1, b - a); val s = if (k < 0) i else a + k; val x = if (k in 0 until mix) k / mix.toFloat() else 1f
+            val g = if (i > n - fade) { val y = (n - i) / fade.toFloat(); y * y * (3 - 2 * y) } else 1f
+            for (c in 0 until ch) {
+                val new = if (s < have) pcm[s * ch + c].toFloat() else 0f
+                out[i * ch + c] = ((if (x < 1f) pcm[(b + k) * ch + c] * (1 - x) + new * x else new) * g).toInt().toShort()
+            }
         }
         return out
     }

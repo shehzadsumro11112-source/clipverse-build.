@@ -186,6 +186,24 @@ class GlamPhoneTest {
         for (p in listOf("CAMERA", "RECORD_AUDIO")) ins.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.$p").close()
         Thread.sleep(500); ctx.startActivity(Intent(ctx, GlamHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); assertTrue(dev.wait(Until.hasObject(By.text("Tap to record")), 20000)); Thread.sleep(2500)
     }
+    /** does this test phone record without effects at all? Asked with the camera library alone, without our page (the emulator of Android 11 does not). */
+    private fun plainWorks(): Boolean {
+        for (p in listOf("CAMERA", "RECORD_AUDIO")) ins.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.$p").close()
+        Thread.sleep(500); var ms = 0L; var rec: androidx.camera.video.Recording? = null; val f = File(ctx.cacheDir, "alone.mp4")
+        PageHostActivity.page = {
+            val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            androidx.compose.ui.viewinterop.AndroidView({ c -> androidx.camera.view.PreviewView(c).also { v ->
+                val fut = androidx.camera.lifecycle.ProcessCameraProvider.getInstance(c)
+                fut.addListener({
+                    val cap = androidx.camera.video.VideoCapture.withOutput(androidx.camera.video.Recorder.Builder().setQualitySelector(androidx.camera.video.QualitySelector.from(androidx.camera.video.Quality.FHD, androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(androidx.camera.video.Quality.SD))).build())
+                    fut.get().unbindAll(); fut.get().bindToLifecycle(owner, androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA, androidx.camera.core.Preview.Builder().build().also { it.setSurfaceProvider(v.surfaceProvider) }, cap)
+                    rec = cap.output.prepareRecording(c, androidx.camera.video.FileOutputOptions.Builder(f).build()).start(androidx.core.content.ContextCompat.getMainExecutor(c)) { e -> ms = maxOf(ms, e.recordingStats.recordedDurationNanos / 1_000_000) }
+                }, androidx.core.content.ContextCompat.getMainExecutor(c))
+            } }, androidx.compose.ui.Modifier)
+        }
+        ctx.startActivity(Intent(ctx, PageHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); val end = System.currentTimeMillis() + 15_000; while (ms < 500 && System.currentTimeMillis() < end) Thread.sleep(250)
+        ins.runOnMainSync { runCatching { rec?.stop() } }; Thread.sleep(1500); dev.pressBack(); Thread.sleep(1000); say("the camera library alone, without effects: $ms ms recorded"); return ms > 0
+    }
     private fun record(ms: Long) {
         val b = dev.findObject(By.text("Tap to record")).visibleBounds; val x = b.centerX(); val y = b.top - (55 * ctx.resources.displayMetrics.density).toInt()
         dev.click(x, y); assertTrue("recording starts", dev.wait(Until.hasObject(By.text("Tap to pause")), 8000)); Thread.sleep(ms); val done = dev.wait(Until.findObject(By.desc("Done")), 12_000); assertNotNull("the Done button is there", done); done.click()
@@ -209,12 +227,12 @@ class GlamPhoneTest {
         tap("Voice"); tap("Deep"); shot("cam_8_voice"); dev.findObject(By.desc("Close list")).click(); Thread.sleep(600)
         record(3000); val s = facts(); say("with effects and a deep voice: $s"); assertTrue(s, s.contains("sound yes"))
         // the same without effects: the old way still works
-        openCamera(); record(2500); say("plain camera: ${facts()}")
+        if (plainWorks()) { openCamera(); record(2500); say("plain camera: ${facts()}") }
     }
 
     @Test fun wideVideoWithEffectsLiesTheRightWay() {
         openCamera(); tap("16:9"); tap("Glam"); Thread.sleep(2500); dev.findObject(By.desc("Close list")).click(); Thread.sleep(600); record(2500); say("16:9 with effects: ${facts()}")
-        openCamera(); tap("16:9"); record(2500); say("16:9 plain: ${facts()}")
+        if (plainWorks()) { openCamera(); tap("16:9"); record(2500); say("16:9 plain: ${facts()}") }
     }
 
     @Test fun nothingIsLostWithoutAQuestion() {

@@ -30,6 +30,18 @@ class StyleTest {
         }
     }
 
+    @Test fun longerVideosRepeatTheTuneWithoutAClick() {
+        // a tone that does not fit at the place where the tune starts again: without the soft change it would click
+        val rate = 8000; val n = (31.5f * rate).toInt(); val pcm = ShortArray(n * 2) { i -> (Math.sin(2 * Math.PI * 221.3 * (i / 2) / rate) * 9000).toInt().toShort() }
+        fun jump(a: ShortArray): Int { var m = 0; for (i in 2 until a.size) m = maxOf(m, Math.abs(a[i] - a[i - 2])); return m }
+        val natural = jump(pcm)
+        for (s in listOf(9f, 29f, 31.5f, 47.3f, 70f)) {
+            val o = StyleSound.arrange(pcm, rate, 2, s); assertEquals((s * rate).toInt() * 2, o.size); assertTrue("$s s: ${jump(o)} / $natural", jump(o) <= natural * 1.1f)
+            assertTrue("quiet at the end", Math.abs(o[o.size - 3].toInt()) < 60); for (t in 1 until (s - 2).toInt()) { val from = t * rate * 2; assertTrue("sound at $t", (from until from + 800).maxOf { Math.abs(o[it].toInt()) } > 3000) }
+        }
+        assertEquals(3f, StyleSound.place(3f), 0f); assertEquals(StyleSound.LOOP_FROM + 1f, StyleSound.place(StyleSound.LOOP_TO + 1f), .001f)
+    }
+
     /** STYLE_OUT = a folder: pictures to look at */
     @Test fun pictures() {
         val out = System.getenv("STYLE_OUT")?.let { File(it).apply { mkdirs() } }; org.junit.Assume.assumeTrue(out != null)

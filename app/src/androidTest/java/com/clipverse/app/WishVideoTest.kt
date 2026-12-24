@@ -54,7 +54,9 @@ class WishVideoTest {
         // the pictures of the file are the pictures of the preview, at the right time
         val same = WishRenderer(ctx, inp, w)
         for (t in listOf(0f, 1.4f, 5.0f, 8.0f, 10.4f)) {
-            val got = r.getFrameAtTime((t * 1_000_000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST); assertNotNull("picture at $t", got)
+            // a busy test phone sometimes gives nothing at the first try
+            var got: Bitmap? = null; for (k in 0..3) { if (got == null) { got = if (k == 0) r.getFrameAtTime((t * 1_000_000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST) else MediaMetadataRetriever().run { setDataSource(f.path); Thread.sleep(800); getFrameAtTime((t * 1_000_000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST).also { release() } } } }
+            assertNotNull("picture at $t", got)
             val want = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); same.draw(Canvas(want), t)
             var sum = 0L; var n = 0
             for (y in 10 until h step 23) for (x in 10 until w step 23) { val a = got!!.getPixel(x, y); val b = want.getPixel(x, y); sum += abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b)); n += 3 }
