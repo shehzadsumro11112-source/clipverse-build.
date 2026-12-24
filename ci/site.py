@@ -346,9 +346,9 @@ HARD = HEAD % ("Hard fields", "tomato") + """<style>#t{display:block;width:100%;
 const q=new URLSearchParams(location.search),B=+q.get('busy')||0,k=q.get('f');let w=0;const tags=[];
 h.innerHTML={noz:'<input id=t autocapitalize=off>',five:'<input id=t maxlength=5 autocapitalize=off>',four:'<input id=t autocapitalize=off>',
  tags:'<input id=t autocapitalize=off>',lines:'<textarea id=t rows=4 autocapitalize=off></textarea>',rich:'<div id=t contenteditable=true autocapitalize=off></div>',
- digits:'<input id=t type=tel>',stall:'<textarea id=t rows=3 autocapitalize=off></textarea>',
+ digits:'<input id=t type=tel>',auto:'<input id=t autocapitalize=off>',stall:'<textarea id=t rows=3 autocapitalize=off></textarea>',
  send:'<input id=t autocapitalize=off><button id=go class=b style="width:100%">SEND NOW</button>'}[k];
-let slept=0;
+let slept=0,a0=0;
 if(k=='send')document.getElementById('go').onclick=()=>{fetch('/log',{method:'POST',body:'FINAL '+t.value});t.value=''};
 const t=document.getElementById('t');
 t.addEventListener('input',()=>{const e=performance.now()+(k=='stall'&&!slept?3000:B);slept=1;while(performance.now()<e);
@@ -357,7 +357,8 @@ t.addEventListener('input',()=>{const e=performance.now()+(k=='stall'&&!slept?30
  if(k=='noz'&&/z/.test(v))t.value=v.replace(/z/g,'');
  if(k=='four'||k=='digits'){const n=v.replace(/ /g,'').replace(/(.{4})(?=.)/g,'$1 ');if(n!=v)t.value=n}
  if(k=='tags'&&/ $/.test(v)){tags.push(v.trim());t.value=''}
- clearTimeout(w);w=setTimeout(()=>fetch('/log',{method:'POST',body:'FINAL '+(k=='tags'?tags.join('|')+'>':'')+(k=='rich'?t.innerText:t.value).replace(/\\n/g,'/')}),3000)});
+ if(k=='auto'){clearTimeout(a0);if(v)a0=setTimeout(()=>{tags.push(t.value);t.value=''},700)}
+ clearTimeout(w);w=setTimeout(()=>fetch('/log',{method:'POST',body:'FINAL '+(k=='tags'||k=='auto'?tags.join('|')+'>':'')+(k=='rich'?t.innerText:t.value).replace(/\\n/g,'/')}),3000)});
 t.onfocus=()=>fetch('/log',{method:'POST',body:'FOCUS'})</script></body></html>"""
 
 PAGES = {"/type": TYPE, "/hard": HARD, "/framed": FRAMED, "/inner": INNER, "/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}

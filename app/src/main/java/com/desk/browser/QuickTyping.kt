@@ -63,6 +63,8 @@ class QuickTyping(
         const val KEEP = 16
         /** in a longer text the keyboard works on the engine's text itself */
         const val LONG = 20000
+        /** so long the keyboard needs at most until it knows what it was told */
+        const val KNOWS = 250L
 
         /** nothing changes (begin and end of a bundle) */
         const val PLAIN = 0
@@ -88,31 +90,38 @@ class QuickTyping(
     /** what the keyboard expects after its last step (also read by the screen's thread); [busy] = steps are waiting */
     private class Expected(val cursor: Int, val from: Int, val to: Int, val older: IntArray, val at: Long, val busy: Boolean)
 
+    /** when the keyboard was told that no word is underlined any more (0 = there is one) */
+    @Volatile private var goneAt = 0L
+
     /** a text (the engine's or the keyboard's own) and the underlined word in it */
-    private class Editor(val ic: BaseInputConnection) {
+    private inner class Editor(val ic: BaseInputConnection) {
         /** the word as the keyboard knows it, and how much of it the page has already made its own */
         private var word: String? = null
+        private var wordAt = 0L
         private var taken = ""
 
         fun wordIs(w: CharSequence?) {
             word = w?.toString()
+            wordAt = SystemClock.uptimeMillis()
             if (w == null) taken = ""
         }
 
         /**
          * The keyboard writes the underlined word again with every letter ("hel", "hell"). When the page has changed the
          * text, the underline is gone and the word stands there already: then only what is new of the word is written.
+         * As soon as the keyboard knows of it, it begins a new word.
          */
         private fun news(text: CharSequence?): CharSequence? {
+            if (goneAt > wordAt && SystemClock.uptimeMillis() - goneAt > KNOWS) wordIs(null)
             val w = word
             val e = ic.editable
             if (text == null || e == null || w.isNullOrEmpty()) return text
             if (BaseInputConnection.getComposingSpanStart(e) < 0) taken = w
             if (taken.isEmpty()) return text
             if (text.startsWith(taken)) return text.subSequence(taken.length, text.length)
-            if (taken.startsWith(text)) {       // letters were deleted
+            if (taken.startsWith(text) && text.length == taken.length - 1) {        // its last letter was deleted
                 ic.setComposingText("", 1)
-                ic.deleteSurroundingText(taken.length - text.length, 0)
+                ic.deleteSurroundingText(1, 0)
                 taken = text.toString()
                 return ""
             }
@@ -295,6 +304,11 @@ class QuickTyping(
         if (!x.busy && (start != cursor || heardAt - x.at > 1000L || cursor !in x.older || refused >= LIMITS.lastIndex)) return null
         checkSoon(150L)
         return intArrayOf(x.cursor, x.from, x.to)
+    }
+
+    /** the keyboard was told what the engine said; [word] = with an underlined word */
+    fun told(word: Boolean) {
+        goneAt = if (word) 0L else SystemClock.uptimeMillis()
     }
 
     private fun checkSoon(ms: Long) {
@@ -621,9 +635,12 @@ class KeyboardLink(private val real: GeckoSession.TextInputDelegate) : GeckoSess
     override fun hideSoftInput(session: GeckoSession) = real.hideSoftInput(session)
 
     override fun updateSelection(session: GeckoSession, selStart: Int, selEnd: Int, compositionStart: Int, compositionEnd: Int) {
-        val x = (session.textInput.view as? PageView)?.typing?.instead(selStart, selEnd)
-        if (x == null) real.updateSelection(session, selStart, selEnd, compositionStart, compositionEnd)
-        else real.updateSelection(session, x[0], x[0], x[1], x[2])
+        val typing = (session.textInput.view as? PageView)?.typing
+        val x = typing?.instead(selStart, selEnd)
+        if (x == null) {
+            typing?.told(compositionStart in 0 until compositionEnd)
+            real.updateSelection(session, selStart, selEnd, compositionStart, compositionEnd)
+        } else real.updateSelection(session, x[0], x[0], x[1], x[2])
     }
 
     override fun updateExtractedText(session: GeckoSession, request: ExtractedTextRequest, text: ExtractedText) =

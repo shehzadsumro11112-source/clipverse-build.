@@ -376,6 +376,10 @@ def suites(m):
             n = len(site.logs)
             e = m.find("GROUP LIST", 3) or m.find("Apple", 3)
             e.click()
+            if m.find("Oak", 4) is None:
+                # (a tap in the very moment in which the page appears is lost, in every browser)
+                m.note("second tap on the list")
+                e.click()
             time.sleep(1)
             m.shot("select_groups")
             m.tap("Oak", 5, exact=False)

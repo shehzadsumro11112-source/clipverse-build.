@@ -815,7 +815,9 @@ def suites(m):
             ("digits", "123456789012", "1234 5678 9012"),
             # a page that does nothing for 3 seconds after the first letter; a "Send" button pressed right after the last letter
             ("stall", "hello world again", "hello world again"), ("send", "ok thanks", "ok thanks"), ("send", "come home now", "come home now"),
-            ("send", "ok", "ok"))]
+            ("send", "ok", "ok"),
+            # the same word again after it was deleted, and after the page itself has emptied the field ("~" = a pause)
+            ("rich", "ok<<ok thanks", "ok thanks"), ("rich", "hello~<<<<<~hello you", "hello you"), ("auto", "ok~ok~ok", "ok|ok|ok>"))]
         letters = keys
         for i, (path, text, want) in enumerate(jobs):
             if not field(path + "&n=%d" % (i + 1)):
@@ -826,11 +828,11 @@ def suites(m):
                 keys = gboard()     # (another keyboard)
                 m.shot("phone_keyboard_digits")
                 m.note("keys:", str(sorted(keys.items()))[:600])
-            if any(c not in keys for c in text):
+            if any(c not in keys for c in text if c != "~"):
                 m.note("no key for", [c for c in text if c not in keys], path)
                 continue
             n1 = len(site.logs)
-            taps = [keys[c] for c in text]
+            taps = [keys.get(c) for c in text]
             if "f=send" in path:
                 b = m.find("SEND NOW", 5)
                 if b is None:
@@ -838,7 +840,7 @@ def suites(m):
                     continue
                 b = b.info["bounds"]
                 taps.append(((b["left"] + b["right"]) // 2, (b["top"] + b["bottom"]) // 2))
-            m.shell(";".join("input tap %d %d" % xy for xy in taps), timeout=90)
+            m.shell(";".join("input tap %d %d" % xy if xy else "sleep 1.6" for xy in taps), timeout=90)
             got = (m.wait_log("FINAL", 18, n1) or "")[6:].replace("\xa0", " ").strip().lower()
             check("typing " + path, got == want, "%r instead of %r" % (got, want))
             if i in (0, len(jobs) - 1):
