@@ -18,7 +18,7 @@ import kotlin.random.Random
 /** what a phone and a page are like */
 class World(
     val rnd: Random, val transport: IntRange, val frame: Int, val busy: Int, val stallAt: Int = -1, val stall: Int = 0,
-    val change: ((String) -> String)? = null, val maxLength: Int = Int.MAX_VALUE, val initial: String = "", val cursor: Int = 0
+    val clears: Int = 0, val eats: Boolean = false, val change: ((String) -> String)? = null, val maxLength: Int = Int.MAX_VALUE, val initial: String = "", val cursor: Int = 0
 )
 
 /** the page's process: GeckoEditableSupport + IMEContentObserver + a text field */
@@ -30,6 +30,7 @@ class Page(private val w: World, private val java: Java) {
     /** when the text was changed last */
     var changedAt = 0L
     /** a click runs before the letters that wait (it is more important to the page's process) */
+    fun tap(at: () -> Int) = click { if (composing) commit(null); val p = at(); select(p, p) }
     fun click(work: () -> Unit) { h.postAtTime({ queue.addFirst(work); pump() }, SystemClock.uptimeMillis() + w.transport.random(w.rnd)) }
     init { text.append(w.initial); selS = w.cursor; selE = w.cursor }
     private var compStart = -1
@@ -141,7 +142,7 @@ class Page(private val w: World, private val java: Java) {
     fun imeKey(action: Int, c: Int) = send { keyEvents.add(action to c) }
     fun key(action: Int, code: Int) = send {
         if (action == KeyEvent.ACTION_DOWN) when (code) {
-            KeyEvent.KEYCODE_DEL -> if (selS != selE) edit(minOf(selS, selE), maxOf(selS, selE), "") else if (selS > 0) edit(selS - 1, selS, "")
+            KeyEvent.KEYCODE_DEL -> if (selS != selE) edit(minOf(selS, selE), maxOf(selS, selE), "") else if (selS > 0) edit(selS - (if (selS > 1 && text[selS - 1].isLowSurrogate()) 2 else 1), selS, "")
             KeyEvent.KEYCODE_ENTER -> edit(minOf(selS, selE), maxOf(selS, selE), "\n")
         }
     }
@@ -233,7 +234,15 @@ class Page(private val w: World, private val java: Java) {
     private fun input() {
         cost(if (inputs++ == w.stallAt) w.stall else w.busy)
         w.change?.let { set(it(text.toString())) }
+        // an editor that takes every letter out of its hidden field at once
+        if (w.eats && text.isNotEmpty()) { took.add(text.toString()); set("") }
+        // a page that takes the text after a pause (a code that is complete, a chat)
+        if (w.clears > 0) {
+            val my = inputs
+            h.postDelayed({ post { if (my == inputs && text.isNotEmpty()) { took.add(text.toString()); set("") } } }, w.clears.toLong())
+        }
     }
+    val took = ArrayList<String>()
 }
 
 /** GeckoEditable + GeckoInputConnection */

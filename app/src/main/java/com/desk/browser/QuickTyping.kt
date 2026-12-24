@@ -46,8 +46,14 @@ class QuickTyping(
         /** how long pages need for an answer on this phone (it is learned while typing) */
         @Volatile var pace = 40L
         /**
-         * the longest wait for a missing letter: a few times as long as an answer needs; shorter every time that the older
-         * text was really the page's wish
+         * a missing letter is the page's wish when only this one was on its way (the engine sends the text before the
+         * answer): the shortest and the longest wait
+         */
+        const val ALONE = 20L
+        const val ALONE_SLOW = 60L
+        /**
+         * the longest wait for a missing letter when more letters are on their way: a few times as long as an answer needs;
+         * shorter every time that the older text was really the page's wish
          */
         const val PATIENT = 3
         fun limit(refused: Int) = when (refused) {
@@ -76,7 +82,10 @@ class QuickTyping(
         /** in a longer text the keyboard works on the engine's text itself */
         const val LONG = 20000
         /** so long the keyboard needs at most until it knows what it was told */
-        const val KNOWS = 250L
+        fun knows() = (3 * pace).coerceIn(60L, 250L)
+
+        /** letters and numbers only: the page may have put something in between */
+        fun bare(t: String) = t.filter { it.isLetterOrDigit() }.lowercase()
 
         /** nothing changes (begin and end of a bundle) */
         const val PLAIN = 0
@@ -127,7 +136,7 @@ class QuickTyping(
          * As soon as the keyboard knows of it, it begins a new word.
          */
         private fun news(text: CharSequence?, last: Boolean): CharSequence? {
-            if (goneAt > wordAt && SystemClock.uptimeMillis() - goneAt > KNOWS) wordIs(null)
+            if (goneAt > wordAt && SystemClock.uptimeMillis() - goneAt > knows()) wordIs(null)
             val w = word
             val e = ic.editable
             if (text == null || e == null || w.isNullOrEmpty()) return text
@@ -135,13 +144,16 @@ class QuickTyping(
             if (taken.isEmpty()) return text
             // (one and the same letter again is a new word)
             if (text.startsWith(taken) && (text.length > 1 || last)) return text.subSequence(taken.length, text.length)
-            if (taken.startsWith(text) && text.length == taken.length - 1) {        // its last letter was deleted
-                ic.setComposingText("", 1)
-                // (if the page has not taken it away already)
-                val there = place()?.text ?: ""
-                if (there.endsWith(taken, true) || !there.endsWith(text, true)) ic.deleteSurroundingText(1, 0)
-                taken = text.toString()
-                return ""
+            if (taken.startsWith(text) && text.length == taken.length - 1) {
+                val there = bare(place()?.text ?: "")
+                val whole = there.endsWith(bare(taken))
+                if (whole || there.endsWith(bare(text.toString()))) {
+                    // its last letter was deleted (the page may have taken it away already)
+                    ic.setComposingText("", 1)
+                    if (whole) ic.deleteSurroundingText(1, 0)
+                    taken = text.toString()
+                    return ""
+                }
             }
             taken = ""
             return text
@@ -232,6 +244,10 @@ class QuickTyping(
     private val past = ArrayDeque<Place>()
     /** when the text was changed last; 0 = the page has answered */
     @Volatile private var changedAt = 0L
+    /** so many steps have no answer yet */
+    private var flying = 0
+    /** the page takes every letter away as soon as it has it (some editors do so in a hidden field) */
+    private var eats = false
     private var silent = 0
     /** the page changes what is typed here, a phone number for example (the keyboard is often started again after that) */
     @Volatile private var changes: Boolean = (inputType and InputType.TYPE_MASK_CLASS).let { it == InputType.TYPE_CLASS_PHONE || it == InputType.TYPE_CLASS_NUMBER } ||
@@ -252,8 +268,13 @@ class QuickTyping(
     @Volatile private var heardAt = 0L
     @Volatile private var heardCursor = -1
 
+    /** when the page has answered the last step */
+    @Volatile private var confirmedAt = 0L
+
     /** the person touched the page: the cursor may be anywhere now */
     @Volatile private var touched = false
+    /** the page has changed the text itself, some time after the last step */
+    @Volatile private var moved = false
 
     private fun forget(all: Boolean = true) {
         last = null
@@ -261,6 +282,7 @@ class QuickTyping(
         keyFrom = null
         oldSince = 0L
         changedAt = 0L
+        flying = 0
     }
 
     private fun isOlder(p: Place) = past.any { it.cursor == p.cursor && it.text == p.text }
@@ -286,6 +308,10 @@ class QuickTyping(
             forget()
             page.wordIs(null)
         }
+        if (moved) {
+            moved = false
+            forget()
+        }
         if (depth > 0) return true      // (inside a bundle the engine takes in no answers)
         val now = SystemClock.uptimeMillis()
         val h = page.place() ?: return true
@@ -304,6 +330,8 @@ class QuickTyping(
             if (heardAt >= changedAt && heardCursor == h.cursor) {
                 pace = (3 * pace + minOf(heardAt - changedAt, 1000L)) / 4
                 silent = 0
+                flying = 0
+                eats = false
                 while (past.size > NEAR) past.removeFirst()
             } else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT || !changes && now - came > LAG
             else if (silent < SILENT) silent++
@@ -314,11 +342,15 @@ class QuickTyping(
             changes = true
             past.clear()
             changedAt = 0L
+            flying = 0
             return true
         }
         if (repair(l)) return true
-        if (limit(refused) == 0L || since != 0L && now - since >= limit(refused)) {
-            if (refused < PATIENT - 1) refused++
+        val alone = flying <= 1
+        val limit = if (alone) minOf(if (eats) ALONE else pace.coerceIn(ALONE, ALONE_SLOW), limit(refused)) else limit(refused)
+        if (limit == 0L || since != 0L && now - since >= limit) {
+            if (alone) eats = true
+            else if (refused < PATIENT - 1) refused++
             forget()
             if (waiting.isEmpty()) {        // (otherwise the keyboard is told when everything is done)
                 expected = null
@@ -360,13 +392,20 @@ class QuickTyping(
         val x = expected
         if (x != null && start == cursor && cursor == x.cursor) {
             if (word) goneAt = 0L       // (without a word: the cursor is where the keyboard expects it, so it goes on with its word)
+            confirmedAt = heardAt
             return null
         }
-        if (x == null || !x.busy && (start != cursor || heardAt - x.at > 1000L || cursor !in x.older || refused >= PATIENT - 1)) {
+        // (an older state comes back at once or not at all)
+        val later = x != null && !x.busy && confirmedAt >= x.at && heardAt - confirmedAt > limit(0) / 2
+        if (x == null || later || !x.busy && (start != cursor || heardAt - x.at > 1000L || cursor !in x.older || refused >= PATIENT - 1)) {
             goneAt = if (word) 0L else heardAt
+            if (later) {
+                expected = null
+                moved = true
+            }
             return null
         }
-        checkSoon(limit(0) / 2)
+        checkSoon(ALONE / 2)
         return intArrayOf(x.cursor, x.from, x.to)
     }
 
@@ -393,7 +432,7 @@ class QuickTyping(
 
     /** the engine's text does not have all steps of the keyboard yet: the keyboard sees its own text */
     private fun behind(): Boolean {
-        if (!follows || touched) return false
+        if (!follows || touched || moved) return false
         if (waiting.isNotEmpty()) return true
         val h = page.place() ?: return false
         val now = SystemClock.uptimeMillis()
@@ -482,7 +521,10 @@ class QuickTyping(
         lastFrom = BaseInputConnection.getComposingSpanStart(e)
         lastTo = BaseInputConnection.getComposingSpanEnd(e)
         if (before != null && before != l) {
-            if (s.kind == WRITES) changedAt = now
+            if (s.kind == WRITES) {
+                changedAt = now
+                flying++
+            }
             leave(before)
         }
     }

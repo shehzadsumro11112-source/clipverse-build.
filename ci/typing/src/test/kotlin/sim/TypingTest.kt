@@ -35,6 +35,7 @@ class CommitIme(private val numbersAsKeys: Boolean) : Ime() {
     override fun key(c: Char) {
         when {
             c == '<' -> hard(KeyEvent.KEYCODE_DEL)
+            c == '^' -> ic?.commitText("\uD83D\uDE00", 1)
             c == '/' -> hard(KeyEvent.KEYCODE_ENTER)
             numbersAsKeys && c.isDigit() -> hard(KeyEvent.KEYCODE_0 + (c - '0'))
             else -> ic?.commitText(c.toString(), 1)
@@ -54,9 +55,10 @@ class ComposeIme : Ime() {
             c == '<' -> when {
                 word.length > 1 -> { word = word.dropLast(1); k.setComposingText(word, 1); expected-- }
                 word.length == 1 -> { word = ""; k.commitText("", 1); expected-- }
-                else -> { hard(KeyEvent.KEYCODE_DEL); expected = maxOf(0, expected - 1) }
+                else -> { val two = (k.getTextBeforeCursor(1, 0) ?: "").endsWith("\uDE00"); hard(KeyEvent.KEYCODE_DEL); expected = maxOf(0, expected - (if (two) 2 else 1)) }
             }
             c.isLetter() -> { word += c; k.setComposingText(word, 1); expected++ }
+            c == '^' -> { k.finishComposingText(); word = ""; k.commitText("\uD83D\uDE00", 1); expected += 2 }
             else -> { k.commitText(word + (if (c == '/') '\n' else c), 1); word = ""; expected++ }
         }
     }
@@ -92,9 +94,10 @@ class BundleIme : Ime() {
         k.beginBatchEdit()
         when {
             c == '<' -> if (before.isNotEmpty()) {
-                if (word.isNotEmpty()) { word = word.dropLast(1); if (word.isEmpty()) k.commitText("", 1) else k.setComposingText(word, 1) } else k.deleteSurroundingText(1, 0)
-                before = before.dropLast(1)
+                if (word.isNotEmpty()) { word = word.dropLast(1); if (word.isEmpty()) k.commitText("", 1) else k.setComposingText(word, 1); before = before.dropLast(1) }
+                else { val n = if (before.endsWith("\uDE00")) 2 else 1; k.deleteSurroundingText(n, 0); before = before.dropLast(n) }
             }
+            c == '^' -> { k.finishComposingText(); word = ""; k.commitText("\uD83D\uDE00", 1); before += "\uD83D\uDE00" }
             c.isLetter() -> {
                 if (word.isNotEmpty()) k.setComposingRegion(before.length - word.length, before.length)
                 word += c; k.setComposingText(word, 1); before += c
@@ -111,7 +114,8 @@ class BundleIme : Ime() {
 class Params(
     val name: String, val transport: IntRange, val frame: Int, val busy: IntRange, val gap: IntRange, val ime: IntRange,
     val stall: IntRange = 0..0, val change: ((String) -> String)? = null, val max: Int = Int.MAX_VALUE, val numbers: Boolean = false,
-    val text: ((Random) -> Pair<String, String>)? = null, val lines: Boolean = false, val initial: (Random) -> Pair<String, Int> = { "" to 0 }, val send: Boolean = false
+    val text: ((Random) -> Pair<String, String>)? = null, val lines: Boolean = false, val initial: (Random) -> Pair<String, Int> = { "" to 0 }, val send: Boolean = false,
+    val clears: Int = 0, val pause: IntRange = 1600..1600, val eats: Boolean = false, val human: Boolean = false
 )
 
 @RunWith(RobolectricTestRunner::class)
@@ -143,7 +147,7 @@ class TypingTest {
         val stall = p.stall.random(r)
         QuickTyping.pace = (p.frame / 2 + busy + 2 * p.transport.last).toLong()
         val (first, cur0) = p.initial(r)
-        val w = World(r, p.transport, p.frame, busy, if (stall > 0) r.nextInt(0, 4) else -1, stall, p.change, p.max, first, cur0)
+        val w = World(r, p.transport, p.frame, busy, if (stall > 0) r.nextInt(0, 4) else -1, stall, p.clears, p.eats, p.change, p.max, first, cur0)
         val view = View(RuntimeEnvironment.getApplication())
         val java = Java(view)
         val page = Page(w, java)
@@ -183,25 +187,30 @@ class TypingTest {
         ime.start(cur0)
         var t = SystemClock.uptimeMillis() + 50
         var sent: String? = null
+        // PageView.onTouchEvent
+        fun touchPage(work: () -> Unit) {
+            val since = SystemClock.uptimeMillis()
+            val q = typing
+            fun go() { if (q?.open() == true && SystemClock.uptimeMillis() - since < 400) h.postDelayed({ go() }, 8) else { q?.touch(); say("tap"); work() } }
+            if (q?.open() == true) { q.hurry(); h.postDelayed({ go() }, 8) } else { q?.touch(); say("tap"); work() }
+        }
         for (c in keys) {
+            if (c == '~') { t += p.pause.random(r); continue }
+            if (p.human && r.nextInt(5) == 0) t += r.nextInt(100, 2500)
+            // a tap into the page: "@" and the new place of the cursor
+            if (c >= '\uE000' && c <= '\uE0FF') { val to = c - '\uE000'; h.postAtTime({ touchPage { page.tap { to } } }, t); t += 450; continue }
             h.postAtTime({ atIme { say("key '$c'   page='${page.text}' shadow=${java.shadow()}"); ime.key(c) } }, t)
             t += p.gap.random(r)
         }
         val end = t
-        if (p.send) h.postAtTime({
-            // PageView.onTouchEvent
-            val since = SystemClock.uptimeMillis()
-            val q = typing
-            fun go() { if (q?.open() == true && SystemClock.uptimeMillis() - since < 400) h.postDelayed({ go() }, 8) else { q?.touch(); page.click { sent = page.text.toString() } } }
-            if (q?.open() == true) { q.hurry(); h.postDelayed({ go() }, 8) } else { q?.touch(); page.click { sent = page.text.toString() } }
-        }, t)
+        if (p.send) h.postAtTime({ touchPage { page.click { sent = page.text.toString() } } }, t)
         shadowOf(Looper.getMainLooper()).idleFor(t - SystemClock.uptimeMillis() + 9000 + stall, TimeUnit.MILLISECONDS)
         late = maxOf(0L, page.changedAt - end)
         surprises += (ime as? BundleIme)?.surprises ?: 0
         if (quick) typing?.closeConnection()
         shadowOf(Looper.getMainLooper()).idleFor(3000, TimeUnit.MILLISECONDS)
         val w0 = if (first.isEmpty()) want else first.substring(0, cur0) + want + first.substring(cur0)
-        return Triple(keys, w0, if (p.send) sent ?: "nothing" else page.text.toString())
+        return Triple(keys, w0, if (p.send) sent ?: "nothing" else if (p.eats) page.took.joinToString("") else if (p.clears > 0) page.took.joinToString("|") else page.text.toString())
     }
 
     @Test fun typing() {
@@ -227,12 +236,42 @@ class TypingTest {
         )
         val lineText = { r: Random -> val s = sentence(r); s.first.replace(' ', '/') to s.second.replace(' ', '\n') }
         val middle = { r: Random -> "abc def ghi" to r.nextInt(0, 12) }
+        // typing, then a tap to another place, typing there
+        val tapped = { r: Random ->
+            val a = sentence(r); val keys = StringBuilder(a.first); val want = StringBuilder(a.second)
+            repeat(r.nextInt(1, 4)) {
+                val at = r.nextInt(0, want.length + 1); val b = sentence(r)
+                keys.append('\uE000' + at).append(b.first); want.insert(at, b.second)
+            }
+            keys.toString() to want.toString()
+        }
+        val faces = { r: Random ->
+            val keys = StringBuilder(); val want = StringBuilder()
+            repeat(r.nextInt(3, 7)) { val s = words.random(r); keys.append(s); want.append(s); repeat(r.nextInt(1, 3)) { keys.append('^'); want.append("\uD83D\uDE00") }
+                if (r.nextInt(2) == 0) { keys.append("^<") } }
+            keys.toString() to want.toString()
+        }
         val more = listOf(
             Params("Enter, phone", 1..3, 16, 0..20, 90..200, 1..6, text = lineText, lines = true),
             Params("Enter, emulator", 2..20, 100, 0..90, 95..160, 5..40, text = lineText, lines = true),
             Params("in the middle, phone", 1..3, 16, 0..20, 90..200, 1..6, initial = middle, text = { r -> val s = sentence(r); " " + s.first + " " to " " + s.second + " " }),
             Params("in the middle, emulator", 2..20, 100, 0..90, 95..160, 5..40, initial = middle, text = { r -> val s = sentence(r); " " + s.first + " " to " " + s.second + " " }),
             Params("full field", 1..3, 16, 0..20, 120..250, 1..6, max = 6, text = { r -> val s = sentence(r).second; s to s.take(6) }),
+            Params("page empties the field, phone", 1..3, 16, 0..20, 90..200, 1..6, clears = 700, text = { r -> val a = List(3) { words.random(r) }; a.joinToString("~") to a.joinToString("|") }),
+            Params("same word again, phone", 1..3, 16, 0..20, 90..200, 1..6, clears = 700, text = { r -> val a = words.random(r); "$a~$a~$a" to "$a|$a|$a" }),
+            Params("same word again, emulator", 2..20, 100, 0..90, 95..160, 5..40, clears = 700, text = { r -> val a = words.random(r); "$a~$a~$a" to "$a|$a|$a" }),
+            Params("same word soon, phone", 1..3, 16, 0..20, 90..200, 1..6, clears = 700, pause = 700..1300, text = { r -> val a = words.random(r); "$a~$a~$a" to "$a|$a|$a" }),
+            Params("same word soon, weak phone", 2..15, 33, 0..60, 100..220, 3..20, clears = 700, pause = 760..1400, text = { r -> val a = words.random(r); "$a~$a~$a" to "$a|$a|$a" }),
+            Params("same word soon, emulator", 2..20, 100, 0..90, 95..160, 5..40, clears = 700, pause = 1000..1600, text = { r -> val a = words.random(r); "$a~$a~$a" to "$a|$a|$a" }),
+            Params("human, phone", 1..3, 16, 0..20, 80..260, 1..6, human = true),
+            Params("human, slow page", 1..5, 16, 20..160, 80..260, 1..8, human = true),
+            Params("human, stuck page", 1..5, 16, 0..40, 80..260, 1..8, human = true, stall = 500..2500),
+            Params("taps, phone", 1..3, 16, 0..20, 90..200, 1..6, text = tapped),
+            Params("taps, slow page", 1..5, 16, 20..120, 90..200, 1..8, text = tapped),
+            Params("faces, phone", 1..3, 16, 0..20, 90..200, 1..6, text = faces),
+            Params("faces, emulator", 2..20, 100, 0..90, 95..160, 5..40, text = faces),
+            Params("editor that eats, phone", 1..3, 16, 0..10, 90..200, 1..6, eats = true, text = { r -> val s = sentence(r).second; s to s }),
+            Params("editor that eats, slow", 1..5, 16, 20..80, 90..200, 1..8, eats = true, text = { r -> val s = sentence(r).second; s to s }),
             Params("send, phone", 1..3, 16, 0..20, 90..200, 1..6, send = true),
             Params("send, slow page", 1..5, 16, 20..120, 90..220, 1..8, send = true),
             Params("send, emulator", 2..20, 100, 0..90, 95..160, 5..40, send = true),
