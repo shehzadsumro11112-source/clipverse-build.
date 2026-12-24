@@ -16,6 +16,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clipverse.app.core.theme.CvColors
+
+/** A card on Home or in Edit was tapped: the Upload page opens the camera with this. */
+object GlamDoor { var open by androidx.compose.runtime.mutableStateOf<GlamSheet?>(null) }
 
 /** The two doors to the new camera: on the Upload page and in the editor's start page. */
 @Composable

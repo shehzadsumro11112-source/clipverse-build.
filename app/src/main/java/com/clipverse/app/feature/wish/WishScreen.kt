@@ -159,7 +159,7 @@ fun WishScreen(start: String?, onBack: () -> Unit, onPost: (Uri) -> Unit, vm: Wi
 // ------------------------------------------------------------------------------------------------ 1. choose
 
 @Composable
-private fun Head(title: String, onBack: () -> Unit, right: @Composable () -> Unit = {}) {
+internal fun Head(title: String, onBack: () -> Unit, right: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
@@ -170,7 +170,7 @@ private fun Head(title: String, onBack: () -> Unit, right: @Composable () -> Uni
 }
 
 @Composable
-private fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Text(
         text, color = if (on) Color.White else CvColors.TextSecondary, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false,
         modifier = modifier.clip(RoundedCornerShape(50)).then(if (on) Modifier.background(CvColors.Gradient) else Modifier.background(Color(0xFF241A38)))
@@ -179,7 +179,7 @@ private fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, onCli
 }
 
 @Composable
-private fun NameField(label: String, value: String, hint: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, error: Boolean = false, lines: Int = 1, focus: FocusRequester? = null) {
+internal fun NameField(label: String, value: String, hint: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, error: Boolean = false, lines: Int = 1, focus: FocusRequester? = null) {
     val fm = LocalFocusManager.current
     OutlinedTextField(
         value = value, onValueChange = { onChange(it.replace('\n', ' ')) },
@@ -281,7 +281,7 @@ private fun Edit(vm: WishViewModel, making: Boolean, onMake: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Spacer(Modifier.height(2.dp))          // room for the small label on the frame of the first field
             vm.problem?.let { Text(it, color = CvColors.Error, fontSize = 14.sp) }
-            NameField(if (vm.design.occasion == WishOccasion.WEDDING) "Names of the couple" else "Friend's name", vm.to, vm.design.occasion.nameHint, { missing = false; vm.name(it) }, error = missing, focus = focus)
+            NameField(vm.design.occasion.nameLabel, vm.to, vm.design.occasion.nameHint, { missing = false; vm.name(it) }, error = missing, focus = focus)
             if (missing) Text("Write the name first", color = CvColors.Error, fontSize = 13.sp)
 
             // photo
@@ -350,10 +350,10 @@ private fun Edit(vm: WishViewModel, making: Boolean, onMake: () -> Unit) {
 }
 
 @Composable
-private fun Label(t: String) = Text(t, color = CvColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+internal fun Label(t: String) = Text(t, color = CvColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
 
 @Composable
-private fun BigButton(text: String, icon: ImageVector?, brush: Brush, modifier: Modifier = Modifier, height: Int = 54, onClick: () -> Unit) {
+internal fun BigButton(text: String, icon: ImageVector?, brush: Brush, modifier: Modifier = Modifier, height: Int = 54, onClick: () -> Unit) {
     Row(modifier.fillMaxWidth().height(height.dp).clip(RoundedCornerShape(27.dp)).background(brush).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         if (icon != null) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(9.dp)) }
         Text(text, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -410,7 +410,7 @@ private fun LivePreview(vm: WishViewModel, still: Boolean, sound: Boolean, movin
 }
 
 @Composable
-private fun rememberResumed(): Boolean {
+internal fun rememberResumed(): Boolean {
     val owner = LocalLifecycleOwner.current
     var on by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(owner) {
@@ -467,17 +467,17 @@ private fun Done(vm: WishViewModel, onPost: (Uri) -> Unit) {
 }
 
 @Composable
-private fun Small(text: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+internal fun Small(text: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     Row(modifier.height(46.dp).clip(RoundedCornerShape(23.dp)).background(Color(0xFF2A1F40)).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(7.dp))
         Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
-private fun shareUri(ctx: Context, f: File): Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+internal fun shareUri(ctx: Context, f: File): Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
 
 /** Sends the video with its text; [pkg] = straight to that app. false = that app is not on the phone. */
-private fun send(ctx: Context, f: File, text: String, pkg: String?): Boolean {
+internal fun send(ctx: Context, f: File, text: String, pkg: String?): Boolean {
     val uri = shareUri(ctx, f)
     val i = Intent(Intent.ACTION_SEND).apply {
         type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_TEXT, text)

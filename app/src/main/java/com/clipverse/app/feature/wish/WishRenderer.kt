@@ -341,5 +341,9 @@ internal fun wishScene(art: WishArt, input: WishInput): WishScene = when (input.
     "crescent" -> CrescentNight(art, input)
     "sunrise" -> Sunrise(art, input)
     "petals" -> RosePetals(art, input)
+    "henna" -> HennaNight(art, input)
+    "twohearts" -> TwoHearts(art, input)
+    "littlestar" -> LittleStar(art, input)
+    "formom" -> ForMom(art, input)
     else -> Midnight(art, input)
 }

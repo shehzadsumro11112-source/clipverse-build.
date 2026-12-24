@@ -37,14 +37,21 @@ object WishExporter {
     /** sizes to try: some old phones cannot record 720 x 1280 */
     private val SIZES = listOf(720 to 1280, 540 to 960)
 
-    suspend fun make(ctx: Context, input: WishInput, tune: WishTune, out: File, onProgress: (Int) -> Unit) {
+    suspend fun make(ctx: Context, input: WishInput, tune: WishTune, out: File, onProgress: (Int) -> Unit) =
+        movie(ctx, WishTime.TOTAL, { dir -> tune.asset?.let { a -> File.createTempFile("tune", ".m4a", dir).also { f -> ctx.assets.open(a).use { i -> f.outputStream().use { i.copyTo(it) } } } } }, out, { w -> WishRenderer(ctx.applicationContext, input, w).let { Artist(it::draw, it::release) } }, onProgress)
+
+    /** something that can draw any moment of a video */
+    class Artist(val draw: (Canvas, Float) -> Unit, val release: () -> Unit)
+
+    /** [sound] makes the music file (m4a with one AAC track, deleted afterwards) or gives null; [artist] is made once for each drawing thread. */
+    suspend fun movie(ctx: Context, seconds: Float, sound: (File) -> File?, out: File, artist: (Int) -> Artist, onProgress: (Int) -> Unit) {
         val single = Executors.newSingleThreadExecutor()
         try {
             withContext(single.asCoroutineDispatcher()) {
                 var problem: Throwable? = null
                 for ((w, h) in SIZES) {
                     try {
-                        write(ctx.applicationContext, input, tune, out, w, h, { ensureActive() }, onProgress)
+                        write(ctx.applicationContext, seconds, sound, out, w, h, artist, { ensureActive() }, onProgress)
                         return@withContext
                     } catch (e: kotlinx.coroutines.CancellationException) { out.delete(); throw e } catch (e: Throwable) { problem = e; out.delete() }
                 }
@@ -53,8 +60,8 @@ object WishExporter {
         } finally { single.shutdown() }
     }
 
-    private fun write(ctx: Context, input: WishInput, tune: WishTune, out: File, w: Int, h: Int, alive: () -> Unit, onProgress: (Int) -> Unit) {
-        val total = Math.round(WishTime.TOTAL * WishTime.FPS)
+    private fun write(ctx: Context, seconds: Float, sound: (File) -> File?, out: File, w: Int, h: Int, artist: (Int) -> Artist, alive: () -> Unit, onProgress: (Int) -> Unit) {
+        val total = Math.round(seconds * WishTime.FPS)
         val workers = workers(ctx)
         val pool: ExecutorService = Executors.newFixedThreadPool(workers)
         var enc: MediaCodec? = null
@@ -63,15 +70,14 @@ object WishExporter {
         var audio: MediaExtractor? = null
         var tmp: File? = null
         var started = false
-        var renderers: List<WishRenderer> = emptyList()
+        var renderers: List<Artist> = emptyList()
         try {
             // every thread has its own renderer: a renderer keeps working memory between the shapes
-            renderers = (0 until workers).map { pool.submit(Callable { WishRenderer(ctx, input, w) }) }.map { it.get() }
+            renderers = (0 until workers).map { pool.submit(Callable { artist(w) }) }.map { it.get() }
             alive()
 
-            tune.asset?.let { a ->
-                val f = File.createTempFile("tune", ".m4a", ctx.cacheDir); tmp = f
-                ctx.assets.open(a).use { i -> f.outputStream().use { i.copyTo(it) } }
+            sound(ctx.cacheDir)?.let { f ->
+                tmp = f
                 audio = MediaExtractor().apply { setDataSource(f.path); selectTrack(0) }
             }
 
@@ -131,7 +137,7 @@ object WishExporter {
             check(started && written >= total * 9 / 10) { "only $written of $total pictures were written" }
 
             audio?.let { ex ->
-                val end = WishTime.TOTAL * 1_000_000L
+                val end = (seconds * 1_000_000L).toLong()
                 val buf = ByteBuffer.allocate(1 shl 18); val ai = MediaCodec.BufferInfo()
                 while (true) {
                     val size = ex.readSampleData(buf, 0); val t = ex.sampleTime

@@ -75,6 +75,8 @@ fun HomeScreen(
     onLogin: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onWish: () -> Unit = {},
+    onStyle: () -> Unit = {},
+    onCamera: (com.clipverse.app.feature.glam.GlamSheet) -> Unit = {},
     vm: HomeViewModel = viewModel()
 ) {
     val ctx = LocalContext.current
@@ -113,7 +115,7 @@ fun HomeScreen(
                     item(key = "stories") {
                         StoriesRow(vm.creators, onOpenUser = onOpenUser, onAdd = { if (me == null) needLogin() else onOpenUpload() })
                     }
-                    item(key = "wish") { com.clipverse.app.feature.wish.WishBanner(onWish, Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)) }
+                    item(key = "create") { CreateRow(onWish, onStyle, onCamera, Modifier.padding(top = 12.dp)) }
                     item(key = "trendHead") { SectionHead("Trending Clips", "See All") { vm.seeAll = true } }
                     item(key = "trend") { TrendingRow(vm.trending, onOpenVideo) }
                 } else {

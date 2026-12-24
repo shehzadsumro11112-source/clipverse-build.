@@ -49,7 +49,7 @@ fun AppNavigation() {
     val route = backStack?.destination?.route
     val onShorts = route == Routes.SHORTS
     // the full player and the full-screen Editor hide the bottom bar
-    val onWatch = route == Routes.WATCH || route == Routes.WISH || ((route == Routes.UPLOAD || route == Routes.EDITOR) && EditorUi.fullScreen)
+    val onWatch = route == Routes.WATCH || route == Routes.WISH || route == Routes.STYLE || ((route == Routes.UPLOAD || route == Routes.EDITOR) && EditorUi.fullScreen)
 
     // A video shared into ClipVerse (VEXORA "Post to ClipVerse", or another app): open the post screen
     val shared by com.clipverse.app.vexora.SharedVideo.uri.collectAsState()
@@ -131,6 +131,9 @@ fun AppNavigation() {
         }
     }
     val goWish = { nav.navigate(Routes.wish()) { launchSingleTop = true } }
+    val goStyle = { nav.navigate(Routes.style()) { launchSingleTop = true } }
+    // Glam Camera and Hide My Face live on the Upload page; the page opens the camera itself
+    val goCamera = { s: com.clipverse.app.feature.glam.GlamSheet -> com.clipverse.app.feature.glam.GlamDoor.open = s; nav.navigate(Routes.UPLOAD) { launchSingleTop = true } }
 
     Scaffold(
         containerColor = CvColors.Background,
@@ -149,7 +152,7 @@ fun AppNavigation() {
         }
     ) { inner: PaddingValues ->
         // On Shorts the video goes under the bar; everywhere else the content sits above the bar.
-        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.WISH) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else Modifier.fillMaxSize().padding(inner)
+        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.WISH || route == Routes.STYLE) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else Modifier.fillMaxSize().padding(inner)
         Box(modifier = contentModifier) {
             NavHost(navController = nav, startDestination = Routes.SHORTS) {
                 composable(Routes.HOME) {
@@ -161,7 +164,7 @@ fun AppNavigation() {
                         onOpenProfile = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
-                        onWish = goWish
+                        onWish = goWish, onStyle = goStyle, onCamera = goCamera
                     )
                 }
                 composable(
@@ -172,6 +175,16 @@ fun AppNavigation() {
                         start = entry.arguments?.getString("design"),
                         onBack = { nav.popBackStack() },
                         // the finished video goes to the post screen, like a video shared from another app
+                        onPost = { com.clipverse.app.vexora.SharedVideo.uri.value = it }
+                    )
+                }
+                composable(
+                    route = Routes.STYLE,
+                    arguments = listOf(navArgument("kind") { type = NavType.StringType; defaultValue = "" })
+                ) { entry ->
+                    com.clipverse.app.feature.style.StyleScreen(
+                        start = entry.arguments?.getString("kind"),
+                        onBack = { nav.popBackStack() },
                         onPost = { com.clipverse.app.vexora.SharedVideo.uri.value = it }
                     )
                 }
@@ -204,6 +217,7 @@ fun AppNavigation() {
                 composable(Routes.UPLOAD) {
                     UploadScreen(
                         editorMode = false,
+                        onStyle = goStyle,
                         onOpenEditor = { nav.navigate(Routes.EDITOR) { launchSingleTop = true } },
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenShorts = {
@@ -278,7 +292,7 @@ fun AppNavigation() {
                         onNewVideo = { nav.navigate(Routes.EDITOR) { launchSingleTop = true } },
                         onMyWorld = { nav.navigate(Routes.SHORTS) { launchSingleTop = true } },
                         onLive = { nav.navigate(Routes.LIVE) { launchSingleTop = true } },
-                        onWish = goWish,
+                        onWish = goWish, onStyle = goStyle, onCamera = goCamera,
                         onOpenProject = { id ->
                             com.clipverse.app.feature.proeditor.OpenProject.id = id
                             nav.navigate(Routes.EDITOR) { launchSingleTop = true }
@@ -318,7 +332,7 @@ fun AppNavigation() {
             // long-video mini player (after dragging the player down)
             MiniPlayerOverlay(
                 onWatchScreen = route == Routes.WATCH,
-                suspended = route == Routes.SHORTS || route == Routes.WISH || route == Routes.UPLOAD || route == Routes.EDITOR || route == Routes.AUTH,
+                suspended = route == Routes.SHORTS || route == Routes.WISH || route == Routes.STYLE || route == Routes.UPLOAD || route == Routes.EDITOR || route == Routes.AUTH,
                 bottomPadding = if (onShorts) 72.dp else 0.dp,
                 onOpen = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
             )

@@ -102,6 +102,7 @@ fun UploadScreen(
     onLogin: () -> Unit,
     onOpenShorts: () -> Unit,
     onOpenHome: () -> Unit = {},
+    onStyle: () -> Unit = {},
     vm: EditorViewModel = viewModel()
 ) {
     val me by ServiceLocator.auth.user.collectAsState()
@@ -203,7 +204,7 @@ fun UploadScreen(
             )
 
             vm.stage == Stage.DETAILS && vm.project != null -> DetailsView(vm, editorMode)
-            else -> PickView(vm, editorMode, onOpenEditor)
+            else -> PickView(vm, editorMode, onOpenEditor, onStyle)
         }
     }
 }
@@ -230,7 +231,7 @@ private fun LoginPrompt(onLogin: () -> Unit) {
 // ---------------------------------------------------------------- 1) choose a video
 
 @Composable
-private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () -> Unit) {
+private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () -> Unit, onStyle: () -> Unit = {}) {
     val ctx = LocalContext.current
     var camUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -259,6 +260,11 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
     }
     var showCamera by remember { mutableStateOf(false) }
     var cameraWith by remember { mutableStateOf<com.clipverse.app.feature.glam.GlamSheet?>(null) }     // Glam Camera or Hide My Face opened directly
+    // the same, from a card on Home or in Edit
+    LaunchedEffect(com.clipverse.app.feature.glam.GlamDoor.open) {
+        val s = com.clipverse.app.feature.glam.GlamDoor.open
+        if (s != null && !editorMode) { com.clipverse.app.feature.glam.GlamDoor.open = null; cameraWith = s; showCamera = true }
+    }
     val camera = rememberLauncherForActivityResult(CaptureVideoContract()) { ok ->
         val u = camUri
         if (ok && u != null) { if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) }
@@ -350,6 +356,7 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
         )
         Spacer(Modifier.height(14.dp))
         com.clipverse.app.feature.glam.GlamCards { cameraWith = it; showCamera = true }
+        if (!editorMode) { Spacer(Modifier.height(14.dp)); com.clipverse.app.feature.style.StyleBanner(onStyle) }
         val systemCamera: () -> Unit = {
                 try {
                     val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }

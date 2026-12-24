@@ -68,7 +68,7 @@ class WishTest {
         for (d in WishDesigns.all) { ctx.assets.open("wish/posters/${d.id}.webp").use { assertTrue(it.readBytes().size > 5000) }; ctx.assets.open(d.tune.asset!!).use { assertTrue(it.readBytes().size > 50_000) } }
         // the web page knows the same designs
         val js = File("../server-add/account-server/wish.js").readText()
-        for (d in WishDesigns.all) { assertTrue(d.id, js.contains("['${d.id}', '${d.name}', '${d.occasion.label}']")); assertTrue(File("../server-add/account-server/public/wish/${d.id}-card.jpg").exists()) }
+        for (d in WishDesigns.all) { assertTrue(d.id, js.replace('"', '\'').contains("['${d.id}', '${d.name}', '${d.occasion.label}']")); assertTrue(File("../server-add/account-server/public/wish/${d.id}-card.jpg").exists()) }
     }
 
     @Test fun newYearIsFirstOnlyInItsSeason() {
@@ -92,5 +92,19 @@ class WishTest {
         val mid = WishPhoto.cut(b, 1f, 0f, 0f, 100); assertEquals(Color.RED, mid.getPixel(20, 50)); assertEquals(Color.BLUE, mid.getPixel(80, 50))
         assertEquals(Color.RED, WishPhoto.cut(b, 1f, .5f, 0f, 100).getPixel(80, 50)); assertEquals(Color.BLUE, WishPhoto.cut(b, 1f, -.5f, 0f, 100).getPixel(20, 50))
         for (z in listOf(1f, 2.3f)) { val (x, y) = WishPhoto.room(b, z); for (sx in listOf(-1, 1)) for (sy in listOf(-1, 1)) { val c = WishPhoto.cut(b, z, x * sx, y * sy, 50); for (p in listOf(1 to 1, 48 to 1, 1 to 48, 48 to 48)) assertEquals("no empty corner", 255, Color.alpha(c.getPixel(p.first, p.second))) } }
+    }
+
+    /** WISH_OUT = a folder: pictures of the designs in WISH_IDS at several moments, to look at them on the computer. */
+    @Test fun pictures() {
+        val out = System.getenv("WISH_OUT")?.let { File(it).apply { mkdirs() } }; org.junit.Assume.assumeTrue(out != null)
+        val face = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).also { com.clipverse.app.feature.glam.GlamArt.lookThumb(com.clipverse.app.feature.glam.Glam.look("rose"), 400).let { f -> Canvas(it).drawBitmap(f, 0f, 0f, null) } }
+        for (id in System.getenv("WISH_IDS").split(',')) { val d = WishDesigns.byId(id)!!
+            val cases = listOf(input(d, d.sample) to listOf(.2f, 1.1f, 1.7f, 2.3f, 3.2f, 5.6f, 8f), input(d, "Ayesha Khan", WishLang.UR, photo = face) to listOf(5.6f), input(d, "Zara", WishLang.HI) to listOf(5.6f), input(d, "Muhammad Abdullah & Fatima", WishLang.RU, photo = face) to listOf(5.6f))
+            val sheet = Bitmap.createBitmap(10 * 270, 480, Bitmap.Config.ARGB_8888); val c = Canvas(sheet); var n = 0
+            for ((inp, ts) in cases) { val r = WishRenderer(ctx, inp, 540); for (t in ts) { c.drawBitmap(Bitmap.createScaledBitmap(picture(r, t, 540), 270, 480, true), n * 270f, 0f, null); n++ }; r.release() }
+            // the cover in the app and the picture on the web page
+            WishRenderer(ctx, WishInput(d, d.sample, "", d.occasion.messages(WishLang.EN)[0], WishLang.EN, null, false, 2027), 1080, withEnd = false).let { r -> File(out, "poster_$id.png").outputStream().use { picture(r, WishTime.POSTER, 1080).compress(Bitmap.CompressFormat.PNG, 90, it) }; r.release() }
+            File(out, "wish_$id.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        }
     }
 }

@@ -14,9 +14,12 @@ export const DESIGNS = [
   ['midnight', 'Midnight', 'New Year'], ['gold', 'Gold Party', 'New Year'], ['neon', 'Neon', 'New Year'], ['lanterns', 'Lanterns', 'New Year'],
   ['pop', 'Party Pop', 'New Year'], ['memories', 'Memories', 'New Year'], ['balloons', 'Balloons', 'Birthday'], ['rosegold', 'Rose Gold', 'Birthday'],
   ['crescent', 'Crescent', 'Eid'], ['sunrise', 'Sunrise', 'Jumma'], ['petals', 'Rose Petals', 'Wedding'],
+  ['henna', 'Henna Night', 'Mehndi'], ['twohearts', 'Two Hearts', 'Anniversary'], ['littlestar', 'Little Star', 'Baby Shower'], ['formom', 'For Mom', "Mother's Day"],
 ].map(([id, name, occasion]) => ({ id, name, occasion }));
 const byId = new Map(DESIGNS.map(d => [d.id, d]));
-const TITLE = { 'New Year': 'Happy New Year', Birthday: 'Happy Birthday', Eid: 'Eid Mubarak', Jumma: 'Jumma Mubarak', Wedding: 'Wedding wishes' };
+const TITLE = { 'New Year': 'Happy New Year', Birthday: 'Happy Birthday', Eid: 'Eid Mubarak', Jumma: 'Jumma Mubarak', Wedding: 'Wedding wishes',
+  Mehndi: 'Mehndi Mubarak', Anniversary: 'Happy Anniversary', 'Baby Shower': 'Baby shower', "Mother's Day": "Mother's Day" };
+const WHO = { Wedding: "the couple's names", Anniversary: "the couple's names", Mehndi: "the bride's name", 'Baby Shower': 'her name', "Mother's Day": "your mom's name" };
 const EVENTS = ['made', 'whatsapp', 'share', 'post', 'opened', 'play'];
 
 /** Google Play with a note where the person came from: Play Console > Statistics shows installs from "wish". */
@@ -26,7 +29,7 @@ function page({ d, base }) {
   const id = d?.id || '';
   const url = `${base}/w${id ? `/${id}` : ''}`;
   const image = `${base}/w/img/${id || 'all'}-card.jpg`;
-  const who = d?.occasion === 'Wedding' ? "the couple's names" : "your friend's name";
+  const who = WHO[d?.occasion] || "your friend's name";
   const title = d ? `${TITLE[d.occasion]} video with ${who}` : "Wish videos with your friend's name";
   const desc = 'Write the name, send the video on WhatsApp. Free, ready in seconds.';
   const go = `${base}/w/go${id ? `?d=${id}` : ''}`;

@@ -22,7 +22,8 @@ enum class WishLang(val label: String, val rtl: Boolean = false) {
 }
 
 enum class WishOccasion(val label: String, val emoji: String) {
-    NEW_YEAR("New Year", "🎆"), BIRTHDAY("Birthday", "🎂"), EID("Eid", "🌙"), JUMMA("Jumma", "🕌"), WEDDING("Wedding", "💍");
+    NEW_YEAR("New Year", "🎆"), BIRTHDAY("Birthday", "🎂"), EID("Eid", "🌙"), JUMMA("Jumma", "🕌"), WEDDING("Wedding", "💍"),
+    MEHNDI("Mehndi", "🌿"), ANNIVERSARY("Anniversary", "💞"), BABY("Baby Shower", "🍼"), MOTHER("Mother's Day", "💐");
 
     fun title(l: WishLang): String = when (this) {
         NEW_YEAR -> when (l) {
@@ -44,6 +45,22 @@ enum class WishOccasion(val label: String, val emoji: String) {
         WEDDING -> when (l) {
             WishLang.EN -> "Congratulations"; WishLang.RU -> "Shaadi Mubarak"; WishLang.UR -> "شادی مبارک"
             WishLang.ID -> "Selamat Menikah"; WishLang.HI -> "शादी मुबारक"
+        }
+        MEHNDI -> when (l) {
+            WishLang.EN, WishLang.RU -> "Mehndi Mubarak"; WishLang.UR -> "مہندی مبارک"
+            WishLang.ID -> "Selamat Malam Henna"; WishLang.HI -> "मेहंदी मुबारक"
+        }
+        ANNIVERSARY -> when (l) {
+            WishLang.EN -> "Happy Anniversary"; WishLang.RU -> "Shaadi ki Salgirah Mubarak"; WishLang.UR -> "شادی کی سالگرہ مبارک"
+            WishLang.ID -> "Selamat Hari Jadi Pernikahan"; WishLang.HI -> "शादी की सालगिरह मुबारक"
+        }
+        BABY -> when (l) {
+            WishLang.EN -> "Happy Baby Shower"; WishLang.RU -> "Godh Bharai Mubarak"; WishLang.UR -> "گود بھرائی مبارک"
+            WishLang.ID -> "Selamat Baby Shower"; WishLang.HI -> "गोद भराई मुबारक"
+        }
+        MOTHER -> when (l) {
+            WishLang.EN -> "Happy Mother's Day"; WishLang.RU -> "Maa ka Din Mubarak"; WishLang.UR -> "ماں کا دن مبارک"
+            WishLang.ID -> "Selamat Hari Ibu"; WishLang.HI -> "मातृ दिवस मुबारक"
         }
     }
 
@@ -84,9 +101,39 @@ enum class WishOccasion(val label: String, val emoji: String) {
             WishLang.ID -> listOf("Semoga bahagia selamanya.", "Dua hati, satu perjalanan indah.", "Semoga rumah kalian penuh cinta.")
             WishLang.HI -> listOf("आपकी जोड़ी सलामत रहे।", "नया सफ़र मुबारक, हमेशा खुश रहें।", "आपका घर प्यार से भरा रहे।")
         }
+        MEHNDI -> when (l) {
+            WishLang.EN -> listOf("May the colour of your mehndi be deep, and your joy even deeper.", "Dance, sing and shine tonight!", "Your hands are as beautiful as your heart.")
+            WishLang.RU -> listOf("Allah kare mehndi ka rang gehra aaye.", "Aaj ki raat khushiyon ki raat hai!", "Haath mehndi se, dil khushi se bhara rahe.")
+            WishLang.UR -> listOf("اللہ کرے مہندی کا رنگ گہرا آئے۔", "آج کی رات خوشیوں کی رات ہے۔", "ہاتھ مہندی سے، دل خوشی سے بھرا رہے۔")
+            WishLang.ID -> listOf("Semoga warna hennamu seindah senyummu.", "Malam ini malam bahagia!", "Semoga bahagia selalu bersamamu.")
+            WishLang.HI -> listOf("मेहंदी का रंग गहरा आए।", "आज की रात खुशियों की रात है!", "हाथ मेहंदी से, दिल खुशी से भरा रहे।")
+        }
+        ANNIVERSARY -> when (l) {
+            WishLang.EN -> listOf("May your love grow with every year.", "Still in love, still the best team.", "Here's to many more beautiful years together.")
+            WishLang.RU -> listOf("Allah aap dono ka saath hamesha banaye rakhe.", "Har saal mohabbat aur barhti rahe.", "Aap dono ki jodi sab se pyari hai.")
+            WishLang.UR -> listOf("اللہ آپ دونوں کا ساتھ ہمیشہ بنائے رکھے۔", "ہر سال محبت اور بڑھتی رہے۔", "آپ دونوں کی جوڑی سب سے پیاری ہے۔")
+            WishLang.ID -> listOf("Semoga cinta kalian bertumbuh setiap tahun.", "Semoga selalu bersama dan bahagia.", "Selamat untuk pasangan terbaik!")
+            WishLang.HI -> listOf("आप दोनों का साथ हमेशा बना रहे।", "हर साल प्यार और बढ़ता रहे।", "आप दोनों की जोड़ी सबसे प्यारी है।")
+        }
+        BABY -> when (l) {
+            WishLang.EN -> listOf("A little miracle is on the way!", "Tiny hands, big love. So happy for you!", "May your little one bring endless joy.")
+            WishLang.RU -> listOf("Nanha mehmaan aane wala hai!", "Allah maa aur bachay ko sehat de.", "Aap ka aangan khushiyon se bhar jaye.")
+            WishLang.UR -> listOf("ننھا مہمان آنے والا ہے!", "اللہ ماں اور بچے کو صحت دے۔", "آپ کا آنگن خوشیوں سے بھر جائے۔")
+            WishLang.ID -> listOf("Si kecil segera hadir!", "Semoga ibu dan bayi selalu sehat.", "Tangan mungil, cinta yang besar.")
+            WishLang.HI -> listOf("नन्हा मेहमान आने वाला है!", "माँ और बच्चा दोनों स्वस्थ रहें।", "आपका आँगन खुशियों से भर जाए।")
+        }
+        MOTHER -> when (l) {
+            WishLang.EN -> listOf("Thank you for everything. I love you, Mom!", "You are the heart of our home.", "Every day is your day, Mom.")
+            WishLang.RU -> listOf("Ammi, aap ke bina ghar ghar nahi lagta.", "Aap ki duaon se hi meri zindagi hai.", "Shukriya Ammi, har cheez ke liye.")
+            WishLang.UR -> listOf("امی، آپ کے بغیر گھر گھر نہیں لگتا۔", "آپ کی دعاؤں سے ہی میری زندگی ہے۔", "شکریہ امی، ہر چیز کے لیے۔")
+            WishLang.ID -> listOf("Terima kasih untuk semuanya, Bu.", "Ibu adalah hati rumah kita.", "Setiap hari adalah hari Ibu.")
+            WishLang.HI -> listOf("माँ, आपके बिना घर घर नहीं लगता।", "आपकी दुआओं से ही मेरी ज़िंदगी है।", "शुक्रिया माँ, हर चीज़ के लिए।")
+        }
     }
 
-    val nameHint: String get() = if (this == WEDDING) "Ali & Sara" else "Ali"
+    /** what the name field asks for */
+    val nameLabel: String get() = when (this) { WEDDING, ANNIVERSARY -> "Names of the couple"; MEHNDI -> "Name of the bride"; BABY -> "Name of the mom-to-be"; MOTHER -> "What do you call her?"; else -> "Friend's name" }
+    val nameHint: String get() = when (this) { WEDDING, ANNIVERSARY -> "Ali & Sara"; MEHNDI, BABY -> "Sara"; MOTHER -> "Ammi"; else -> "Ali" }
 }
 
 /** "From Shehzad" in the language of the greeting. */
@@ -126,6 +173,10 @@ object WishDesigns {
         WishDesign("crescent", "Crescent", WishOccasion.EID, WishTune.DAFF, "Usman"),
         WishDesign("sunrise", "Sunrise", WishOccasion.JUMMA, WishTune.DAFF, "Fatima"),
         WishDesign("petals", "Rose Petals", WishOccasion.WEDDING, WishTune.WARM, "Ali & Sara"),
+        WishDesign("henna", "Henna Night", WishOccasion.MEHNDI, WishTune.DAFF, "Sara"),
+        WishDesign("twohearts", "Two Hearts", WishOccasion.ANNIVERSARY, WishTune.WARM, "Ali & Sara"),
+        WishDesign("littlestar", "Little Star", WishOccasion.BABY, WishTune.SPARKLE, "Sara"),
+        WishDesign("formom", "For Mom", WishOccasion.MOTHER, WishTune.WARM, "Ammi"),
     )
 
     fun byId(id: String?): WishDesign? = all.firstOrNull { it.id == id }
