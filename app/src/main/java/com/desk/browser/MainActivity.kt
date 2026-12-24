@@ -1152,8 +1152,24 @@ class MainActivity : AppCompatActivity() {
     private fun playerGone(t: Tab) {
         val p = t.play ?: return
         t.play = null
-        if (NowPlaying.now === p) MediaService.stop(this)
-        handler.post { if (!isDestroyed) soundGone() }
+        if (NowPlaying.now === p) {
+            // another page may still be playing
+            val other = tabs.firstOrNull { it !== t && it.mediaPlaying && !isYouTube(it.url) }
+            if (other != null) showControls(other) else MediaService.stop(this)
+        }
+        handler.post { if (!isDestroyed && tabs.none { it.play != null }) sound.ended() }
+    }
+
+    /** the phone's player controls belong to this page now, so it can go on in the background (never for YouTube) */
+    private fun showControls(t: Tab) {
+        val p = t.play ?: return
+        if (!Store.backgroundPlay || isYouTube(t.url)) return
+        NowPlaying.now = p
+        NowPlaying.incognito = t.incognito
+        NowPlaying.page = t.title
+        NowPlaying.site = siteHost(t.url)
+        NowPlaying.icon = t.icon
+        MediaService.refresh(this, onScreen)
     }
 
     /** a tab that was closed, for "Undo" and "Reopen closed tab" (never an Incognito tab) */
@@ -1747,11 +1763,6 @@ class MainActivity : AppCompatActivity() {
     /** the sound of the pages next to other apps and phone calls */
     private val sound by lazy { SoundFocus(applicationContext) { tabs.filter { it.mediaPlaying }.mapNotNull { it.media } } }
 
-    /** a page's player is closed: when no other page has one, the phone's sound is given back */
-    private fun soundGone() {
-        if (tabs.none { it.play != null }) sound.ended()
-    }
-
     inner class Media(private val tab: Tab) : org.mozilla.geckoview.MediaSession.Delegate {
         private fun seen() {
             tab.playerEvents++
@@ -1769,11 +1780,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         private fun gone(m: org.mozilla.geckoview.MediaSession) {
-            val p = tab.play ?: return
-            if (p.media !== m) return
-            tab.play = null
-            if (NowPlaying.now === p) MediaService.stop(this@MainActivity)
-            soundGone()
+            if (tab.play?.media === m) playerGone(tab)
         }
 
         override fun onActivated(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
@@ -1824,15 +1831,7 @@ class MainActivity : AppCompatActivity() {
             p.playing(true)
             seen()
             sound.started(mediaSession)
-            // the phone's player controls, so it can go on in the background (never for YouTube)
-            if (Store.backgroundPlay && !isYouTube(tab.url)) {
-                NowPlaying.now = p
-                NowPlaying.incognito = tab.incognito
-                NowPlaying.page = tab.title
-                NowPlaying.site = siteHost(tab.url).removePrefix("www.")
-                NowPlaying.icon = tab.icon
-                MediaService.refresh(this@MainActivity, onScreen)
-            }
+            showControls(tab)
         }
 
         override fun onPause(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
@@ -1848,8 +1847,11 @@ class MainActivity : AppCompatActivity() {
             session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession, enabled: Boolean,
             meta: org.mozilla.geckoview.MediaSession.ElementMetadata?
         ) {
+            // the page tells the video's new place a moment later; the button waits for that
             tab.videoRect = null
-            seen()
+            tab.playerEvents++
+            tab.hasVideo = true
+            if (tab === current) hideVideoButton()
         }
     }
 

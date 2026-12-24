@@ -312,7 +312,8 @@
     scrollWait = now;
     report(false, 'scroll');
   }, { capture: true, passive: true });
-  document.addEventListener('fullscreenchange', function () { report(true, 'event'); });
+  // full screen on or off: the video has its new place a moment later
+  document.addEventListener('fullscreenchange', function () { setTimeout(function () { report(true, 'event'); }, 500); });
   // page changes: new <video> elements are hooked a moment later, once, not on every change
   var hookTimer = 0;
   new MutationObserver(function () {
