@@ -507,6 +507,8 @@ def run():
     d = u2.connect()
     H = d.info.get("displayHeight") or H
     note("phone:", d.info.get("productName"), "android", shell("getprop ro.build.version.release").strip(), "sdk", shell("getprop ro.build.version.sdk").strip())
+    if {"compare", "typing"} & set(names):
+        shell("setprop log.tag.RayanTyping DEBUG")
     # the first start of the engine takes long on an emulator
     shell("monkey -p %s -c android.intent.category.LAUNCHER 1" % PKG)
     time.sleep(25)

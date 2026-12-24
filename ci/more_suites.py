@@ -14,6 +14,7 @@ def suites(m):
 
     def check(name, ok, why=""):
         m.result(name, ok, why if not ok else "")
+        return bool(ok)
 
     def guard(name, fn):
         try:
@@ -661,7 +662,15 @@ def suites(m):
         guard("backup and restore", backup)
 
     # ------------------------------------------------------------------ quick typing in this browser and in Chrome
+    def keep_typing_log(name):
+        """what the keyboard did (the test phone writes it down, see QuickTyping.LOG)"""
+        t = m.shell("logcat -d -v time -s RayanTyping:D RayanBrowser:D ActivityTaskManager:I | grep -v 'Displayed\\|Fully drawn'", timeout=60)
+        t = "\n".join(re.sub(r"START u0.*dat=(\S+).*", r"START \1", x) for x in t.splitlines())
+        with open(os.path.join(m.OUT, "typing_%s.txt" % name), "w") as f:
+            f.write(t[-6000000:])
+
     def compare():
+        m.shell("logcat -G 32M")
         rows = {1779: "qwertyuiop", 1932: "asdfghjkl", 2088: "zxcvbnm"}
         first_x = {1779: 57, 1932: 111, 2088: 216}
         keys = {c: (first_x[y] + 107 * i, y) for y, r in rows.items() for i, c in enumerate(r)}
@@ -706,7 +715,7 @@ def suites(m):
                         good += 1
                     else:
                         bad += 1
-                        wrong.append(got)
+                        wrong.append("%d:%s" % (i, got))
                     d().press("back")
                     time.sleep(0.4)
                 table[(name, busy, gap)] = (good, bad)
@@ -738,13 +747,86 @@ def suites(m):
                     t0 = time.time()
                     said = m.wait_log("FINAL", 15, n1)
                     late.append(round(time.time() - t0 - 3, 1))
-                    said_all.append((said or "")[6:].strip().lower())
+                    said_all.append((said or "")[6:].replace("\xa0", " ").strip().lower())
                     if i == 0:
                         m.shot("hard_%s_%s" % (name, kind))
                     d().press("back")
                     time.sleep(0.4)
-                m.note("HARD %s %s: right %d of %d %s late %s" % (name, kind, sum(x == want for x in said_all), len(said_all), sorted(set(said_all)), late))
+                m.note("HARD %s %s: right %d of %d %s late %s" % (name, kind, sum(x == want for x in said_all), len(said_all), ["%d:%s" % (i, x) for i, x in enumerate(said_all) if x != want], late))
+        keep_typing_log("compare")
         w = re.findall(r"waited (\d+) ms", m.shell("logcat -d -s RayanBrowser | grep 'typing: waited'"))
         m.note("waits:", len(w), "longest", max([int(x) for x in w] or [0]), "all", " ".join(w)[:600])
 
-    return {"compare": compare, "keep": keep, "cold": cold, "first": first, "upgrade": upgrade, "video": video}
+    def gboard():
+        """where the keys of the phone's own keyboard are (they are named in the window list)"""
+        import xml.etree.ElementTree as ET
+        keys = {}
+        for n in ET.fromstring(d().dump_hierarchy()).iter():
+            if "inputmethod" not in (n.get("package") or ""):
+                continue
+            b = [int(v) for v in re.findall(r"-?\d+", n.get("bounds") or "")]
+            if len(b) != 4 or b[2] - b[0] < 20:
+                continue
+            name = (n.get("content-desc") or n.get("text") or "").strip()
+            rid = (n.get("resource-id") or "").rsplit("/", 1)[-1]
+            at = ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+            if len(name) == 1 and name.isalpha():
+                keys[name.lower()] = at
+            elif "space" in rid or name.lower().startswith("space"):
+                keys[" "] = at
+            elif "del" in rid or name.lower() in ("delete", "backspace"):
+                keys["<"] = at
+            elif "ime_action" in rid or name.lower() in ("enter", "go", "return", "done", "next"):
+                keys["/"] = at
+        return keys
+
+    def typing():
+        """the phone's own keyboard: whole sentences as fast as it can, and fields that change what is typed"""
+        def field(path):
+            n0 = len(site.logs)
+            m.shell("am start -n %s -a android.intent.action.VIEW -d '%s%s'" % (m.ACT, m.BASE, path))
+            time.sleep(4)
+            for y in (420, 520, 360):
+                d().click(400, y)
+                if m.wait_log("FOCUS", 3, n0):
+                    time.sleep(2)
+                    return True
+            m.shot("typing_no_field")
+            return False
+
+        m.shell("logcat -G 32M")
+        if not check("a text field opens", field("/type?busy=0&n=0"), m.texts()[:200]):
+            return
+        m.shot("phone_keyboard")
+        keys = gboard()
+        m.note("keys:", len(keys), str(sorted(keys.items()))[:900])
+        if len(keys) < 20:
+            if int(m.shell("getprop ro.build.version.sdk").strip() or 0) < 34:
+                m.note("the keys of this keyboard are not named: see the picture")
+                return
+            rows = {1779: "qwertyuiop", 1932: "asdfghjkl", 2088: "zxcvbnm"}
+            first_x = {1779: 57, 1932: 111, 2088: 216}
+            keys = {c: (first_x[y] + 107 * i, y) for y, r in rows.items() for i, c in enumerate(r)}
+            keys.update({" ": (591, 2247), "<": (993, 2091), "/": (993, 2247)})
+        jobs = [("/type?busy=%d" % b, k, w) for b in (0, 40, 90) for k, w in (("hello world again", "hello world again"), ("hellpp<<o there you", "hello there you"))]
+        jobs += [("/hard?f=%s&busy=20" % f, k, w) for f, k, w in (
+            ("noz", "abzcdzef", "abcdef"), ("five", "abcdefgh", "abcde"), ("four", "abcdefghijkl", "abcd efgh ijkl"),
+            ("tags", "one two six ", "one|two|six>"), ("lines", "one/two/six", "one/two/six"), ("rich", "hello there you", "hello there you"))]
+        for i, (path, text, want) in enumerate(jobs):
+            if any(c not in keys for c in text):
+                m.note("no key for", [c for c in text if c not in keys], path)
+                continue
+            if not field(path + "&n=%d" % (i + 1)):
+                check("typing " + path, False, "no field")
+                continue
+            n1 = len(site.logs)
+            m.shell(";".join("input tap %d %d" % keys[c] for c in text), timeout=90)
+            got = (m.wait_log("FINAL", 18, n1) or "")[6:].replace("\xa0", " ").strip().lower()
+            check("typing " + path, got == want, "%r instead of %r" % (got, want))
+            if i in (0, len(jobs) - 1):
+                m.shot("typing_%d" % i)
+            d().press("back")
+            time.sleep(0.4)
+        keep_typing_log("typing")
+
+    return {"typing": typing, "compare": compare, "keep": keep, "cold": cold, "first": first, "upgrade": upgrade, "video": video}

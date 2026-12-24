@@ -9,6 +9,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import org.mozilla.geckoview.BasicSelectionActionDelegate
+import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.PanZoomController
 
@@ -26,10 +27,20 @@ class PageView(c: Context) : GeckoView(c) {
     /** the keyboard's way into the page, with quick typing in the right order */
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val ic = super.onCreateInputConnection(outAttrs) ?: return null
-        return if (ic is BaseInputConnection) QuickTyping(ic).also { typing = it } else ic
+        if (ic !is BaseInputConnection) return ic
+        return QuickTyping(ic) { cursor, from, to ->
+            post { session?.let { it.textInput.delegate.updateSelection(it, cursor, cursor, from, to) } }
+        }.also { typing = it }
     }
 
-    @Volatile private var typing: QuickTyping? = null
+    @Volatile var typing: QuickTyping? = null
+        private set
+
+    override fun setSession(session: GeckoSession) {
+        super.setSession(session)
+        val told = session.textInput.delegate
+        if (told !is KeyboardLink) session.textInput.setDelegate(KeyboardLink(told))
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
