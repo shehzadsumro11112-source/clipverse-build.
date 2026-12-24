@@ -1,4 +1,3 @@
-[{"name":"cmp35","api":35,"suites":"compare","env":"ALLOW_FAIL=1"},
+[{"name":"cmp35","api":35,"suites":"compare","env":"ALLOW_FAIL=1 CHROME=1"},
  {"name":"cmp34","api":34,"suites":"compare","env":"ALLOW_FAIL=1"},
- {"name":"cmp36","api":36,"suites":"compare","env":"ALLOW_FAIL=1"},
- {"name":"new37","api":"37.0","suites":"cold upload download tools video","env":"ALLOW_FAIL=1"}]
+ {"name":"cmp36","api":36,"suites":"compare","env":"ALLOW_FAIL=1"}]

@@ -336,7 +336,9 @@ LOGIN = HEAD % ("Login test", "blue") + """
 
 # typing at full speed: the page tells the text when nothing has changed for a second and a half
 TYPE = HEAD % ("Typing test", "gold") + """<textarea id=t rows=3 style="width:100%;font-size:22px" autocapitalize=off></textarea><div id=s>idle</div><script>
-let w=0;t.oninput=()=>{clearTimeout(w);w=setTimeout(()=>fetch('/log',{method:'POST',body:'FINAL '+t.value}),1500)};
+// busy=40: every letter keeps the page busy for 40 thousandths of a second, like big web apps do
+let w=0;const B=+(new URLSearchParams(location.search).get('busy'))||0;
+t.oninput=()=>{const e=performance.now()+B;while(performance.now()<e);clearTimeout(w);w=setTimeout(()=>fetch('/log',{method:'POST',body:'FINAL '+t.value}),1500)};
 t.onfocus=()=>fetch('/log',{method:'POST',body:'FOCUS'})</script></body></html>"""
 
 PAGES = {"/type": TYPE, "/framed": FRAMED, "/inner": INNER, "/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}

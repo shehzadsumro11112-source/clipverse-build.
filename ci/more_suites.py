@@ -660,35 +660,30 @@ def suites(m):
         to_page()
         guard("backup and restore", backup)
 
-    # ------------------------------------------------------------------ the same quick typing in this browser, Chrome and Firefox
+    # ------------------------------------------------------------------ quick typing in this browser and in Chrome
     def compare():
         rows = {1779: "qwertyuiop", 1932: "asdfghjkl", 2088: "zxcvbnm"}
         first_x = {1779: 57, 1932: 111, 2088: 216}
         keys = {c: (first_x[y] + 107 * i, y) for y, r in rows.items() for i, c in enumerate(r)}
         keys[" "] = (591, 2247)
-        text = "hello world again"
+        keys["<"] = (993, 2091)     # delete
+        jobs = [("hello world again", "hello world again"), ("hellpp<<o there you", "hello there you")]
         browsers = [("rayan", m.ACT)]
-        m.shell("echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line")
-        m.shell("am set-debug-app --persistent com.android.chrome")
-        browsers.append(("chrome", "com.android.chrome/com.google.android.apps.chrome.Main"))
-        if os.path.exists("firefox.apk"):
-            m.note("firefox:", m.sh("install", "-r", "-g", "firefox.apk", timeout=300).strip()[-60:],
-                   m.shell("dumpsys package org.mozilla.firefox | grep versionName").strip())
-            browsers.append(("firefox", "org.mozilla.firefox/org.mozilla.fenix.IntentReceiverActivity"))
+        if os.environ.get("CHROME") == "1":
+            m.shell("echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line")
+            m.shell("am set-debug-app --persistent com.android.chrome")
+            browsers.append(("chrome", "com.android.chrome/com.google.android.apps.chrome.Main"))
         table = {}
         for name, act in browsers:
-            for gap in (0, 0.05, 0.12):
+            for busy, gap in ((0, 0), (40, 0), (90, 0), (40, 0.05)):
                 good = bad = 0
                 wrong = []
-                for i in range(8):
+                took = 0
+                for i in range(6):
+                    keys_in, want = jobs[i % 2]
                     n0 = len(site.logs)
-                    m.shell("am start -n %s -a android.intent.action.VIEW -d '%s/type?%s%s%d'" % (act, m.BASE, name, gap, i))
-                    time.sleep(5 if i else 9)
-                    if name != "rayan" and i == 0:
-                        for w in ("No thanks", "Not now", "Got it", "Skip", "Close", "Continue"):
-                            if d()(text=w).exists:
-                                d()(text=w).click()
-                                time.sleep(1.5)
+                    m.shell("am start -n %s -a android.intent.action.VIEW -d '%s/type?busy=%d&x=%s%s%d'" % (act, m.BASE, busy, name, gap, i))
+                    time.sleep(4 if i else 8)
                     focused = False
                     for y in (420, 520, 360):
                         d().click(400, y)
@@ -699,25 +694,26 @@ def suites(m):
                         m.shot("compare_%s_no_field" % name)
                         m.note(name, "no field", m.texts()[:300])
                         continue
-                    time.sleep(3.2 if i < 2 else 2)
-                    if i == 0 and gap == 0:
-                        m.shot("compare_" + name)
+                    time.sleep(3.2 if i < 2 else 1.8)
                     n1 = len(site.logs)
                     sep = ";sleep %s;" % gap if gap else ";"
                     t0 = time.time()
-                    m.shell(sep.join("input tap %d %d" % keys[c] for c in text), timeout=90)
+                    m.shell(sep.join("input tap %d %d" % keys[c] for c in keys_in), timeout=90)
                     took = time.time() - t0
-                    said = m.wait_log("FINAL", 12, n1)
+                    said = m.wait_log("FINAL", 15, n1)
                     got = (said or "")[6:].strip().lower()
-                    if got == text:
+                    if got == want:
                         good += 1
                     else:
                         bad += 1
                         wrong.append(got)
                     d().press("back")
-                    time.sleep(0.5)
-                table[(name, gap)] = (good, bad)
-                m.note("TYPING %s gap %.2f (%.0f ms a letter): right %d wrong %d %s" % (name, gap, took * 1000 / len(text), good, bad, wrong[:5]))
-        check("quick typing", table.get(("rayan", 0.05), (0, 1))[1] == 0, table)
+                    time.sleep(0.4)
+                table[(name, busy, gap)] = (good, bad)
+                m.note("TYPING %s busy %d gap %.2f (%.0f ms a letter): right %d wrong %d %s" % (name, busy, gap, took * 1000 / len(keys_in), good, bad, wrong[:5]))
+                if name == "rayan":
+                    check("quick typing, busy %d, gap %.2f" % (busy, gap), bad == 0, "right %d wrong %d %s" % (good, bad, wrong))
+        w = m.shell("logcat -d -s RayanBrowser | grep 'typing: waited' | tail -12")
+        m.note("waits:", w.replace("\n", " ; ")[-900:])
 
     return {"compare": compare, "keep": keep, "cold": cold, "first": first, "upgrade": upgrade, "video": video}
