@@ -55,9 +55,6 @@ class QuickTyping(
         const val LAG = 250L
         /** so long after the last step the text is taken as it is */
         const val FORGET = 3000L
-        /** the states before the last [NEAR] steps can come back at any time, older ones only for [SHORTLY] */
-        const val NEAR = 3
-        const val SHORTLY = 600L
         /** so many letters before the cursor are compared */
         const val LOOK = 24
         const val KEEP = 16
@@ -78,9 +75,6 @@ class QuickTyping(
 
     /** what stands in the field: the cursor, the length of the text, the letters before the cursor */
     private data class Place(val cursor: Int, val length: Int, val text: String)
-
-    /** a place that a step has left */
-    private class Left(val place: Place, val at: Long)
 
     /** one step of the keyboard; [kind] = what is known after it */
     private class Step(val kind: Int, val run: () -> Unit) {
@@ -178,12 +172,13 @@ class QuickTyping(
     private var refused = 0
     private var depth = 0
 
-    /** where the last step left the text of the page (and the underlined word), and where it was before the last steps */
+    /** where the last step left the text of the page (and the underlined word) */
     private var last: Place? = null
     private var lastFrom = -1
     private var lastTo = -1
     @Volatile private var lastAt = 0L
-    private val past = ArrayDeque<Left>()
+    /** the places before the steps that the page has not answered yet: only these can come back by themselves */
+    private val past = ArrayDeque<Place>()
     /** when the text was changed last; 0 = the page has answered */
     @Volatile private var changedAt = 0L
     private var silent = 0
@@ -213,13 +208,7 @@ class QuickTyping(
         changedAt = 0L
     }
 
-    private fun isOlder(p: Place, now: Long): Boolean {
-        for (i in past.indices.reversed()) {
-            if (past.size - i > NEAR && now - past[i].at > SHORTLY) return false
-            if (past[i].place == p || past[i].place.cursor == p.cursor && past[i].place.text == p.text) return true
-        }
-        return false
-    }
+    private fun isOlder(p: Place) = past.any { it.cursor == p.cursor && it.text == p.text }
 
     private fun keyIsDone(from: Place, h: Place, now: Long) = now - keyAt >= KEY_WAIT || when {
         keyTo < 0 -> h != from
@@ -249,14 +238,17 @@ class QuickTyping(
         if (h == l) {
             if (refused > 0 && now - lastAt > 100L) refused--
             if (changedAt == 0L || key) return true
-            if (heardAt >= changedAt && heardCursor == h.cursor) silent = 0
-            else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT || !changes && now - came > LAG
+            if (heardAt >= changedAt && heardCursor == h.cursor) {
+                silent = 0
+                past.clear()
+            } else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT || !changes && now - came > LAG
             else if (silent < SILENT) silent++
             changedAt = 0L
             return true
         }
-        if (!isOlder(h, now)) {
+        if (!isOlder(h)) {
             changes = true
+            past.clear()
             changedAt = 0L
             return true
         }
@@ -341,7 +333,7 @@ class QuickTyping(
         val from = keyFrom
         if (from != null && !keyIsDone(from, h, now)) return true
         val l = last ?: return false
-        return h != l && now - lastAt <= FORGET && LIMITS[refused] > 0L && isOlder(h, now)
+        return h != l && now - lastAt <= FORGET && LIMITS[refused] > 0L && isOlder(h)
     }
 
     /** the keyboard's own text begins with the text of the page */
@@ -374,13 +366,12 @@ class QuickTyping(
             expected = null
             return
         }
-        val now = SystemClock.uptimeMillis()
-        val older = past.filterIndexed { i, p -> past.size - i <= NEAR || now - p.at <= SHORTLY }.mapTo(ArrayList()) { it.place.cursor }
+        val older = past.mapTo(ArrayList()) { it.cursor }
         keyFrom?.let { f ->
             if (keyTo < 0) older.add(f.cursor)
             else for (i in minOf(keyTo, f.cursor)..maxOf(keyTo, f.cursor)) older.add(i)
         }
-        expected = Expected(c, BaseInputConnection.getComposingSpanStart(e), BaseInputConnection.getComposingSpanEnd(e), older.toIntArray(), now, waiting.isNotEmpty())
+        expected = Expected(c, BaseInputConnection.getComposingSpanStart(e), BaseInputConnection.getComposingSpanEnd(e), older.toIntArray(), SystemClock.uptimeMillis(), waiting.isNotEmpty())
     }
 
     // ------------------------------------------------------------------ the steps on their way to the page
@@ -414,7 +405,7 @@ class QuickTyping(
         lastTo = BaseInputConnection.getComposingSpanEnd(e)
         if (before != null && before != l) {
             if (s.kind == WRITES) changedAt = now
-            past.addLast(Left(before, now))
+            past.addLast(before)
             if (past.size > KEEP) past.removeFirst()
         }
     }
