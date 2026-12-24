@@ -125,7 +125,12 @@
     return p;
   }
 
-  browser.runtime.onMessage.addListener(function (m) {
+  browser.runtime.onMessage.addListener(function (m, from) {
+    // the keyboard came up while the person types in a frame of the page: all frames of that page hear it
+    if (m && m.type === 'keyboard' && from && from.tab) {
+      browser.tabs.sendMessage(from.tab.id, { type: 'keyboard' }).catch(function () {});
+      return;
+    }
     if (!m || m.type !== 'icon' || !/^(https?|data):/i.test(m.url || '')) return;
     return icon(m.url).then(function (d) { return { data: d }; }, function () { return null; });
   });

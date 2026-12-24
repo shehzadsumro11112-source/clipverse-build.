@@ -92,6 +92,50 @@
     setTimeout(sendIcon, 4000);
   }
 
+  // ---------- the keyboard came up: the field that the person types into stays in sight ----------
+  // The engine moves the page to the field itself, but only when the keyboard comes within half a second. On a slow
+  // phone (or the first time the keyboard starts) it comes later and would cover the field.
+  var typing = function () {
+    var el = document.activeElement;
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    if (!el) return null;
+    if (el.isContentEditable || el.tagName === 'TEXTAREA') return el;
+    return el.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden)$/i.test(el.type || '') ? el : null;
+  };
+  var view = window.visualViewport;
+  if (top && view) {
+    var viewH = view.height * view.scale, viewW = view.width * view.scale, viewWait = 0;
+    var inSight = function (el) {
+      var r = el.getBoundingClientRect(), a = view.offsetTop, b = a + view.height;
+      if (r.top >= a - 1 && r.bottom <= b + 1) return true;
+      // an editor that is as high as the page: the engine follows the cursor in it
+      return r.height > view.height * 0.7 && r.top < b - 60 && r.bottom > a + 60;
+    };
+    view.addEventListener('resize', function () {
+      var h = view.height * view.scale, w = view.width * view.scale;
+      var keyboard = h < viewH - 110 && Math.abs(w - viewW) < 2;
+      viewH = h;
+      viewW = w;
+      if (!keyboard) return;
+      clearTimeout(viewWait);
+      viewWait = setTimeout(function () {
+        var el = typing();
+        if (el) {
+          if (!inSight(el)) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        } else if (document.activeElement && /^I?FRAME$/.test(document.activeElement.tagName)) {
+          // the field is in a frame of the page: its own script moves it into sight
+          try { browser.runtime.sendMessage({ type: 'keyboard' }).catch(function () {}); } catch (e) {}
+        }
+      }, 350);
+    });
+  } else if (!top) {
+    browser.runtime.onMessage.addListener(function (m) {
+      if (!m || m.type !== 'keyboard' || !document.hasFocus()) return;
+      var el = typing();
+      if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  }
+
   // ---------- video download button ----------
   // The button itself is drawn by the app over the page (so no site can hide it). This part tells the app
   // where the video is and, when the button is tapped, which file the video plays.

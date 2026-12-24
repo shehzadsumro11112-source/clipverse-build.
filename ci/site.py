@@ -290,7 +290,14 @@ PROMPTS = HEAD % ("Prompt test", "blue") + """
 <button onclick="window.print();say('PRINT called')">DO PRINT</button>
 <button onclick="navigator.clipboard.writeText('copied text').then(()=>say('COPY ok'),e=>say('COPY '+e))">DO COPY</button>
 <button onclick="document.documentElement.requestFullscreen().then(()=>say('FULL ok'),e=>say('FULL '+e))">DO FULL</button>
-<input id=t aria-label="TEXT FIELD" placeholder="type here" oninput="say('TYPED '+this.value)" style="font-size:22px"><div id=s>idle</div></body></html>"""
+<input id=t aria-label="TEXT FIELD" placeholder="type here" oninput="say('TYPED '+this.value)" style="font-size:22px"><div id=s>idle</div>
+<script>t.onfocus=()=>setTimeout(()=>{const r=t.getBoundingClientRect(),v=visualViewport;fetch('/log',{method:'POST',body:'FIELD '+(r.top>=v.offsetTop-1&&r.bottom<=v.offsetTop+v.height+1?'seen':'hidden')+' '+Math.round(r.top)+'-'+Math.round(r.bottom)+' in '+Math.round(v.offsetTop)+'+'+Math.round(v.height)})},3500)</script></body></html>"""
+
+FRAMED = HEAD % ("Framed test", "blue") + "<p>%s</p>" % ("text " * 420) + """<div id=s>idle</div>
+<iframe id=f src="http://127.0.0.1:%d/inner" style="width:100%%;height:150px"></iframe><p>%s</p>
+<script>addEventListener('message',e=>{if(e.data=='focus')setTimeout(()=>{const r=f.getBoundingClientRect(),v=visualViewport,m=(r.top+r.bottom)/2;
+fetch('/log',{method:'POST',body:'FRAME '+(m>=v.offsetTop&&m<=v.offsetTop+v.height?'seen':'hidden')+' '+Math.round(r.top)+'-'+Math.round(r.bottom)+' in '+Math.round(v.offsetTop)+'+'+Math.round(v.height)})},3500)})</script></body></html>""" % (PORT, "text " * 300)
+INNER = HEAD % ("Inner", "blue") + """<label for=q class=b style="display:block">INNER FIELD</label><input id=q style="font-size:22px" onfocus="parent.postMessage('focus','*')"></body></html>"""
 
 LONG = HEAD % ("Long page", "gold") + "<div id=s>idle</div>" + "".join(
     "<p>Paragraph %d. %s</p>" % (i, "Rayan Browser scrolling test text. " * 12) for i in range(120)) + """
@@ -325,7 +332,7 @@ LOGIN = HEAD % ("Login test", "blue") + """
 <button>SIGN IN</button></form><div id=s>idle</div>
 <script>p.oninput=()=>{fetch('/log',{method:'POST',body:'FILLED '+u.value+' '+p.value.length,keepalive:true})}</script></body></html>"""
 
-PAGES = {"/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
+PAGES = {"/framed": FRAMED, "/inner": INNER, "/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
 
 
 def start():

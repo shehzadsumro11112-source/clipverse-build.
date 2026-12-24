@@ -510,9 +510,38 @@ def suites(m):
             b = m.find("DO FULL", 6).info["bounds"]
             d().click(b["left"] + 200, b["bottom"] + (b["bottom"] - b["top"]) // 2 + 10)
             time.sleep(1.5)
+            said = m.wait_log("FIELD", 10, n)
             m.shot("keyboard")
-            m.shell("input text hello123")
-            check("typing in a page", m.wait_log("TYPED hello123", 10, n), site.logs[n:][-4:])
+            m.note("field:", said)
+            check("the keyboard does not cover the text field", said is not None and said.startswith("FIELD seen"), said)
+            if m.H >= 2300 and int(m.shell("getprop ro.build.version.sdk").strip() or 0) >= 34:
+                # the keys of the phone's own keyboard, at the speed of a quick thumb
+                for x, y in ((654, 1932), (270, 1779), (966, 1932), (966, 1932), (912, 1779)):
+                    d().click(x, y)
+                    time.sleep(0.12)
+                check("typing with the phone's keyboard", m.wait_log("TYPED hello", 8, n) or m.wait_log("TYPED Hello", 1, n), site.logs[n:][-6:])
+                m.shot("typed")
+                for _ in range(5):
+                    m.shell("input keyevent 67")
+            m.shell("input text 123")
+            check("typing in a page", m.wait_log("TYPED 123", 10, n), site.logs[n:][-4:])
+            d().press("back")
+            time.sleep(1)
+            # a field inside a frame of another site, far down on the page
+            m.open_url("/framed")
+            time.sleep(3)
+            for _ in range(8):
+                e = m.find("INNER FIELD", 1)
+                if e is not None and 900 < e.info["bounds"]["bottom"] < m.H - 200:
+                    break
+                d().swipe(540, 1700, 540, 1100, 0.3)
+                time.sleep(0.8)
+            n = len(site.logs)
+            m.tap("INNER FIELD", 5)
+            said = m.wait_log("FRAME", 10, n)
+            m.shot("keyboard_frame")
+            m.note("frame:", said)
+            check("the keyboard does not cover a field in a frame", said is not None and said.startswith("FRAME seen"), said)
             d().press("back")
             time.sleep(1)
 

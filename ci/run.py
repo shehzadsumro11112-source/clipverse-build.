@@ -490,6 +490,7 @@ def run():
     note("installing", apk, sh("install", "-r", "-g", apk, timeout=300).strip()[-200:])
     for p in (site.PORT, site.PORT + 1):
         sh("reverse", "tcp:%d" % p, "tcp:%d" % p)
+    shell("settings put secure show_ime_with_hard_keyboard 1")
     shell("settings put secure immersive_mode_confirmations confirmed")
     shell("settings put system screen_off_timeout 1800000")
     shell("settings put global hide_error_dialogs 1")

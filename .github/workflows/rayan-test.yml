@@ -89,7 +89,9 @@ jobs:
             sed -i 's/path="platforms;android-37.0"/path="platforms;android-37"/' "$ANDROID_HOME/platforms/android-37/package.xml" || true
           fi
       - name: Lint
-        run: gradle lintLocal --no-daemon 2>&1 | tail -15
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep -E "system-images;android-3[67]" | grep x86_64 || true
+          gradle lintLocal --no-daemon 2>&1 | tail -15
       - name: Keep the report
         env:
           GH_TOKEN: ${{ github.token }}
