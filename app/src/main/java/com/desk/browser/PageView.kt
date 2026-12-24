@@ -28,7 +28,7 @@ class PageView(c: Context) : GeckoView(c) {
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val ic = super.onCreateInputConnection(outAttrs) ?: return null
         if (ic !is BaseInputConnection) return ic
-        return QuickTyping(ic) { cursor, from, to ->
+        return QuickTyping(ic, this) { cursor, from, to ->
             post { session?.let { it.textInput.delegate.updateSelection(it, cursor, cursor, from, to) } }
         }.also { typing = it }
     }
@@ -45,7 +45,7 @@ class PageView(c: Context) : GeckoView(c) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked != MotionEvent.ACTION_DOWN) return super.onTouchEvent(ev)
-        typing?.touched = true
+        typing?.touch()
         if (session == null) return super.onTouchEvent(ev)
         canPull = false
         val my = ++touch

@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.text.Selection
 import android.util.Log
 import android.view.KeyEvent
+import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.CorrectionInfo
@@ -19,6 +20,8 @@ import android.view.inputmethod.SurroundingText
 import android.view.inputmethod.TextAttribute
 import androidx.annotation.RequiresApi
 import org.mozilla.geckoview.GeckoSession
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Quick typing in a page.
@@ -27,17 +30,16 @@ import org.mozilla.geckoview.GeckoSession
  * later. Until that answer is there, the copy can go back to an older state: the last letter is missing, or it is there
  * but the cursor stands before it. A quick next letter was then written in front of it ("hello wordl"), and the
  * keyboard was told that the cursor had moved. So here
- *  - a letter waits until the page has answered the one before it (or Delete, or Enter). On a phone that is mostly the
- *    case long before the next letter comes,
- *  - the cursor is put back behind the last letter,
- *  - the keyboard is not told of older states (see [KeyboardLink]),
- *  - when the page has changed the word that is being typed, only the new letters are written, not the whole word again.
+ *  - the keyboard works on a text of its own ([mine]): its steps are in there at once, as in every other app,
+ *  - the steps go to the page one after the other: a letter waits until the page has answered the one before it. On a
+ *    phone the answer is mostly there long before the next letter,
+ *  - when the page has changed the text itself, the keyboard is told, and only what is new of its word is written.
  * All waits are short and have an end: a page may really want the older text (only digits allowed, the field is full),
  * and some pages do not answer at all.
  *
  * Everything here runs on the one thread that the engine uses for the keyboard, except where it is said.
  */
-class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, Int, Int) -> Unit) : InputConnectionWrapper(ic, false) {
+class QuickTyping(private val ic: BaseInputConnection, view: View, private val tell: (Int, Int, Int) -> Unit) : InputConnectionWrapper(ic, false) {
     companion object {
         private const val STEP = 4L
         /** the longest wait for a missing letter; shorter every time that the older text was really the page's wish */
@@ -55,10 +57,12 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         /** so many letters before the cursor are compared */
         private const val LOOK = 24
         private const val KEEP = 16
+        /** in a longer text the keyboard works on the engine's text itself */
+        private const val LONG = 20000
 
         /** nothing changes (begin and end of a bundle) */
         private const val PLAIN = 0
-        /** the text or the cursor changes, and the new place is known at once */
+        /** the text changes */
         private const val WRITES = 1
         /** a key: the page decides what it does */
         private const val KEY = 2
@@ -79,29 +83,103 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
     /** one step of the keyboard; [kind] = what is known after it */
     private class Step(val kind: Int, val name: String, val run: () -> Unit)
 
-    /** what the keyboard expects after its last step (also read by the screen's thread) */
-    private class Expected(val cursor: Int, val from: Int, val to: Int, val older: IntArray, val at: Long)
+    /** what the keyboard expects after its last step (also read by the screen's thread); [busy] = steps are waiting */
+    private class Expected(val cursor: Int, val from: Int, val to: Int, val older: IntArray, val at: Long, val busy: Boolean)
+
+    /** a text (the engine's or the keyboard's own) and the underlined word in it */
+    private class Editor(val ic: BaseInputConnection) {
+        /** the word as the keyboard knows it, and how much of it the page has already made its own */
+        private var word: String? = null
+        private var taken = ""
+
+        fun wordIs(w: CharSequence?) {
+            word = w?.toString()
+            if (w == null) taken = ""
+        }
+
+        /**
+         * The keyboard writes the underlined word again with every letter ("hel", "hell"). When the page has changed the
+         * text, the underline is gone and the word stands there already: then only what is new of the word is written.
+         */
+        private fun news(text: CharSequence?): CharSequence? {
+            val w = word
+            val e = ic.editable
+            if (text == null || e == null || w.isNullOrEmpty()) return text
+            if (BaseInputConnection.getComposingSpanStart(e) < 0) taken = w
+            if (taken.isEmpty()) return text
+            if (text.startsWith(taken)) return text.subSequence(taken.length, text.length)
+            if (taken.startsWith(text)) {       // letters were deleted
+                ic.setComposingText("", 1)
+                ic.deleteSurroundingText(taken.length - text.length, 0)
+                taken = text.toString()
+                return ""
+            }
+            taken = ""
+            return text
+        }
+
+        fun commit(text: CharSequence?, cursor: Int) {
+            ic.commitText(news(text), cursor)
+            wordIs(null)
+        }
+
+        fun compose(text: CharSequence?, cursor: Int) {
+            ic.setComposingText(news(text), cursor)
+            wordIs(text)
+        }
+
+        fun region(start: Int, end: Int) {
+            ic.setComposingRegion(start, end)
+            wordIs(null)
+            val e = ic.editable ?: return
+            val from = minOf(start, end).coerceIn(0, e.length)
+            val to = maxOf(start, end).coerceIn(0, e.length)
+            if (from < to) wordIs(e.subSequence(from, to))
+        }
+
+        fun finish() {
+            ic.finishComposingText()
+            wordIs(null)
+        }
+
+        fun replace(start: Int, end: Int, text: CharSequence, cursor: Int) {
+            finish()
+            ic.setSelection(start, end)
+            ic.commitText(text, cursor)
+        }
+
+        fun place(): Place? {
+            val e = ic.editable ?: return null
+            val c = Selection.getSelectionEnd(e)
+            if (c < 0 || c > e.length || Selection.getSelectionStart(e) != c) return null
+            return Place(c, e.length, e.subSequence(maxOf(0, c - LOOK), c).toString().replace('\u00a0', ' '))
+        }
+    }
+
+    private val page = Editor(ic)
+    private val mine = Editor(BaseInputConnection(view, true))
+    /** [mine] can be used */
+    private var follows = false
 
     private val waiting = ArrayDeque<Step>()
+    @Volatile private var busy = false
     private var since = 0L
     @Volatile private var handler: Handler? = null
     private var refused = 0
     private var depth = 0
 
-    /** where the last step left the text, and where it was before the last steps */
+    /** where the last step left the text of the page (and the underlined word), and where it was before the last steps */
     private var last: Place? = null
+    private var lastFrom = -1
+    private var lastTo = -1
     private var lastAt = 0L
+    private val past = ArrayDeque<Left>()
     /** when the text was changed last; 0 = the page has answered */
     private var changedAt = 0L
     private var silent = 0
-    private val past = ArrayDeque<Left>()
     /** since when the text is seen in an older state (0 = it is not) */
     private var oldSince = 0L
     @Volatile private var expected: Expected? = null
-
-    /** the underlined word as the keyboard knows it, and how much of it the page has already made its own */
-    private var word: String? = null
-    private var taken = ""
 
     /** a key was sent: the text before it and where the cursor should be after it (-1 = not known) */
     private var keyFrom: Place? = null
@@ -112,27 +190,15 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
     @Volatile private var heardAt = 0L
     @Volatile private var heardCursor = -1
 
-    /** the person touched the page: the cursor may be anywhere now (set by the screen's thread) */
-    @Volatile var touched = false
-        set(v) {
-            field = v
-            if (v) expected = null
-        }
+    /** the person touched the page: the cursor may be anywhere now */
+    @Volatile private var touched = false
 
     private fun forget() {
         last = null
         past.clear()
-        expected = null
         keyFrom = null
         oldSince = 0L
         changedAt = 0L
-    }
-
-    private fun here(): Place? {
-        val e = ic.editable ?: return null
-        val c = Selection.getSelectionEnd(e)
-        if (c < 0 || c > e.length || Selection.getSelectionStart(e) != c) return null
-        return Place(c, e.length, e.subSequence(maxOf(0, c - LOOK), c).toString().replace('\u00a0', ' '))
     }
 
     private fun isOlder(p: Place, now: Long): Boolean {
@@ -143,25 +209,25 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         return false
     }
 
+    private fun keyIsDone(from: Place, h: Place, now: Long) = now - keyAt >= KEY_WAIT || when {
+        keyTo < 0 -> h != from
+        keyTo <= from.cursor -> h.cursor <= keyTo
+        else -> h.cursor >= keyTo || h.cursor < from.cursor
+    }
+
     /** false = something that was typed is still on its way to the page and back */
     private fun settled(key: Boolean = false): Boolean {
         if (touched) {
             touched = false
             forget()
-            word = null
-            taken = ""
+            page.wordIs(null)
         }
         if (depth > 0) return true      // (inside a bundle the engine takes in no answers)
         val now = SystemClock.uptimeMillis()
-        val h = here() ?: return true
+        val h = page.place() ?: return true
         val from = keyFrom
         if (from != null && !key) {
-            val done = when {
-                keyTo < 0 -> h != from
-                keyTo <= from.cursor -> h.cursor <= keyTo
-                else -> h.cursor >= keyTo || h.cursor < from.cursor
-            }
-            if (!done && now - keyAt < KEY_WAIT) return false
+            if (!keyIsDone(from, h, now)) return false
             keyFrom = null
         }
         val since = oldSince
@@ -182,27 +248,29 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
             return true
         }
         if (repair(l)) return true
-        if (since != 0L && now - since >= LIMITS[refused]) {
+        if (LIMITS[refused] == 0L || since != 0L && now - since >= LIMITS[refused]) {
             if (refused < LIMITS.lastIndex) refused++
             if (LOG) log("the page wants $h instead of $l")
             forget()
-            tellNow()
+            if (waiting.isEmpty()) {        // (otherwise the keyboard is told when everything is done)
+                expected = null
+                tellNow()
+            }
             return true
         }
         oldSince = if (since != 0L) since else now
-        return LIMITS[refused] == 0L
+        return false
     }
 
     /** the text is right, only the cursor (and the underlined word) was put back to an older place */
     private fun repair(l: Place): Boolean {
         val e = ic.editable ?: return true
         if (e.length != l.length || e.subSequence(l.cursor - l.text.length, l.cursor).toString().replace('\u00a0', ' ') != l.text) return false
-        val x = expected
-        if (LOG) log("repair ${here()} -> $l, word ${BaseInputConnection.getComposingSpanStart(e)}..${BaseInputConnection.getComposingSpanEnd(e)} -> ${x?.from}..${x?.to}")
-        if (x != null && x.from >= 0 && x.to in (x.from + 1)..e.length &&
-            (BaseInputConnection.getComposingSpanStart(e) != x.from || BaseInputConnection.getComposingSpanEnd(e) != x.to))
-            super.setComposingRegion(x.from, x.to)
-        super.setSelection(l.cursor, l.cursor)
+        val from = BaseInputConnection.getComposingSpanStart(e)
+        val to = BaseInputConnection.getComposingSpanEnd(e)
+        if (LOG) log("repair ${page.place()} -> $l, word $from..$to -> $lastFrom..$lastTo")
+        if (lastFrom >= 0 && lastTo in (lastFrom + 1)..e.length && (from != lastFrom || to != lastTo)) ic.setComposingRegion(lastFrom, lastTo)
+        ic.setSelection(l.cursor, l.cursor)
         return true
     }
 
@@ -222,64 +290,122 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         heardCursor = cursor
         heardAt = SystemClock.uptimeMillis()
         val x = expected ?: return null
-        if (start != cursor || cursor == x.cursor || heardAt - x.at > 1000L || cursor !in x.older || refused >= LIMITS.lastIndex) return null
-        handler?.let {
-            it.removeCallbacks(check)
-            it.postDelayed(check, 150L)
-        }
+        if (start == cursor && cursor == x.cursor) return null
+        if (!x.busy && (start != cursor || heardAt - x.at > 1000L || cursor !in x.older || refused >= LIMITS.lastIndex)) return null
+        checkSoon(150L)
         return intArrayOf(x.cursor, x.from, x.to)
     }
 
-    /** the keyboard was not told of an older state: if that state stays, it is the truth */
-    private val check: Runnable = object : Runnable {
-        override fun run() {
-            if (waiting.isNotEmpty()) return
-            if (!settled(true)) {
-                handler?.postDelayed(this, 40L)
-                return
-            }
-            val x = expected ?: return
-            val h = here()
-            if (h == null || h.cursor != x.cursor) tellNow()
+    private fun checkSoon(ms: Long) {
+        handler?.let {
+            it.removeCallbacks(check)
+            it.postDelayed(check, ms)
         }
     }
+
+    /** the keyboard was not told what the engine said: if it is still so when everything is done, it is the truth */
+    private val check: Runnable = Runnable {
+        if (waiting.isNotEmpty() || !settled(true)) checkSoon(50L)
+        else expected?.let { x ->
+            val h = page.place()
+            if (h == null || h.cursor != x.cursor) {
+                expected = null
+                tellNow()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ the keyboard's own text
+
+    /** the engine's text does not have all steps of the keyboard yet: the keyboard sees its own text */
+    private fun behind(): Boolean {
+        if (!follows || touched) return false
+        if (waiting.isNotEmpty()) return true
+        val h = page.place() ?: return false
+        val now = SystemClock.uptimeMillis()
+        val from = keyFrom
+        if (from != null && !keyIsDone(from, h, now)) return true
+        val l = last ?: return false
+        return h != l && now - lastAt <= FORGET && LIMITS[refused] > 0L && isOlder(h, now)
+    }
+
+    /** the keyboard's own text begins with the text of the page */
+    private fun copy(): Boolean {
+        val e = ic.editable ?: return false
+        val m = mine.ic.editable ?: return false
+        val a = Selection.getSelectionStart(e)
+        val b = Selection.getSelectionEnd(e)
+        if (e.length > LONG || a !in 0..e.length || b !in 0..e.length) return false
+        if (touched) mine.wordIs(null)
+        BaseInputConnection.removeComposingSpans(m)
+        m.replace(0, m.length, e.toString())
+        Selection.setSelection(m, a, b)
+        val from = BaseInputConnection.getComposingSpanStart(e)
+        val to = BaseInputConnection.getComposingSpanEnd(e)
+        if (from in 0 until to) mine.ic.setComposingRegion(from, to)
+        return true
+    }
+
+    /** a step of the keyboard is in its own text at once */
+    private fun follow(work: Editor.() -> Unit) {
+        if (!behind()) follows = copy()
+        if (follows) mine.work()
+    }
+
+    private fun publish() {
+        val e = if (follows) mine.ic.editable else null
+        val c = if (e == null) -1 else Selection.getSelectionEnd(e)
+        if (e == null || c < 0 || Selection.getSelectionStart(e) != c) {
+            expected = null
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val older = past.filterIndexed { i, p -> past.size - i <= NEAR || now - p.at <= SHORTLY }.mapTo(ArrayList()) { it.place.cursor }
+        keyFrom?.let { f ->
+            if (keyTo < 0) older.add(f.cursor)
+            else for (i in minOf(keyTo, f.cursor)..maxOf(keyTo, f.cursor)) older.add(i)
+        }
+        expected = Expected(c, BaseInputConnection.getComposingSpanStart(e), BaseInputConnection.getComposingSpanEnd(e), older.toIntArray(), now, waiting.isNotEmpty())
+    }
+
+    // ------------------------------------------------------------------ the steps on their way to the page
 
     private fun run(s: Step) {
         when (s.kind) {
             WRITES -> {
                 // inside a bundle the engine takes in no answers: so the place after the step can be seen
-                super.beginBatchEdit()
+                ic.beginBatchEdit()
                 write(s)
-                super.endBatchEdit()
+                ic.endBatchEdit()
             }
             MOVES -> write(s)
             else -> {
                 s.run()
-                if (LOG) log("${s.name} ${here()}")
+                if (LOG) log("${s.name} ${page.place()}")
             }
         }
     }
 
     private fun write(s: Step) {
-        val before = here()
+        val before = page.place()
         s.run()
         val e = ic.editable
+        val l = page.place()
         val now = SystemClock.uptimeMillis()
-        last = here()
-        lastAt = now
-        if (LOG) log("${s.name} $before -> $last word ${e?.let { BaseInputConnection.getComposingSpanStart(it) }}..${e?.let { BaseInputConnection.getComposingSpanEnd(it) }}")
-        val l = last
+        if (LOG) log("${s.name} $before -> $l word ${e?.let { BaseInputConnection.getComposingSpanStart(it) }}..${e?.let { BaseInputConnection.getComposingSpanEnd(it) }}")
         if (l == null || e == null) {
             forget()
             return
         }
+        last = l
+        lastAt = now
+        lastFrom = BaseInputConnection.getComposingSpanStart(e)
+        lastTo = BaseInputConnection.getComposingSpanEnd(e)
         if (before != null && before != l) {
             if (s.kind == WRITES) changedAt = now
             past.addLast(Left(before, now))
             if (past.size > KEEP) past.removeFirst()
         }
-        val older = past.filterIndexed { i, p -> past.size - i <= NEAR || now - p.at <= SHORTLY }.map { it.place.cursor }
-        expected = Expected(l.cursor, BaseInputConnection.getComposingSpanStart(e), BaseInputConnection.getComposingSpanEnd(e), older.toIntArray(), now)
     }
 
     private fun step(kind: Int, name: String, waits: Boolean = true, work: () -> Unit): Boolean {
@@ -287,13 +413,16 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
         val h = handler ?: Handler(Looper.myLooper() ?: Looper.getMainLooper()).also { handler = it }
         if (waiting.isEmpty() && (!waits || settled(kind == KEY))) {
             run(s)
+            if (kind != PLAIN) publish()
             return true
         }
         waiting.addLast(s)
+        busy = true
         if (waiting.size == 1) {
             since = SystemClock.uptimeMillis()
             h.postDelayed(pump, STEP)
         }
+        publish()
         return true
     }
 
@@ -309,171 +438,183 @@ class QuickTyping(private val ic: BaseInputConnection, private val tell: (Int, I
                 since = now
                 run(waiting.removeFirst())
             }
+            done()
         }
     }
 
-    /** the field is left: what still waits is written now */
+    private fun done() {
+        busy = false
+        publish()
+        checkSoon(150L)
+    }
+
+    /** what still waits is written now */
     private fun flush() {
         val h = handler ?: return
         if (h.looper.thread !== Thread.currentThread()) return      // (then the waiting steps are written on their own thread)
         h.removeCallbacks(pump)
-        h.removeCallbacks(check)
+        if (waiting.isEmpty()) return
         while (waiting.isNotEmpty()) run(waiting.removeFirst())
+        done()
     }
 
-    /** before the keyboard reads the text */
-    private fun look() {
-        if (waiting.isEmpty()) settled(true)
-    }
-
-    /**
-     * The keyboard writes the underlined word again with every letter ("hel", "hell"). When the page has changed the text,
-     * the underline is gone and the word stands there already: then only what is new of the word is written.
-     */
-    private fun news(text: CharSequence?): CharSequence? {
-        val w = word
-        val e = ic.editable
-        if (text == null || e == null || w.isNullOrEmpty()) return text
-        if (BaseInputConnection.getComposingSpanStart(e) < 0) taken = w
-        if (taken.isEmpty()) return text
-        if (text.startsWith(taken)) return text.subSequence(taken.length, text.length)
-        if (taken.startsWith(text)) {       // letters were deleted
-            super.setComposingText("", 1)
-            super.deleteSurroundingText(taken.length - text.length, 0)
-            taken = text.toString()
-            return ""
+    /** The page is touched (on the screen's thread): what was typed goes first, so that a "Send" button sends all of it. */
+    fun touch() {
+        val h = handler
+        if (busy && h != null) {
+            if (h.looper.thread === Thread.currentThread()) flush()
+            else {
+                val written = CountDownLatch(1)
+                h.postAtFrontOfQueue {
+                    flush()
+                    written.countDown()
+                }
+                written.await(150L, TimeUnit.MILLISECONDS)
+            }
         }
-        taken = ""
-        return text
+        expected = null
+        touched = true
     }
 
-    private fun wordIs(w: CharSequence?) {
-        word = w?.toString()
-        if (w == null) taken = ""
+    // ------------------------------------------------------------------ what the keyboard does
+
+    private fun edit(kind: Int, name: String, work: Editor.() -> Unit): Boolean {
+        follow(work)
+        return step(kind, name) { page.work() }
     }
 
     // a bundle of steps begins only when the last letter is there: inside a bundle the engine does not take in answers
-    override fun beginBatchEdit() = step(PLAIN, "begin") {
-        super.beginBatchEdit()
+    override fun beginBatchEdit(): Boolean = step(PLAIN, "begin") {
+        ic.beginBatchEdit()
         depth++
     }
 
-    override fun endBatchEdit() = step(PLAIN, "end", waits = false) {
+    override fun endBatchEdit(): Boolean = step(PLAIN, "end", waits = false) {
         if (depth > 0) depth--
-        super.endBatchEdit()
+        ic.endBatchEdit()
     }
 
-    override fun commitText(text: CharSequence?, newCursorPosition: Int) =
-        step(WRITES, if (LOG) "commit '$text' $newCursorPosition" else "") { super.commitText(news(text), newCursorPosition); wordIs(null) }
+    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
+        edit(WRITES, if (LOG) "commit '$text' $newCursorPosition" else "") { commit(text, newCursorPosition) }
 
-    override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?) =
-        step(WRITES, if (LOG) "commit3 '$text' $newCursorPosition" else "") { super.commitText(news(text) ?: "", newCursorPosition, textAttribute); wordIs(null) }
+    override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean = commitText(text, newCursorPosition)
 
-    override fun setComposingText(text: CharSequence?, newCursorPosition: Int) =
-        step(WRITES, if (LOG) "compose '$text' $newCursorPosition" else "") { super.setComposingText(news(text), newCursorPosition); wordIs(text) }
+    override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
+        edit(WRITES, if (LOG) "compose '$text' $newCursorPosition" else "") { compose(text, newCursorPosition) }
 
-    override fun setComposingText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?) =
-        step(WRITES, if (LOG) "compose3 '$text' $newCursorPosition" else "") { super.setComposingText(news(text) ?: "", newCursorPosition, textAttribute); wordIs(text) }
+    override fun setComposingText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean = setComposingText(text, newCursorPosition)
 
-    override fun setComposingRegion(start: Int, end: Int) =
-        step(WRITES, if (LOG) "region $start $end" else "") { super.setComposingRegion(start, end); region(start, end) }
-    override fun setComposingRegion(start: Int, end: Int, textAttribute: TextAttribute?) =
-        step(WRITES, if (LOG) "region3 $start $end" else "") { super.setComposingRegion(start, end, textAttribute); region(start, end) }
+    override fun setComposingRegion(start: Int, end: Int): Boolean = edit(WRITES, if (LOG) "region $start $end" else "") { region(start, end) }
+    override fun setComposingRegion(start: Int, end: Int, textAttribute: TextAttribute?): Boolean = setComposingRegion(start, end)
+    override fun finishComposingText(): Boolean = edit(WRITES, "finish") { finish() }
+    override fun setSelection(start: Int, end: Int): Boolean = edit(MOVES, if (LOG) "select $start $end" else "") { ic.setSelection(start, end) }
 
-    private fun region(start: Int, end: Int) {
-        val e = ic.editable
-        val from = minOf(start, end).coerceIn(0, e?.length ?: 0)
-        val to = maxOf(start, end).coerceIn(0, e?.length ?: 0)
-        wordIs(null)
-        if (e != null && from < to) wordIs(e.subSequence(from, to))
-    }
+    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
+        edit(WRITES, if (LOG) "delete $beforeLength $afterLength" else "") { ic.deleteSurroundingText(beforeLength, afterLength) }
 
-    override fun finishComposingText() = step(WRITES, "finish") { super.finishComposingText(); wordIs(null) }
-    override fun setSelection(start: Int, end: Int) = step(MOVES, if (LOG) "select $start $end" else "") { super.setSelection(start, end) }
-    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) =
-        step(WRITES, if (LOG) "delete $beforeLength $afterLength" else "") { super.deleteSurroundingText(beforeLength, afterLength) }
+    override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
+        edit(WRITES, if (LOG) "deleteCP $beforeLength $afterLength" else "") { ic.deleteSurroundingTextInCodePoints(beforeLength, afterLength) }
 
-    override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) =
-        step(WRITES, if (LOG) "deleteCP $beforeLength $afterLength" else "") { super.deleteSurroundingTextInCodePoints(beforeLength, afterLength) }
+    override fun replaceText(start: Int, end: Int, text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean =
+        edit(WRITES, if (LOG) "replace $start $end '$text'" else "") { replace(start, end, text, newCursorPosition) }
 
-    override fun replaceText(start: Int, end: Int, text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?) =
-        step(WRITES, if (LOG) "replace $start $end '$text'" else "") { super.replaceText(start, end, text, newCursorPosition, textAttribute) }
-
-    override fun commitCompletion(text: CompletionInfo?) = step(WRITES, "completion") { super.commitCompletion(text) }
-    override fun commitCorrection(correctionInfo: CorrectionInfo?) = step(WRITES, "correction") { super.commitCorrection(correctionInfo) }
+    override fun commitCompletion(text: CompletionInfo?): Boolean = step(PLAIN, "completion") { ic.commitCompletion(text) }
+    override fun commitCorrection(correctionInfo: CorrectionInfo?): Boolean = step(PLAIN, "correction") { ic.commitCorrection(correctionInfo) }
 
     // Enter, Delete and "Send" come after the last letter too. The number keyboard sends its numbers as keys
     override fun sendKeyEvent(event: KeyEvent?): Boolean {
-        val down = event != null && event.action == KeyEvent.ACTION_DOWN
-        val letter = down && runCatching { event?.unicodeChar ?: 0 }.getOrDefault(0) >= 32
-        return step(if (letter) WRITES else KEY, if (LOG) "key ${event?.keyCode} ${event?.action}" else "") {
-            if (down && !letter) keyDown(event?.keyCode ?: 0)
-            super.sendKeyEvent(event)
+        val name = if (LOG) "key ${event?.keyCode} ${event?.action}" else ""
+        if (event == null || event.action != KeyEvent.ACTION_DOWN) return step(KEY, name) { ic.sendKeyEvent(event) }
+        val letter = runCatching { event.unicodeChar }.getOrDefault(0)
+        if (letter >= 32) {
+            follow {
+                finish()
+                ic.commitText(String(Character.toChars(letter)), 1)
+            }
+            return step(WRITES, name) { ic.sendKeyEvent(event) }
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_DEL) follow {
+            finish()
+            val e = ic.editable
+            if (e != null && Selection.getSelectionStart(e) != Selection.getSelectionEnd(e)) ic.commitText("", 1)
+            else ic.deleteSurroundingTextInCodePoints(1, 0)
+        } else follows = false
+        return step(KEY, name) {
+            keyDown(event.keyCode)
+            ic.sendKeyEvent(event)
         }
     }
 
     private fun keyDown(code: Int) {
-        val from = keyFrom ?: last?.takeIf { SystemClock.uptimeMillis() - lastAt < FORGET } ?: here()
+        val before = keyFrom
+        val h = page.place()
+        if (before != null && h != null && keyIsDone(before, h, SystemClock.uptimeMillis())) keyFrom = null
+        val from = keyFrom ?: last?.takeIf { SystemClock.uptimeMillis() - lastAt < FORGET } ?: h
         val at = if (keyFrom != null) keyTo else from?.cursor ?: -1
         forget()
-        wordIs(null)
+        page.wordIs(null)
         if (from == null) return
         keyTo = when {
             at < 0 -> -1
             code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_DPAD_LEFT -> maxOf(0, at - 1)
-            code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
-                code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 || code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> at + 1
+            code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_RIGHT -> at + 1
             else -> -1
         }
         keyFrom = from
         keyAt = SystemClock.uptimeMillis()
     }
 
-    override fun performEditorAction(editorAction: Int) = step(KEY, "action") {
-        forget()
-        super.performEditorAction(editorAction)
-    }
-
-    override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? {
-        look()
-        return super.getTextBeforeCursor(n, flags)
-    }
-
-    override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? {
-        look()
-        return super.getTextAfterCursor(n, flags)
-    }
-
-    @RequiresApi(Build.VERSION_CODES.S)
-    override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? {
-        look()
-        return super.getSurroundingText(beforeLength, afterLength, flags)
-    }
-
-    override fun getCursorCapsMode(reqModes: Int): Int {
-        look()
-        return super.getCursorCapsMode(reqModes)
-    }
-
-    override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
-        look()
-        return super.getExtractedText(request, flags)
+    override fun performEditorAction(editorAction: Int): Boolean {
+        follows = false
+        return step(KEY, "action") {
+            forget()
+            page.wordIs(null)
+            ic.performEditorAction(editorAction)
+        }
     }
 
     override fun performContextMenuAction(id: Int): Boolean {
         flush()
         forget()
-        return super.performContextMenuAction(id)
+        follows = false
+        expected = null
+        page.wordIs(null)
+        return ic.performContextMenuAction(id)
     }
 
     override fun performPrivateCommand(action: String?, data: Bundle?): Boolean {
         flush()
-        return super.performPrivateCommand(action, data)
+        return ic.performPrivateCommand(action, data)
     }
 
     override fun closeConnection() {
         flush()
-        super.closeConnection()
+        handler?.removeCallbacks(check)
+        ic.closeConnection()
+    }
+
+    // ------------------------------------------------------------------ what the keyboard reads
+
+    private fun reads(): BaseInputConnection = if (behind()) mine.ic else ic
+
+    override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? = reads().getTextBeforeCursor(n, flags)
+    override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? = reads().getTextAfterCursor(n, flags)
+    override fun getSelectedText(flags: Int): CharSequence? = reads().getSelectedText(flags)
+    override fun getCursorCapsMode(reqModes: Int): Int = reads().getCursorCapsMode(reqModes)
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? =
+        reads().getSurroundingText(beforeLength, afterLength, flags)
+
+    override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
+        val t = ic.getExtractedText(request, flags) ?: return null
+        val e = if (behind()) mine.ic.editable else null
+        if (e != null) {
+            t.text = e.toString()
+            t.selectionStart = Selection.getSelectionStart(e)
+            t.selectionEnd = Selection.getSelectionEnd(e)
+        }
+        return t
     }
 }
 

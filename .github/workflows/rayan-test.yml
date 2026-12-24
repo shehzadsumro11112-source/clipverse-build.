@@ -137,6 +137,9 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu ${{ matrix.gpu || 'swiftshader_indirect' }} -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # "nokeys": a phone without hardware keys, like real phones (the engine then takes the keyboard's steps on another thread)
+          pre-emulator-launch-script: |
+            if [ -n "${{ matrix.nokeys }}" ]; then sed -i "/hw.keyboard/d" ~/.android/avd/test.avd/config.ini; echo "hw.keyboard=no" >> ~/.android/avd/test.avd/config.ini; fi; grep keyboard ~/.android/avd/test.avd/config.ini || true
           script: ${{ matrix.env }} python3 ci/run.py rayan-test.apk ${{ matrix.suites }}
       - name: Keep the pictures and logs
         if: always()
