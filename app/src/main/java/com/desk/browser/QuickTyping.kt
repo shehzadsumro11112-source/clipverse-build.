@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.InputType
 import android.text.Selection
 import android.view.KeyEvent
 import android.view.View
@@ -37,7 +38,7 @@ import org.mozilla.geckoview.GeckoSession
  * Everything here runs on the one thread that the engine uses for the keyboard, except where it is said.
  */
 class QuickTyping(
-    private val ic: BaseInputConnection, view: View, earlier: QuickTyping?, private val tell: (Int, Int, Int) -> Unit
+    private val ic: BaseInputConnection, view: View, inputType: Int, earlier: QuickTyping?, private val tell: (Int, Int, Int) -> Unit
 ) : InputConnectionWrapper(ic, false) {
     private companion object {
         const val STEP = 4L
@@ -52,12 +53,14 @@ class QuickTyping(
          * but no letter comes later than this because of the answer: on a slow page several letters are on their way.
          * (Not in a field where the page changes what is typed: there the order of the numbers is worth more.)
          */
-        const val LAG = 250L
+        const val LAG = 400L
         /** so long after the last step the text is taken as it is */
         const val FORGET = 3000L
         /** so many letters before the cursor are compared */
         const val LOOK = 24
         const val KEEP = 16
+        /** the places before the last steps can come back even after an answer */
+        const val NEAR = 3
         /** in a longer text the keyboard works on the engine's text itself */
         const val LONG = 20000
         /** so long the keyboard needs at most until it knows what it was told */
@@ -177,13 +180,14 @@ class QuickTyping(
     private var lastFrom = -1
     private var lastTo = -1
     @Volatile private var lastAt = 0L
-    /** the places before the steps that the page has not answered yet: only these can come back by themselves */
+    /** the places before the last steps and before all steps without an answer: only these can come back by themselves */
     private val past = ArrayDeque<Place>()
     /** when the text was changed last; 0 = the page has answered */
     @Volatile private var changedAt = 0L
     private var silent = 0
     /** the page changes what is typed here, a phone number for example (the keyboard is often started again after that) */
-    @Volatile private var changes: Boolean = earlier != null && earlier.changes && SystemClock.uptimeMillis() - earlier.lastAt < 10000L
+    @Volatile private var changes: Boolean = (inputType and InputType.TYPE_MASK_CLASS).let { it == InputType.TYPE_CLASS_PHONE || it == InputType.TYPE_CLASS_NUMBER } ||
+        earlier != null && earlier.changes && SystemClock.uptimeMillis() - earlier.lastAt < 10000L
     /** since when the text is seen in an older state (0 = it is not) */
     private var oldSince = 0L
     @Volatile private var expected: Expected? = null
@@ -240,7 +244,7 @@ class QuickTyping(
             if (changedAt == 0L || key) return true
             if (heardAt >= changedAt && heardCursor == h.cursor) {
                 silent = 0
-                past.clear()
+                while (past.size > NEAR) past.removeFirst()
             } else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT || !changes && now - came > LAG
             else if (silent < SILENT) silent++
             changedAt = 0L
@@ -288,19 +292,20 @@ class QuickTyping(
      * The engine wants to tell the keyboard that the cursor is at [cursor] (on the screen's thread).
      * null = that is right, otherwise what is told instead: the cursor and the underlined word
      */
-    fun instead(start: Int, cursor: Int): IntArray? {
+    fun instead(start: Int, cursor: Int, word: Boolean): IntArray? {
         heardCursor = cursor
         heardAt = SystemClock.uptimeMillis()
-        val x = expected ?: return null
-        if (start == cursor && cursor == x.cursor) return null
-        if (!x.busy && (start != cursor || heardAt - x.at > 1000L || cursor !in x.older || refused >= LIMITS.lastIndex)) return null
+        val x = expected
+        if (x != null && start == cursor && cursor == x.cursor) {
+            if (word) goneAt = 0L       // (without a word: the cursor is where the keyboard expects it, so it goes on with its word)
+            return null
+        }
+        if (x == null || !x.busy && (start != cursor || heardAt - x.at > 1000L || cursor !in x.older || refused >= LIMITS.lastIndex)) {
+            goneAt = if (word) 0L else heardAt
+            return null
+        }
         checkSoon(150L)
         return intArrayOf(x.cursor, x.from, x.to)
-    }
-
-    /** the keyboard was told what the engine said; [word] = with an underlined word */
-    fun told(word: Boolean) {
-        goneAt = if (word) 0L else SystemClock.uptimeMillis()
     }
 
     private fun checkSoon(ms: Long) {
@@ -626,12 +631,9 @@ class KeyboardLink(private val real: GeckoSession.TextInputDelegate) : GeckoSess
     override fun hideSoftInput(session: GeckoSession) = real.hideSoftInput(session)
 
     override fun updateSelection(session: GeckoSession, selStart: Int, selEnd: Int, compositionStart: Int, compositionEnd: Int) {
-        val typing = (session.textInput.view as? PageView)?.typing
-        val x = typing?.instead(selStart, selEnd)
-        if (x == null) {
-            typing?.told(compositionStart in 0 until compositionEnd)
-            real.updateSelection(session, selStart, selEnd, compositionStart, compositionEnd)
-        } else real.updateSelection(session, x[0], x[0], x[1], x[2])
+        val x = (session.textInput.view as? PageView)?.typing?.instead(selStart, selEnd, compositionStart in 0 until compositionEnd)
+        if (x == null) real.updateSelection(session, selStart, selEnd, compositionStart, compositionEnd)
+        else real.updateSelection(session, x[0], x[0], x[1], x[2])
     }
 
     override fun updateExtractedText(session: GeckoSession, request: ExtractedTextRequest, text: ExtractedText) =
