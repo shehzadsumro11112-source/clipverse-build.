@@ -115,7 +115,7 @@ class Params(
     val name: String, val transport: IntRange, val frame: Int, val busy: IntRange, val gap: IntRange, val ime: IntRange,
     val stall: IntRange = 0..0, val change: ((String) -> String)? = null, val max: Int = Int.MAX_VALUE, val numbers: Boolean = false,
     val text: ((Random) -> Pair<String, String>)? = null, val lines: Boolean = false, val initial: (Random) -> Pair<String, Int> = { "" to 0 }, val send: Boolean = false,
-    val tasks: IntRange = 0..0, val every: IntRange = 0..0, val clears: Int = 0, val pause: IntRange = 1600..1600, val eats: Boolean = false, val human: Boolean = false
+    val tasks: IntRange = 0..0, val every: IntRange = 0..0, val clears: Int = 0, val pause: IntRange = 1600..1600, val eats: Boolean = false, val chips: Boolean = false, val human: Boolean = false
 )
 
 @RunWith(RobolectricTestRunner::class)
@@ -149,7 +149,7 @@ class TypingTest {
         val stall = p.stall.random(r)
         QuickTyping.pace = (p.frame / 2 + busy + 2 * p.transport.last).toLong()
         val (first, cur0) = p.initial(r)
-        val w = World(r, p.transport, p.frame, busy, if (stall > 0) r.nextInt(0, 4) else -1, stall, p.tasks, p.every, p.clears, p.eats, p.change, p.max, first, cur0)
+        val w = World(r, p.transport, p.frame, busy, if (stall > 0) r.nextInt(0, 4) else -1, stall, p.tasks, p.every, p.clears, p.eats, p.chips, p.change, p.max, first, cur0)
         val view = View(RuntimeEnvironment.getApplication())
         val java = Java(view)
         val page = Page(w, java)
@@ -216,7 +216,7 @@ class TypingTest {
         shadowOf(Looper.getMainLooper()).idleFor(3000, TimeUnit.MILLISECONDS)
         page.close()
         val w0 = if (first.isEmpty()) want else first.substring(0, cur0) + want + first.substring(cur0)
-        return Triple(keys, w0, if (p.send) sent ?: "nothing" else if (p.eats) page.took.joinToString("") else if (p.clears > 0) page.took.joinToString("|") else page.text.toString())
+        return Triple(keys, w0, if (p.send) sent ?: "nothing" else if (p.eats) page.took.joinToString("") else if (p.clears > 0 || p.chips) page.took.joinToString("|") else page.text.toString())
     }
 
     @Test fun typing() {
@@ -278,6 +278,10 @@ class TypingTest {
             Params("faces, emulator", 2..20, 100, 0..90, 95..160, 5..40, text = faces),
             Params("editor that eats, phone", 1..3, 16, 0..10, 90..200, 1..6, eats = true, text = { r -> val s = sentence(r).second; s to s }),
             Params("editor that eats, slow", 1..5, 16, 20..80, 90..200, 1..8, eats = true, text = { r -> val s = sentence(r).second; s to s }),
+            Params("tags, phone", 1..3, 16, 0..20, 90..200, 1..6, chips = true, text = { r -> val a = List(4) { words.random(r) }; a.joinToString("") { "$it " } to a.joinToString("|") }),
+            Params("tags, slow page", 1..5, 16, 20..120, 90..200, 1..8, chips = true, text = { r -> val a = List(4) { words.random(r) }; a.joinToString("") { "$it " } to a.joinToString("|") }),
+            Params("tags, emulator", 2..20, 100, 0..90, 95..160, 5..40, chips = true, text = { r -> val a = List(4) { words.random(r) }; a.joinToString("") { "$it " } to a.joinToString("|") }),
+            Params("tags, heavy page", 1..3, 16, 0..20, 90..200, 1..6, tasks = 30..400, every = 50..900, chips = true, text = { r -> val a = List(4) { words.random(r) }; a.joinToString("") { "$it " } to a.joinToString("|") }),
             Params("heavy page, phone", 1..3, 16, 0..20, 90..200, 1..6, tasks = 30..400, every = 50..900),
             Params("heavy page, weak phone", 2..15, 33, 0..60, 100..220, 3..20, tasks = 50..900, every = 100..1500),
             Params("heavy page, emulator", 2..20, 100, 0..90, 95..160, 5..40, tasks = 50..700, every = 100..1500),

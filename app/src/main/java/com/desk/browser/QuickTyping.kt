@@ -84,7 +84,7 @@ class QuickTyping(
         fun news() = (5 * pace).coerceIn(80L, 500L)
         /**
          * no letter comes later than this because of the answer: on a slow page several letters are on their way.
-         * (Not in a field where the page changes what is typed: there the order of the numbers is worth more.)
+         * (Not in a field where the page changes what is typed or takes it away: there the right place is worth more.)
          */
         const val LAG = 400L
         /** so often the page took a letter away: the keyboard is told of it at once */
@@ -338,7 +338,7 @@ class QuickTyping(
         val now = SystemClock.uptimeMillis()
         val h = page.place() ?: return true
         if (keyFrom != null && !key) {
-            if (!keyIsDone(h) && !isFinal(now)) return false
+            if (!keyIsDone(h) && !isFinal(now, h)) return false
             keyFrom = null
         }
         val l = last ?: return true
@@ -348,8 +348,8 @@ class QuickTyping(
             if (heardAt >= changedAt && heardCursor == h.cursor) {
                 learn(heardAt - changedAt)
                 if (normal < 3) normal++
-            } else if (!changes && (rush || now - came > LAG)) return true
-            else if (!isFinal(now)) return false
+            } else if (!changes && !takes && (rush || now - came > LAG)) return true
+            else if (!isFinal(now, h)) return false
             while (past.size > NEAR) past.removeFirst()
             changedAt = 0L
             flying = 0
@@ -357,7 +357,7 @@ class QuickTyping(
         }
         val older = isOlder(h)
         if (older && repair(l)) return true
-        if ((older || changedAt != 0L && !hasAll(h, l)) && !isFinal(now)) return false
+        if ((older || changedAt != 0L && !hasAll(h, l)) && !isFinal(now, h)) return false
         if (!older) {
             changes = true
             past.clear()
@@ -384,7 +384,7 @@ class QuickTyping(
      * letter. So the page is asked: it answers when it has done everything that was sent before the question. Its news
      * come with its next picture. If there are none although it was awake for so long, the text is as the page wants it.
      */
-    private fun isFinal(now: Long): Boolean {
+    private fun isFinal(now: Long, h: Place): Boolean {
         if (!answers) return now - sentAt >= news()
         if (askedFor != sent) {
             ask(now)
@@ -402,8 +402,9 @@ class QuickTyping(
             seenAt = said
         }
         if (awake >= grace() || now - askedFirst >= ASLEEP) return true
-        // (in a field that takes letters away, or that never kept one: the first news after a single letter are about this one)
-        if ((takes || normal == 0) && flying == 1 && news > newsThen) return true
+        // The first news after a single letter are about this one in a field that takes letters away or that never kept one,
+        // and when the text is neither with nor without this letter (while it is on its way, it can only be missing)
+        if (flying == 1 && news > newsThen && (takes || normal == 0 || h != past.lastOrNull())) return true
         ask(now)
         return false
     }

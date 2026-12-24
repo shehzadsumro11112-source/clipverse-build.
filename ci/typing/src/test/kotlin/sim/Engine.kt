@@ -18,7 +18,7 @@ import kotlin.random.Random
 /** what a phone and a page are like */
 class World(
     val rnd: Random, val transport: IntRange, val frame: Int, val busy: Int, val stallAt: Int = -1, val stall: Int = 0,
-    val tasks: IntRange = 0..0, val every: IntRange = 0..0, val clears: Int = 0, val eats: Boolean = false, val change: ((String) -> String)? = null, val maxLength: Int = Int.MAX_VALUE, val initial: String = "", val cursor: Int = 0
+    val tasks: IntRange = 0..0, val every: IntRange = 0..0, val clears: Int = 0, val eats: Boolean = false, val chips: Boolean = false, val change: ((String) -> String)? = null, val maxLength: Int = Int.MAX_VALUE, val initial: String = "", val cursor: Int = 0
 )
 
 /** the page's process: GeckoEditableSupport + IMEContentObserver + a text field */
@@ -258,6 +258,8 @@ class Page(private val w: World, private val java: Java) {
         w.change?.let { set(it(text.toString())) }
         // an editor that takes every letter out of its hidden field at once
         if (w.eats && text.isNotEmpty()) { took.add(text.toString()); set("") }
+        // a field for tags or addresses: a space makes a tag of the word
+        if (w.chips && text.endsWith(" ")) { took.add(text.toString().trim()); set("") }
         // a page that takes the text after a pause (a code that is complete, a chat)
         if (w.clears > 0) {
             val my = inputs

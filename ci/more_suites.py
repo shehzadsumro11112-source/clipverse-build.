@@ -906,6 +906,8 @@ def suites(m):
             m.tap("RECORD")
             said = m.wait_log("REC", 25, n0)
             check("a page can record", said and int(said.split()[1]) > 5000, said)
+            m.tap("CAM OFF")
+            time.sleep(1)
 
         def site_blocked():
             m.open_url("/cam", "CAM MIC")
@@ -931,6 +933,8 @@ def suites(m):
             check("allowed again, the camera works", said and said.startswith("CAM ok") and not asked, "%s %s" % (said, asked))
             said, asked = use("MIC ONLY")
             check("the microphone was not blocked with it", said and said.startswith("CAM ok") and not asked, "%s %s" % (said, asked))
+            m.tap("CAM OFF")
+            time.sleep(1)
 
         def private():
             """in Incognito the answer is not kept: the question comes every time"""
@@ -951,6 +955,7 @@ def suites(m):
                 m.note("incognito:", said, asked)
                 check("the question comes every time in Incognito %d" % i, said and said.startswith("CAM ok") and asked, "%s %s" % (said, asked))
             m.shot("camera_incognito")
+            m.tap("CAM OFF", 3, must=False)
 
         def photo():
             m.open_url("/cam", "TAKE PHOTO")
