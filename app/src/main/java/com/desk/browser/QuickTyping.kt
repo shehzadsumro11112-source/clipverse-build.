@@ -40,8 +40,8 @@ import org.mozilla.geckoview.GeckoSession
  */
 class QuickTyping(
     private val ic: BaseInputConnection, view: View, inputType: Int, earlier: QuickTyping?,
-    /** the engine's own list of the steps that the page has not done yet (null = it is not known) */
-    private val undone: Collection<*>?,
+    /** the engine's own list of the steps that the page has not done yet (null = it is not known); only asked on the keyboard's thread */
+    private val steps: () -> Collection<*>?,
     /** a question to the page, answered when the page has time for it; false = there is no answer */
     private val question: ((Boolean) -> Unit) -> Unit,
     private val tell: (Int, Int, Int) -> Unit
@@ -265,8 +265,9 @@ class QuickTyping(
     /** the steps that were sent to the page, and when the last one was sent */
     @Volatile private var sent = 0
     @Volatile private var sentAt = 0L
-    /** [undone] tells the truth (it does as long as it gets empty) */
-    @Volatile private var known = undone != null
+    /** the engine's list of steps without a reply; it is [known] and tells the truth as long as it gets empty */
+    @Volatile private var undone: Collection<*>? = null
+    @Volatile private var known = false
     /**
      * The question to the page (see [isFinal]): for how many steps it was, when it was sent, when the answer came
      * (0 = not yet), and if there are answers at all
@@ -607,7 +608,11 @@ class QuickTyping(
 
     private fun step(kind: Int, waits: Boolean = true, work: () -> Unit): Boolean {
         val s = Step(kind, work)
-        val h = handler ?: Handler(Looper.myLooper() ?: Looper.getMainLooper()).also { handler = it }
+        val h = handler ?: Handler(Looper.myLooper() ?: Looper.getMainLooper()).also {
+            handler = it
+            undone = steps()
+            known = undone != null
+        }
         if (waiting.isEmpty() && (!waits || settled(kind == KEY))) {
             run(s)
             if (kind != PLAIN) publish()

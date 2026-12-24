@@ -34,12 +34,15 @@ class PageView(c: Context) : GeckoView(c) {
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val ic = super.onCreateInputConnection(outAttrs) ?: return null
         if (ic !is BaseInputConnection) return ic
-        return QuickTyping(ic, this, outAttrs.inputType, typing, steps(ic), ::askPage) { cursor, from, to ->
+        return QuickTyping(ic, this, outAttrs.inputType, typing, { steps(ic) }, ::askPage) { cursor, from, to ->
             post { session?.let { (it.textInput.delegate as? KeyboardLink)?.tell(it, cursor, from, to) } }
         }.also { typing = it }
     }
 
-    /** the engine's own list of the keyboard's steps that the page has not done yet; null = a newer engine has it somewhere else */
+    /**
+     * The engine's own list of the keyboard's steps that the page has not done yet (the engine shows its text only on the
+     * thread that it uses for the keyboard). null = a newer engine has it somewhere else
+     */
     private fun steps(ic: BaseInputConnection): Collection<*>? = try {
         val g = java.lang.reflect.Proxy.getInvocationHandler(ic.editable!!)
         g.javaClass.getDeclaredField("mActions").apply { isAccessible = true }.get(g) as? Collection<*>
