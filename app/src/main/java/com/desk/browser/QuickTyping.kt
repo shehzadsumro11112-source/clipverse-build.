@@ -81,7 +81,7 @@ class QuickTyping(
         /** the longest wait for the answer to a question: the page is busy with something long */
         const val ASLEEP = 6000L
         /** without answers to questions: the wait for news of a step */
-        fun news() = (5 * pace).coerceIn(80L, 500L)
+        fun silence() = (5 * pace).coerceIn(80L, 500L)
         /**
          * no letter comes later than this because of the answer: on a slow page several letters are on their way.
          * (Not in a field where the page changes what is typed or takes it away: there the right place is worth more.)
@@ -385,15 +385,16 @@ class QuickTyping(
      * come with its next picture. If there are none although it was awake for so long, the text is as the page wants it.
      */
     private fun isFinal(now: Long, h: Place): Boolean {
-        if (!answers) return now - sentAt >= news()
+        if (!answers) return now - sentAt >= silence()
         if (askedFor != sent) {
             ask(now)
             return false
         }
         val said = answeredAt
         if (said == 0L) {
-            if (!works && now - askedFirst > 1500L) answers = false     // (there never was an answer)
-            return now - askedFirst >= ASLEEP
+            if (now - askedFirst < ASLEEP) return false
+            if (!works) answers = false         // (there never was an answer)
+            return true
         }
         if (said != seenAt) {
             // (the time with a late answer does not count: the page was busy and could not tell anything)
@@ -658,7 +659,7 @@ class QuickTyping(
         if (t == 0L || ago > ASLEEP) return false
         val x = expected
         if (heardAt >= t && (x == null || heardCursor == x.cursor)) return false
-        return if (answers) askedFor != sent || answeredAt == 0L else ago <= news()
+        return if (answers) askedFor != sent || answeredAt == 0L else ago <= silence()
     }
 
     /** what still waits goes to the page as soon as possible */
