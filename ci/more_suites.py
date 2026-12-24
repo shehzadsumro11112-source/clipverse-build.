@@ -679,7 +679,7 @@ def suites(m):
                 good = bad = 0
                 wrong = []
                 took = 0
-                for i in range(6):
+                for i in range(int(os.environ.get("ROUNDS", "6"))):
                     keys_in, want = jobs[i % 2]
                     n0 = len(site.logs)
                     m.shell("am start -n %s -a android.intent.action.VIEW -d '%s/type?busy=%d&x=%s%s%d'" % (act, m.BASE, busy, name, gap, i))
@@ -713,7 +713,7 @@ def suites(m):
                 m.note("TYPING %s busy %d gap %.2f (%.0f ms a letter): right %d wrong %d %s" % (name, busy, gap, took * 1000 / len(keys_in), good, bad, wrong[:5]))
                 if name == "rayan":
                     check("quick typing, busy %d, gap %.2f" % (busy, gap), bad == 0, "right %d wrong %d %s" % (good, bad, wrong))
-        w = m.shell("logcat -d -s RayanBrowser | grep 'typing: waited' | tail -12")
-        m.note("waits:", w.replace("\n", " ; ")[-900:])
+        w = re.findall(r"waited (\d+) ms", m.shell("logcat -d -s RayanBrowser | grep 'typing: waited'"))
+        m.note("waits:", len(w), "longest", max([int(x) for x in w] or [0]), "all", " ".join(w)[:600])
 
     return {"compare": compare, "keep": keep, "cold": cold, "first": first, "upgrade": upgrade, "video": video}

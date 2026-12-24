@@ -26,12 +26,15 @@ class PageView(c: Context) : GeckoView(c) {
     /** the keyboard's way into the page, with quick typing in the right order */
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val ic = super.onCreateInputConnection(outAttrs) ?: return null
-        return if (ic is BaseInputConnection) QuickTyping(ic) else ic
+        return if (ic is BaseInputConnection) QuickTyping(ic).also { typing = it } else ic
     }
+
+    @Volatile private var typing: QuickTyping? = null
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked != MotionEvent.ACTION_DOWN) return super.onTouchEvent(ev)
+        typing?.touched = true
         if (session == null) return super.onTouchEvent(ev)
         canPull = false
         val my = ++touch
