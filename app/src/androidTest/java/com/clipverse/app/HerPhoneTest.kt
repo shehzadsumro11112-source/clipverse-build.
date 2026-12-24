@@ -111,12 +111,15 @@ class HerPhoneTest {
         var n = 0; while (dev.findObject(By.text("Before & After")) == null && n++ < 5) { dev.swipe(dev.displayWidth / 2, dev.displayHeight * 7 / 10, dev.displayWidth / 2, dev.displayHeight * 4 / 10, 20); Thread.sleep(1000) }
         dev.findObject(By.text("Before & After")).click(); assertNotNull(dev.wait(Until.findObject(By.text("Make video")), 8000)); Thread.sleep(3000); shot("2_example")
         val files = StyleSamples.of(StyleKind.GLOW).mapIndexed { i, p -> File(ctx.cacheDir, "test$i.jpg").also { f -> f.outputStream().use { p.bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) } }.let(Uri::fromFile) }
-        ins.runOnMainSync { vm.add(files) }; assertNotNull("the photos are in the list", dev.wait(Until.findObject(By.text("After")), 10_000)); Thread.sleep(3000); shot("3_photos")
+        ins.runOnMainSync { vm.add(files) }; val until = System.currentTimeMillis() + 15_000; while (vm.photos.size < 2 && System.currentTimeMillis() < until) Thread.sleep(200)
+        assertEquals("the photos are in the list (${vm.problem})", 2, vm.photos.size); assertNotNull(dev.wait(Until.findObject(By.text("Before")), 5000)); Thread.sleep(3000); shot("3_photos")
+        // on low screens the second photo lies further down
+        var m = 0; while (dev.findObject(By.clazz("android.widget.EditText")) == null && m++ < 4) { dev.swipe(dev.displayWidth / 2, dev.displayHeight * 78 / 100, dev.displayWidth / 2, dev.displayHeight * 64 / 100, 20); Thread.sleep(900) }
         again { dev.findObjects(By.clazz("android.widget.EditText"))[0].text = "Bridal makeup" }; Thread.sleep(1500); shot("4_typing")
         dev.wait(Until.findObject(By.text("Make video")), 5000)!!.click(); Thread.sleep(1200); shot("5_making")
         assertNotNull("the video is ready (${vm.problem})", dev.wait(Until.findObject(By.text("Post on ClipVerse")), 150_000)); Thread.sleep(2500); shot("6_done")
         dev.findObject(By.text("Post on ClipVerse")).click(); Thread.sleep(800); assertNotNull("goes to the post page", posted); assertTrue(ctx.contentResolver.openInputStream(posted!!)!!.use { it.read() } >= 0)
-        dev.pressBack(); assertNotNull("back to the edit page with everything still there", dev.wait(Until.findObject(By.text("After")), 5000)); Thread.sleep(800); dev.pressBack(); assertNotNull(dev.wait(Until.findObject(By.text("Style videos")), 5000)); shot("7_back")
+        dev.pressBack(); assertNotNull("back to the edit page with everything still there", dev.wait(Until.findObject(By.text("Make video")), 5000)); assertEquals(2, vm.photos.size); Thread.sleep(800); dev.pressBack(); assertNotNull(dev.wait(Until.findObject(By.text("Style videos")), 5000)); shot("7_back")
     }
 
     @Test fun createCardsAndSafeMode() {

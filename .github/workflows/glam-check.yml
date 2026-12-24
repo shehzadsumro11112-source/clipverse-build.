@@ -41,7 +41,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -camera-front emulated
-          script: ONLY_PAGES=1 API=${{ matrix.api }} sh .github/glam-check.sh
+          script: API=${{ matrix.api }} sh .github/glam-check.sh
       - name: Keep the files
         if: always()
         env:
