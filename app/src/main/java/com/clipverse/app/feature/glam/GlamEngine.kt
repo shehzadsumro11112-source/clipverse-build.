@@ -72,7 +72,8 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
 
     // ---- the search for faces
     private var detector: FaceMeshDetector? = null
-    private var searching: Shot? = null
+    private var searching = false
+    private var drawnAt = 0L
     private var small: Bitmap? = null
     private class Found(val faces: List<FloatArray>, val time: Long, val turn: Int)
     private var last: Found? = null
@@ -180,8 +181,8 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
         shot.time = inp.st.timestamp; shot.turn = turn; shot.ready = false; shot.checked = false; shot.frame = NOTHING
         r.fromCamera(inp.texture, turned, shot.pic)
         line.addLast(shot)
-        if (s.plain) { for (x in line) if (!x.ready && x !== searching) { x.ready = true; x.frame = NOTHING }; if (last != null) forgetFaces(); tell(-1) }
-        else if (searching == null) search(shot)
+        if (s.plain) { for (x in line) if (!x.ready) { x.ready = true; x.frame = NOTHING }; if (last != null) forgetFaces(); tell(-1) }
+        else if (!searching) search(shot)
         // one picture in, one picture out: the screen stays smooth; two when the line gets long
         draw(if (line.count { it.ready } > 2) 2 else 1)
     }
@@ -193,12 +194,16 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
         fun fits(x: Shot) = x.pic.w == w && x.pic.h == h
         while (free.isNotEmpty()) { val x = free.removeFirst(); if (fits(x)) return x; x.pic.release(); made-- }
         if (made < LINE) { made++; return Shot(GlPicture(w, h)) }
-        // the line is full
+        // the line is full: the phone is slower than the camera
         val head = line.firstOrNull() ?: return null
         if (!head.ready) {
-            // a hidden face: never without the check, so this new picture is left out
-            if (s.hiding || head === searching) return null
-            head.frame = FaceFrame(last?.takeIf { it.turn == head.turn }?.faces ?: emptyList()); head.ready = true
+            if (s.hiding) {
+                // never without the check: this new picture is left out. If nothing at all came out for a while (the search is only
+                // just starting), the oldest picture is shown completely hidden instead of a frozen screen.
+                if (android.os.SystemClock.elapsedRealtime() - drawnAt < 350) return null
+                head.checked = false
+            } else head.frame = FaceFrame(last?.takeIf { it.turn == head.turn }?.faces ?: emptyList())
+            head.ready = true
         }
         draw(1)
         return free.removeFirstOrNull()?.takeIf { fits(it) }
@@ -237,7 +242,7 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
             }
             current(idle)
             dead.forEach { closeOutput(it) }
-            drawn++
+            drawn++; drawnAt = android.os.SystemClock.elapsedRealtime()
             free.addLast(x)
         }
     }
@@ -257,12 +262,14 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
         val b = small?.takeIf { it.width == w && it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { small = it }
         b.copyPixelsFromBuffer(bytes)
         val d = detector ?: FaceMeshDetection.getClient(FaceMeshDetectorOptions.Builder().setUseCase(FaceMeshDetectorOptions.FACE_MESH).build()).also { detector = it }
-        searching = shot; searches++
+        // from here on the picture itself is not needed any more: it may be drawn and used again while the search is running
+        val time = shot.time; val way = shot.turn
+        searching = true; searches++
         d.process(InputImage.fromBitmap(b, 0)).addOnCompleteListener(quiet) { t ->
             guarded {
-                searching = null
+                searching = false
                 current(idle)
-                found(shot, if (t.isSuccessful) t.result ?: emptyList() else emptyList(), uw / w.toFloat(), uh / h.toFloat())
+                found(time, way, if (t.isSuccessful) t.result ?: emptyList() else emptyList(), uw / w.toFloat(), uh / h.toFloat())
                 // the newest picture that still waits is next
                 line.lastOrNull { !it.ready }?.let { search(it) }
                 if (line.size >= LINE - 1) draw(1)
@@ -277,8 +284,8 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
         return f
     }
 
-    private fun found(shot: Shot, meshes: List<FaceMesh>, sx: Float, sy: Float) {
-        val before = last?.takeIf { it.turn == shot.turn && shot.time > it.time }
+    private fun found(t: Long, way: Int, meshes: List<FaceMesh>, sx: Float, sy: Float) {
+        val before = last?.takeIf { it.turn == way && t > it.time }
         if (before == null) smoothers.forEach { it.reset() }
         var now = meshes.mapNotNull { points(it, sx, sy) }.take(2)
         // the same person keeps the same place in the list
@@ -292,7 +299,6 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
         if (now.size < 2) smoothers[1].reset(); if (now.isEmpty()) smoothers[0].reset()
 
         // whose face is gone? that place stays hidden for a second
-        val t = shot.time
         lost = lost.filter { it.until > t }
         if (before != null && now.isNotEmpty() && before.faces.size > now.size) {
             val gone = before.faces.maxByOrNull { b -> now.minOf { n -> apart(Pose(b), Pose(n)) } }
@@ -304,7 +310,7 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
             if (x.ready || x.time > t) continue
             x.frame = frameFor(x.time, before, now, t); x.checked = true; x.ready = true
         }
-        last = Found(now, t, shot.turn)
+        last = Found(now, t, way)
         tell(now.size)
     }
 

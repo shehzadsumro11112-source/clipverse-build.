@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.data.model.CvComment
 import com.clipverse.app.data.model.ShortVideo
+import kotlinx.coroutines.launch
 import com.clipverse.app.feature.home.ChannelAvatar
 
 private val QUICK_EMOJI = listOf("❤️", "😂", "🎉", "😢", "😮", "😅", "😊")
@@ -71,11 +72,23 @@ fun CommentsSheet(
     onSend: (String, CvComment?) -> Unit,
     onLikeComment: (CvComment) -> Unit,
     onLogin: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    follower: Boolean = false,
+    onDeleted: (String) -> Unit = {},
+    onBlock: (CvComment) -> Unit = {}
 ) {
     var text by remember { mutableStateOf("") }
     var replyTo by remember { mutableStateOf<CvComment?>(null) }
-    val all = video.comments
+    // Safe Mode: rude comments (and what the owner does not want) are left out; only the owner can look at them
+    val mine = myUid.isNotBlank() && video.uid == myUid
+    val split by com.clipverse.app.core.safe.rememberSplit(video, myUid)
+    var showHidden by remember { mutableStateOf(false) }
+    var actionsFor by remember { mutableStateOf<CvComment?>(null) }
+    var unkind by remember { mutableStateOf(false) }
+    val mayWrite = com.clipverse.app.core.safe.SafeMode.mayComment(video, myUid, follower)
+    val off = video.commentRule == com.clipverse.app.data.model.CommentRule.OFF
+    val hiddenCount = split?.hidden?.size ?: 0
+    val all = if (off && !mine) emptyList() else if (mine && showHidden) split?.hidden ?: emptyList() else split?.shown ?: emptyList()
     val ids = all.map { it.cid }.toSet()
     val kids = all.filter { it.re.isNotBlank() && it.re in ids }.groupBy { it.re }
     val roots = all.filter { !(it.re.isNotBlank() && it.re in ids) }.asReversed()
@@ -86,6 +99,7 @@ fun CommentsSheet(
         }
     }
 
+    actionsFor?.let { c -> CommentActions(video, c, myUid, onDeleted, onBlock) { actionsFor = null } }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = CvColors.Surface) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
             Row(
@@ -94,7 +108,7 @@ fun CommentsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = if (all.size == 1) "1 comment" else "${all.size} comments",
+                    text = if (mine && showHidden) "Hidden comments" else if (all.size == 1) "1 comment" else "${all.size} comments",
                     color = CvColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp
                 )
                 Box(
@@ -103,8 +117,14 @@ fun CommentsSheet(
                 ) { Text("✕", color = CvColors.TextPrimary, fontSize = 14.sp) }
             }
             Spacer(Modifier.height(8.dp))
+            if (mine && (hiddenCount > 0 || showHidden)) Text(
+                if (showHidden) "‹ Back to all comments" else if (hiddenCount == 1) "1 comment is hidden. Only you can look at it ›" else "$hiddenCount comments are hidden. Only you can look at them ›",
+                color = CvColors.Pink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth().clickable { showHidden = !showHidden }.padding(horizontal = 20.dp, vertical = 8.dp)
+            )
+            if (off) Text(if (mine) "Comments are turned off. Nobody else sees them." else "Comments are turned off for this video.", color = CvColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
             if (rows.isEmpty()) {
-                Text("No comments yet. Be the first!", color = CvColors.TextSecondary, modifier = Modifier.padding(20.dp))
+                if (!off && split != null && !showHidden) Text(if (mayWrite) "No comments yet. Be the first!" else "No comments yet.", color = CvColors.TextSecondary, modifier = Modifier.padding(20.dp))
             } else {
                 LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 460.dp).padding(horizontal = 20.dp)) {
                     items(rows, key = { it.first.cid + (if (it.second) "r" else "") }) { (c, isReply) ->
@@ -123,8 +143,12 @@ fun CommentsSheet(
                                     Spacer(Modifier.width(14.dp))
                                     Text(
                                         "Reply", color = CvColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.clickable { if (canComment) replyTo = c else onLogin() }.padding(vertical = 4.dp)
+                                        modifier = Modifier.clickable { if (!canComment) onLogin() else if (mayWrite) replyTo = c }.padding(vertical = 4.dp)
                                     )
+                                    if (canComment) {
+                                        Spacer(Modifier.width(14.dp))
+                                        Text("•••", color = CvColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.clickable(onClickLabel = "More about this comment") { actionsFor = c }.padding(horizontal = 6.dp, vertical = 4.dp))
+                                    }
                                 }
                             }
                             Column(
@@ -138,7 +162,10 @@ fun CommentsSheet(
                     }
                 }
             }
-            if (canComment) {
+            if (canComment && !mayWrite) {
+                if (!off) Text("Only followers can comment on this video.", color = CvColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+            } else if (canComment) {
+                if (unkind) Text("Please be kind. This comment has words that are not allowed on ClipVerse.", color = CvColors.Error, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -169,7 +196,7 @@ fun CommentsSheet(
                         }
                         BasicTextField(
                             value = text,
-                            onValueChange = { text = it.take(200) },
+                            onValueChange = { text = it.take(200); unkind = false },
                             singleLine = true,
                             textStyle = TextStyle(color = CvColors.TextPrimary, fontSize = 14.sp),
                             cursorBrush = SolidColor(CvColors.Pink),
@@ -180,9 +207,12 @@ fun CommentsSheet(
                     Box(
                         Modifier.size(42.dp).clip(CircleShape).background(CvColors.Gradient)
                             .clickable(enabled = text.isNotBlank()) {
-                                onSend(text, replyTo)
-                                text = ""
-                                replyTo = null
+                                if (com.clipverse.app.core.safe.SafeText.rude(text)) unkind = true
+                                else {
+                                    onSend(text, replyTo)
+                                    text = ""
+                                    replyTo = null
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -201,4 +231,40 @@ fun CommentsSheet(
             Spacer(Modifier.height(12.dp))
         }
     }
+}
+
+/** Delete, report or block: the menu of one comment. Works on the server itself and tells the page what changed. */
+@Composable
+private fun CommentActions(video: ShortVideo, c: CvComment, myUid: String, onDeleted: (String) -> Unit, onBlock: (CvComment) -> Unit, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var report by remember { mutableStateOf(false) }
+    val repo = com.clipverse.app.core.di.ServiceLocator.videos
+    fun say(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
+    @Composable fun line(t: String, danger: Boolean = false, onClick: () -> Unit) =
+        Text(t, color = if (danger) CvColors.Error else CvColors.TextPrimary, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp))
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose, containerColor = CvColors.Surface,
+        confirmButton = { TextButton(onClick = onClose) { Text("Close", color = CvColors.TextSecondary) } },
+        title = { Text(if (report) "Report this comment" else "@" + c.user.ifBlank { "user" }, color = CvColors.TextPrimary, fontSize = 17.sp) },
+        text = {
+            Column {
+                if (report) listOf("Hate or harassment", "Sexual words", "Threat", "Spam or scam", "Other").forEach { r ->
+                    line(r) { onClose(); scope.launch { repo.reportComment(video.id, c, myUid, r) }; say("Thanks. We will review this comment.") }
+                } else {
+                    if (c.uid == myUid || video.uid == myUid) line("Delete comment", danger = true) {
+                        onClose()
+                        com.clipverse.app.core.safe.SafeWork.run { repo.deleteComment(video.id, c.cid).onSuccess { onDeleted(c.cid); say("Comment deleted") }.onFailure { say("Could not delete this comment. Try again.") } }
+                    }
+                    if (c.uid != myUid) {
+                        line("Report comment") { report = true }
+                        line("Block @" + c.user.ifBlank { "user" }) {
+                            onClose()
+                            com.clipverse.app.core.safe.SafeWork.run { repo.setBlocked(myUid, c.uid, true).onSuccess { onBlock(c); say("@" + c.user + " is blocked. Undo it in Safe Mode > Blocked users.") }.onFailure { say("Could not block this person. Try again.") } }
+                        }
+                    }
+                }
+            }
+        }
+    )
 }

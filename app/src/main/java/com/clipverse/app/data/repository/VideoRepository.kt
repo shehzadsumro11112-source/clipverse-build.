@@ -47,8 +47,30 @@ interface VideoRepository {
         soundUrl: String = "",
         soundBy: String = "",
         soundId: String = "",
-        pro: Boolean = false
+        pro: Boolean = false,
+        audience: com.clipverse.app.data.model.Audience = com.clipverse.app.data.model.Audience.EVERYONE,
+        comments: com.clipverse.app.data.model.CommentRule = com.clipverse.app.data.model.CommentRule.EVERYONE,
+        noDuet: Boolean = false
     ): Result<String>
+
+    // ---------- Safe Mode ----------
+
+    /** My videos that are not public (for followers and only for me), or the followers' videos of somebody I follow. Empty when not allowed. */
+    suspend fun videosNotPublic(owner: String, audience: com.clipverse.app.data.model.Audience): List<ShortVideo>
+
+    /** Changes who can watch / comment / make a Duet. A new audience means a new place, so the id can change: the new id is returned. */
+    suspend fun setSafety(v: ShortVideo, audience: com.clipverse.app.data.model.Audience, comments: com.clipverse.app.data.model.CommentRule, noDuet: Boolean): Result<String>
+
+    /** Removes one comment and its replies (my own comment, or any comment under my video). */
+    suspend fun deleteComment(videoId: String, cid: String): Result<Unit>
+
+    suspend fun reportComment(videoId: String, c: CvComment, by: String, reason: String): Result<Unit>
+
+    suspend fun loadSafe(myUid: String): com.clipverse.app.data.model.SafePrefs
+    suspend fun saveSafe(myUid: String, p: com.clipverse.app.data.model.SafePrefs): Result<Unit>
+
+    /** What must be hidden under the videos of [uid]. */
+    suspend fun safeOf(uid: String): com.clipverse.app.data.model.SafePublic
 
     /** Adds one comment to the video (same `comments` array the website uses). */
     suspend fun addComment(videoId: String, comment: CvComment): Result<Unit>

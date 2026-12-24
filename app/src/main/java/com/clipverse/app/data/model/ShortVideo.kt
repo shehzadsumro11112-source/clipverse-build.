@@ -40,8 +40,15 @@ data class ShortVideo(
     /** Monetization switch of the creator for this video. OFF by default; it only counts after the creator is approved. */
     val monetized: Boolean = false,
     /** The music in this video is someone else's copyrighted song: everyone except the uploader hears it silent. */
-    val crMuted: Boolean = false
+    val crMuted: Boolean = false,
+    /** Safe Mode: who may comment, and whether others may make a Duet with it. */
+    val commentRule: CommentRule = CommentRule.EVERYONE,
+    val noDuet: Boolean = false
 ) {
+    /** Who can watch it (Safe Mode). Only a public video can be shared, saved or used for a Duet by others. */
+    val audience: Audience get() = VideoPlace.audience(id)
+    val isPublic: Boolean get() = audience == Audience.EVERYONE
+
     /** Text shown as the video title: the optional title, else the caption. */
     val headline: String get() = title.ifBlank { caption }
 }

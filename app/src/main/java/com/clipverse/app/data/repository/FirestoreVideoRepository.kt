@@ -1,7 +1,12 @@
 package com.clipverse.app.data.repository
 
+import com.clipverse.app.data.model.Audience
+import com.clipverse.app.data.model.CommentRule
 import com.clipverse.app.data.model.CvComment
+import com.clipverse.app.data.model.SafePrefs
+import com.clipverse.app.data.model.SafePublic
 import com.clipverse.app.data.model.ShortVideo
+import com.clipverse.app.data.model.VideoPlace
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -53,7 +58,7 @@ class FirestoreVideoRepository(
     }
 
     override suspend fun getVideo(id: String): ShortVideo? = try {
-        val d = db.collection("videos").document(id).get().await()
+        val d = ref(id).get().await()
         if (d.exists()) parseVideo(d, onlyShort = false) else null
     } catch (e: CancellationException) {
         throw e
@@ -62,20 +67,20 @@ class FirestoreVideoRepository(
     }
 
     override suspend fun setSave(videoId: String, uid: String, save: Boolean): Result<Unit> = safe {
-        db.collection("videos").document(videoId)
+        ref(videoId)
             .update("savedBy", if (save) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid))
             .await()
     }
 
     override suspend fun setLike(videoId: String, uid: String, like: Boolean): Result<Unit> = safe {
-        db.collection("videos").document(videoId)
+        ref(videoId)
             .update("likedBy", if (like) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid))
             .await()
     }
 
     override suspend fun countView(videoId: String) {
         try {
-            db.collection("videos").document(videoId).update("views", FieldValue.increment(1)).await()
+            ref(videoId).update("views", FieldValue.increment(1)).await()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -117,12 +122,12 @@ class FirestoreVideoRepository(
             "time" to comment.time
         )
         if (comment.re.isNotBlank()) item["re"] = comment.re
-        db.collection("videos").document(videoId)
+        ref(videoId)
             .update("comments", FieldValue.arrayUnion(item)).await()
     }
 
     override suspend fun toggleCommentLike(videoId: String, cid: String, uid: String, like: Boolean): Result<Unit> = safe {
-        val ref = db.collection("videos").document(videoId)
+        val ref = ref(videoId)
         db.runTransaction { tx ->
             val snap = tx.get(ref)
             val list = (snap.get("comments") as? List<*>) ?: emptyList<Any>()
@@ -172,11 +177,11 @@ class FirestoreVideoRepository(
     }
 
     override suspend fun setMonetized(videoId: String, on: Boolean): Result<Unit> = safe {
-        db.collection("videos").document(videoId).update("monetized", on).await()
+        ref(videoId).update("monetized", on).await()
     }
 
     override suspend fun deleteVideo(videoId: String): Result<Unit> = safe {
-        db.collection("videos").document(videoId).delete().await()
+        ref(videoId).delete().await()
     }
 
     override suspend fun reportVideo(videoId: String, owner: String, by: String, reason: String): Result<Unit> = safe {
@@ -264,7 +269,10 @@ class FirestoreVideoRepository(
         soundUrl: String,
         soundBy: String,
         soundId: String,
-        pro: Boolean
+        pro: Boolean,
+        audience: Audience,
+        comments: CommentRule,
+        noDuet: Boolean
     ): Result<String> = try {
         val data = hashMapOf<String, Any>(
             "url" to url,
@@ -282,11 +290,113 @@ class FirestoreVideoRepository(
         if (pro) data["pro"] = true
         if (thumbAtSec > 0) data["thumbAt"] = thumbAtSec
         if (soundUrl.isNotBlank()) data["sound"] = hashMapOf("url" to soundUrl, "by" to soundBy, "id" to soundId)
-        val ref = db.collection("videos").add(data).await()
-        Result.success(ref.id)
+        if (comments != CommentRule.EVERYONE) data["cmt"] = comments.key
+        if (noDuet) data["noDuet"] = true
+        val ref = place(audience, uid).add(data).await()
+        Result.success(VideoPlace.id(audience, uid, ref.id))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Result.failure(e)
+    }
+
+    // ---------- Safe Mode ----------
+
+    /** the document of a video, wherever it lies */
+    private fun ref(id: String) = db.document(VideoPlace.path(id))
+    private fun place(a: Audience, owner: String) =
+        if (a == Audience.EVERYONE) db.collection("videos") else db.collection("users").document(owner).collection(a.folder)
+
+    override suspend fun videosNotPublic(owner: String, audience: Audience): List<ShortVideo> = try {
+        if (audience == Audience.EVERYONE || owner.isBlank()) emptyList()
+        else place(audience, owner).limit(100).get().await().documents.mapNotNull { parseVideo(it, onlyShort = false) }.sortedByDescending { it.createdAt }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList() // not a follower, blocked, or no internet
+    }
+
+    override suspend fun setSafety(v: ShortVideo, audience: Audience, comments: CommentRule, noDuet: Boolean): Result<String> = try {
+        val old = ref(v.id)
+        val set = hashMapOf<String, Any>(
+            "cmt" to if (comments == CommentRule.EVERYONE) FieldValue.delete() else comments.key,
+            "noDuet" to if (noDuet) true else FieldValue.delete()
+        )
+        if (audience == v.audience) {
+            old.update(set).await()
+            Result.success(v.id)
+        } else {
+            val snap = old.get().await()
+            val data = HashMap<String, Any>(snap.data ?: throw IllegalStateException("The video was not found."))
+            data.remove("cmt"); data.remove("noDuet")
+            if (comments != CommentRule.EVERYONE) data["cmt"] = comments.key
+            if (noDuet) data["noDuet"] = true
+            // the copyright marks belong to the server, it checks every public video itself
+            data["monetized"] = false; for (k in listOf("cr", "crAt", "crOk", "crMuted", "crMusic", "crMusicOk")) data.remove(k)
+            if (audience == Audience.EVERYONE) {
+                // in the public list every video starts new and at zero (the database rules want it so)
+                data["savedBy"] = emptyList<String>(); data["views"] = 0; data["likedBy"] = emptyList<String>(); data["comments"] = emptyList<Any>()
+                data["createdAt"] = FieldValue.serverTimestamp()
+            }
+            val doc = VideoPlace.doc(v.id)
+            // both steps or none: the video is never in two places and never lost
+            val batch = db.batch()
+            batch.set(place(audience, v.uid).document(doc), data); batch.delete(old); batch.commit().await()
+            Result.success(VideoPlace.id(audience, v.uid, doc))
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    override suspend fun deleteComment(videoId: String, cid: String): Result<Unit> = safe {
+        val r = ref(videoId)
+        db.runTransaction { tx ->
+            val list = (tx.get(r).get("comments") as? List<*>) ?: emptyList<Any>()
+            tx.update(r, "comments", list.filterNot { item ->
+                val m = item as? Map<*, *> ?: return@filterNot false
+                (m["uid"] as? String ?: "") + "_" + ((m["time"] as? Number)?.toLong() ?: 0L) == cid || m["re"] == cid
+            })
+            null
+        }.await()
+    }
+
+    override suspend fun reportComment(videoId: String, c: CvComment, by: String, reason: String): Result<Unit> = safe {
+        db.collection("reports").document(by + "_c_" + c.cid).set(
+            hashMapOf<String, Any>(
+                "vid" to videoId, "owner" to c.uid, "by" to by, "reason" to reason, "comment" to c.text.take(200), "kind" to "comment",
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    override suspend fun loadSafe(myUid: String): SafePrefs = try {
+        val m = db.collection("users_private").document(myUid).get().await().get("safe") as? Map<*, *>
+        if (m == null) SafePrefs() else SafePrefs(
+            on = m["on"] == true, watch = Audience.of(m["watch"] as? String), comments = CommentRule.of(m["cmt"] as? String),
+            duet = m["duet"] != false, hideContact = m["num"] == true, words = (m["words"] as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        SafePrefs()
+    }
+
+    override suspend fun saveSafe(myUid: String, p: SafePrefs): Result<Unit> = safe {
+        val mine = mapOf("on" to p.on, "watch" to p.watch.key, "cmt" to p.comments.key, "duet" to p.duet, "num" to p.hideContact, "words" to p.words)
+        db.collection("users_private").document(myUid).set(mapOf("safe" to mine), SetOptions.mergeFields("safe")).await()
+        // for everybody's app: only the fingerprints of my words
+        val open = mapOf("num" to p.hideContact, "hw" to p.words.map { com.clipverse.app.core.safe.SafeText.ownPrint(it) }.distinct())
+        db.collection("users").document(myUid).set(mapOf("safe" to open), SetOptions.mergeFields("safe")).await()
+    }
+
+    override suspend fun safeOf(uid: String): SafePublic = try {
+        val m = if (uid.isBlank()) null else db.collection("users").document(uid).get().await().get("safe") as? Map<*, *>
+        SafePublic(m?.get("num") == true, (m?.get("hw") as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        SafePublic()
     }
 }
