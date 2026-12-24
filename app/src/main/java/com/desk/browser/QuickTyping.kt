@@ -28,7 +28,8 @@ import org.mozilla.geckoview.GeckoSession
  * later. Until that answer is there, the copy can go back to an older state: the last letter is missing, or it is there
  * but the cursor stands before it. A quick next letter was then written in front of it ("hello wordl"), and the
  * keyboard was told that the cursor had moved. So here
- *  - the keyboard works on a text of its own ([mine]): its steps are in there at once, as in every other app,
+ *  - the keyboard works on a text of its own ([mine]): its steps are in there at once and it is told so at once, as in
+ *    every other app,
  *  - the steps go to the page one after the other: a letter waits until the page has answered the one before it. On a
  *    phone the answer is mostly there long before the next letter,
  *  - when the page has changed the text itself, the keyboard is told, and only what is new of its word is written.
@@ -42,10 +43,21 @@ class QuickTyping(
 ) : InputConnectionWrapper(ic, false) {
     private companion object {
         const val STEP = 4L
-        /** the longest wait for a missing letter; shorter every time that the older text was really the page's wish */
-        val LIMITS = longArrayOf(500L, 250L, 0L)
-        /** the longest wait for Delete, Enter … */
-        const val KEY_WAIT = 700L
+        /** how long pages need for an answer on this phone (it is learned while typing) */
+        @Volatile var pace = 40L
+        /**
+         * the longest wait for a missing letter: a few times as long as an answer needs; shorter every time that the older
+         * text was really the page's wish
+         */
+        const val PATIENT = 3
+        fun limit(refused: Int) = when (refused) {
+            0 -> (5 * pace).coerceIn(80L, 500L)
+            1 -> (5 * pace).coerceIn(80L, 500L) / 2
+            else -> 0L
+        }
+        /** the longest wait for Delete and Enter, after the page has said anything at all and when it says nothing (it is stuck) */
+        const val KEY_WAIT = 500L
+        const val STUCK = 3000L
         /** the longest wait for the answer to a letter; after [SILENT] letters without an answer nothing waits for it */
         const val ANSWER_WAIT = 600L
         const val SILENT = 3
@@ -103,22 +115,31 @@ class QuickTyping(
             if (w == null) taken = ""
         }
 
+        fun sameWord(o: Editor) {
+            word = o.word
+            wordAt = o.wordAt
+            taken = o.taken
+        }
+
         /**
          * The keyboard writes the underlined word again with every letter ("hel", "hell"). When the page has changed the
          * text, the underline is gone and the word stands there already: then only what is new of the word is written.
          * As soon as the keyboard knows of it, it begins a new word.
          */
-        private fun news(text: CharSequence?): CharSequence? {
+        private fun news(text: CharSequence?, last: Boolean): CharSequence? {
             if (goneAt > wordAt && SystemClock.uptimeMillis() - goneAt > KNOWS) wordIs(null)
             val w = word
             val e = ic.editable
             if (text == null || e == null || w.isNullOrEmpty()) return text
             if (BaseInputConnection.getComposingSpanStart(e) < 0) taken = w
             if (taken.isEmpty()) return text
-            if (text.startsWith(taken)) return text.subSequence(taken.length, text.length)
+            // (one and the same letter again is a new word)
+            if (text.startsWith(taken) && (text.length > 1 || last)) return text.subSequence(taken.length, text.length)
             if (taken.startsWith(text) && text.length == taken.length - 1) {        // its last letter was deleted
                 ic.setComposingText("", 1)
-                ic.deleteSurroundingText(1, 0)
+                // (if the page has not taken it away already)
+                val there = place()?.text ?: ""
+                if (there.endsWith(taken, true) || !there.endsWith(text, true)) ic.deleteSurroundingText(1, 0)
                 taken = text.toString()
                 return ""
             }
@@ -127,12 +148,12 @@ class QuickTyping(
         }
 
         fun commit(text: CharSequence?, cursor: Int) {
-            ic.commitText(news(text), cursor)
+            ic.commitText(news(text, true), cursor)
             wordIs(null)
         }
 
         fun compose(text: CharSequence?, cursor: Int) {
-            ic.setComposingText(news(text), cursor)
+            ic.setComposingText(news(text, false), cursor)
             wordIs(text)
         }
 
@@ -143,6 +164,27 @@ class QuickTyping(
             val from = minOf(start, end).coerceIn(0, e.length)
             val to = maxOf(start, end).coerceIn(0, e.length)
             if (from < to) wordIs(e.subSequence(from, to))
+        }
+
+        fun part(start: Int, end: Int): String {
+            val e = ic.editable ?: return ""
+            val from = minOf(start, end).coerceIn(0, e.length)
+            return e.subSequence(from, maxOf(start, end).coerceIn(from, e.length)).toString()
+        }
+
+        /** The keyboard means the text [meant] in its own text; in the page it may stand [d] letters further, or be changed */
+        fun regionOf(meant: String, start: Int, end: Int, d: Int) {
+            when {
+                d == 0 && part(start, end) == meant -> region(start, end)
+                meant == word -> {}         // (its word as the page has changed it, see news)
+                part(start + d, end + d) == meant -> region(start + d, end + d)
+                part(start, end) == meant -> region(start, end)
+                else -> {                   // (the page has changed this word: it is done, only new letters are written)
+                    finish()
+                    wordIs(meant)
+                    taken = meant
+                }
+            }
         }
 
         fun finish() {
@@ -164,16 +206,22 @@ class QuickTyping(
         }
     }
 
+    /** a field with more than one line */
+    private val lines = inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+
     private val page = Editor(ic)
     private val mine = Editor(BaseInputConnection(view, true))
-    /** [mine] can be used */
+    /** [mine] can be used; it was changed and the keyboard was not told yet */
     private var follows = false
+    private var news = false
 
     private val waiting = ArrayDeque<Step>()
     @Volatile private var busy = false
     @Volatile private var handler: Handler? = null
     private var refused = 0
+    /** how many bundles of steps are open: for the page, and for the keyboard (that is ahead of the page) */
     private var depth = 0
+    private var bundle = 0
 
     /** where the last step left the text of the page (and the underlined word) */
     private var last: Place? = null
@@ -192,10 +240,13 @@ class QuickTyping(
     private var oldSince = 0L
     @Volatile private var expected: Expected? = null
 
-    /** a key was sent: the text before it and where the cursor should be after it (-1 = not known) */
+    /** a key was sent: the text before it, and where the cursor should be after it (-1 = not known) and what should stand there */
     private var keyFrom: Place? = null
     private var keyTo = -1
+    private var keyText = ""
     private var keyAt = 0L
+    private var other: Place? = null
+    private var otherAt = 0L
 
     /** the last answer of the page */
     @Volatile private var heardAt = 0L
@@ -204,9 +255,9 @@ class QuickTyping(
     /** the person touched the page: the cursor may be anywhere now */
     @Volatile private var touched = false
 
-    private fun forget() {
+    private fun forget(all: Boolean = true) {
         last = null
-        past.clear()
+        if (all) past.clear()
         keyFrom = null
         oldSince = 0L
         changedAt = 0L
@@ -214,10 +265,18 @@ class QuickTyping(
 
     private fun isOlder(p: Place) = past.any { it.cursor == p.cursor && it.text == p.text }
 
-    private fun keyIsDone(from: Place, h: Place, now: Long) = now - keyAt >= KEY_WAIT || when {
-        keyTo < 0 -> h != from
-        keyTo <= from.cursor -> h.cursor <= keyTo
-        else -> h.cursor >= keyTo || h.cursor < from.cursor
+    /** the page has done the keys: the text is as expected, or it stays as it never was before (the page has done something else) */
+    private fun keyIsDone(from: Place, h: Place, now: Long): Boolean {
+        if (h.cursor == keyTo && h.text.endsWith(keyText)) return true
+        if (h != from && (keyTo < 0 || !isOlder(h))) {
+            if (keyTo < 0) return true
+            if (h != other) {
+                other = h
+                otherAt = now
+            }
+            if (now - otherAt >= limit(0) / 2) return true
+        }
+        return if (keyTo < 0 || heardAt >= keyAt) now - maxOf(keyAt, heardAt) >= KEY_WAIT else now - keyAt >= STUCK
     }
 
     /** false = something that was typed is still on its way to the page and back */
@@ -243,6 +302,7 @@ class QuickTyping(
             if (refused > 0 && now - lastAt > 100L) refused--
             if (changedAt == 0L || key) return true
             if (heardAt >= changedAt && heardCursor == h.cursor) {
+                pace = (3 * pace + minOf(heardAt - changedAt, 1000L)) / 4
                 silent = 0
                 while (past.size > NEAR) past.removeFirst()
             } else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT || !changes && now - came > LAG
@@ -257,8 +317,8 @@ class QuickTyping(
             return true
         }
         if (repair(l)) return true
-        if (LIMITS[refused] == 0L || since != 0L && now - since >= LIMITS[refused]) {
-            if (refused < LIMITS.lastIndex) refused++
+        if (limit(refused) == 0L || since != 0L && now - since >= limit(refused)) {
+            if (refused < PATIENT - 1) refused++
             forget()
             if (waiting.isEmpty()) {        // (otherwise the keyboard is told when everything is done)
                 expected = null
@@ -284,8 +344,10 @@ class QuickTyping(
     /** the keyboard gets to know where the cursor really is */
     private fun tellNow() {
         val e = ic.editable ?: return
-        val c = Selection.getSelectionEnd(e)
-        tell(c, BaseInputConnection.getComposingSpanStart(e), BaseInputConnection.getComposingSpanEnd(e))
+        val from = BaseInputConnection.getComposingSpanStart(e)
+        val to = BaseInputConnection.getComposingSpanEnd(e)
+        goneAt = if (from in 0 until to) 0L else SystemClock.uptimeMillis()
+        tell(Selection.getSelectionEnd(e), from, to)
     }
 
     /**
@@ -300,11 +362,11 @@ class QuickTyping(
             if (word) goneAt = 0L       // (without a word: the cursor is where the keyboard expects it, so it goes on with its word)
             return null
         }
-        if (x == null || !x.busy && (start != cursor || heardAt - x.at > 1000L || cursor !in x.older || refused >= LIMITS.lastIndex)) {
+        if (x == null || !x.busy && (start != cursor || heardAt - x.at > 1000L || cursor !in x.older || refused >= PATIENT - 1)) {
             goneAt = if (word) 0L else heardAt
             return null
         }
-        checkSoon(150L)
+        checkSoon(limit(0) / 2)
         return intArrayOf(x.cursor, x.from, x.to)
     }
 
@@ -317,7 +379,7 @@ class QuickTyping(
 
     /** the keyboard was not told what the engine said: if it is still so when everything is done, it is the truth */
     private val check: Runnable = Runnable {
-        if (waiting.isNotEmpty() || !settled(true)) checkSoon(50L)
+        if (waiting.isNotEmpty() || !settled()) checkSoon(20L)
         else expected?.let { x ->
             val h = page.place()
             if (h == null || h.cursor != x.cursor) {
@@ -338,7 +400,7 @@ class QuickTyping(
         val from = keyFrom
         if (from != null && !keyIsDone(from, h, now)) return true
         val l = last ?: return false
-        return h != l && now - lastAt <= FORGET && LIMITS[refused] > 0L && isOlder(h)
+        return h != l && now - lastAt <= FORGET && limit(refused) > 0L && isOlder(h)
     }
 
     /** the keyboard's own text begins with the text of the page */
@@ -348,7 +410,7 @@ class QuickTyping(
         val a = Selection.getSelectionStart(e)
         val b = Selection.getSelectionEnd(e)
         if (e.length > LONG || a !in 0..e.length || b !in 0..e.length) return false
-        if (touched) mine.wordIs(null)
+        if (touched) mine.wordIs(null) else mine.sameWord(page)
         BaseInputConnection.removeComposingSpans(m)
         m.replace(0, m.length, e.toString())
         Selection.setSelection(m, a, b)
@@ -358,10 +420,21 @@ class QuickTyping(
         return true
     }
 
-    /** a step of the keyboard is in its own text at once */
-    private fun follow(work: Editor.() -> Unit) {
+    /** a step of the keyboard is in its own text at once; the result is where the cursor stood there before (-1 = not known) */
+    private fun follow(work: Editor.() -> Unit): Int {
         if (!behind()) follows = copy()
-        if (follows) mine.work()
+        if (!follows) return -1
+        val c = Selection.getSelectionEnd(mine.ic.editable ?: return -1)
+        mine.work()
+        news = true
+        return c
+    }
+
+    /** a place is meant as the keyboard sees the text: so far from the cursor it is also meant in the page */
+    private fun shift(cursor: Int): Int {
+        val e = ic.editable
+        val c = if (e == null) -1 else Selection.getSelectionEnd(e)
+        return if (cursor < 0 || c < 0) 0 else c - cursor
     }
 
     private fun publish() {
@@ -410,8 +483,7 @@ class QuickTyping(
         lastTo = BaseInputConnection.getComposingSpanEnd(e)
         if (before != null && before != l) {
             if (s.kind == WRITES) changedAt = now
-            past.addLast(before)
-            if (past.size > KEEP) past.removeFirst()
+            leave(before)
         }
     }
 
@@ -487,18 +559,34 @@ class QuickTyping(
 
     private fun edit(kind: Int = WRITES, work: Editor.() -> Unit): Boolean {
         follow(work)
-        return step(kind) { page.work() }
+        step(kind) { page.work() }
+        return say()
+    }
+
+    /** the keyboard is told at once what its step has done, or its bundle of steps */
+    private fun say(): Boolean {
+        if (bundle > 0 || !news) return true
+        news = false
+        expected?.let { tell(it.cursor, it.from, it.to) }
+        return true
     }
 
     // a bundle of steps begins only when the last letter is there: inside a bundle the engine does not take in answers
-    override fun beginBatchEdit(): Boolean = step(PLAIN) {
-        ic.beginBatchEdit()
-        depth++
+    override fun beginBatchEdit(): Boolean {
+        bundle++
+        return step(PLAIN) {
+            ic.beginBatchEdit()
+            depth++
+        }
     }
 
-    override fun endBatchEdit(): Boolean = step(PLAIN, waits = false) {
-        if (depth > 0) depth--
-        ic.endBatchEdit()
+    override fun endBatchEdit(): Boolean {
+        step(PLAIN, waits = false) {
+            if (depth > 0) depth--
+            ic.endBatchEdit()
+        }
+        if (bundle > 0) bundle--
+        return say()
     }
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
@@ -511,10 +599,27 @@ class QuickTyping(
 
     override fun setComposingText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean = setComposingText(text, newCursorPosition)
 
-    override fun setComposingRegion(start: Int, end: Int): Boolean = edit { region(start, end) }
+    override fun setComposingRegion(start: Int, end: Int): Boolean {
+        var meant = ""
+        val c = follow {
+            meant = part(start, end)
+            region(start, end)
+        }
+        step(WRITES) { if (c < 0) page.region(start, end) else page.regionOf(meant, start, end, shift(c)) }
+        return say()
+    }
+
     override fun setComposingRegion(start: Int, end: Int, textAttribute: TextAttribute?): Boolean = setComposingRegion(start, end)
     override fun finishComposingText(): Boolean = edit { finish() }
-    override fun setSelection(start: Int, end: Int): Boolean = edit(MOVES) { ic.setSelection(start, end) }
+    override fun setSelection(start: Int, end: Int): Boolean {
+        val c = follow { ic.setSelection(start, end) }
+        step(MOVES) {
+            val d = shift(c)
+            val n = ic.editable?.length ?: 0
+            if (d == 0) ic.setSelection(start, end) else ic.setSelection((start + d).coerceIn(0, n), (end + d).coerceIn(0, n))
+        }
+        return say()
+    }
 
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
         edit { ic.deleteSurroundingText(beforeLength, afterLength) }
@@ -537,7 +642,8 @@ class QuickTyping(
                 finish()
                 ic.commitText(String(Character.toChars(letter)), 1)
             }
-            return step(WRITES) { ic.sendKeyEvent(event) }
+            step(WRITES) { ic.sendKeyEvent(event) }
+            return say()
         }
         if (event.keyCode == KeyEvent.KEYCODE_DEL) follow {
             finish()
@@ -545,29 +651,48 @@ class QuickTyping(
             if (e != null && Selection.getSelectionStart(e) != Selection.getSelectionEnd(e)) ic.commitText("", 1)
             else ic.deleteSurroundingTextInCodePoints(1, 0)
         } else follows = false
-        return step(KEY) {
+        step(KEY) {
             keyDown(event.keyCode)
             ic.sendKeyEvent(event)
         }
+        return say()
     }
 
     private fun keyDown(code: Int) {
+        val now = SystemClock.uptimeMillis()
         val before = keyFrom
         val h = page.place()
-        if (before != null && h != null && keyIsDone(before, h, SystemClock.uptimeMillis())) keyFrom = null
-        val from = keyFrom ?: last?.takeIf { SystemClock.uptimeMillis() - lastAt < FORGET } ?: h
-        val at = if (keyFrom != null) keyTo else from?.cursor ?: -1
-        forget()
+        if (before != null && h != null && keyIsDone(before, h, now)) keyFrom = null
+        val more = keyFrom != null      // (the keys before are still on their way)
+        val from = keyFrom ?: last?.takeIf { now - lastAt < FORGET } ?: h
+        forget(all = false)
         page.wordIs(null)
         if (from == null) return
-        keyTo = when {
-            at < 0 -> -1
-            code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_DPAD_LEFT -> maxOf(0, at - 1)
-            code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_DPAD_RIGHT -> at + 1
-            else -> -1
+        if (!more) {
+            other = null
+            keyTo = from.cursor
+            keyText = from.text
+            leave(from)
+        }
+        when {
+            keyTo < 0 -> {}
+            code == KeyEvent.KEYCODE_DEL -> {
+                keyTo = maxOf(0, keyTo - 1)
+                keyText = keyText.dropLast(1)
+            }
+            code == KeyEvent.KEYCODE_ENTER && lines -> {
+                keyTo++
+                keyText = (keyText + "\n").takeLast(LOOK)
+            }
+            else -> keyTo = -1
         }
         keyFrom = from
-        keyAt = SystemClock.uptimeMillis()
+        keyAt = now
+    }
+
+    private fun leave(p: Place) {
+        past.addLast(p)
+        if (past.size > KEEP) past.removeFirst()
     }
 
     override fun performEditorAction(editorAction: Int): Boolean {
@@ -635,6 +760,8 @@ class KeyboardLink(private val real: GeckoSession.TextInputDelegate) : GeckoSess
         if (x == null) real.updateSelection(session, selStart, selEnd, compositionStart, compositionEnd)
         else real.updateSelection(session, x[0], x[0], x[1], x[2])
     }
+
+    fun tell(session: GeckoSession, cursor: Int, from: Int, to: Int) = real.updateSelection(session, cursor, cursor, from, to)
 
     override fun updateExtractedText(session: GeckoSession, request: ExtractedTextRequest, text: ExtractedText) =
         real.updateExtractedText(session, request, text)
