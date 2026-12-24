@@ -231,7 +231,6 @@ class QuickTyping(
         }
     }
 
-    private val typeName = Integer.toHexString(inputType)
     /** a field with more than one line */
     private val lines = inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
 
@@ -396,10 +395,7 @@ class QuickTyping(
         val said = answeredAt
         if (said == 0L) {
             // (there is news of the page but no answer, or there never was one)
-            if (heardAt - askedAt > 1000L || !works && now - askedFirst > 1000L) {
-                answers = false
-                android.util.Log.d("RayanTyping", "NO ANSWERS heard ${heardAt - askedAt}")
-            }
+            if (heardAt - askedAt > 1000L || !works && now - askedFirst > 1000L) answers = false
             return now - askedFirst >= ASLEEP
         }
         if (said != seenAt) {
@@ -408,15 +404,9 @@ class QuickTyping(
             tripped(said - askedAt)
             seenAt = said
         }
-        if (awake >= grace() || now - askedFirst >= ASLEEP) {
-            android.util.Log.d("RayanTyping", "FINAL after ${now - askedFirst} awake=$awake grace=${grace()} fast=$fast slow=$slow trip=$trip last='${last?.text}' is='${page.place()?.text}'")
-            return true
-        }
+        if (awake >= grace() || now - askedFirst >= ASLEEP) return true
         // (in a field that takes letters away, or that never kept one: the first news after the answer are about this letter)
-        if ((takes || normal == 0) && flying == 1 && watching == 0 && news > newsThen) {
-            android.util.Log.d("RayanTyping", "QUICK after ${now - askedFirst} last='${last?.text}' is='${page.place()?.text}'")
-            return true
-        }
+        if ((takes || normal == 0) && flying == 1 && watching == 0 && news > newsThen) return true
         ask(now)
         return false
     }
@@ -431,7 +421,6 @@ class QuickTyping(
         askedFor = sent
         askedAt = now
         asks++
-        android.util.Log.d("RayanTyping", "ASK $asks for $sent type=${typeName}")
         if (!ic.requestCursorUpdates(InputConnection.CURSOR_UPDATE_IMMEDIATE or watching)) answers = false
     }
 
@@ -439,7 +428,6 @@ class QuickTyping(
     fun answered(): Boolean {
         if (got >= asks) return false
         works = true
-        android.util.Log.d("RayanTyping", "ANSWER ${got + 1}/$asks after ${SystemClock.uptimeMillis() - askedAt}")
         if (++got == asks) {
             if (newsThen < 0) newsThen = news
             answeredAt = SystemClock.uptimeMillis()
@@ -449,7 +437,6 @@ class QuickTyping(
 
     override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
         watching = cursorUpdateMode and InputConnection.CURSOR_UPDATE_MONITOR
-        android.util.Log.d("RayanTyping", "KEYBOARD ASKS mode=$cursorUpdateMode")
         return ic.requestCursorUpdates(cursorUpdateMode)
     }
 
@@ -486,7 +473,6 @@ class QuickTyping(
         heardAt = SystemClock.uptimeMillis()
         news++
         val x = expected
-        android.util.Log.d("RayanTyping", "HEARD $cursor word=$word expected=${x?.cursor} after last step ${heardAt - sentAt}")
         if (x != null && start == cursor && cursor == x.cursor) {
             if (word) goneAt = 0L       // (without a word: the cursor is where the keyboard expects it, so it goes on with its word)
             confirmedAt = heardAt
@@ -590,7 +576,6 @@ class QuickTyping(
 
     private fun run(s: Step) {
         if (s.kind != PLAIN) {
-            android.util.Log.d("RayanTyping", "STEP ${sent + 1} kind=${s.kind} waited=${SystemClock.uptimeMillis() - s.at}")
             sent++
             sentAt = SystemClock.uptimeMillis()
         }
