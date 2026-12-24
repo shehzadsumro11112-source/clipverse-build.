@@ -3384,6 +3384,8 @@ class MainActivity : AppCompatActivity() {
                 val sc = runtime.storageController
                 val all = StorageController.ClearFlags.ALL
                 val bare = host.removePrefix("www.")
+                Store.forgetDevices(bare)
+                Store.popupSites = Store.popupSites - bare
                 sc.clearDataFromHost(bare, all).accept({
                     sc.clearDataFromHost("www.$bare", all).accept({
                         toast("Deleted: $bare")
@@ -3876,9 +3878,32 @@ class MainActivity : AppCompatActivity() {
             val cb = androidPermCallback
             androidPermCallback = null
             if (cb != null) {
-                if (result.all { it.value || it.key in PLACE && hasPlace() }) cb.grant() else cb.reject()
+                if (result.all { it.value || it.key in PLACE && hasPlace() }) cb.grant() else {
+                    cb.reject()
+                    phoneSaysNo(result.filterValues { !it }.keys)
+                }
             }
         }
+
+    /** the phone does not ask any more if the browser may use something: only its settings can change that, so say where */
+    private fun phoneSaysNo(missing: Set<String>) {
+        if (missing.isEmpty() || missing.any { shouldShowRequestPermissionRationale(it) }) return
+        val cam = Manifest.permission.CAMERA in missing
+        val mic = Manifest.permission.RECORD_AUDIO in missing
+        val what = when {
+            cam && mic -> "Camera and microphone are"
+            cam -> "Camera is"
+            mic -> "Microphone is"
+            missing.any { it in PLACE } -> "Location is"
+            else -> return
+        }
+        snackAction("$what not allowed for Rayan Browser", "Settings") {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     /** Location is switched off on the phone, so nothing in the browser can know the place: say so, with the way to turn it on */
     private fun locationIsOff(): Boolean {
@@ -3935,18 +3960,51 @@ class MainActivity : AppCompatActivity() {
             audio: Array<out PermissionDelegate.MediaSource>?,
             callback: PermissionDelegate.MediaCallback
         ) {
-            val host = Uri.parse(uri).host ?: "This site"
-            val what = listOfNotNull(if (video != null) "camera" else null, if (audio != null) "microphone" else null).joinToString(" and ")
-            AlertDialog.Builder(this@MainActivity)
-                .setTitle("$host wants to use your $what")
-                .setPositiveButton("Allow") { _, _ ->
-                    val cam = video?.firstOrNull { it.source == PermissionDelegate.MediaSource.SOURCE_CAMERA } ?: video?.firstOrNull()
-                    callback.grant(cam, audio?.firstOrNull())
+            val site = Uri.parse(uri).authority?.lowercase() ?: ""
+            val host = siteHost(uri).ifEmpty { "This site" }
+            val want = listOfNotNull(if (video != null) "camera" else null, if (audio != null) "microphone" else null)
+            fun give() {
+                val cam = video?.firstOrNull { it.source == PermissionDelegate.MediaSource.SOURCE_CAMERA } ?: video?.firstOrNull()
+                callback.grant(cam, audio?.firstOrNull())
+            }
+            // like Chrome: a site is asked once, its answer stands behind the lock in the address bar (Incognito forgets it)
+            val keeps = site.isNotEmpty() && tabs.firstOrNull { it.session === session }?.incognito == false
+            fun keep(v: Int) {
+                if (keeps) for (w in want) Store.setDevice(site, w, v)
+            }
+            val known = if (keeps) want.map { Store.device(site, it) } else listOf(0)
+            if (known.all { it == 1 }) {
+                give()
+                return
+            }
+            val no = want.filterIndexed { i, _ -> known.getOrNull(i) == 2 }
+            if (no.isNotEmpty()) {
+                callback.reject()
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - blockedNote > 10_000L) snackAction("${no.joinToString(" and ").replaceFirstChar { it.uppercase() }} blocked for $host", "Allow") {
+                    for (w in no) Store.setDevice(site, w, 1)
+                    toast("Allowed. Try it again on the page")
                 }
-                .setNegativeButton("Block") { _, _ -> callback.reject() }
+                blockedNote = now
+                return
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("$host wants to use your ${want.joinToString(" and ")}")
+                .setPositiveButton("Allow") { _, _ ->
+                    keep(1)
+                    give()
+                }
+                .setNegativeButton("Block") { _, _ ->
+                    keep(2)
+                    callback.reject()
+                }
+                .apply { if (keeps) setNeutralButton("Only this time") { _, _ -> give() } }
                 .setOnCancelListener { callback.reject() }
                 .show()
         }
+
+        /** when the person was told last that a site is blocked (some pages ask again and again) */
+        private var blockedNote = 0L
     }
 
     /** the browser's own question for a website; [phone] = the phone's permission that is needed for it too */

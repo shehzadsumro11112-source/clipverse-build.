@@ -18,7 +18,7 @@ import kotlin.random.Random
 /** what a phone and a page are like */
 class World(
     val rnd: Random, val transport: IntRange, val frame: Int, val busy: Int, val stallAt: Int = -1, val stall: Int = 0,
-    val clears: Int = 0, val eats: Boolean = false, val change: ((String) -> String)? = null, val maxLength: Int = Int.MAX_VALUE, val initial: String = "", val cursor: Int = 0
+    val tasks: IntRange = 0..0, val every: IntRange = 0..0, val clears: Int = 0, val eats: Boolean = false, val change: ((String) -> String)? = null, val maxLength: Int = Int.MAX_VALUE, val initial: String = "", val cursor: Int = 0
 )
 
 /** the page's process: GeckoEditableSupport + IMEContentObserver + a text field */
@@ -42,11 +42,27 @@ class Page(private val w: World, private val java: Java) {
     private var arrived = 0L
     private var freeAt = 0L
     private val queue = ArrayDeque<() -> Unit>()
+    /** how many steps of the keyboard stand in the queue */
+    private val steps = HashSet<() -> Unit>()
     fun send(work: () -> Unit) {
         val t = maxOf(arrived, SystemClock.uptimeMillis() + w.transport.random(w.rnd))
         arrived = t
-        h.postAtTime({ queue.addLast(work); pump() }, t)
+        h.postAtTime({ val x = { work() }; steps.add(x); queue.addLast(x); pump() }, t)
     }
+    /** a question of the keyboard: answered after all its steps, but before everything else that waits */
+    fun question(answer: () -> Unit) {
+        val t = maxOf(arrived, SystemClock.uptimeMillis() + w.transport.random(w.rnd))
+        arrived = t
+        h.postAtTime({ queue.add(queue.indexOfLast { it in steps } + 1) { java.fromPage(w, answer) }; pump() }, t)
+    }
+    /** long work of the page at any time: advertisements, lists, pictures */
+    private fun work() {
+        if (w.tasks.last == 0) return
+        h.postDelayed({ post { cost(w.tasks.random(w.rnd)) }; work() }, w.every.random(w.rnd).toLong())
+    }
+    init { work() }
+    private var over = false
+    fun close() { over = true; h.removeCallbacksAndMessages(null) }
     private fun post(work: () -> Unit) { queue.addLast(work); pump() }
     private var pumping = false
     private fun pump() {
@@ -54,7 +70,7 @@ class Page(private val w: World, private val java: Java) {
         pumping = true
         h.postAtTime({
             pumping = false
-            if (queue.isNotEmpty()) { queue.removeFirst()(); if (queue.isNotEmpty()) pump() }
+            if (queue.isNotEmpty()) { val x = queue.removeFirst(); steps.remove(x); x(); if (queue.isNotEmpty()) pump() }
         }, maxOf(SystemClock.uptimeMillis(), freeAt))
     }
     private fun cost(ms: Int) { freeAt = maxOf(freeAt, SystemClock.uptimeMillis()) + ms }
@@ -252,6 +268,7 @@ class Java(private val view: View) {
     /** what the keyboard is told */
     var told: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> }
     var onRestart: () -> Unit = {}
+    var onAnswer: () -> Unit = {}
 
     private var toJava = 0L
     fun fromPage(w: World, work: () -> Unit) {
@@ -511,5 +528,6 @@ class Java(private val view: View) {
         override fun beginBatchEdit(): Boolean { if (++count == 1) setBatch(true); return true }
         override fun endBatchEdit(): Boolean { if (count <= 0) return true; if (--count != 0) return true; setBatch(false); return true }
         override fun sendKeyEvent(event: KeyEvent): Boolean { sendKey(event); return true }
+        override fun requestCursorUpdates(mode: Int): Boolean { page.question { h.post { onAnswer() } }; return true }
     }
 }

@@ -11,6 +11,8 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
 }
 val take by tasks.registering {
+    inputs.file("/home/claude/rb/work/app/app/src/main/java/com/desk/browser/QuickTyping.kt")
+    outputs.file("src/main/kotlin/com/desk/browser/QuickTyping.kt")
     doLast {
         val s = file("/home/claude/rb/work/app/app/src/main/java/com/desk/browser/QuickTyping.kt").readText()
         file("src/main/kotlin/com/desk/browser/QuickTyping.kt").writeText(s.substringBefore("/** What the engine tells the keyboard.").replace("import org.mozilla.geckoview.GeckoSession\n", "").replace("([KeyboardLink])", "").replace("(see [KeyboardLink])", "").replace("private companion object", "companion object"))

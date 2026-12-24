@@ -361,7 +361,23 @@ t.addEventListener('input',()=>{const e=performance.now()+(k=='stall'&&!slept?30
  clearTimeout(w);w=setTimeout(()=>fetch('/log',{method:'POST',body:'FINAL '+(k=='tags'||k=='auto'?tags.join('|')+'>':'')+(k=='rich'?t.innerText:t.value).replace(/\\n/g,'/')}),3000)});
 t.onfocus=()=>fetch('/log',{method:'POST',body:'FOCUS'})</script></body></html>"""
 
-PAGES = {"/type": TYPE, "/hard": HARD, "/framed": FRAMED, "/inner": INNER, "/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
+# a website that uses the camera and the microphone
+CAM = HEAD % ("Camera test", "navy") + """
+<button onclick="go({video:true,audio:true})">CAM MIC</button><button onclick="go({video:true})">CAM ONLY</button>
+<button onclick="go({video:{facingMode:'environment'}})">CAM BACK</button><button onclick="go({video:{facingMode:'user'}})">CAM FRONT</button>
+<button onclick="go({audio:true})">MIC ONLY</button><button onclick="rec()">RECORD</button><button onclick="off();say('OFF')">CAM OFF</button>
+<label class=b style="display:block" for=ph>TAKE PHOTO</label><input id=ph type=file accept="image/*" capture="environment" onchange="const f=this.files[0];f&&say('PHOTO '+f.size+' '+f.type+' '+f.name)">
+<video id=v autoplay playsinline muted style="width:50%"></video><div id=s>idle</div>
+<script>let st=null;function off(){st&&st.getTracks().forEach(t=>t.stop());st=null;v.srcObject=null}
+async function go(c){off();try{st=await navigator.mediaDevices.getUserMedia(c);const k=st.getTracks().map(t=>t.kind+':'+t.readyState).join(' '),vt=st.getVideoTracks()[0];
+if(!vt){say('CAM ok '+k);return}
+v.srcObject=st;await v.play();setTimeout(()=>{const q=document.createElement('canvas');q.width=64;q.height=48;const x=q.getContext('2d');x.drawImage(v,0,0,64,48);
+const p=x.getImageData(0,0,64,48).data;let a=999,b=0;for(let i=0;i<p.length;i+=4){const l=p[i]+p[i+1]+p[i+2];a=Math.min(a,l);b=Math.max(b,l)}
+say('CAM ok '+v.videoWidth+'x'+v.videoHeight+' light '+a+'-'+b+' '+k+' '+(vt.getSettings().facingMode||'?')+' '+vt.label)},3000)}catch(e){say('CAM '+e.name+' '+e.message)}}
+function rec(){const r=new MediaRecorder(st),c=[];r.ondataavailable=e=>c.push(e.data);r.onstop=()=>{const b=new Blob(c,{type:r.mimeType});say('REC '+b.size+' '+b.type)};r.start();setTimeout(()=>r.stop(),3000)}
+</script></body></html>"""
+
+PAGES = {"/cam": CAM, "/type": TYPE, "/hard": HARD, "/framed": FRAMED, "/inner": INNER, "/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
 
 
 def start():

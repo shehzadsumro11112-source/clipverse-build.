@@ -115,7 +115,7 @@ class Params(
     val name: String, val transport: IntRange, val frame: Int, val busy: IntRange, val gap: IntRange, val ime: IntRange,
     val stall: IntRange = 0..0, val change: ((String) -> String)? = null, val max: Int = Int.MAX_VALUE, val numbers: Boolean = false,
     val text: ((Random) -> Pair<String, String>)? = null, val lines: Boolean = false, val initial: (Random) -> Pair<String, Int> = { "" to 0 }, val send: Boolean = false,
-    val clears: Int = 0, val pause: IntRange = 1600..1600, val eats: Boolean = false, val human: Boolean = false
+    val tasks: IntRange = 0..0, val every: IntRange = 0..0, val clears: Int = 0, val pause: IntRange = 1600..1600, val eats: Boolean = false, val human: Boolean = false
 )
 
 @RunWith(RobolectricTestRunner::class)
@@ -147,7 +147,7 @@ class TypingTest {
         val stall = p.stall.random(r)
         QuickTyping.pace = (p.frame / 2 + busy + 2 * p.transport.last).toLong()
         val (first, cur0) = p.initial(r)
-        val w = World(r, p.transport, p.frame, busy, if (stall > 0) r.nextInt(0, 4) else -1, stall, p.clears, p.eats, p.change, p.max, first, cur0)
+        val w = World(r, p.transport, p.frame, busy, if (stall > 0) r.nextInt(0, 4) else -1, stall, p.tasks, p.every, p.clears, p.eats, p.change, p.max, first, cur0)
         val view = View(RuntimeEnvironment.getApplication())
         val java = Java(view)
         val page = Page(w, java)
@@ -181,6 +181,7 @@ class TypingTest {
             } else ime.ic = java.ic
         }
         java.told = { a, b, f, t -> pipe(a, b, f, t) }
+        java.onAnswer = { typing?.answered(); say("answer  fast ${QuickTyping.fast} slow ${QuickTyping.slow} pace ${QuickTyping.pace} trip ${QuickTyping.trip} grace ${QuickTyping.grace()}") }
         if (trace && System.getProperty("sim.more") != null) java.log = { say(it) }
         java.onRestart = { say("restart"); connect(); atIme { val c = android.text.Selection.getSelectionEnd(java.editable); toldS = c; ime.start(c) } }
         connect()
@@ -191,7 +192,7 @@ class TypingTest {
         fun touchPage(work: () -> Unit) {
             val since = SystemClock.uptimeMillis()
             val q = typing
-            fun go() { if (q?.open() == true && SystemClock.uptimeMillis() - since < 400) h.postDelayed({ go() }, 8) else { q?.touch(); say("tap"); work() } }
+            fun go() { if (q?.open() == true && SystemClock.uptimeMillis() - since < 1500) h.postDelayed({ go() }, 8) else { q?.touch(); say("tap"); work() } }
             if (q?.open() == true) { q.hurry(); h.postDelayed({ go() }, 8) } else { q?.touch(); say("tap"); work() }
         }
         for (c in keys) {
@@ -209,6 +210,7 @@ class TypingTest {
         surprises += (ime as? BundleIme)?.surprises ?: 0
         if (quick) typing?.closeConnection()
         shadowOf(Looper.getMainLooper()).idleFor(3000, TimeUnit.MILLISECONDS)
+        page.close()
         val w0 = if (first.isEmpty()) want else first.substring(0, cur0) + want + first.substring(cur0)
         return Triple(keys, w0, if (p.send) sent ?: "nothing" else if (p.eats) page.took.joinToString("") else if (p.clears > 0) page.took.joinToString("|") else page.text.toString())
     }
@@ -272,6 +274,13 @@ class TypingTest {
             Params("faces, emulator", 2..20, 100, 0..90, 95..160, 5..40, text = faces),
             Params("editor that eats, phone", 1..3, 16, 0..10, 90..200, 1..6, eats = true, text = { r -> val s = sentence(r).second; s to s }),
             Params("editor that eats, slow", 1..5, 16, 20..80, 90..200, 1..8, eats = true, text = { r -> val s = sentence(r).second; s to s }),
+            Params("heavy page, phone", 1..3, 16, 0..20, 90..200, 1..6, tasks = 30..400, every = 50..900),
+            Params("heavy page, weak phone", 2..15, 33, 0..60, 100..220, 3..20, tasks = 50..900, every = 100..1500),
+            Params("heavy page, emulator", 2..20, 100, 0..90, 95..160, 5..40, tasks = 50..700, every = 100..1500),
+            Params("heavy page, no z", 1..3, 16, 0..20, 120..250, 1..6, tasks = 30..400, every = 50..900, change = { it.replace("z", "") }, text = { r -> val s = sentence(r).second; val k = StringBuilder(); for (c in s) { if (r.nextInt(6) == 0) k.append('z'); k.append(c) }; k.toString() to s }),
+            Params("heavy page, numbers in groups", 1..3, 16, 0..20, 100..220, 1..6, tasks = 30..400, every = 50..900, change = group, numbers = true, text = digits),
+            Params("heavy page, Enter", 1..3, 16, 0..20, 90..200, 1..6, tasks = 30..400, every = 50..900, text = lineText, lines = true),
+            Params("heavy page, send", 1..3, 16, 0..20, 90..200, 1..6, tasks = 30..400, every = 50..900, send = true),
             Params("send, phone", 1..3, 16, 0..20, 90..200, 1..6, send = true),
             Params("send, slow page", 1..5, 16, 20..120, 90..220, 1..8, send = true),
             Params("send, emulator", 2..20, 100, 0..90, 95..160, 5..40, send = true),

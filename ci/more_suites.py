@@ -852,4 +852,154 @@ def suites(m):
             time.sleep(0.4)
         keep_typing_log("typing")
 
-    return {"typing": typing, "compare": compare, "keep": keep, "cold": cold, "first": first, "upgrade": upgrade, "video": video}
+    # ------------------------------------------------------------------ camera and microphone
+    def camera():
+        def phone_yes():
+            """the phone's own question, not the browser's"""
+            e = d()(resourceIdMatches=".*permission_allow_(foreground_only_)?button")
+            if e.exists:
+                m.shot("camera_phone_question")
+                e.click()
+                time.sleep(1)
+                return True
+            return False
+
+        def use(button, timeout=60):
+            """presses the button of the page, says yes to everything; (what the page got, what the browser asked)"""
+            n0 = len(site.logs)
+            asked = []
+            m.tap(button)
+            end = time.time() + timeout
+            while time.time() < end:
+                said = m.wait_log("CAM", 0.8, n0)
+                if said:
+                    return said, asked
+                if phone_yes():
+                    asked.append("phone")
+                    continue
+                q = d()(textContains="wants to use your")
+                if q.exists:
+                    asked.append(q.get_text())
+                    m.shot("camera_question_of_the_browser")
+                    d()(text="Allow", packageName=PKG).click() if d()(text="Allow", packageName=PKG).exists else m.tap("Allow", 3)
+                    time.sleep(1)
+            m.shot("camera_no_answer")
+            return None, asked
+
+        def site_uses():
+            m.open_url("/cam", "CAM MIC")
+            time.sleep(2)
+            said, asked = use("CAM MIC")
+            m.note("camera and microphone:", said, asked)
+            m.shot("camera_on")
+            check("a page gets the camera and the microphone", said and said.startswith("CAM ok") and "video:live" in said and "audio:live" in said and "light 0-0" not in said, "%s %s" % (said, asked))
+            check("the browser asks for the site", any("camera and microphone" in a for a in asked), asked)
+            said, asked = use("CAM MIC")
+            check("the answer is kept for the site", said and said.startswith("CAM ok") and not asked, "%s %s" % (said, asked))
+            for b in ("CAM ONLY", "CAM BACK", "CAM FRONT", "MIC ONLY"):
+                said, asked = use(b)
+                m.note(b, said, asked)
+                want = {"CAM BACK": "environment", "CAM FRONT": "user"}.get(b, "ok")
+                check(b + " works", said and said.startswith("CAM ok") and want in said and not asked, "%s %s" % (said, asked))
+            use("CAM MIC")
+            n0 = len(site.logs)
+            m.tap("RECORD")
+            said = m.wait_log("REC", 25, n0)
+            check("a page can record", said and int(said.split()[1]) > 5000, said)
+
+        def site_blocked():
+            m.open_url("/cam", "CAM MIC")
+            time.sleep(1.5)
+            rid("ivSecure").click()
+            time.sleep(1.5)
+            m.shot("camera_page_info")
+            t = m.texts()
+            check("the page info shows the camera and the microphone", "Camera" in t and "Microphone" in t and "Allowed" in t, t[:500])
+            m.tap("Camera")
+            time.sleep(1)
+            m.shot("camera_page_info_blocked")
+            check("the camera can be blocked there", "Blocked" in m.texts(), m.texts()[:500])
+            d().press("back")
+            time.sleep(1.5)
+            said, asked = use("CAM ONLY", 15)
+            m.shot("camera_blocked")
+            check("a blocked site does not get the camera", said and "NotAllowed" in said and not asked, "%s %s" % (said, asked))
+            check("the browser says that it is blocked", m.find("Camera blocked for localhost", 4) is not None, m.texts()[:400])
+            m.tap("Allow", 4)
+            time.sleep(1)
+            said, asked = use("CAM ONLY")
+            check("allowed again, the camera works", said and said.startswith("CAM ok") and not asked, "%s %s" % (said, asked))
+            said, asked = use("MIC ONLY")
+            check("the microphone was not blocked with it", said and said.startswith("CAM ok") and not asked, "%s %s" % (said, asked))
+
+        def private():
+            m.tap("Menu")
+            time.sleep(0.8)
+            m.tap("New Incognito tab")
+            time.sleep(2)
+            m.open_url("/cam", "CAM MIC")
+            time.sleep(1.5)
+            for i in range(2):
+                said, asked = use("CAM ONLY")
+                m.note("incognito:", said, asked)
+            m.shot("camera_incognito")
+
+        def photo():
+            m.open_url("/cam", "TAKE PHOTO")
+            time.sleep(1.5)
+            n0 = len(site.logs)
+            m.tap("TAKE PHOTO")
+            end = time.time() + 75
+            said = None
+            while time.time() < end and not said:
+                phone_yes()
+                for r in (".*:id/shutter_button", ".*:id/done_button", ".*:id/confirm_button"):
+                    e = d()(resourceIdMatches=r)
+                    if e.exists and e.info.get("enabled"):
+                        m.shot("camera_app")
+                        e.click()
+                        time.sleep(2.5)
+                for w in ("NEXT", "Next", "OK", "Got it"):
+                    e = d()(text=w)
+                    if e.exists:
+                        e.click()
+                        time.sleep(1)
+                said = m.wait_log("PHOTO", 0.8, n0)
+            m.shot("photo_done")
+            check("a photo from the camera goes to the page", said and int(said.split()[1]) > 1000 and "image/jpeg" in said, "%s %s" % (said, m.texts()[:300]))
+
+        def phone_no():
+            for p in ("CAMERA", "RECORD_AUDIO"):
+                m.shell("pm revoke %s android.permission.%s" % (PKG, p))
+                m.shell("pm set-permission-flags %s android.permission.%s user-set user-fixed" % (PKG, p))
+            start()
+            time.sleep(14)
+            m.open_url("/cam", "CAM ONLY")
+            time.sleep(1.5)
+            said, asked = use("CAM ONLY", 20)
+            m.shot("camera_phone_no")
+            m.note("not allowed on the phone:", said, asked)
+            check("the page hears no", said and not said.startswith("CAM ok"), said)
+            check("the browser says where to allow it", m.find("Camera is not allowed for Rayan Browser", 5) is not None, m.texts()[:400])
+            if m.tap("Settings", 4, must=False):
+                time.sleep(2.5)
+                m.shot("camera_phone_settings")
+                check("the phone's settings of the browser open", "settings" in d().app_current().get("package", ""), d().app_current())
+                d().press("back")
+            for p in ("CAMERA", "RECORD_AUDIO"):
+                m.shell("pm clear-permission-flags %s android.permission.%s user-set user-fixed" % (PKG, p))
+                m.shell("pm grant %s android.permission.%s" % (PKG, p))
+
+        m.note("cameras:", " ".join(m.shell("dumpsys media.camera | grep -i 'number of camera devices\\|Facing:'").split())[:300])
+        for p in ("CAMERA", "RECORD_AUDIO"):
+            m.shell("pm revoke %s android.permission.%s" % (PKG, p))
+        time.sleep(1)
+        start()
+        time.sleep(14)
+        guard("a page uses the camera", site_uses)
+        guard("a blocked page", site_blocked)
+        guard("incognito", private)
+        guard("a photo for the page", photo)
+        guard("not allowed on the phone", phone_no)
+
+    return {"camera": camera, "typing": typing, "compare": compare, "keep": keep, "cold": cold, "first": first, "upgrade": upgrade, "video": video}

@@ -79,6 +79,23 @@ object Store {
         get() = p.getStringSet("popup_sites", emptySet())?.toSet() ?: emptySet()
         set(v) { p.edit().putStringSet("popup_sites", v).apply() }
 
+    /** what the person answered when a site wanted the "camera" or the "microphone": 0 = ask, 1 = allowed, 2 = blocked */
+    fun device(site: String, what: String): Int = p.getInt("$what:$site", 0)
+
+    fun setDevice(site: String, what: String, value: Int) {
+        if (value == 0) p.edit().remove("$what:$site").apply() else p.edit().putInt("$what:$site", value).apply()
+    }
+
+    /** all sites are asked again; [host] = only this one */
+    fun forgetDevices(host: String? = null) {
+        val e = p.edit()
+        for (k in p.all.keys) {
+            if (!k.startsWith("camera:") && !k.startsWith("microphone:")) continue
+            if (host == null || k.substringAfter(':').substringBefore(':').removePrefix("www.") == host) e.remove(k)
+        }
+        e.apply()
+    }
+
     /** the camera question was asked once for uploads: it does not come again before every picture */
     var cameraAsked: Boolean
         get() = p.getBoolean("camera_asked", false)

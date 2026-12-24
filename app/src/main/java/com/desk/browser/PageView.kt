@@ -23,7 +23,7 @@ import org.mozilla.geckoview.PanZoomController
 class PageView(c: Context) : GeckoView(c) {
     private companion object {
         /** the longest time that a touch waits for the last letter */
-        const val HOLD = 400L
+        const val HOLD = 1500L
     }
 
     var canPull = false
@@ -68,7 +68,7 @@ class PageView(c: Context) : GeckoView(c) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (held.isNotEmpty() && SystemClock.uptimeMillis() - heldSince > 3 * HOLD) held.clear()     // (the view was away meanwhile)
+        if (held.isNotEmpty() && SystemClock.uptimeMillis() - heldSince > 2 * HOLD) held.clear()     // (the view was away meanwhile)
         if (held.isEmpty()) {
             val t = typing
             if (ev.actionMasked != MotionEvent.ACTION_DOWN || t == null || !t.open()) return touchPage(ev)

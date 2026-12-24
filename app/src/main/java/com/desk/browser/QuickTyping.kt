@@ -15,6 +15,7 @@ import android.view.inputmethod.CorrectionInfo
 import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.SurroundingText
 import android.view.inputmethod.TextAttribute
@@ -43,39 +44,51 @@ class QuickTyping(
 ) : InputConnectionWrapper(ic, false) {
     private companion object {
         const val STEP = 4L
-        /** how long pages need for an answer on this phone (it is learned while typing) */
+        /** how long pages need for an answer on this phone (it is learned while typing), and the shortest and longest of late */
         @Volatile var pace = 40L
-        /**
-         * a missing letter is the page's wish when only this one was on its way (the engine sends the text before the
-         * answer): the shortest and the longest wait
-         */
-        const val ALONE = 20L
-        const val ALONE_SLOW = 60L
-        /**
-         * the longest wait for a missing letter when more letters are on their way: a few times as long as an answer needs;
-         * shorter every time that the older text was really the page's wish
-         */
-        const val PATIENT = 3
-        fun limit(refused: Int) = when (refused) {
-            0 -> (5 * pace).coerceIn(80L, 500L)
-            1 -> (5 * pace).coerceIn(80L, 500L) / 2
-            else -> 0L
+        @Volatile var fast = 0f
+        @Volatile var slow = 0f
+        private var heard = 0
+
+        fun learn(took: Long) {
+            val ms = minOf(took, 1000L)
+            pace = (3 * pace + ms) / 4
+            val t = if (heard < 4) ms.toFloat() else minOf(ms.toFloat(), 2 * slow + 20f)
+            if (heard == 0) {
+                fast = t
+                slow = t
+            }
+            fast = if (t < fast) t else fast + (t - fast) / 16
+            slow = if (t > slow) t else slow - (slow - t) / 16
+            if (heard < 4) heard++
         }
-        /** the longest wait for Delete and Enter, after the page has said anything at all and when it says nothing (it is stuck) */
-        const val KEY_WAIT = 500L
-        const val STUCK = 3000L
-        /** the longest wait for the answer to a letter; after [SILENT] letters without an answer nothing waits for it */
-        const val ANSWER_WAIT = 600L
-        const val SILENT = 3
+
         /**
-         * but no letter comes later than this because of the answer: on a slow page several letters are on their way.
+         * A page that was awake for so long has told everything. It tells its news with its next picture: this wait is what
+         * makes the difference between a fast and a slow answer.
+         */
+        fun grace() = (if (heard < 4) 2 * pace else ((slow - fast) * 1.5f).toLong() + 2 * trip).coerceIn(20L, 300L)
+        /** how long a question and its answer need when the page has nothing else to do (learned too) */
+        @Volatile var trip = 20L
+        fun quick(t: Long) = t <= 2 * trip + 10L
+        fun tripped(t: Long) {
+            trip = if (t < trip) maxOf(t, 2L) else trip + (minOf(t, 4 * trip) - trip + 15L) / 16
+        }
+        /** the engine has answered a question since the browser was started */
+        @Volatile var works = false
+        /** the longest wait for the answer to a question: the page is busy with something long */
+        const val ASLEEP = 6000L
+        /** without answers to questions: the wait for news of a step */
+        fun news() = (5 * pace).coerceIn(80L, 500L)
+        /**
+         * no letter comes later than this because of the answer: on a slow page several letters are on their way.
          * (Not in a field where the page changes what is typed: there the order of the numbers is worth more.)
          */
         const val LAG = 400L
-        /** so long after the last step the text is taken as it is */
-        const val FORGET = 3000L
+        /** so often the page took a letter away: the keyboard is told of it at once */
+        const val PATIENT = 2
         /** so many letters before the cursor are compared */
-        const val LOOK = 24
+        const val LOOK = 40
         const val KEEP = 16
         /** the places before the last steps can come back even after an answer */
         const val NEAR = 3
@@ -225,7 +238,7 @@ class QuickTyping(
     private val mine = Editor(BaseInputConnection(view, true))
     /** [mine] can be used; it was changed and the keyboard was not told yet */
     private var follows = false
-    private var news = false
+    private var fresh = false
 
     private val waiting = ArrayDeque<Step>()
     @Volatile private var busy = false
@@ -244,25 +257,48 @@ class QuickTyping(
     private val past = ArrayDeque<Place>()
     /** when the text was changed last; 0 = the page has answered */
     @Volatile private var changedAt = 0L
-    /** so many steps have no answer yet */
+
+    /** the steps that were sent to the page, and when the last one was sent */
+    @Volatile private var sent = 0
+    @Volatile private var sentAt = 0L
+    /**
+     * The question to the page (see [isFinal]): for how many steps it was, when it was sent, when the answer came
+     * (0 = not yet), and if there are answers at all
+     */
+    @Volatile private var askedFor = -1
+    @Volatile private var askedAt = 0L
+    @Volatile private var answeredAt = 0L
+    /** the questions that were sent and the answers that came, to know which question an answer is for */
+    @Volatile private var asks = 0
+    private var got = 0
+    @Volatile private var answers = true
+    /** the first question for these steps */
+    private var askedFirst = 0L
+    /** the last answer that was looked at, and how long the page was awake since it has all steps (-1 = not known if it has) */
+    private var seenAt = 0L
+    private var awake = -1L
+    /** how often the page told something, and how often until it had all steps (-1 = not known) */
+    @Volatile private var news = 0
+    @Volatile private var newsThen = -1
+    /** so many letters have no answer yet */
     private var flying = 0
-    /** the page takes every letter away as soon as it has it (some editors do so in a hidden field) */
-    private var eats = false
-    private var silent = 0
+    /** so many letters were answered as expected: the field is a normal one */
+    private var normal = 0
+    /** the page took a letter away here: it is asked after every letter */
+    private var takes: Boolean = earlier != null && earlier.takes && SystemClock.uptimeMillis() - earlier.lastAt < 10000L
+    /** what the keyboard itself wants to know about the cursor */
+    @Volatile private var watching = 0
+    /** something waits for the last letters (a touch) */
+    private var rush = false
     /** the page changes what is typed here, a phone number for example (the keyboard is often started again after that) */
     @Volatile private var changes: Boolean = (inputType and InputType.TYPE_MASK_CLASS).let { it == InputType.TYPE_CLASS_PHONE || it == InputType.TYPE_CLASS_NUMBER } ||
         earlier != null && earlier.changes && SystemClock.uptimeMillis() - earlier.lastAt < 10000L
-    /** since when the text is seen in an older state (0 = it is not) */
-    private var oldSince = 0L
     @Volatile private var expected: Expected? = null
 
     /** a key was sent: the text before it, and where the cursor should be after it (-1 = not known) and what should stand there */
     private var keyFrom: Place? = null
     private var keyTo = -1
     private var keyText = ""
-    private var keyAt = 0L
-    private var other: Place? = null
-    private var otherAt = 0L
 
     /** the last answer of the page */
     @Volatile private var heardAt = 0L
@@ -280,26 +316,14 @@ class QuickTyping(
         last = null
         if (all) past.clear()
         keyFrom = null
-        oldSince = 0L
         changedAt = 0L
         flying = 0
     }
 
     private fun isOlder(p: Place) = past.any { it.cursor == p.cursor && it.text == p.text }
 
-    /** the page has done the keys: the text is as expected, or it stays as it never was before (the page has done something else) */
-    private fun keyIsDone(from: Place, h: Place, now: Long): Boolean {
-        if (h.cursor == keyTo && h.text.endsWith(keyText)) return true
-        if (h != from && (keyTo < 0 || !isOlder(h))) {
-            if (keyTo < 0) return true
-            if (h != other) {
-                other = h
-                otherAt = now
-            }
-            if (now - otherAt >= limit(0) / 2) return true
-        }
-        return if (keyTo < 0 || heardAt >= keyAt) now - maxOf(keyAt, heardAt) >= KEY_WAIT else now - keyAt >= STUCK
-    }
+    /** the page has done the keys: the text is as expected */
+    private fun keyIsDone(h: Place) = h.cursor == keyTo && h.text.endsWith(keyText)
 
     /** false = something that was typed is still on its way to the page and back */
     private fun settled(key: Boolean = false, came: Long = SystemClock.uptimeMillis()): Boolean {
@@ -315,52 +339,110 @@ class QuickTyping(
         if (depth > 0) return true      // (inside a bundle the engine takes in no answers)
         val now = SystemClock.uptimeMillis()
         val h = page.place() ?: return true
-        val from = keyFrom
-        if (from != null && !key) {
-            if (!keyIsDone(from, h, now)) return false
+        if (keyFrom != null && !key) {
+            if (!keyIsDone(h) && !isFinal(now)) return false
             keyFrom = null
         }
-        val since = oldSince
-        oldSince = 0L
         val l = last ?: return true
-        if (now - lastAt > FORGET) return true
         if (h == l) {
             if (refused > 0 && now - lastAt > 100L) refused--
             if (changedAt == 0L || key) return true
             if (heardAt >= changedAt && heardCursor == h.cursor) {
-                pace = (3 * pace + minOf(heardAt - changedAt, 1000L)) / 4
-                silent = 0
-                flying = 0
-                eats = false
-                while (past.size > NEAR) past.removeFirst()
-            } else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT || !changes && now - came > LAG
-            else if (silent < SILENT) silent++
+                learn(heardAt - changedAt)
+                if (normal < 3) normal++
+            } else if (!changes && (rush || now - came > LAG)) return true
+            else if (!isFinal(now)) return false
+            while (past.size > NEAR) past.removeFirst()
             changedAt = 0L
+            flying = 0
             return true
         }
-        if (!isOlder(h)) {
+        val older = isOlder(h)
+        if (older && repair(l)) return true
+        if ((older || changedAt != 0L && !hasAll(h, l)) && !isFinal(now)) return false
+        if (!older) {
             changes = true
             past.clear()
             changedAt = 0L
             flying = 0
             return true
         }
-        if (repair(l)) return true
-        val alone = flying <= 1
-        val limit = if (alone) minOf(if (eats) ALONE else pace.coerceIn(ALONE, ALONE_SLOW), limit(refused)) else limit(refused)
-        if (limit == 0L || since != 0L && now - since >= limit) {
-            if (alone) eats = true
-            else if (refused < PATIENT - 1) refused++
-            forget()
-            if (waiting.isEmpty()) {        // (otherwise the keyboard is told when everything is done)
-                expected = null
-                tellNow()
-            }
-            return true
+        // the page has taken the letter away
+        takes = true
+        if (refused < PATIENT) refused++
+        forget()
+        if (waiting.isEmpty()) {        // (otherwise the keyboard is told when everything is done)
+            expected = null
+            tellNow()
         }
-        oldSince = if (since != 0L) since else now
+        return true
+    }
+
+    /** the page has put something in between or made the letters big, but all that was typed is there */
+    private fun hasAll(h: Place, l: Place) = h.cursor <= LOOK && l.cursor <= LOOK && l.text.isNotEmpty() && l.text.last().isLetterOrDigit() && bare(h.text) == bare(l.text)
+
+    /**
+     * Has the page done all steps, and told what came of them? The text can still be an older one, or without the last
+     * letter. So the page is asked: the engine answers after everything that was sent before the question. Its news come
+     * with its next picture. If there are none although it was awake for so long, the text is as the page wants it.
+     */
+    private fun isFinal(now: Long): Boolean {
+        if (!answers) return now - sentAt >= news()
+        if (askedFor != sent) {
+            ask(now)
+            return false
+        }
+        val said = answeredAt
+        if (said == 0L) {
+            // (there is news of the page but no answer, or there never was one)
+            if (heardAt - askedAt > 1000L || !works && now - askedFirst > 1000L) answers = false
+            return now - askedFirst >= ASLEEP
+        }
+        if (said != seenAt) {
+            // (the time with a late answer does not count: the page was busy and could not tell anything)
+            if (awake < 0L) awake = 0L else if (quick(said - askedAt)) awake += said - seenAt
+            tripped(said - askedAt)
+            seenAt = said
+        }
+        if (awake >= grace() || now - askedFirst >= ASLEEP) return true
+        // (in a field that takes letters away, or that never kept one: the first news after the answer are about this letter)
+        if ((takes || normal == 0) && flying == 1 && watching == 0 && news > newsThen) return true
+        ask(now)
         return false
     }
+
+    private fun ask(now: Long) {
+        if (askedFor != sent) {
+            askedFirst = now
+            awake = -1L
+            newsThen = -1
+        }
+        answeredAt = 0L
+        askedFor = sent
+        askedAt = now
+        asks++
+        if (!ic.requestCursorUpdates(InputConnection.CURSOR_UPDATE_IMMEDIATE or watching)) answers = false
+    }
+
+    /** the engine tells where the cursor is (on the screen's thread); true = that was only the answer to the question here */
+    fun answered(): Boolean {
+        if (got >= asks) return false
+        works = true
+        if (++got == asks) {
+            if (newsThen < 0) newsThen = news
+            answeredAt = SystemClock.uptimeMillis()
+        }
+        return watching == 0
+    }
+
+    override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
+        watching = cursorUpdateMode and InputConnection.CURSOR_UPDATE_MONITOR
+        return ic.requestCursorUpdates(cursorUpdateMode)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    override fun requestCursorUpdates(cursorUpdateMode: Int, cursorUpdateFilter: Int): Boolean =
+        if (cursorUpdateFilter == 0) requestCursorUpdates(cursorUpdateMode) else ic.requestCursorUpdates(cursorUpdateMode, cursorUpdateFilter)
 
     /** the text is right, only the cursor (and the underlined word) was put back to an older place */
     private fun repair(l: Place): Boolean {
@@ -389,6 +471,7 @@ class QuickTyping(
     fun instead(start: Int, cursor: Int, word: Boolean): IntArray? {
         heardCursor = cursor
         heardAt = SystemClock.uptimeMillis()
+        news++
         val x = expected
         if (x != null && start == cursor && cursor == x.cursor) {
             if (word) goneAt = 0L       // (without a word: the cursor is where the keyboard expects it, so it goes on with its word)
@@ -396,8 +479,8 @@ class QuickTyping(
             return null
         }
         // (an older state comes back at once or not at all)
-        val later = x != null && !x.busy && confirmedAt >= x.at && heardAt - confirmedAt > limit(0) / 2
-        if (x == null || later || !x.busy && (start != cursor || heardAt - x.at > 1000L || cursor !in x.older || refused >= PATIENT - 1)) {
+        val later = x != null && !x.busy && confirmedAt >= x.at && heardAt - confirmedAt > grace()
+        if (x == null || later || !x.busy && (start != cursor || cursor !in x.older || refused >= PATIENT)) {
             goneAt = if (word) 0L else heardAt
             if (later) {
                 expected = null
@@ -405,7 +488,7 @@ class QuickTyping(
             }
             return null
         }
-        checkSoon(ALONE / 2)
+        checkSoon(2 * STEP)
         return intArrayOf(x.cursor, x.from, x.to)
     }
 
@@ -418,7 +501,7 @@ class QuickTyping(
 
     /** the keyboard was not told what the engine said: if it is still so when everything is done, it is the truth */
     private val check: Runnable = Runnable {
-        if (waiting.isNotEmpty() || !settled()) checkSoon(20L)
+        if (waiting.isNotEmpty() || !settled()) checkSoon(2 * STEP)
         else expected?.let { x ->
             val h = page.place()
             if (h == null || h.cursor != x.cursor) {
@@ -435,11 +518,9 @@ class QuickTyping(
         if (!follows || touched || moved) return false
         if (waiting.isNotEmpty()) return true
         val h = page.place() ?: return false
-        val now = SystemClock.uptimeMillis()
-        val from = keyFrom
-        if (from != null && !keyIsDone(from, h, now)) return true
+        if (keyFrom != null && !keyIsDone(h)) return true
         val l = last ?: return false
-        return h != l && now - lastAt <= FORGET && limit(refused) > 0L && isOlder(h)
+        return h != l && isOlder(h)
     }
 
     /** the keyboard's own text begins with the text of the page */
@@ -465,7 +546,7 @@ class QuickTyping(
         if (!follows) return -1
         val c = Selection.getSelectionEnd(mine.ic.editable ?: return -1)
         mine.work()
-        news = true
+        fresh = true
         return c
     }
 
@@ -494,6 +575,10 @@ class QuickTyping(
     // ------------------------------------------------------------------ the steps on their way to the page
 
     private fun run(s: Step) {
+        if (s.kind != PLAIN) {
+            sent++
+            sentAt = SystemClock.uptimeMillis()
+        }
         when (s.kind) {
             WRITES -> {
                 // inside a bundle the engine takes in no answers: so the place after the step can be seen
@@ -504,6 +589,7 @@ class QuickTyping(
             MOVES -> write(s)
             else -> s.run()
         }
+        if ((s.kind == WRITES || s.kind == PLAIN) && (changes || takes || normal < 3) && answers && depth == 0 && changedAt != 0L && askedFor != sent) ask(SystemClock.uptimeMillis())
     }
 
     private fun write(s: Step) {
@@ -560,6 +646,8 @@ class QuickTyping(
 
     private fun done() {
         busy = false
+        if (rush && answers && askedFor != sent) ask(SystemClock.uptimeMillis())
+        rush = false
         publish()
         checkSoon(150L)
     }
@@ -579,16 +667,24 @@ class QuickTyping(
     /** something that was typed has not reached the page yet */
     fun open(): Boolean {
         if (busy) return true
-        val c = changedAt
-        if (c == 0L || SystemClock.uptimeMillis() - c > ANSWER_WAIT) return false
+        val t = sentAt
+        val ago = SystemClock.uptimeMillis() - t
+        if (t == 0L || ago > ASLEEP) return false
         val x = expected
-        return heardAt < c || x != null && heardCursor != x.cursor && heardCursor in x.older
+        if (heardAt >= t && (x == null || heardCursor == x.cursor)) return false
+        return if (answers) askedFor != sent || answeredAt == 0L else ago <= news()
     }
 
-    /** what still waits goes to the page now */
+    /** what still waits goes to the page as soon as possible */
     fun hurry() {
         val h = handler ?: return
-        if (h.looper.thread === Thread.currentThread()) flush() else h.postAtFrontOfQueue { flush() }
+        h.postAtFrontOfQueue {
+            rush = true
+            if (waiting.isEmpty()) done() else {
+                h.removeCallbacks(pump)
+                pump.run()
+            }
+        }
     }
 
     /** the page is touched */
@@ -607,8 +703,8 @@ class QuickTyping(
 
     /** the keyboard is told at once what its step has done, or its bundle of steps */
     private fun say(): Boolean {
-        if (bundle > 0 || !news) return true
-        news = false
+        if (bundle > 0 || !fresh) return true
+        fresh = false
         expected?.let { tell(it.cursor, it.from, it.to) }
         return true
     }
@@ -701,17 +797,14 @@ class QuickTyping(
     }
 
     private fun keyDown(code: Int) {
-        val now = SystemClock.uptimeMillis()
-        val before = keyFrom
         val h = page.place()
-        if (before != null && h != null && keyIsDone(before, h, now)) keyFrom = null
+        if (h != null && keyFrom != null && keyIsDone(h)) keyFrom = null
         val more = keyFrom != null      // (the keys before are still on their way)
-        val from = keyFrom ?: last?.takeIf { now - lastAt < FORGET } ?: h
+        val from = keyFrom ?: last ?: h
         forget(all = false)
         page.wordIs(null)
         if (from == null) return
         if (!more) {
-            other = null
             keyTo = from.cursor
             keyText = from.text
             leave(from)
@@ -719,8 +812,10 @@ class QuickTyping(
         when {
             keyTo < 0 -> {}
             code == KeyEvent.KEYCODE_DEL -> {
-                keyTo = maxOf(0, keyTo - 1)
-                keyText = keyText.dropLast(1)
+                // (a smiley is two letters)
+                val n = if (keyText.length > 1 && Character.isSurrogatePair(keyText[keyText.length - 2], keyText.last())) 2 else 1
+                keyTo = maxOf(0, keyTo - n)
+                keyText = keyText.dropLast(n)
             }
             code == KeyEvent.KEYCODE_ENTER && lines -> {
                 keyTo++
@@ -729,7 +824,6 @@ class QuickTyping(
             else -> keyTo = -1
         }
         keyFrom = from
-        keyAt = now
     }
 
     private fun leave(p: Place) {
@@ -808,5 +902,7 @@ class KeyboardLink(private val real: GeckoSession.TextInputDelegate) : GeckoSess
     override fun updateExtractedText(session: GeckoSession, request: ExtractedTextRequest, text: ExtractedText) =
         real.updateExtractedText(session, request, text)
 
-    override fun updateCursorAnchorInfo(session: GeckoSession, info: CursorAnchorInfo) = real.updateCursorAnchorInfo(session, info)
+    override fun updateCursorAnchorInfo(session: GeckoSession, info: CursorAnchorInfo) {
+        if ((session.textInput.view as? PageView)?.typing?.answered() != true) real.updateCursorAnchorInfo(session, info)
+    }
 }

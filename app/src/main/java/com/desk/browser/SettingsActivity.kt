@@ -332,6 +332,8 @@ class SettingsActivity : AppCompatActivity() {
                     flags = flags or StorageController.ClearFlags.SITE_SETTINGS or StorageController.ClearFlags.PERMISSIONS
                     Store.desktopSites = emptySet()
                     Store.imageSites = emptySet()
+                    Store.popupSites = emptySet()
+                    Store.forgetDevices()
                 }
                 if (flags == 0L) toast("Cleared") else sc.clearData(flags).accept({ toast("Cleared") }, { toast("Some data could not be cleared") })
             }

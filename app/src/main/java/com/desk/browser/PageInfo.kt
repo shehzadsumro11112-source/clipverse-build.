@@ -113,6 +113,29 @@ class PageInfo(private val a: Activity, private val p: MainActivity.Palette, pri
                 permBox.addView(r)
             }
         }, { })
+        // the camera, the microphone and pop-ups are the browser's own answers
+        if (web && !incognito) {
+            val site = android.net.Uri.parse(url).authority?.lowercase() ?: ""
+            for ((what, icon) in listOf("camera" to R.drawable.ic_camera, "microphone" to R.drawable.ic_mic)) {
+                if (Store.device(site, what) == 0) continue
+                var r: LinearLayout? = null
+                r = row(icon, what.replaceFirstChar { it.uppercase() }, if (Store.device(site, what) == 1) "Allowed" else "Blocked") {
+                    val v = if (Store.device(site, what) == 1) 2 else 1
+                    Store.setDevice(site, what, v)
+                    r?.findViewWithTag<TextView>("sub")?.text = if (v == 1) "Allowed" else "Blocked"
+                }
+                box.addView(r)
+            }
+            if (host in Store.popupSites) {
+                var r: LinearLayout? = null
+                r = row(R.drawable.ic_open_new, "Pop-ups", "Allowed") {
+                    val on = host !in Store.popupSites
+                    Store.popupSites = if (on) Store.popupSites + host else Store.popupSites - host
+                    r?.findViewWithTag<TextView>("sub")?.text = if (on) "Allowed" else "Blocked"
+                }
+                box.addView(r)
+            }
+        }
         // ---- actions
         box.addView(line())
         box.addView(row(R.drawable.ic_copy, "Copy address", null) { d.dismiss(); acts.copy() })
