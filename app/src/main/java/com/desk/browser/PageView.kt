@@ -34,9 +34,17 @@ class PageView(c: Context) : GeckoView(c) {
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val ic = super.onCreateInputConnection(outAttrs) ?: return null
         if (ic !is BaseInputConnection) return ic
-        return QuickTyping(ic, this, outAttrs.inputType, typing) { cursor, from, to ->
+        return QuickTyping(ic, this, outAttrs.inputType, typing, ::askPage) { cursor, from, to ->
             post { session?.let { (it.textInput.delegate as? KeyboardLink)?.tell(it, cursor, from, to) } }
         }.also { typing = it }
+    }
+
+    /** the only question that the engine answers for every page; what it says does not matter, only that the page had time to say it */
+    private fun askPage(answer: (Boolean) -> Unit) {
+        post {
+            val s = session
+            if (s == null || !s.isOpen) answer(false) else s.containsFormData().accept({ answer(true) }, { answer(false) })
+        }
     }
 
     @Volatile var typing: QuickTyping? = null

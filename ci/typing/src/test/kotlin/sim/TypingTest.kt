@@ -137,6 +137,8 @@ class TypingTest {
     }
 
     var trace = false
+    /** how questions are answered: "first" = before everything else, "turn", "no", "never" */
+    private val ask = System.getProperty("sim.ask") ?: "first"
     var late = 0L
     var surprises = 0
     fun one(seed: Int, p: Params, compose: Int, quick: Boolean): Triple<String, String, String> {
@@ -176,12 +178,14 @@ class TypingTest {
         fun connect() {
             if (quick) {
                 typing?.closeConnection()
-                typing = QuickTyping(java.ic, view, if (p.numbers) InputType.TYPE_CLASS_PHONE else InputType.TYPE_CLASS_TEXT or (if (p.lines) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0), typing) { c, f, t -> h.post { say("say $c $f..$t"); imm(intArrayOf(c, c, f, t)) } }
+                typing = QuickTyping(java.ic, view, if (p.numbers) InputType.TYPE_CLASS_PHONE else InputType.TYPE_CLASS_TEXT or (if (p.lines) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0), typing, { answer ->
+                    if (ask == "never") {} else if (ask == "no") h.post { answer(false) }
+                    else page.question(ask == "first") { answer(true); say("answer  fast ${QuickTyping.fast} slow ${QuickTyping.slow} pace ${QuickTyping.pace} trip ${QuickTyping.trip} grace ${QuickTyping.grace()}") }
+                }) { c, f, t -> h.post { say("say $c $f..$t"); imm(intArrayOf(c, c, f, t)) } }
                 ime.ic = typing
             } else ime.ic = java.ic
         }
         java.told = { a, b, f, t -> pipe(a, b, f, t) }
-        java.onAnswer = { typing?.answered(); say("answer  fast ${QuickTyping.fast} slow ${QuickTyping.slow} pace ${QuickTyping.pace} trip ${QuickTyping.trip} grace ${QuickTyping.grace()}") }
         if (trace && System.getProperty("sim.more") != null) java.log = { say(it) }
         java.onRestart = { say("restart"); connect(); atIme { val c = android.text.Selection.getSelectionEnd(java.editable); toldS = c; ime.start(c) } }
         connect()

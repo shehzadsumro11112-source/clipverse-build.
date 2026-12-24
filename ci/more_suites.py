@@ -933,15 +933,23 @@ def suites(m):
             check("the microphone was not blocked with it", said and said.startswith("CAM ok") and not asked, "%s %s" % (said, asked))
 
         def private():
+            """in Incognito the answer is not kept: the question comes every time"""
             m.tap("Menu")
             time.sleep(0.8)
             m.tap("New Incognito tab")
+            time.sleep(2.5)
+            # (the home page of an Incognito tab has only the address bar)
+            (rid("etAddress") or rid("homeSearch")).click()
             time.sleep(2)
-            m.open_url("/cam", "CAM MIC")
+            d()(className="android.widget.EditText").set_text("localhost:8123/cam")
+            time.sleep(1.5)
+            d().press("enter")
+            m.find("CAM MIC", 20)
             time.sleep(1.5)
             for i in range(2):
                 said, asked = use("CAM ONLY")
                 m.note("incognito:", said, asked)
+                check("the question comes every time in Incognito %d" % i, said and said.startswith("CAM ok") and asked, "%s %s" % (said, asked))
             m.shot("camera_incognito")
 
         def photo():

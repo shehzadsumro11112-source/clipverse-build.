@@ -11,11 +11,16 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
 }
 val take by tasks.registering {
+    inputs.property("seed", System.getProperty("sim.seed") ?: "")
     inputs.file("/home/claude/rb/work/app/app/src/main/java/com/desk/browser/QuickTyping.kt")
     outputs.file("src/main/kotlin/com/desk/browser/QuickTyping.kt")
     doLast {
         val s = file("/home/claude/rb/work/app/app/src/main/java/com/desk/browser/QuickTyping.kt").readText()
-        file("src/main/kotlin/com/desk/browser/QuickTyping.kt").writeText(s.substringBefore("/** What the engine tells the keyboard.").replace("import org.mozilla.geckoview.GeckoSession\n", "").replace("([KeyboardLink])", "").replace("(see [KeyboardLink])", "").replace("private companion object", "companion object"))
+        file("src/main/kotlin/com/desk/browser/QuickTyping.kt").writeText(s.substringBefore("/** What the engine tells the keyboard.").replace("import org.mozilla.geckoview.GeckoSession\n", "").replace("([KeyboardLink])", "").replace("(see [KeyboardLink])", "").replace("private companion object", "companion object")
+            .let { t -> if (System.getProperty("sim.seed") == null) t else t
+                .replace("        if (awake >= grace() || now - askedFirst >= ASLEEP) return true\n", "        if (awake >= grace() || now - askedFirst >= ASLEEP) { println(\"            FINAL awake ${'$'}awake grace ${'$'}{grace()} asked first ${'$'}{now - askedFirst} ago\"); return true }\n")
+                .replace("&& news > newsThen) return true\n", "&& news > newsThen) { println(\"            QUICK takes ${'$'}takes normal ${'$'}normal flying ${'$'}flying\"); return true }\n")
+                .replace("        takes = true\n", "        takes = true; println(\"            TAKEN '${'$'}{l.text}' -> '${'$'}{h.text}'\")\n") })
     }
 }
 tasks.named("compileKotlin") { dependsOn(take) }

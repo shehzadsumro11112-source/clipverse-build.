@@ -15,7 +15,6 @@ import android.view.inputmethod.CorrectionInfo
 import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
-import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.SurroundingText
 import android.view.inputmethod.TextAttribute
@@ -40,7 +39,10 @@ import org.mozilla.geckoview.GeckoSession
  * Everything here runs on the one thread that the engine uses for the keyboard, except where it is said.
  */
 class QuickTyping(
-    private val ic: BaseInputConnection, view: View, inputType: Int, earlier: QuickTyping?, private val tell: (Int, Int, Int) -> Unit
+    private val ic: BaseInputConnection, view: View, inputType: Int, earlier: QuickTyping?,
+    /** a question to the page, answered when the page has time for it; false = there is no answer */
+    private val question: ((Boolean) -> Unit) -> Unit,
+    private val tell: (Int, Int, Int) -> Unit
 ) : InputConnectionWrapper(ic, false) {
     private companion object {
         const val STEP = 4L
@@ -74,7 +76,7 @@ class QuickTyping(
         fun tripped(t: Long) {
             trip = if (t < trip) maxOf(t, 2L) else trip + (minOf(t, 4 * trip) - trip + 15L) / 16
         }
-        /** the engine has answered a question since the browser was started */
+        /** a page has answered a question since the browser was started */
         @Volatile var works = false
         /** the longest wait for the answer to a question: the page is busy with something long */
         const val ASLEEP = 6000L
@@ -268,26 +270,22 @@ class QuickTyping(
     @Volatile private var askedFor = -1
     @Volatile private var askedAt = 0L
     @Volatile private var answeredAt = 0L
-    /** the questions that were sent and the answers that came, to know which question an answer is for */
     @Volatile private var asks = 0
-    private var got = 0
     @Volatile private var answers = true
     /** the first question for these steps */
     private var askedFirst = 0L
     /** the last answer that was looked at, and how long the page was awake since it has all steps (-1 = not known if it has) */
     private var seenAt = 0L
     private var awake = -1L
-    /** how often the page told something, and how often until it had all steps (-1 = not known) */
+    /** how often the page told something, and how often until the last step */
     @Volatile private var news = 0
-    @Volatile private var newsThen = -1
+    private var newsThen = 0
     /** so many letters have no answer yet */
     private var flying = 0
     /** so many letters were answered as expected: the field is a normal one */
     private var normal = 0
     /** the page took a letter away here: it is asked after every letter */
     private var takes: Boolean = earlier != null && earlier.takes && SystemClock.uptimeMillis() - earlier.lastAt < 10000L
-    /** what the keyboard itself wants to know about the cursor */
-    @Volatile private var watching = 0
     /** something waits for the last letters (a touch) */
     private var rush = false
     /** the page changes what is typed here, a phone number for example (the keyboard is often started again after that) */
@@ -383,8 +381,8 @@ class QuickTyping(
 
     /**
      * Has the page done all steps, and told what came of them? The text can still be an older one, or without the last
-     * letter. So the page is asked: the engine answers after everything that was sent before the question. Its news come
-     * with its next picture. If there are none although it was awake for so long, the text is as the page wants it.
+     * letter. So the page is asked: it answers when it has done everything that was sent before the question. Its news
+     * come with its next picture. If there are none although it was awake for so long, the text is as the page wants it.
      */
     private fun isFinal(now: Long): Boolean {
         if (!answers) return now - sentAt >= news()
@@ -394,8 +392,7 @@ class QuickTyping(
         }
         val said = answeredAt
         if (said == 0L) {
-            // (there is news of the page but no answer, or there never was one)
-            if (heardAt - askedAt > 1000L || !works && now - askedFirst > 1000L) answers = false
+            if (!works && now - askedFirst > 1500L) answers = false     // (there never was an answer)
             return now - askedFirst >= ASLEEP
         }
         if (said != seenAt) {
@@ -405,8 +402,8 @@ class QuickTyping(
             seenAt = said
         }
         if (awake >= grace() || now - askedFirst >= ASLEEP) return true
-        // (in a field that takes letters away, or that never kept one: the first news after the answer are about this letter)
-        if ((takes || normal == 0) && flying == 1 && watching == 0 && news > newsThen) return true
+        // (in a field that takes letters away, or that never kept one: the first news after a single letter are about this one)
+        if ((takes || normal == 0) && flying == 1 && news > newsThen) return true
         ask(now)
         return false
     }
@@ -415,34 +412,21 @@ class QuickTyping(
         if (askedFor != sent) {
             askedFirst = now
             awake = -1L
-            newsThen = -1
         }
         answeredAt = 0L
         askedFor = sent
         askedAt = now
-        asks++
-        if (!ic.requestCursorUpdates(InputConnection.CURSOR_UPDATE_IMMEDIATE or watching)) answers = false
+        val n = ++asks
+        question { ok -> answer(n, ok) }
     }
 
-    /** the engine tells where the cursor is (on the screen's thread); true = that was only the answer to the question here */
-    fun answered(): Boolean {
-        if (got >= asks) return false
-        works = true
-        if (++got == asks) {
-            if (newsThen < 0) newsThen = news
-            answeredAt = SystemClock.uptimeMillis()
+    /** (on the screen's thread) */
+    private fun answer(n: Int, ok: Boolean) {
+        if (!ok) answers = false else {
+            works = true
+            if (n == asks) answeredAt = SystemClock.uptimeMillis()
         }
-        return watching == 0
     }
-
-    override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
-        watching = cursorUpdateMode and InputConnection.CURSOR_UPDATE_MONITOR
-        return ic.requestCursorUpdates(cursorUpdateMode)
-    }
-
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    override fun requestCursorUpdates(cursorUpdateMode: Int, cursorUpdateFilter: Int): Boolean =
-        if (cursorUpdateFilter == 0) requestCursorUpdates(cursorUpdateMode) else ic.requestCursorUpdates(cursorUpdateMode, cursorUpdateFilter)
 
     /** the text is right, only the cursor (and the underlined word) was put back to an older place */
     private fun repair(l: Place): Boolean {
@@ -578,6 +562,7 @@ class QuickTyping(
         if (s.kind != PLAIN) {
             sent++
             sentAt = SystemClock.uptimeMillis()
+            newsThen = news
         }
         when (s.kind) {
             WRITES -> {
@@ -902,7 +887,5 @@ class KeyboardLink(private val real: GeckoSession.TextInputDelegate) : GeckoSess
     override fun updateExtractedText(session: GeckoSession, request: ExtractedTextRequest, text: ExtractedText) =
         real.updateExtractedText(session, request, text)
 
-    override fun updateCursorAnchorInfo(session: GeckoSession, info: CursorAnchorInfo) {
-        if ((session.textInput.view as? PageView)?.typing?.answered() != true) real.updateCursorAnchorInfo(session, info)
-    }
+    override fun updateCursorAnchorInfo(session: GeckoSession, info: CursorAnchorInfo) = real.updateCursorAnchorInfo(session, info)
 }

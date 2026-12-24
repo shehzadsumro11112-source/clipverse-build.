@@ -49,11 +49,17 @@ class Page(private val w: World, private val java: Java) {
         arrived = t
         h.postAtTime({ val x = { work() }; steps.add(x); queue.addLast(x); pump() }, t)
     }
-    /** a question of the keyboard: answered after all its steps, but before everything else that waits */
-    fun question(answer: () -> Unit) {
-        val t = maxOf(arrived, SystemClock.uptimeMillis() + w.transport.random(w.rnd))
-        arrived = t
-        h.postAtTime({ queue.add(queue.indexOfLast { it in steps } + 1) { java.fromPage(w, answer) }; pump() }, t)
+    /**
+     * a question: it goes another way than the steps (a longer one), and so does its answer. [first] = the page answers
+     * before everything else that waits, otherwise it comes in turn
+     */
+    fun question(first: Boolean, answer: () -> Unit) {
+        fun way() = w.transport.random(w.rnd) + w.transport.random(w.rnd)
+        h.postAtTime({
+            val x = { h.postDelayed({ answer() }, way().toLong()); Unit }
+            if (first) queue.add(queue.indexOfLast { it in steps } + 1, x) else queue.addLast(x)
+            pump()
+        }, maxOf(arrived, SystemClock.uptimeMillis() + way()))
     }
     /** long work of the page at any time: advertisements, lists, pictures */
     private fun work() {
@@ -268,7 +274,6 @@ class Java(private val view: View) {
     /** what the keyboard is told */
     var told: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> }
     var onRestart: () -> Unit = {}
-    var onAnswer: () -> Unit = {}
 
     private var toJava = 0L
     fun fromPage(w: World, work: () -> Unit) {
@@ -528,6 +533,5 @@ class Java(private val view: View) {
         override fun beginBatchEdit(): Boolean { if (++count == 1) setBatch(true); return true }
         override fun endBatchEdit(): Boolean { if (count <= 0) return true; if (--count != 0) return true; setBatch(false); return true }
         override fun sendKeyEvent(event: KeyEvent): Boolean { sendKey(event); return true }
-        override fun requestCursorUpdates(mode: Int): Boolean { page.question { h.post { onAnswer() } }; return true }
     }
 }
