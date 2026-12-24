@@ -413,13 +413,7 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(R.layout.activity_main)
         bindViews()
-        // TEST-ONLY-BEGIN: the test phones have a hardware keyboard; without one the engine works on another thread
-        val plain = if (!android.util.Log.isLoggable("RayanNoKeys", android.util.Log.DEBUG)) this
-        else android.view.ContextThemeWrapper(this, theme).also {
-            it.applyOverrideConfiguration(android.content.res.Configuration().apply { keyboard = android.content.res.Configuration.KEYBOARD_NOKEYS })
-        }
-        geckoView = PageView(plain)
-        // TEST-ONLY-END
+        geckoView = PageView(this)
         // window.print() of websites, and "Print" in the menu, open the phone's print screen
         geckoView.setActivityContextDelegate { this }
         selection = PageSelection(this, { q -> openNewTab(SearchEngines.searchUrl(Store.searchEngine, q), current?.incognito == true) }) { t -> shareText(t, "", null) }

@@ -34,7 +34,7 @@ class PageView(c: Context) : GeckoView(c) {
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val ic = super.onCreateInputConnection(outAttrs) ?: return null
         if (ic !is BaseInputConnection) return ic
-        return QuickTyping(ic, this) { cursor, from, to ->
+        return QuickTyping(ic, this, typing) { cursor, from, to ->
             post { session?.let { it.textInput.delegate.updateSelection(it, cursor, cursor, from, to) } }
         }.also { typing = it }
     }

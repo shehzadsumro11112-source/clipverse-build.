@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.Selection
-import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
@@ -37,41 +36,42 @@ import org.mozilla.geckoview.GeckoSession
  *
  * Everything here runs on the one thread that the engine uses for the keyboard, except where it is said.
  */
-class QuickTyping(private val ic: BaseInputConnection, view: View, private val tell: (Int, Int, Int) -> Unit) : InputConnectionWrapper(ic, false) {
-    companion object {
-        private const val STEP = 4L
+class QuickTyping(
+    private val ic: BaseInputConnection, view: View, earlier: QuickTyping?, private val tell: (Int, Int, Int) -> Unit
+) : InputConnectionWrapper(ic, false) {
+    private companion object {
+        const val STEP = 4L
         /** the longest wait for a missing letter; shorter every time that the older text was really the page's wish */
-        private val LIMITS = longArrayOf(500L, 250L, 0L)
+        val LIMITS = longArrayOf(500L, 250L, 0L)
         /** the longest wait for Delete, Enter … */
-        private const val KEY_WAIT = 700L
+        const val KEY_WAIT = 700L
         /** the longest wait for the answer to a letter; after [SILENT] letters without an answer nothing waits for it */
-        private const val ANSWER_WAIT = 600L
-        private const val SILENT = 3
-        /** but no letter comes later than this because of the answer: on a slow page several letters are on their way */
-        private const val LAG = 250L
+        const val ANSWER_WAIT = 600L
+        const val SILENT = 3
+        /**
+         * but no letter comes later than this because of the answer: on a slow page several letters are on their way.
+         * (Not in a field where the page changes what is typed: there the order of the numbers is worth more.)
+         */
+        const val LAG = 250L
         /** so long after the last step the text is taken as it is */
-        private const val FORGET = 3000L
+        const val FORGET = 3000L
         /** the states before the last [NEAR] steps can come back at any time, older ones only for [SHORTLY] */
-        private const val NEAR = 3
-        private const val SHORTLY = 600L
+        const val NEAR = 3
+        const val SHORTLY = 600L
         /** so many letters before the cursor are compared */
-        private const val LOOK = 24
-        private const val KEEP = 16
+        const val LOOK = 24
+        const val KEEP = 16
         /** in a longer text the keyboard works on the engine's text itself */
-        private const val LONG = 20000
+        const val LONG = 20000
 
         /** nothing changes (begin and end of a bundle) */
-        private const val PLAIN = 0
+        const val PLAIN = 0
         /** the text changes */
-        private const val WRITES = 1
+        const val WRITES = 1
         /** a key: the page decides what it does */
-        private const val KEY = 2
+        const val KEY = 2
         /** only the cursor moves */
-        private const val MOVES = 3
-
-        /** only for tests: adb shell setprop log.tag.RayanTyping DEBUG */
-        val LOG = Log.isLoggable("RayanTyping", Log.DEBUG)
-        fun log(s: String) = Log.d("RayanTyping", s)
+        const val MOVES = 3
     }
 
     /** what stands in the field: the cursor, the length of the text, the letters before the cursor */
@@ -81,7 +81,7 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
     private class Left(val place: Place, val at: Long)
 
     /** one step of the keyboard; [kind] = what is known after it */
-    private class Step(val kind: Int, val name: String, val run: () -> Unit) {
+    private class Step(val kind: Int, val run: () -> Unit) {
         val at = SystemClock.uptimeMillis()
     }
 
@@ -165,7 +165,6 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
 
     private val waiting = ArrayDeque<Step>()
     @Volatile private var busy = false
-    private var since = 0L
     @Volatile private var handler: Handler? = null
     private var refused = 0
     private var depth = 0
@@ -174,11 +173,13 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
     private var last: Place? = null
     private var lastFrom = -1
     private var lastTo = -1
-    private var lastAt = 0L
+    @Volatile private var lastAt = 0L
     private val past = ArrayDeque<Left>()
     /** when the text was changed last; 0 = the page has answered */
     @Volatile private var changedAt = 0L
     private var silent = 0
+    /** the page changes what is typed here, a phone number for example (the keyboard is often started again after that) */
+    @Volatile private var changes: Boolean = earlier != null && earlier.changes && SystemClock.uptimeMillis() - earlier.lastAt < 10000L
     /** since when the text is seen in an older state (0 = it is not) */
     private var oldSince = 0L
     @Volatile private var expected: Expected? = null
@@ -240,19 +241,19 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
             if (refused > 0 && now - lastAt > 100L) refused--
             if (changedAt == 0L || key) return true
             if (heardAt >= changedAt && heardCursor == h.cursor) silent = 0
-            else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT || now - came > LAG
+            else if (now - changedAt <= ANSWER_WAIT) return silent >= SILENT || !changes && now - came > LAG
             else if (silent < SILENT) silent++
             changedAt = 0L
             return true
         }
         if (!isOlder(h, now)) {
+            changes = true
             changedAt = 0L
             return true
         }
         if (repair(l)) return true
         if (LIMITS[refused] == 0L || since != 0L && now - since >= LIMITS[refused]) {
             if (refused < LIMITS.lastIndex) refused++
-            if (LOG) log("the page wants $h instead of $l")
             forget()
             if (waiting.isEmpty()) {        // (otherwise the keyboard is told when everything is done)
                 expected = null
@@ -270,7 +271,6 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
         if (e.length != l.length || e.subSequence(l.cursor - l.text.length, l.cursor).toString().replace('\u00a0', ' ') != l.text) return false
         val from = BaseInputConnection.getComposingSpanStart(e)
         val to = BaseInputConnection.getComposingSpanEnd(e)
-        if (LOG) log("repair ${page.place()} -> $l, word $from..$to -> $lastFrom..$lastTo")
         if (lastFrom >= 0 && lastTo in (lastFrom + 1)..e.length && (from != lastFrom || to != lastTo)) ic.setComposingRegion(lastFrom, lastTo)
         ic.setSelection(l.cursor, l.cursor)
         return true
@@ -280,7 +280,6 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
     private fun tellNow() {
         val e = ic.editable ?: return
         val c = Selection.getSelectionEnd(e)
-        if (LOG) log("tell $c")
         tell(c, BaseInputConnection.getComposingSpanStart(e), BaseInputConnection.getComposingSpanEnd(e))
     }
 
@@ -381,10 +380,7 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
                 ic.endBatchEdit()
             }
             MOVES -> write(s)
-            else -> {
-                s.run()
-                if (LOG) log("${s.name} ${page.place()}")
-            }
+            else -> s.run()
         }
     }
 
@@ -394,7 +390,6 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
         val e = ic.editable
         val l = page.place()
         val now = SystemClock.uptimeMillis()
-        if (LOG) log("${s.name} $before -> $l word ${e?.let { BaseInputConnection.getComposingSpanStart(it) }}..${e?.let { BaseInputConnection.getComposingSpanEnd(it) }}")
         if (l == null || e == null) {
             forget()
             return
@@ -410,8 +405,8 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
         }
     }
 
-    private fun step(kind: Int, name: String, waits: Boolean = true, work: () -> Unit): Boolean {
-        val s = Step(kind, name, work)
+    private fun step(kind: Int, waits: Boolean = true, work: () -> Unit): Boolean {
+        val s = Step(kind, work)
         val h = handler ?: Handler(Looper.myLooper() ?: Looper.getMainLooper()).also { handler = it }
         if (waiting.isEmpty() && (!waits || settled(kind == KEY))) {
             run(s)
@@ -420,10 +415,7 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
         }
         waiting.addLast(s)
         busy = true
-        if (waiting.size == 1) {
-            since = SystemClock.uptimeMillis()
-            h.postDelayed(pump, STEP)
-        }
+        if (waiting.size == 1) h.postDelayed(pump, STEP)
         publish()
         return true
     }
@@ -431,14 +423,11 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
     private val pump: Runnable = object : Runnable {
         override fun run() {
             while (waiting.isNotEmpty()) {
-                val now = SystemClock.uptimeMillis()
                 val next = waiting.first()
                 if (!settled(next.kind == KEY, next.at)) {
                     handler?.postDelayed(this, STEP)
                     return
                 }
-                if (now - since > 0) Log.d("RayanBrowser", "typing: waited ${now - since} ms for the page")
-                since = now
                 run(waiting.removeFirst())
             }
             done()
@@ -486,60 +475,59 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
 
     // ------------------------------------------------------------------ what the keyboard does
 
-    private fun edit(kind: Int, name: String, work: Editor.() -> Unit): Boolean {
+    private fun edit(kind: Int = WRITES, work: Editor.() -> Unit): Boolean {
         follow(work)
-        return step(kind, name) { page.work() }
+        return step(kind) { page.work() }
     }
 
     // a bundle of steps begins only when the last letter is there: inside a bundle the engine does not take in answers
-    override fun beginBatchEdit(): Boolean = step(PLAIN, "begin") {
+    override fun beginBatchEdit(): Boolean = step(PLAIN) {
         ic.beginBatchEdit()
         depth++
     }
 
-    override fun endBatchEdit(): Boolean = step(PLAIN, "end", waits = false) {
+    override fun endBatchEdit(): Boolean = step(PLAIN, waits = false) {
         if (depth > 0) depth--
         ic.endBatchEdit()
     }
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
-        edit(WRITES, if (LOG) "commit '$text' $newCursorPosition" else "") { commit(text, newCursorPosition) }
+        edit { commit(text, newCursorPosition) }
 
     override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean = commitText(text, newCursorPosition)
 
     override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
-        edit(WRITES, if (LOG) "compose '$text' $newCursorPosition" else "") { compose(text, newCursorPosition) }
+        edit { compose(text, newCursorPosition) }
 
     override fun setComposingText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean = setComposingText(text, newCursorPosition)
 
-    override fun setComposingRegion(start: Int, end: Int): Boolean = edit(WRITES, if (LOG) "region $start $end" else "") { region(start, end) }
+    override fun setComposingRegion(start: Int, end: Int): Boolean = edit { region(start, end) }
     override fun setComposingRegion(start: Int, end: Int, textAttribute: TextAttribute?): Boolean = setComposingRegion(start, end)
-    override fun finishComposingText(): Boolean = edit(WRITES, "finish") { finish() }
-    override fun setSelection(start: Int, end: Int): Boolean = edit(MOVES, if (LOG) "select $start $end" else "") { ic.setSelection(start, end) }
+    override fun finishComposingText(): Boolean = edit { finish() }
+    override fun setSelection(start: Int, end: Int): Boolean = edit(MOVES) { ic.setSelection(start, end) }
 
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
-        edit(WRITES, if (LOG) "delete $beforeLength $afterLength" else "") { ic.deleteSurroundingText(beforeLength, afterLength) }
+        edit { ic.deleteSurroundingText(beforeLength, afterLength) }
 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
-        edit(WRITES, if (LOG) "deleteCP $beforeLength $afterLength" else "") { ic.deleteSurroundingTextInCodePoints(beforeLength, afterLength) }
+        edit { ic.deleteSurroundingTextInCodePoints(beforeLength, afterLength) }
 
     override fun replaceText(start: Int, end: Int, text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean =
-        edit(WRITES, if (LOG) "replace $start $end '$text'" else "") { replace(start, end, text, newCursorPosition) }
+        edit { replace(start, end, text, newCursorPosition) }
 
-    override fun commitCompletion(text: CompletionInfo?): Boolean = step(PLAIN, "completion") { ic.commitCompletion(text) }
-    override fun commitCorrection(correctionInfo: CorrectionInfo?): Boolean = step(PLAIN, "correction") { ic.commitCorrection(correctionInfo) }
+    override fun commitCompletion(text: CompletionInfo?): Boolean = step(PLAIN) { ic.commitCompletion(text) }
+    override fun commitCorrection(correctionInfo: CorrectionInfo?): Boolean = step(PLAIN) { ic.commitCorrection(correctionInfo) }
 
     // Enter, Delete and "Send" come after the last letter too. The number keyboard sends its numbers as keys
     override fun sendKeyEvent(event: KeyEvent?): Boolean {
-        val name = if (LOG) "key ${event?.keyCode} ${event?.action}" else ""
-        if (event == null || event.action != KeyEvent.ACTION_DOWN) return step(KEY, name) { ic.sendKeyEvent(event) }
+        if (event == null || event.action != KeyEvent.ACTION_DOWN) return step(KEY) { ic.sendKeyEvent(event) }
         val letter = runCatching { event.unicodeChar }.getOrDefault(0)
         if (letter >= 32) {
             follow {
                 finish()
                 ic.commitText(String(Character.toChars(letter)), 1)
             }
-            return step(WRITES, name) { ic.sendKeyEvent(event) }
+            return step(WRITES) { ic.sendKeyEvent(event) }
         }
         if (event.keyCode == KeyEvent.KEYCODE_DEL) follow {
             finish()
@@ -547,7 +535,7 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
             if (e != null && Selection.getSelectionStart(e) != Selection.getSelectionEnd(e)) ic.commitText("", 1)
             else ic.deleteSurroundingTextInCodePoints(1, 0)
         } else follows = false
-        return step(KEY, name) {
+        return step(KEY) {
             keyDown(event.keyCode)
             ic.sendKeyEvent(event)
         }
@@ -574,7 +562,7 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
 
     override fun performEditorAction(editorAction: Int): Boolean {
         follows = false
-        return step(KEY, "action") {
+        return step(KEY) {
             forget()
             page.wordIs(null)
             ic.performEditorAction(editorAction)
@@ -628,17 +616,12 @@ class QuickTyping(private val ic: BaseInputConnection, view: View, private val t
 
 /** What the engine tells the keyboard. Only one thing is changed: older states of the text are not told ([QuickTyping]). */
 class KeyboardLink(private val real: GeckoSession.TextInputDelegate) : GeckoSession.TextInputDelegate {
-    override fun restartInput(session: GeckoSession, reason: Int) {
-        if (QuickTyping.LOG) QuickTyping.log("restart $reason")
-        real.restartInput(session, reason)
-    }
-
+    override fun restartInput(session: GeckoSession, reason: Int) = real.restartInput(session, reason)
     override fun showSoftInput(session: GeckoSession) = real.showSoftInput(session)
     override fun hideSoftInput(session: GeckoSession) = real.hideSoftInput(session)
 
     override fun updateSelection(session: GeckoSession, selStart: Int, selEnd: Int, compositionStart: Int, compositionEnd: Int) {
         val x = (session.textInput.view as? PageView)?.typing?.instead(selStart, selEnd)
-        if (QuickTyping.LOG) QuickTyping.log("told $selStart $selEnd word $compositionStart..$compositionEnd${if (x != null) " instead ${x.joinToString()}" else ""}")
         if (x == null) real.updateSelection(session, selStart, selEnd, compositionStart, compositionEnd)
         else real.updateSelection(session, x[0], x[0], x[1], x[2])
     }
