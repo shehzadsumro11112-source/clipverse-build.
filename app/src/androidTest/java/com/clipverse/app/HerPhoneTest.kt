@@ -107,7 +107,8 @@ class HerPhoneTest {
     @Test fun stylePagesWork() {
         val vm = StyleViewModel(ctx.applicationContext as Application); var posted: Uri? = null
         show { StyleScreen(null, {}, { posted = it }, vm) }
-        assertNotNull(dev.wait(Until.findObject(By.text("Before & After")), 15_000)); Thread.sleep(3000); shot("1_pick")
+        assertNotNull(dev.wait(Until.findObject(By.text("Mehndi Designs")), 15_000)); Thread.sleep(3000); shot("1_pick")
+        var n = 0; while (dev.findObject(By.text("Before & After")) == null && n++ < 5) { dev.swipe(dev.displayWidth / 2, dev.displayHeight * 7 / 10, dev.displayWidth / 2, dev.displayHeight * 4 / 10, 20); Thread.sleep(1000) }
         dev.findObject(By.text("Before & After")).click(); assertNotNull(dev.wait(Until.findObject(By.text("Make video")), 8000)); Thread.sleep(3000); shot("2_example")
         val files = StyleSamples.of(StyleKind.GLOW).mapIndexed { i, p -> File(ctx.cacheDir, "test$i.jpg").also { f -> f.outputStream().use { p.bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) } }.let(Uri::fromFile) }
         ins.runOnMainSync { vm.add(files) }; assertNotNull("the photos are in the list", dev.wait(Until.findObject(By.text("After")), 10_000)); Thread.sleep(3000); shot("3_photos")
@@ -115,13 +116,13 @@ class HerPhoneTest {
         dev.wait(Until.findObject(By.text("Make video")), 5000)!!.click(); Thread.sleep(1200); shot("5_making")
         assertNotNull("the video is ready (${vm.problem})", dev.wait(Until.findObject(By.text("Post on ClipVerse")), 150_000)); Thread.sleep(2500); shot("6_done")
         dev.findObject(By.text("Post on ClipVerse")).click(); Thread.sleep(800); assertNotNull("goes to the post page", posted); assertTrue(ctx.contentResolver.openInputStream(posted!!)!!.use { it.read() } >= 0)
-        dev.pressBack(); assertNotNull("back to the edit page with everything still there", dev.wait(Until.findObject(By.text("After")), 5000)); Thread.sleep(800); dev.pressBack(); assertNotNull(dev.wait(Until.findObject(By.text("My Outfits")), 5000))
+        dev.pressBack(); assertNotNull("back to the edit page with everything still there", dev.wait(Until.findObject(By.text("After")), 5000)); Thread.sleep(800); dev.pressBack(); assertNotNull(dev.wait(Until.findObject(By.text("Style videos")), 5000)); shot("7_back")
     }
 
     @Test fun createCardsAndSafeMode() {
         val went = ArrayList<String>()
         show { Column(Modifier.padding(top = 60.dp)) { com.clipverse.app.feature.home.CreateRow({ went += "wish" }, { went += "style" }, { went += it.name }) } }
-        Thread.sleep(2500); shot("7_cards"); dev.findObject(By.textContains("New Year videos"))?.click() ?: dev.findObject(By.textContains("Wish videos")).click()
+        Thread.sleep(2500); shot("8_cards"); dev.findObject(By.textContains("New Year videos"))?.click() ?: dev.findObject(By.textContains("Wish videos")).click()
         val y = (180 * ctx.resources.displayMetrics.density).toInt()
         for (t in listOf("Glam Camera", "Style videos", "Hide My Face")) {
             var n = 0
@@ -133,7 +134,7 @@ class HerPhoneTest {
             }
             Thread.sleep(500)
         }
-        shot("8_cards_end"); assertEquals(listOf("wish", "GLAM", "style", "HIDE"), went)
+        shot("8b_cards_end"); assertEquals(listOf("wish", "GLAM", "style", "HIDE"), went)
         // the page of Safe Mode without a login: it opens, and says so when it cannot save
         show { com.clipverse.app.feature.safe.SafeModeScreen("nobody", false, {}, {}, {}) }; assertNotNull(dev.wait(Until.findObject(By.text("Turn on Safe Mode")), 8000)); shot("9_safe")
         dev.findObject(By.text("Turn on Safe Mode")).click(); Thread.sleep(6000); shot("9b_safe_tapped")

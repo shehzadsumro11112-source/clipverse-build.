@@ -49,7 +49,8 @@ import java.io.File
 import java.lang.reflect.Proxy
 import java.util.concurrent.TimeUnit
 
-/** The pages of Safe Mode with a pretended login and a pretended database. SHOTS_OUT = a folder for pictures; run one test per process. */
+/** The pages of Safe Mode with a pretended login and a pretended database. SHOTS_OUT = a folder for pictures.
+ *  Only with UI_TEST=1 and one test per run (gradle ... --tests "*LoggedInScreensTest.comments"): Compose keeps its clock for the whole process. */
 @RunWith(RobolectricTestRunner::class)
 class LoggedInScreensTest {
     private val out = System.getenv("SHOTS_OUT")?.let { File(it).apply { mkdirs() } }
@@ -80,6 +81,7 @@ class LoggedInScreensTest {
     private fun pretend(name: String, value: Any) { val f = ServiceLocator::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }; val lazy = f.get(ServiceLocator)!!; lazy.javaClass.getDeclaredField("_value").apply { isAccessible = true }.set(lazy, value) }
 
     private fun live(ms: Long) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { Snapshot.sendApplyNotifications(); ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS); Thread.sleep(12) } }
+    @org.junit.Before fun alone() = assumeTrue(System.getenv("UI_TEST") != null)
     private fun open(size: String = "w393dp-h852dp-420dpi", loggedIn: Boolean = true, content: @Composable () -> Unit): ComponentActivity {
         System.setProperty("robolectric.pixelCopyRenderMode", "hardware"); ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16)); RuntimeEnvironment.setQualifiers("+$size")
         ServiceLocator.init(RuntimeEnvironment.getApplication()); runCatching { com.google.firebase.FirebaseApp.initializeApp(RuntimeEnvironment.getApplication()) }
