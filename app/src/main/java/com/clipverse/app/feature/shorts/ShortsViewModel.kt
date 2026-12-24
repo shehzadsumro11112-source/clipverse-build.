@@ -12,6 +12,8 @@ import com.clipverse.app.data.model.ShortVideo
 import kotlinx.coroutines.CancellationException
 import com.clipverse.app.data.model.SoundRef
 import com.clipverse.app.feature.sounds.SoundHub
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 
 /** Holds the feed list, likes and follows. The screen only reads these values and calls the functions. */
@@ -77,8 +79,8 @@ class ShortsViewModel : ViewModel() {
                 blocked = if (u == null) emptySet() else repo.loadBlocked(u.uid)
                 if (u != null) SoundHub.ensureLoaded(u.uid)
                 com.clipverse.app.core.safe.SafeMode.ensure(u?.uid.orEmpty())
-                loadForFollowers()
                 myName = if (u == null) "" else repo.loadProfileName(u.uid)
+                loadForFollowers()
             }
         }
     }
@@ -86,6 +88,7 @@ class ShortsViewModel : ViewModel() {
     fun selectTab(t: String) {
         if (tab == t) return
         tab = t
+        if (t == "following") viewModelScope.launch { loadForFollowers() }
         // creators I follow may be far down the list: keep loading until a few Shorts are found
         if (t == "following" && items.size < 3) loadMore()
     }
@@ -118,11 +121,13 @@ class ShortsViewModel : ViewModel() {
     private suspend fun loadForFollowers() {
         val now = System.currentTimeMillis()
         if (following.isEmpty() || user == null) { forFollowers = emptyList(); return }
-        // one small question per creator, at most 20, and not again for five minutes
+        // asked only when somebody looks at "Following": one small question per creator, at most 20, and not again for five minutes
+        if (tab != "following") return
         if (following == followersAskedFor && now - followersAskedAt < 300_000L) return
         followersAskedFor = following; followersAskedAt = now
-        val found = ArrayList<ShortVideo>()
-        for (uid in following.take(20)) found += repo.videosNotPublic(uid, com.clipverse.app.data.model.Audience.FOLLOWERS).filter { it.type == "short" }.take(10)
+        val found = kotlinx.coroutines.coroutineScope {
+            following.take(20).map { uid -> async { repo.videosNotPublic(uid, com.clipverse.app.data.model.Audience.FOLLOWERS).filter { it.type == "short" }.take(10) } }.awaitAll().flatten()
+        }
         forFollowers = found.sortedByDescending { it.createdAt }
     }
 

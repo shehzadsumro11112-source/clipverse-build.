@@ -63,7 +63,7 @@ class LoggedInScreensTest {
 
     @Suppress("UNCHECKED_CAST") private fun <T> nothing(c: Class<T>): T = Proxy.newProxyInstance(c.classLoader, arrayOf(c)) { _, m, _ -> throw UnsupportedOperationException("not in this test: ${m.name}") } as T
     private inner class Videos : VideoRepository by nothing(VideoRepository::class.java) {
-        override suspend fun videosNotPublic(owner: String, audience: Audience) = when { owner != "me" -> emptyList(); audience == Audience.FOLLOWERS -> followers; else -> onlyMe }
+        override suspend fun videosNotPublic(owner: String, audience: Audience) = when { owner == "a" && audience == Audience.FOLLOWERS -> listOf(v("x1", Audience.FOLLOWERS, "Only for my followers", owner = "a")).also { asked += "followers of a" }; owner != "me" -> emptyList(); audience == Audience.FOLLOWERS -> followers; else -> onlyMe }
         override suspend fun loadSafe(myUid: String) = SafePrefs(words = listOf("badsurat")); override suspend fun safeOf(uid: String) = SafePublic(true, setOf(com.clipverse.app.core.safe.SafeText.ownPrint("badsurat")))
         override suspend fun saveSafe(myUid: String, p: SafePrefs) = Result.success(Unit).also { asked += "safe ${p.on} ${p.watch}" }
         override suspend fun setSafety(v: ShortVideo, audience: Audience, comments: CommentRule, noDuet: Boolean) = Result.success(VideoPlace.id(audience, v.uid, "new")).also { asked += "set ${v.id} $audience $comments $noDuet" }
@@ -118,6 +118,11 @@ class LoggedInScreensTest {
         val a = open(loggedIn = loggedIn) { com.clipverse.app.core.navigation.AppNavigation() }
         val n = if (loggedIn) "in" else "out"; shot("app_${n}_0", a.window); println("SHOT texts ${texts(a.window)}")
         for (t in listOf("Home", "Upload", "Verse Book", "My Verse", "My World")) if (texts(a.window).any { it == t }) { tap(a.window, t, true); live(900); shot("app_${n}_" + t.replace(" ", ""), top(a)); println("SHOT $t: ${texts(top(a)).take(30)}"); if (top(a) !== a.window) ShadowDialog.getLatestDialog()?.dismiss() }
+    }
+    @Test fun followersVideosAreInFollowing() {
+        val a = open { com.clipverse.app.core.navigation.AppNavigation() }; assertEquals("nothing is asked before somebody looks", emptyList<String>(), asked); assertTrue(texts(a.window).none { "Only for my followers" in it })
+        tap(a.window, "Following"); live(900); shot("app_following", a.window); assertEquals(listOf("followers of a"), asked); assertTrue("${texts(a.window)}", texts(a.window).any { "Only for my followers" in it })
+        tap(a.window, "For You"); assertTrue(texts(a.window).none { "Only for my followers" in it }); tap(a.window, "Following"); assertEquals("not asked twice", listOf("followers of a"), asked)
     }
     @Test fun appLoggedOut() = walk(false)
     @Test fun appLoggedIn() = walk(true)
