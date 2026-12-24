@@ -3880,6 +3880,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    /** Location is switched off on the phone, so nothing in the browser can know the place: say so, with the way to turn it on */
+    private fun locationIsOff(): Boolean {
+        val lm = getSystemService(android.location.LocationManager::class.java) ?: return false
+        if (androidx.core.location.LocationManagerCompat.isLocationEnabled(lm)) return false
+        snackAction("Location is off on this phone", "Turn on") {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+        return true
+    }
+
     private fun hasPlace() = PLACE.any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
 
     inner class Permissions : PermissionDelegate {
@@ -3898,7 +3911,10 @@ class MainActivity : AppCompatActivity() {
         override fun onContentPermissionRequest(session: GeckoSession, perm: PermissionDelegate.ContentPermission): GeckoResult<Int>? {
             val host = Uri.parse(perm.uri).host?.removePrefix("www.") ?: "This site"
             return when (perm.permission) {
-                PermissionDelegate.PERMISSION_GEOLOCATION -> ask("$host wants to know your location")
+                PermissionDelegate.PERMISSION_GEOLOCATION -> ask("$host wants to know your location") { done ->
+                    locationIsOff()
+                    done(true)
+                }
                 PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> ask("$host wants to send you notifications") { withNotifications(it) }
                 PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS -> ask("$host wants to connect to apps and services on this phone")
                 PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS -> ask("$host wants to find and connect to devices in your home network")
@@ -5047,7 +5063,7 @@ class MainActivity : AppCompatActivity() {
             }
             val provider = providers.firstOrNull { it != android.location.LocationManager.PASSIVE_PROVIDER && lm.isProviderEnabled(it) }
             if (provider == null) {
-                if (last != null) useLocation(last) else toast("Turn on Location in phone settings, then tap again")
+                if (last != null) useLocation(last) else if (!locationIsOff()) toast("Location not found. Try again outside or with Wi-Fi on.")
                 return
             }
             toast("Finding your area…")

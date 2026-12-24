@@ -156,7 +156,18 @@ def suites(m):
             time.sleep(1.5)
 
         def place():
-            m.note("place of the emulator:", m.sh("emu", "geo", "fix", "74.35", "31.55", timeout=20).strip())
+            # the emulator has no real place: the test gives one
+            m.shell("appops set com.android.shell android:mock_location allow")
+            m.shell("settings put secure location_mode 3")
+
+            def here():
+                out = []
+                for p in ("network", "gps", "fused"):
+                    out.append(m.shell("cmd location providers add-test-provider %s" % p))
+                    out.append(m.shell("cmd location providers set-test-provider-enabled %s true" % p))
+                    out.append(m.shell("cmd location providers set-test-provider-location %s --location 31.55,74.35 --accuracy 25" % p))
+                return " ".join(x.strip() for x in out if x.strip())[:300]
+            m.note("place of the emulator:", here())
             m.open_url("/more", "DO GEO")
             time.sleep(3)
             n0 = len(site.logs)
@@ -172,12 +183,24 @@ def suites(m):
                 if d()(text=w).exists:
                     d()(text=w).click()
                     break
-            for _ in range(6):
+            for _ in range(5):
                 time.sleep(1.5)
-                m.sh("emu", "geo", "fix", "74.35", "31.55", timeout=20)
-            said = m.wait_log("GEO", 30, n0)
+                here()
+            said = m.wait_log("GEO", 25, n0)
             m.note("place answer:", said)
-            check("the page gets an answer about the place", said is not None, m.texts()[:300])
+            check("the page gets the place", said == "GEO ok", "%s %s" % (said, m.texts()[:300]))
+            # Location switched off on the phone: the browser says so
+            m.shell("settings put secure location_mode 0")
+            time.sleep(1)
+            m.open_url("/more", "DO GEO")
+            time.sleep(2.5)
+            m.tap("DO GEO")
+            time.sleep(2)
+            m.tap("Allow", 4, must=False)
+            time.sleep(1.5)
+            m.shot("place_is_off")
+            check("says that Location is off", m.find("Location is off on this phone", 3) is not None, m.texts()[:400])
+            m.shell("settings put secure location_mode 3")
 
         def note_site():
             m.open_url("/more", "DO NOTIFY")
@@ -408,9 +431,9 @@ def suites(m):
             st = m.shell("dumpsys media_session | grep -A28 '%s' | head -60" % PKG)
             m.note("session:", re.sub(r"\s+", " ", st)[:900])
             check("the phone knows what plays", "Video test" in st and "state=" in st, st[:500])
-            m.shell("cmd media_session dispatch pause")
+            m.shell("cmd media_session dispatch pause || media dispatch pause")
             stopped("headphone button pauses")
-            m.shell("cmd media_session dispatch play")
+            m.shell("cmd media_session dispatch play || media dispatch play")
             time.sleep(1.5)
             ok, why = goes_on(4)
             check("headphone button plays", ok, why)
@@ -480,4 +503,160 @@ def suites(m):
         guard("silent clip", silent)
         guard("streamed video", streamed)
 
-    return {"cold": cold, "first": first, "upgrade": upgrade, "video": video}
+    # ------------------------------------------------------------------ passwords, bookmark file, backup
+    def keep():
+        # (made-up test values for the test page on this machine)
+        user, word = "ali", "test-pass-1"
+
+        def field(name):
+            e = m.find(name, 5)
+            b = e.info["bounds"]
+            d().click(b["left"] + 60, (b["top"] + b["bottom"]) // 2)
+            time.sleep(1)
+
+        def filled(n0):
+            return m.wait_log("FILLED %s %d" % (user, len(word)), 12, n0) is not None
+
+        def password():
+            m.open_url("/login", "SIGN IN")
+            time.sleep(2)
+            field("USER NAME")
+            m.shell("input text " + user)
+            field("PASS WORD")
+            m.shell("input text " + word)
+            time.sleep(0.5)
+            m.shot("login")
+            d().press("back")       # the keyboard
+            time.sleep(0.8)
+            m.tap("SIGN IN")
+            assert m.find("Signed in", 10) is not None, "not signed in"
+            q = m.find("Save password?", 8)
+            m.shot("save_password")
+            check("asks to save the password", q is not None, m.texts()[:300])
+            m.tap("Save", 3)
+            time.sleep(1)
+            n0 = len(site.logs)
+            m.open_url("/login", "SIGN IN")
+            ok = filled(n0)
+            m.shot("filled")
+            check("saved password is filled in", ok, site.logs[n0:][-4:])
+
+        def folder():
+            m.open_url("/page/K", "NEXT K")
+            m.tap("Menu")
+            time.sleep(0.8)
+            m.tap("Bookmark")
+            time.sleep(1)
+            m.tap("Menu")
+            time.sleep(0.8)
+            m.tap("Bookmarks")
+            time.sleep(1)
+            m.tap("Options for Page K", 5)
+            time.sleep(0.8)
+            m.tap("Move to folder…", 5)
+            time.sleep(0.8)
+            m.tap("New folder…", 5)
+            time.sleep(0.8)
+            d()(className="android.widget.EditText").set_text("Work")
+            m.shot("new_folder")
+            m.tap("OK", 3, must=False) or m.tap("Save", 3, must=False) or m.tap("Create", 3)
+            time.sleep(1)
+            m.shot("bookmark_folder")
+            check("bookmark is in its folder", "Work" in m.texts() and "1 bookmark" in m.texts(), m.texts()[:300])
+            d().press("back")
+            time.sleep(1)
+
+        def settings(name):
+            m.tap("Menu")
+            time.sleep(0.8)
+            if m.find("Settings", 2) is None:
+                d().swipe(800, 1700, 800, 700, 0.2)
+                time.sleep(0.6)
+            m.tap("Settings")
+            time.sleep(1.5)
+            for _ in range(9):
+                if m.find(name, 1) is not None:
+                    break
+                d().swipe(540, 1900, 540, 900, 0.3)
+                time.sleep(0.6)
+            # not behind the edge of the screen
+            d().swipe(540, 1500, 540, 1200, 0.3)
+            time.sleep(0.8)
+            m.tap(name, 5)
+            time.sleep(1.5)
+
+        def to_page():
+            for _ in range(6):
+                if d()(resourceId=PKG + ":id/btnMenu").exists:
+                    return
+                d().press("back")
+                time.sleep(1)
+
+        def export():
+            m.shell("rm -f /sdcard/Download/Rayan-bookmarks.html")
+            settings("Export bookmarks")
+            m.shot("save_screen")
+            m.tap("SAVE", 8)
+            time.sleep(2.5)
+            m.shot("exported")
+            out = m.shell("cat /sdcard/Download/Rayan-bookmarks.html")
+            check("bookmark file with folders", "<H3>Work</H3>" in out and "/page/K" in out, out[:500])
+            to_page()
+
+        def backup():
+            m.shell("rm -f /sdcard/Download/Rayan-backup-today.rayanbak")
+            settings("Back up everything")
+            f = d()(className="android.widget.EditText")
+            f[0].set_text("secret words")
+            f[1].set_text("secret words")
+            m.shot("backup_question")
+            m.tap("OK", 3)
+            time.sleep(2)
+            m.tap("SAVE", 8)
+            time.sleep(4)
+            m.shot("backup_saved")
+            name = m.shell("ls /sdcard/Download | grep rayanbak").strip().splitlines()
+            check("backup file is there", len(name) >= 1, m.shell("ls -la /sdcard/Download | tail -5"))
+            to_page()
+            # everything of the browser is deleted, as on a new phone
+            m.shell("pm clear " + PKG)
+            time.sleep(1)
+            m.shell("pm grant %s android.permission.POST_NOTIFICATIONS" % PKG)
+            start()
+            time.sleep(16)
+            settings("Restore a backup")
+            time.sleep(1)
+            m.goto_downloads_in_picker("two.txt")
+            for _ in range(4):
+                if m.find(name[0], 1.5) is not None:
+                    break
+                d().swipe(540, 1700, 540, 900, 0.3)
+                time.sleep(0.6)
+            m.tap(name[0], 5)
+            time.sleep(2)
+            d()(className="android.widget.EditText").set_text("secret words")
+            m.shot("restore_question")
+            m.tap("OK", 3)
+            time.sleep(5)
+            m.shot("restored")
+            to_page()
+            m.tap("Menu")
+            time.sleep(0.8)
+            m.tap("Bookmarks")
+            time.sleep(1.2)
+            m.shot("restored_bookmarks")
+            check("bookmarks and folder are back", "Work" in m.texts(), m.texts()[:300])
+            to_page()
+            n0 = len(site.logs)
+            m.open_url("/login", "SIGN IN")
+            check("password is back", filled(n0), site.logs[n0:][-4:])
+
+        guard("saved password", password)
+        to_page()
+        guard("bookmark folder", folder)
+        to_page()
+        guard("bookmark file", export)
+        to_page()
+        guard("backup and restore", backup)
+
+    return {"keep": keep, "cold": cold, "first": first, "upgrade": upgrade, "video": video}

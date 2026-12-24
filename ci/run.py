@@ -101,7 +101,7 @@ def find(text, timeout=10, exact=True, cls=None):
 
 def tap(text, timeout=12, exact=True, must=True, long=False):
     e = find(text, timeout, exact)
-    if not e:
+    if e is None:
         if must:
             shot("missing_" + text)
             raise AssertionError("not on the screen: " + text)
@@ -116,7 +116,7 @@ def tap(text, timeout=12, exact=True, must=True, long=False):
             d.swipe(540, 1500 if up else 900, 540, 900 if up else 1500, 0.3)
             time.sleep(1)
             e = find(text, 3, exact)
-            if not e:
+            if e is None:
                 raise AssertionError("lost while scrolling")
             b = e.info["bounds"]
         x, y = (b["left"] + b["right"]) // 2, (b["top"] + b["bottom"]) // 2
@@ -159,7 +159,7 @@ def open_url(url, wait_text=None, timeout=45):
         url = BASE + url
     shell("am start -n %s -a android.intent.action.VIEW -d '%s'" % (ACT, url))
     if wait_text:
-        if not find(wait_text, timeout):
+        if find(wait_text, timeout) is None:
             shot("page_missing_" + wait_text)
             raise AssertionError("page did not show " + wait_text + " :: " + texts()[:400])
     else:

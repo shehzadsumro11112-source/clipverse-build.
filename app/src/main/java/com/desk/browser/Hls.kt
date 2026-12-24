@@ -25,7 +25,7 @@ class HlsMedia(
 )
 
 object Hls {
-    fun isPlaylist(text: String) = text.trimStart('﻿', ' ', '\n', '\r').startsWith("#EXTM3U")
+    fun isPlaylist(text: String) = text.trimStart('\uFEFF', ' ', '\n', '\r').startsWith("#EXTM3U")
 
     fun isMaster(text: String) = text.contains("#EXT-X-STREAM-INF")
 

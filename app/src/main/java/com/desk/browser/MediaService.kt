@@ -231,6 +231,7 @@ class MediaService : Service() {
             .setShowWhen(false)
             .setOngoing(n.playing)
             .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setGroup("playing")     // (else old phones hide it in one bundle with the finished downloads)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
         NowPlaying.picture()?.let { b.setLargeIcon(it) }
         if (!NowPlaying.incognito && n.artist.isNotBlank()) b.setSubText(NowPlaying.site)

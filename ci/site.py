@@ -269,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 logs.append(body.decode("utf-8", "replace"))
             return self.send(200, "ok", "text/plain")
+        if u.path == "/signed":
+            return self.send(200, HEAD % ("Signed in", "blue") + "<h2>Signed in</h2><div id=s>idle</div></body></html>")
         if u.path.startswith("/f/"):
             q = dict(urllib.parse.parse_qsl(u.query))
             return self.file(urllib.parse.unquote(u.path[3:]), q)
@@ -317,7 +319,13 @@ STREAM = HEAD % ("Stream test", "red") + PLAYER % "" + """<script src="/media/hl
 SILENT = HEAD % ("Silent clip", "red") + """<video id=v autoplay muted loop playsinline src="/media/clip.mp4" style="width:100%%"></video><div id=s>idle</div>
 <script>let n=-1;v.ontimeupdate=()=>{const t=Math.floor(v.currentTime);if(t!==n){n=t;fetch('/log',{method:'POST',body:'SILENT '+t,keepalive:true})}}</script></body></html>"""
 
-PAGES = {"/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
+LOGIN = HEAD % ("Login test", "blue") + """
+<form method=post action="/signed"><input id=u name=user autocomplete=username aria-label="USER NAME" placeholder="user name" style="font-size:22px"><br><br>
+<input id=p type=password name=pass autocomplete=current-password aria-label="PASS WORD" placeholder="pass word" style="font-size:22px">
+<button>SIGN IN</button></form><div id=s>idle</div>
+<script>p.oninput=()=>{fetch('/log',{method:'POST',body:'FILLED '+u.value+' '+p.value.length,keepalive:true})}</script></body></html>"""
+
+PAGES = {"/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
 
 
 def start():
