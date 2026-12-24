@@ -510,7 +510,7 @@ def suites(m):
             b = m.find("DO FULL", 6).info["bounds"]
             d().click(b["left"] + 200, b["bottom"] + (b["bottom"] - b["top"]) // 2 + 10)
             time.sleep(1.5)
-            said = m.wait_log("FIELD", 10, n)
+            said = m.wait_log("FIELD", 14, n)
             m.shot("keyboard")
             m.note("field:", said)
             check("the keyboard does not cover the text field", said is not None and said.startswith("FIELD seen"), said)
@@ -523,7 +523,27 @@ def suites(m):
                 m.shot("typed")
                 for _ in range(5):
                     m.shell("input keyevent 67")
-            m.shell("input text 123")
+                # much faster than any thumb: all taps in one go
+                rows = {1779: "qwertyuiop", 1932: "asdfghjkl", 2088: "zxcvbnm"}
+                first = {1779: 57, 1932: 111, 2088: 216}
+                keys = {c: (first[y] + 107 * i, y) for y, r in rows.items() for i, c in enumerate(r)}
+                keys[" "] = (591, 2247)
+                text = "hello world again"
+                n2 = len(site.logs)
+                m.shell(";".join("input tap %d %d" % keys[c] for c in text), timeout=90)
+                time.sleep(2.5)
+                with site.lock:
+                    typed = [x[6:] for x in site.logs[n2:] if x.startswith("TYPED ")]
+                # (the messages of the page can overtake each other: the longest one is the last)
+                last = max(typed, key=len) if typed else ""
+                m.note("fast typing:", last)
+                m.shot("typed_fast")
+                check("fast typing keeps the order of the letters", last.strip().lower() == text, typed[-5:])
+                for _ in range(len(last) + 2):
+                    m.shell("input keyevent 67")
+            for c in "123":
+                m.shell("input text " + c)
+                time.sleep(0.25)
             check("typing in a page", m.wait_log("TYPED 123", 10, n), site.logs[n:][-4:])
             d().press("back")
             time.sleep(1)
@@ -546,6 +566,8 @@ def suites(m):
             time.sleep(1)
 
         def full():
+            m.open_url("/prompts", "DO FULL")
+            time.sleep(1.5)
             n = len(site.logs)
             m.tap("DO FULL", 6)
             ok = m.wait_log("FULL ok", 8, n)
@@ -625,7 +647,25 @@ def suites(m):
             menu("Desktop site")
             time.sleep(5)
             m.shot("desktop_site")
-            check("desktop site is remembered in the menu", True)
+            # typing on a desktop page (the phone is turned: little room above the keyboard)
+            m.open_url("/prompts")
+            time.sleep(4)
+            for _ in range(8):
+                e = m.find("DO FULL", 1)
+                if e is not None and e.info["bounds"]["bottom"] < d().info["displayHeight"] - 150:
+                    break
+                d().swipe(900, 800, 900, 500, 0.3)
+                time.sleep(0.8)
+            m.shot("desktop_prompts")
+            b = m.find("DO FULL", 3).info["bounds"]
+            n = len(site.logs)
+            d().click(b["left"] + 160, b["bottom"] + (b["bottom"] - b["top"]) // 2)
+            said = m.wait_log("FIELD", 14, n)
+            m.shot("desktop_keyboard")
+            m.note("desktop field:", said)
+            check("the keyboard does not cover a field of a desktop page", said is not None and said.startswith("FIELD seen"), said)
+            d().press("back")
+            time.sleep(1.5)
             # the phone is turned now ("Turn to landscape on desktop sites"): the menu has to be scrolled
             m.tap("Menu")
             time.sleep(1)

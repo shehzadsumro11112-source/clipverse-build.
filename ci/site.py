@@ -291,7 +291,9 @@ PROMPTS = HEAD % ("Prompt test", "blue") + """
 <button onclick="navigator.clipboard.writeText('copied text').then(()=>say('COPY ok'),e=>say('COPY '+e))">DO COPY</button>
 <button onclick="document.documentElement.requestFullscreen().then(()=>say('FULL ok'),e=>say('FULL '+e))">DO FULL</button>
 <input id=t aria-label="TEXT FIELD" placeholder="type here" oninput="say('TYPED '+this.value)" style="font-size:22px"><div id=s>idle</div>
-<script>t.onfocus=()=>setTimeout(()=>{const r=t.getBoundingClientRect(),v=visualViewport;fetch('/log',{method:'POST',body:'FIELD '+(r.top>=v.offsetTop-1&&r.bottom<=v.offsetTop+v.height+1?'seen':'hidden')+' '+Math.round(r.top)+'-'+Math.round(r.bottom)+' in '+Math.round(v.offsetTop)+'+'+Math.round(v.height)})},3500)</script></body></html>"""
+<script>const V0=visualViewport.height;t.onfocus=()=>{let i=0;const q=setInterval(()=>{const r=t.getBoundingClientRect(),v=visualViewport;
+const up=v.height<V0-60,seen=r.top>=v.offsetTop-1&&r.bottom<=v.offsetTop+v.height+1;if(!(up&&seen)&&++i<9)return;clearInterval(q);
+fetch('/log',{method:'POST',body:'FIELD '+(seen?'seen':'hidden')+' '+Math.round(r.top)+'-'+Math.round(r.bottom)+' in '+Math.round(v.offsetTop)+'+'+Math.round(v.height)+' of '+Math.round(V0)})},1000)}</script></body></html>"""
 
 FRAMED = HEAD % ("Framed test", "blue") + "<p>%s</p>" % ("text " * 420) + """<div id=s>idle</div>
 <iframe id=f src="http://127.0.0.1:%d/inner" style="width:100%%;height:150px"></iframe><p>%s</p>
