@@ -19,16 +19,17 @@ import android.view.inputmethod.TextAttribute
  * later. Until that answer is there, the engine's copy can go back to the text without the last letter, or the letter
  * is there but the cursor stands before it - a quick next letter was then written in front of it ("hello wordl"). So
  * the cursor is put back behind the last letter, and when the letter itself is missing, the next step of the keyboard
- * waits for it: mostly some thousandths of a second, never longer than [FORGET]. When the page itself has changed the
- * text (a phone number that is put into shape, a chat box that is emptied) nothing waits.
+ * waits for it: mostly some thousandths of a second. When the page itself has changed the text (a phone number that is
+ * put into shape) nothing waits. And when a page takes letters away again (only digits allowed, the field is full), the
+ * wait ends after a moment and is shorter from then on.
  *
  * Everything here runs on the one thread that the engine uses for the keyboard.
  */
 class QuickTyping(private val ic: BaseInputConnection) : InputConnectionWrapper(ic, false) {
     private companion object {
         const val STEP = 4L
-        /** so long after the last step the text is taken as it is */
-        const val FORGET = 700L
+        /** so long after the last step the text is taken as it is; shorter every time that it was really the page's wish */
+        val LIMITS = longArrayOf(1500L, 600L, 250L)
         /** so many letters before the cursor are compared */
         const val LOOK = 24
         const val KEEP = 16
@@ -50,6 +51,7 @@ class QuickTyping(private val ic: BaseInputConnection) : InputConnectionWrapper(
     private val waiting = ArrayDeque<Step>()
     private var since = 0L
     private var handler: Handler? = null
+    private var refused = 0
     /** where the last step left the text, and where it was before the last steps */
     private var last: Place? = null
     private var lastLength = 0
@@ -78,9 +80,12 @@ class QuickTyping(private val ic: BaseInputConnection) : InputConnectionWrapper(
             forget()
         }
         val l = last ?: return true
-        if (SystemClock.uptimeMillis() - lastAt > FORGET) return true
         val h = here() ?: return true
         if (h == l || h !in past) return true
+        if (SystemClock.uptimeMillis() - lastAt > LIMITS[refused]) {
+            if (waiting.isNotEmpty() && refused < LIMITS.lastIndex) refused++
+            return true
+        }
         // the text is right, only the cursor was put back to an older place
         val e = ic.editable ?: return true
         if (e.length != lastLength || e.subSequence(l.cursor - l.text.length, l.cursor).toString() != l.text) return false

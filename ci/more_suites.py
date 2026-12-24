@@ -700,7 +700,7 @@ def suites(m):
                     t0 = time.time()
                     m.shell(sep.join("input tap %d %d" % keys[c] for c in keys_in), timeout=90)
                     took = time.time() - t0
-                    said = m.wait_log("FINAL", 15, n1)
+                    said = m.wait_log("FINAL", 18, n1)
                     got = (said or "")[6:].strip().lower()
                     if got == want:
                         good += 1
@@ -713,6 +713,37 @@ def suites(m):
                 m.note("TYPING %s busy %d gap %.2f (%.0f ms a letter): right %d wrong %d %s" % (name, busy, gap, took * 1000 / len(keys_in), good, bad, wrong[:5]))
                 if name == "rayan":
                     check("quick typing, busy %d, gap %.2f" % (busy, gap), bad == 0, "right %d wrong %d %s" % (good, bad, wrong))
+        # fields that change what is typed: letters taken away, a full field, groups of four, words that become tags
+        keys["/"] = (993, 2247)     # enter
+        hard = [("noz", "abzcdzef", "abcdef"), ("five", "abcdefgh", "abcde"), ("four", "abcdefghijkl", "abcd efgh ijkl"),
+                ("tags", "one two six ", "one|two|six>"), ("lines", "one/two/six", "one/two/six"), ("rich", "hello there you", "hello there you")]
+        for name, act in browsers:
+            for kind, keys_in, want in hard:
+                said_all, late = [], []
+                for i in range(int(os.environ.get("HARD", "4"))):
+                    n0 = len(site.logs)
+                    m.shell("am start -n %s -a android.intent.action.VIEW -d '%s/hard?f=%s&busy=%d&x=%s%d'" % (act, m.BASE, kind, 40 * (i % 2), name, i))
+                    time.sleep(4)
+                    for y in (420, 520, 360):
+                        d().click(400, y)
+                        if m.wait_log("FOCUS", 3, n0):
+                            break
+                    else:
+                        m.shot("hard_%s_%s_no_field" % (name, kind))
+                        m.note(name, kind, "no field", m.texts()[:300])
+                        continue
+                    time.sleep(2)
+                    n1 = len(site.logs)
+                    m.shell((";sleep 0.05;" if i > 1 else ";").join("input tap %d %d" % keys[c] for c in keys_in), timeout=90)
+                    t0 = time.time()
+                    said = m.wait_log("FINAL", 15, n1)
+                    late.append(round(time.time() - t0 - 3, 1))
+                    said_all.append((said or "")[6:].strip().lower())
+                    if i == 0:
+                        m.shot("hard_%s_%s" % (name, kind))
+                    d().press("back")
+                    time.sleep(0.4)
+                m.note("HARD %s %s: right %d of %d %s late %s" % (name, kind, sum(x == want for x in said_all), len(said_all), sorted(set(said_all)), late))
         w = re.findall(r"waited (\d+) ms", m.shell("logcat -d -s RayanBrowser | grep 'typing: waited'"))
         m.note("waits:", len(w), "longest", max([int(x) for x in w] or [0]), "all", " ".join(w)[:600])
 

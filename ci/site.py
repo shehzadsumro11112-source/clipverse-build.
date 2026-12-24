@@ -338,10 +338,25 @@ LOGIN = HEAD % ("Login test", "blue") + """
 TYPE = HEAD % ("Typing test", "gold") + """<textarea id=t rows=3 style="width:100%;font-size:22px" autocapitalize=off></textarea><div id=s>idle</div><script>
 // busy=40: every letter keeps the page busy for 40 thousandths of a second, like big web apps do
 let w=0;const B=+(new URLSearchParams(location.search).get('busy'))||0;
-t.oninput=()=>{const e=performance.now()+B;while(performance.now()<e);clearTimeout(w);w=setTimeout(()=>fetch('/log',{method:'POST',body:'FINAL '+t.value}),1500)};
+t.oninput=()=>{const e=performance.now()+B;while(performance.now()<e);clearTimeout(w);w=setTimeout(()=>fetch('/log',{method:'POST',body:'FINAL '+t.value}),2500)};
 t.onfocus=()=>fetch('/log',{method:'POST',body:'FOCUS'})</script></body></html>"""
 
-PAGES = {"/type": TYPE, "/framed": FRAMED, "/inner": INNER, "/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
+# fields that change what is typed, like real forms do
+HARD = HEAD % ("Hard fields", "tomato") + """<style>#t{display:block;width:100%;font-size:22px;min-height:80px;border:1px solid gray}</style><div id=h></div><div id=s>idle</div><script>
+const q=new URLSearchParams(location.search),B=+q.get('busy')||0,k=q.get('f');let w=0;const tags=[];
+h.innerHTML={noz:'<input id=t autocapitalize=off>',five:'<input id=t maxlength=5 autocapitalize=off>',four:'<input id=t autocapitalize=off>',
+ tags:'<input id=t autocapitalize=off>',lines:'<textarea id=t rows=4 autocapitalize=off></textarea>',rich:'<div id=t contenteditable=true autocapitalize=off></div>',
+ digits:'<input id=t type=tel>'}[k];
+const t=document.getElementById('t');
+t.addEventListener('input',()=>{const e=performance.now()+B;while(performance.now()<e);
+ const v=t.value;
+ if(k=='noz'&&/z/.test(v))t.value=v.replace(/z/g,'');
+ if(k=='four'||k=='digits'){const n=v.replace(/ /g,'').replace(/(.{4})(?=.)/g,'$1 ');if(n!=v)t.value=n}
+ if(k=='tags'&&/ $/.test(v)){tags.push(v.trim());t.value=''}
+ clearTimeout(w);w=setTimeout(()=>fetch('/log',{method:'POST',body:'FINAL '+(k=='tags'?tags.join('|')+'>':'')+(k=='rich'?t.innerText:t.value).replace(/\\n/g,'/')}),3000)});
+t.onfocus=()=>fetch('/log',{method:'POST',body:'FOCUS'})</script></body></html>"""
+
+PAGES = {"/type": TYPE, "/hard": HARD, "/framed": FRAMED, "/inner": INNER, "/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
 
 
 def start():
