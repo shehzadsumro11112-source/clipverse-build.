@@ -112,7 +112,7 @@ class HerPhoneTest {
         dev.findObject(By.text("Before & After")).click(); assertNotNull(dev.wait(Until.findObject(By.text("Make video")), 8000)); Thread.sleep(3000); shot("2_example")
         val files = StyleSamples.of(StyleKind.GLOW).mapIndexed { i, p -> File(ctx.cacheDir, "test$i.jpg").also { f -> f.outputStream().use { p.bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) } }.let(Uri::fromFile) }
         ins.runOnMainSync { vm.add(files) }; assertNotNull("the photos are in the list", dev.wait(Until.findObject(By.text("After")), 10_000)); Thread.sleep(3000); shot("3_photos")
-        again { dev.findObjects(By.clazz("android.widget.EditText"))[0].text = "Bridal makeup" }; Thread.sleep(1500); shot("4_typing"); dev.pressBack(); Thread.sleep(1500)
+        again { dev.findObjects(By.clazz("android.widget.EditText"))[0].text = "Bridal makeup" }; Thread.sleep(1500); shot("4_typing")
         dev.wait(Until.findObject(By.text("Make video")), 5000)!!.click(); Thread.sleep(1200); shot("5_making")
         assertNotNull("the video is ready (${vm.problem})", dev.wait(Until.findObject(By.text("Post on ClipVerse")), 150_000)); Thread.sleep(2500); shot("6_done")
         dev.findObject(By.text("Post on ClipVerse")).click(); Thread.sleep(800); assertNotNull("goes to the post page", posted); assertTrue(ctx.contentResolver.openInputStream(posted!!)!!.use { it.read() } >= 0)

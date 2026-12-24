@@ -236,7 +236,8 @@ private fun PhotoRow(vm: StyleViewModel, i: Int, p: StylePhoto) {
             Text(vm.kind.label(i), color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xA6000000)).padding(vertical = 2.dp))
         }
         Spacer(Modifier.width(10.dp))
-        val what = when (vm.kind) { StyleKind.RECIPE -> "What do you do in this step?"; StyleKind.OUTFIT -> "Name of this look (optional)"; StyleKind.GLOW -> if (i % 2 == 1) "Text for this result (optional)" else null; StyleKind.MEHNDI -> "Text (optional)" }
+        // short words: the label must stay on one line on narrow phones
+        val what = when (vm.kind) { StyleKind.RECIPE -> "What to do here"; StyleKind.OUTFIT -> "Name (optional)"; StyleKind.GLOW -> if (i % 2 == 1) "Text (optional)" else null; StyleKind.MEHNDI -> "Text (optional)" }
         Box(Modifier.weight(1f)) { if (what != null) NameField(what, p.text, "", { vm.write(p.id, it) }, lines = 2) else Text("Before", color = CvColors.TextSecondary, fontSize = 14.sp) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Tap(Icons.Filled.KeyboardArrowUp, "Move up", i > 0) { vm.move(p.id, -1) }; Tap(Icons.Filled.KeyboardArrowDown, "Move down", i < vm.photos.lastIndex) { vm.move(p.id, 1) }

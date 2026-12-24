@@ -321,8 +321,10 @@ class WishRenderer(ctx: Context, val input: WishInput, px: Int = 720, private va
         fun a(at: Float) = clamp01((d - at) / .14f)
         val beatPulse = 1 + .02f * wave(t, BEAT * 2)
         k.logo?.let { if (d > 0f) { art.put(c, art.glow(0xFFD13FC8.toInt()), CX, 640f, 4.4f * pop(0f), .5f * a(0f), add = true); art.put(c, it, CX, 640f, pop(0f), a(0f)) } }
-        if (d > .08f) art.put(c, k.invite, CX, 960f, .8f + .2f * pop(.08f), a(.08f))
-        val py = 960f + k.invite.h / 2 + 130f
+        // two lines of Urdu are high: they keep their distance from the logo
+        val iy = maxOf(960f, 850f + k.invite.h / 2)
+        if (d > .08f) art.put(c, k.invite, CX, iy, .8f + .2f * pop(.08f), a(.08f))
+        val py = iy + k.invite.h / 2 + 130f
         if (d > .18f) art.put(c, k.pill, CX, py, pop(.18f) * beatPulse, a(.18f))
         if (d > .28f) art.put(c, k.link, CX, py + 130f, 1f, a(.28f))
     }

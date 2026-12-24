@@ -52,6 +52,10 @@ class WishTest {
         val look = TextLook("wish_script", Color.WHITE)
         for (s in listOf("Al", "Ali Raza", "Muhammad Abdullah Khan Sumro", "Maximiliana-Alexandrowna", "عائشہ خان", "محمد عبداللہ", "राहुल शर्मा", "Zara ❤️🎉", "O'Neil & Çağrı"))
             for (lines in 1..2) { val p = art.text(s, look, 260f, 900f, lines, 1.5f); assertTrue("$s is ${p.w} wide", p.w <= 965f); assertTrue(p.w > 20f) }
+        // small texts too (Urdu letters are drawn bigger there): invitations, messages, buttons
+        for (l in WishLang.entries) for (s in listOf(l.invite, l.free, l.from("Muhammad Abdullah Khan Sumro")) + WishOccasion.entries.flatMap { it.messages(l) }) for ((size, w) in listOf(88f to 900f, 56f to 700f, 50f to 420f)) for (lines in 1..3) {
+            val p = art.text(s, look, size, w, lines); assertTrue("$s at $size is ${p.w} wide, room $w", p.w <= w * 1.07f)
+        }
         // couples stay together: the "&" begins the second line or all is one line
         val (l, _) = art.linesOf("Abdul-Rehman & Fatima-Zahra", look, 300f, 700f, 2)
         assertTrue(l.toString(), l.size == 1 || l[1].startsWith("&"))
@@ -104,6 +108,11 @@ class WishTest {
             for ((inp, ts) in cases) { val r = WishRenderer(ctx, inp, 540); for (t in ts) { c.drawBitmap(Bitmap.createScaledBitmap(picture(r, t, 540), 270, 480, true), n * 270f, 0f, null); n++ }; r.release() }
             // the cover in the app and the picture on the web page
             WishRenderer(ctx, WishInput(d, d.sample, "", d.occasion.messages(WishLang.EN)[0], WishLang.EN, null, false, 2027), 1080, withEnd = false).let { r -> File(out, "poster_$id.png").outputStream().use { picture(r, WishTime.POSTER, 1080).compress(Bitmap.CompressFormat.PNG, 90, it) }; r.release() }
+            // the end card in every language
+            val ends = Bitmap.createBitmap(5 * 270, 480, Bitmap.Config.ARGB_8888); WishLang.entries.forEachIndexed { i, l -> val r = WishRenderer(ctx, input(d, "Ayesha", l, d.occasion.messages(l)[1]), 270); Canvas(ends).drawBitmap(picture(r, if (i % 2 == 0) 10.4f else 8f), i * 270f, 0f, null); r.release() }
+            File(out, "ends_$id.png").outputStream().use { ends.compress(Bitmap.CompressFormat.PNG, 90, it) }
+            val urdu = Bitmap.createBitmap(3 * 270, 480, Bitmap.Config.ARGB_8888); for (i in 0..2) { val r = WishRenderer(ctx, input(d, "محمد عبداللہ", WishLang.UR, d.occasion.messages(WishLang.UR)[i]), 270); Canvas(urdu).drawBitmap(picture(r, 8f), i * 270f, 0f, null); r.release() }
+            File(out, "urdu_$id.png").outputStream().use { urdu.compress(Bitmap.CompressFormat.PNG, 90, it) }
             File(out, "wish_$id.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 90, it) }
         }
     }

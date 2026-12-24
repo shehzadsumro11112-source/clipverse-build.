@@ -232,8 +232,9 @@ internal class WishArt(val ctx: Context, val px: Int) {
         return if (latin) face(look.font) to 1f else Typeface.DEFAULT_BOLD to .82f
     }
 
-    private fun style(p: Paint, text: String, look: TextLook, size: Float) {
-        val (f, factor) = faceFor(text, look, size)
+    /** [asked] = the size the text was asked for: it alone decides how big Urdu letters are drawn, so a text is measured exactly as it is drawn later */
+    private fun style(p: Paint, text: String, look: TextLook, size: Float, asked: Float) {
+        val (f, factor) = faceFor(text, look, asked)
         p.typeface = f
         p.textSize = size * factor
         p.letterSpacing = if (factor == 1f) look.spacing else 0f
@@ -245,7 +246,7 @@ internal class WishArt(val ctx: Context, val px: Int) {
         // "Ali & Sara" never breaks behind the "&"
         val words = ArrayList<String>()
         for (w in clean.split(' ')) if (words.isNotEmpty() && words.last() in listOf("&", "+", "and", "aur")) words[words.size - 1] = words.last() + " " + w else words.add(w)
-        style(tp, clean, look, 100f)
+        style(tp, clean, look, 100f, size)
         fun width(s: String) = tp.measureText(s)
         var best: Pair<List<String>, Float>? = null
         for (n in 1..min(maxLines, words.size)) {
@@ -268,7 +269,7 @@ internal class WishArt(val ctx: Context, val px: Int) {
     fun text(text: String, look: TextLook, size: Float, maxW: Float, maxLines: Int = 1, gain: Float = 1.12f): Sprite {
         val str = (if (look.caps) text.uppercase() else text).ifBlank { " " }
         val (lines, sz) = linesOf(str, look, size, maxW, maxLines, gain)
-        style(tp, str, look, sz)
+        style(tp, str, look, sz, size)
         val rtl = tp.typeface == face(URDU)
         val boxes = lines.map { tp.getTextBounds(it, 0, it.length, box); Rect(box) }
         val step = sz * look.line * (if (rtl) 1.75f else 1f)
@@ -337,7 +338,7 @@ internal class WishArt(val ctx: Context, val px: Int) {
     fun pieces(text: String, look: TextLook, size: Float, maxW: Float): List<Pair<Float, Sprite>> {
         val str = if (look.caps) text.uppercase() else text
         val (_, sz) = linesOf(str, look, size, maxW, 1)
-        style(tp, str, look, sz)
+        style(tp, str, look, sz, size)
         val joined = str.any { it.isLetter() && it.code >= 0x250 } || str.any { it.isSurrogate() || it.code in 0x2600..0x27BF || it.code == 0xFE0F }
         val parts = ArrayList<Pair<Int, String>>()
         if (joined) { var i = 0; for (w in str.split(' ')) { if (w.isNotEmpty()) parts.add(i to w); i += w.length + 1 } }
@@ -348,7 +349,7 @@ internal class WishArt(val ctx: Context, val px: Int) {
         val whole = Rect().also { tp.getTextBounds(str, 0, str.length, it) }
         for ((nr, pp) in parts.withIndex()) {
             val (i, part) = pp
-            style(tp, str, look, sz)
+            style(tp, str, look, sz, size)
             val before = tp.measureText(str, 0, i); val w = tp.measureText(part)
             val pad = 8f + sz * max(max(look.glowR * 2.2f, look.shadowR * 2f + abs(look.shadowDy)), max(look.outlineW, look.outline2W) + look.deepDy)
             val b = one(part, look, sz, w, whole, pad, look.rainbow?.let { it[nr % it.size] })
