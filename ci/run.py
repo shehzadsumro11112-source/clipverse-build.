@@ -487,7 +487,13 @@ def run():
     SUITES.update(extra_suites.suites(sys.modules[__name__]))
     SUITES.update(more_suites.suites(sys.modules[__name__]))
     site.start()
-    note("installing", apk, sh("install", "-r", "-g", apk, timeout=300).strip()[-200:])
+    for attempt in range(6):
+        out = sh("install", "-r", "-g", apk, timeout=300).strip()[-200:]
+        note("installing", apk, out)
+        if "Success" in out:
+            break
+        # a new phone picture is still busy with itself
+        time.sleep(40)
     for p in (site.PORT, site.PORT + 1):
         sh("reverse", "tcp:%d" % p, "tcp:%d" % p)
     shell("settings put secure show_ime_with_hard_keyboard 1")

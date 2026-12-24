@@ -123,6 +123,14 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Test tools
         run: pip install --quiet uiautomator2 2>&1 | tail -2; pip list 2>/dev/null | grep -i uiautomator2
+      - name: Firefox to compare with
+        if: contains(matrix.suites, 'compare')
+        run: |
+          B=https://archive.mozilla.org/pub/fenix/releases
+          V=$(curl -s $B/ | grep -oE 'releases/[0-9]+\.[0-9.]+/' | grep -oE '[0-9]+\.[0-9.]+' | sort -V | tail -1)
+          echo "Firefox $V"
+          curl -sSfL -o firefox.apk "$B/$V/android/fenix-$V-android-x86_64/fenix-$V.multi.android-x86_64.apk" || true
+          ls -l firefox.apk || true
       - name: Run
         uses: reactivecircus/android-emulator-runner@v2
         with:

@@ -660,4 +660,64 @@ def suites(m):
         to_page()
         guard("backup and restore", backup)
 
-    return {"keep": keep, "cold": cold, "first": first, "upgrade": upgrade, "video": video}
+    # ------------------------------------------------------------------ the same quick typing in this browser, Chrome and Firefox
+    def compare():
+        rows = {1779: "qwertyuiop", 1932: "asdfghjkl", 2088: "zxcvbnm"}
+        first_x = {1779: 57, 1932: 111, 2088: 216}
+        keys = {c: (first_x[y] + 107 * i, y) for y, r in rows.items() for i, c in enumerate(r)}
+        keys[" "] = (591, 2247)
+        text = "hello world again"
+        browsers = [("rayan", m.ACT)]
+        m.shell("echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line")
+        m.shell("am set-debug-app --persistent com.android.chrome")
+        browsers.append(("chrome", "com.android.chrome/com.google.android.apps.chrome.Main"))
+        if os.path.exists("firefox.apk"):
+            m.note("firefox:", m.sh("install", "-r", "-g", "firefox.apk", timeout=300).strip()[-60:],
+                   m.shell("dumpsys package org.mozilla.firefox | grep versionName").strip())
+            browsers.append(("firefox", "org.mozilla.firefox/org.mozilla.fenix.IntentReceiverActivity"))
+        table = {}
+        for name, act in browsers:
+            for gap in (0, 0.05, 0.12):
+                good = bad = 0
+                wrong = []
+                for i in range(8):
+                    n0 = len(site.logs)
+                    m.shell("am start -n %s -a android.intent.action.VIEW -d '%s/type?%s%s%d'" % (act, m.BASE, name, gap, i))
+                    time.sleep(5 if i else 9)
+                    if name != "rayan" and i == 0:
+                        for w in ("No thanks", "Not now", "Got it", "Skip", "Close", "Continue"):
+                            if d()(text=w).exists:
+                                d()(text=w).click()
+                                time.sleep(1.5)
+                    focused = False
+                    for y in (420, 520, 360):
+                        d().click(400, y)
+                        if m.wait_log("FOCUS", 3, n0):
+                            focused = True
+                            break
+                    if not focused:
+                        m.shot("compare_%s_no_field" % name)
+                        m.note(name, "no field", m.texts()[:300])
+                        continue
+                    time.sleep(3.2 if i < 2 else 2)
+                    if i == 0 and gap == 0:
+                        m.shot("compare_" + name)
+                    n1 = len(site.logs)
+                    sep = ";sleep %s;" % gap if gap else ";"
+                    t0 = time.time()
+                    m.shell(sep.join("input tap %d %d" % keys[c] for c in text), timeout=90)
+                    took = time.time() - t0
+                    said = m.wait_log("FINAL", 12, n1)
+                    got = (said or "")[6:].strip().lower()
+                    if got == text:
+                        good += 1
+                    else:
+                        bad += 1
+                        wrong.append(got)
+                    d().press("back")
+                    time.sleep(0.5)
+                table[(name, gap)] = (good, bad)
+                m.note("TYPING %s gap %.2f (%.0f ms a letter): right %d wrong %d %s" % (name, gap, took * 1000 / len(text), good, bad, wrong[:5]))
+        check("quick typing", table.get(("rayan", 0.05), (0, 1))[1] == 0, table)
+
+    return {"compare": compare, "keep": keep, "cold": cold, "first": first, "upgrade": upgrade, "video": video}

@@ -334,7 +334,12 @@ LOGIN = HEAD % ("Login test", "blue") + """
 <button>SIGN IN</button></form><div id=s>idle</div>
 <script>p.oninput=()=>{fetch('/log',{method:'POST',body:'FILLED '+u.value+' '+p.value.length,keepalive:true})}</script></body></html>"""
 
-PAGES = {"/framed": FRAMED, "/inner": INNER, "/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
+# typing at full speed: the page tells the text when nothing has changed for a second and a half
+TYPE = HEAD % ("Typing test", "gold") + """<textarea id=t rows=3 style="width:100%;font-size:22px" autocapitalize=off></textarea><div id=s>idle</div><script>
+let w=0;t.oninput=()=>{clearTimeout(w);w=setTimeout(()=>fetch('/log',{method:'POST',body:'FINAL '+t.value}),1500)};
+t.onfocus=()=>fetch('/log',{method:'POST',body:'FOCUS'})</script></body></html>"""
+
+PAGES = {"/type": TYPE, "/framed": FRAMED, "/inner": INNER, "/login": LOGIN, "/silent": SILENT.replace("%%", "%"), "/video": VIDEO, "/hls": STREAM, "/": HOME, "/more": MORE, "/folder": FOLDER, "/files": FILES, "/dl": DL, "/big": BIG, "/prompts": PROMPTS, "/long": LONG}
 
 
 def start():
