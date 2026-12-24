@@ -171,6 +171,8 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
+    // the camera effects are drawn with real OpenGL on the computer (GlamLookTest)
+    testImplementation("net.java.dev.jna:jna:5.14.0")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
@@ -225,6 +227,8 @@ dependencies {
     implementation("com.google.code.gson:gson:2.11.0")
     // Background Remove: on-device person segmentation (the model is bundled, no download, no server)
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    // Glam Camera / Hide My Face: 468 points of the face, on the phone itself (bundled model; uses the library Background Remove already has)
+    implementation("com.google.mlkit:face-mesh-detection:16.0.0-beta3")
 
     // Hybrid: the web app (other pages) opens full screen through this (Trusted Web Activity).
     implementation(libs.google.androidbrowserhelper)

@@ -258,6 +258,7 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
         com.clipverse.app.core.pro.PendingVideo.uri?.let { com.clipverse.app.core.pro.PendingVideo.uri = null; vm.pick(it) }
     }
     var showCamera by remember { mutableStateOf(false) }
+    var cameraWith by remember { mutableStateOf<com.clipverse.app.feature.glam.GlamSheet?>(null) }     // Glam Camera or Hide My Face opened directly
     val camera = rememberLauncherForActivityResult(CaptureVideoContract()) { ok ->
         val u = camUri
         if (ok && u != null) { if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) }
@@ -345,8 +346,10 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
             title = "Record a video",
             sub = "ClipVerse camera: timer, flash, record in parts",
             accent = 1,
-            onClick = { showCamera = true }
+            onClick = { cameraWith = null; showCamera = true }
         )
+        Spacer(Modifier.height(14.dp))
+        com.clipverse.app.feature.glam.GlamCards { cameraWith = it; showCamera = true }
         val systemCamera: () -> Unit = {
                 try {
                     val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
@@ -365,7 +368,8 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
             CameraScreen(
                 onDone = { u -> showCamera = false; if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) },
                 onClose = { showCamera = false },
-                onFallback = { showCamera = false; systemCamera() }
+                onFallback = { showCamera = false; systemCamera() },
+                open = cameraWith
             )
         }
         if (!editorMode) {

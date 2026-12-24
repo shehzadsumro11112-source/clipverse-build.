@@ -2,5 +2,7 @@
     <application>
         <!-- debug builds only: host for the emulator test of the live filter preview -->
         <activity android:name="com.clipverse.app.TestHostActivity" android:exported="false" />
+        <!-- debug builds only: the camera page alone (phone test of Glam Camera) -->
+        <activity android:name="com.clipverse.app.GlamHostActivity" android:exported="false" android:theme="@style/Theme.ClipVerse" android:screenOrientation="portrait" />
     </application>
 </manifest>
