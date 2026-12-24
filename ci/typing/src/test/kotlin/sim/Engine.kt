@@ -50,16 +50,20 @@ class Page(private val w: World, private val java: Java) {
         h.postAtTime({ val x = { work() }; steps.add(x); queue.addLast(x); pump() }, t)
     }
     /**
-     * a question: it goes another way than the steps (a longer one), and so does its answer. [first] = the page answers
-     * before everything else that waits, otherwise it comes in turn
+     * a question: it goes another way than the steps (a longer one), and so does its answer. "first" = the page answers
+     * before everything else that waits, "early" = even before the steps of the keyboard, otherwise it comes in turn
      */
-    fun question(first: Boolean, answer: () -> Unit) {
+    fun question(how: String, answer: () -> Unit) {
         fun way() = w.transport.random(w.rnd) + w.transport.random(w.rnd)
         h.postAtTime({
             val x = { h.postDelayed({ answer() }, way().toLong()); Unit }
-            if (first) queue.add(queue.indexOfLast { it in steps } + 1, x) else queue.addLast(x)
+            when (how) {
+                "first" -> queue.add(queue.indexOfLast { it in steps } + 1, x)
+                "early" -> queue.addFirst(x)
+                else -> queue.addLast(x)
+            }
             pump()
-        }, maxOf(arrived, SystemClock.uptimeMillis() + way()))
+        }, maxOf(if (how == "early") 0L else arrived, SystemClock.uptimeMillis() + way()))
     }
     /** long work of the page at any time: advertisements, lists, pictures */
     private fun work() {
@@ -299,6 +303,8 @@ class Java(private val view: View) {
     private fun cSelect(a: Int, b: Int) { Selection.setSelection(cur, a.coerceIn(0, cur.length), b.coerceIn(0, cur.length)); cSel = true }
 
     private val actions = ArrayDeque<Action>()
+    /** the steps without a reply */
+    val undone: Collection<*> get() = actions
     private var batch = false; private var needSync = false; private var needUpdate = false; private var hadComp = false
     private var lStart = Int.MAX_VALUE; private var lOld = -1; private var lNew = -1; private var lReplaced = false
     private var ignoreSel = false

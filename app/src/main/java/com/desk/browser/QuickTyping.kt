@@ -40,6 +40,8 @@ import org.mozilla.geckoview.GeckoSession
  */
 class QuickTyping(
     private val ic: BaseInputConnection, view: View, inputType: Int, earlier: QuickTyping?,
+    /** the engine's own list of the steps that the page has not done yet (null = it is not known) */
+    private val undone: Collection<*>?,
     /** a question to the page, answered when the page has time for it; false = there is no answer */
     private val question: ((Boolean) -> Unit) -> Unit,
     private val tell: (Int, Int, Int) -> Unit
@@ -263,6 +265,8 @@ class QuickTyping(
     /** the steps that were sent to the page, and when the last one was sent */
     @Volatile private var sent = 0
     @Volatile private var sentAt = 0L
+    /** [undone] tells the truth (it does as long as it gets empty) */
+    @Volatile private var known = undone != null
     /**
      * The question to the page (see [isFinal]): for how many steps it was, when it was sent, when the answer came
      * (0 = not yet), and if there are answers at all
@@ -277,14 +281,11 @@ class QuickTyping(
     /** the last answer that was looked at, and how long the page was awake since it has all steps (-1 = not known if it has) */
     private var seenAt = 0L
     private var awake = -1L
-    /** how often the page told something, and how often until the last step */
-    @Volatile private var news = 0
-    private var newsThen = 0
+    /** the page told something after it had done so many steps (all that were sent until then) */
+    @Volatile private var newsFor = -1
     /** so many letters have no answer yet */
     private var flying = 0
-    /** so many letters were answered as expected: the field is a normal one */
-    private var normal = 0
-    /** the page took a letter away here: it is asked after every letter */
+    /** the page took a letter away here */
     private var takes: Boolean = earlier != null && earlier.takes && SystemClock.uptimeMillis() - earlier.lastAt < 10000L
     /** something waits for the last letters (a touch) */
     private var rush = false
@@ -347,7 +348,6 @@ class QuickTyping(
             if (changedAt == 0L || key) return true
             if (heardAt >= changedAt && heardCursor == h.cursor) {
                 learn(heardAt - changedAt)
-                if (normal < 3) normal++
             } else if (!changes && !takes && (rush || now - came > LAG)) return true
             else if (!isFinal(now, h)) return false
             while (past.size > NEAR) past.removeFirst()
@@ -381,10 +381,18 @@ class QuickTyping(
 
     /**
      * Has the page done all steps, and told what came of them? The text can still be an older one, or without the last
-     * letter. So the page is asked: it answers when it has done everything that was sent before the question. Its news
-     * come with its next picture. If there are none although it was awake for so long, the text is as the page wants it.
+     * letter. First the engine's list of steps gets empty. The news of the page come with its next picture, but a page can
+     * be busy with something else for a long time. So it is asked, again and again: when it was awake for some time since
+     * then and there are no news, the text is as the page wants it.
      */
     private fun isFinal(now: Long, h: Place): Boolean {
+        if (known && undone?.isEmpty() == false) {
+            if (now - sentAt < ASLEEP) return false
+            known = false
+        }
+        // The first news after a single letter are about this one in a field that takes letters away, and also when the text
+        // is neither with nor without this letter (while it is on its way, it can only be missing)
+        if (flying == 1 && newsFor == sent && (takes || h != past.lastOrNull())) return true
         if (!answers) return now - sentAt >= silence()
         if (askedFor != sent) {
             ask(now)
@@ -403,9 +411,6 @@ class QuickTyping(
             seenAt = said
         }
         if (awake >= grace() || now - askedFirst >= ASLEEP) return true
-        // The first news after a single letter are about this one in a field that takes letters away or that never kept one,
-        // and when the text is neither with nor without this letter (while it is on its way, it can only be missing)
-        if (flying == 1 && news > newsThen && (takes || normal == 0 || h != past.lastOrNull())) return true
         ask(now)
         return false
     }
@@ -457,7 +462,7 @@ class QuickTyping(
     fun instead(start: Int, cursor: Int, word: Boolean): IntArray? {
         heardCursor = cursor
         heardAt = SystemClock.uptimeMillis()
-        news++
+        if (known && undone?.isEmpty() == true) newsFor = sent
         val x = expected
         if (x != null && start == cursor && cursor == x.cursor) {
             if (word) goneAt = 0L       // (without a word: the cursor is where the keyboard expects it, so it goes on with its word)
@@ -564,7 +569,6 @@ class QuickTyping(
         if (s.kind != PLAIN) {
             sent++
             sentAt = SystemClock.uptimeMillis()
-            newsThen = news
         }
         when (s.kind) {
             WRITES -> {
@@ -576,7 +580,6 @@ class QuickTyping(
             MOVES -> write(s)
             else -> s.run()
         }
-        if ((s.kind == WRITES || s.kind == PLAIN) && (changes || takes || normal < 3) && answers && depth == 0 && changedAt != 0L && askedFor != sent) ask(SystemClock.uptimeMillis())
     }
 
     private fun write(s: Step) {
@@ -633,7 +636,7 @@ class QuickTyping(
 
     private fun done() {
         busy = false
-        if (rush && answers && askedFor != sent) ask(SystemClock.uptimeMillis())
+        if (rush && !known && answers && askedFor != sent) ask(SystemClock.uptimeMillis())
         rush = false
         publish()
         checkSoon(150L)
@@ -656,6 +659,11 @@ class QuickTyping(
         if (busy) return true
         val t = sentAt
         val ago = SystemClock.uptimeMillis() - t
+        if (known) {
+            if (undone?.isEmpty() != false) return false
+            if (ago <= ASLEEP) return true
+            known = false
+        }
         if (t == 0L || ago > ASLEEP) return false
         val x = expected
         if (heardAt >= t && (x == null || heardCursor == x.cursor)) return false

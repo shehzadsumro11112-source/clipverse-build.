@@ -137,7 +137,7 @@ class TypingTest {
     }
 
     var trace = false
-    /** how questions are answered: "first" = before everything else, "turn", "no", "never" */
+    /** how questions are answered: "first" = before everything else but the letters, "early" = before the letters too, "turn", "no", "never" */
     private val ask = System.getProperty("sim.ask") ?: "first"
     var late = 0L
     var surprises = 0
@@ -178,9 +178,9 @@ class TypingTest {
         fun connect() {
             if (quick) {
                 typing?.closeConnection()
-                typing = QuickTyping(java.ic, view, if (p.numbers) InputType.TYPE_CLASS_PHONE else InputType.TYPE_CLASS_TEXT or (if (p.lines) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0), typing, { answer ->
+                typing = QuickTyping(java.ic, view, if (p.numbers) InputType.TYPE_CLASS_PHONE else InputType.TYPE_CLASS_TEXT or (if (p.lines) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0), typing, if (System.getProperty("sim.blind") != null) null else java.undone, { answer ->
                     if (ask == "never") {} else if (ask == "no") h.post { answer(false) }
-                    else page.question(ask == "first") { answer(true); say("answer  fast ${QuickTyping.fast} slow ${QuickTyping.slow} pace ${QuickTyping.pace} trip ${QuickTyping.trip} grace ${QuickTyping.grace()}") }
+                    else page.question(ask) { answer(true); say("answer  fast ${QuickTyping.fast} slow ${QuickTyping.slow} pace ${QuickTyping.pace} trip ${QuickTyping.trip} grace ${QuickTyping.grace()}") }
                 }) { c, f, t -> h.post { say("say $c $f..$t"); imm(intArrayOf(c, c, f, t)) } }
                 ime.ic = typing
             } else ime.ic = java.ic
@@ -190,6 +190,8 @@ class TypingTest {
         java.onRestart = { say("restart"); connect(); atIme { val c = android.text.Selection.getSelectionEnd(java.editable); toldS = c; ime.start(c) } }
         connect()
         ime.start(cur0)
+        // the page tells where the cursor is when the field gets the focus: some time around the first letter
+        h.postDelayed({ if (page.text.length == first.length) java.told(cur0, cur0, -1, -1) }, 40L + r.nextInt(60))
         var t = SystemClock.uptimeMillis() + 50
         var sent: String? = null
         // PageView.onTouchEvent

@@ -851,6 +851,8 @@ def suites(m):
             d().press("back")
             time.sleep(0.4)
         keep_typing_log("typing")
+        t = m.shell("logcat -d -s RayanBrowser:W | grep 'list of steps'")
+        check("the engine's list of steps is known", not t.strip(), t[:300])
 
     # ------------------------------------------------------------------ camera and microphone
     def camera():
@@ -982,6 +984,9 @@ def suites(m):
             check("a photo from the camera goes to the page", said and int(said.split()[1]) > 1000 and "image/jpeg" in said, "%s %s" % (said, m.texts()[:300]))
 
         def phone_no():
+            if int(m.shell("getprop ro.build.version.sdk").strip()) < 30:
+                m.note("(older phones have no command to say no for ever)")
+                return
             for p in ("CAMERA", "RECORD_AUDIO"):
                 m.shell("pm revoke %s android.permission.%s" % (PKG, p))
                 m.shell("pm set-permission-flags %s android.permission.%s user-set user-fixed" % (PKG, p))
