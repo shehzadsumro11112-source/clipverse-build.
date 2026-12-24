@@ -725,7 +725,10 @@ def suites(m):
         # fields that change what is typed: letters taken away, a full field, groups of four, words that become tags
         keys["/"] = (993, 2247)     # enter
         hard = [("noz", "abzcdzef", "abcdef"), ("five", "abcdefgh", "abcde"), ("four", "abcdefghijkl", "abcd efgh ijkl"),
-                ("tags", "one two six ", "one|two|six>"), ("lines", "one/two/six", "one/two/six"), ("rich", "hello there you", "hello there you")]
+                ("tags", "one two six ", "one|two|six>"), ("lines", "one/two/six", "one/two/six"), ("rich", "hello there you", "hello there you"),
+                ("auto", "ok~ok~ok", "ok|ok|ok>")]
+        if os.environ.get("KINDS"):
+            hard = [x for x in hard if x[0] in os.environ["KINDS"].split(",")]
         for name, act in browsers:
             for kind, keys_in, want in hard:
                 said_all, late = [], []
@@ -743,7 +746,7 @@ def suites(m):
                         continue
                     time.sleep(2)
                     n1 = len(site.logs)
-                    m.shell((";sleep 0.05;" if i > 1 else ";").join("input tap %d %d" % keys[c] for c in keys_in), timeout=90)
+                    m.shell((";sleep 0.05;" if i > 1 else ";").join("input tap %d %d" % keys[c] if c in keys else "sleep 1.6" for c in keys_in), timeout=90)
                     t0 = time.time()
                     said = m.wait_log("FINAL", 15, n1)
                     late.append(round(time.time() - t0 - 3, 1))
