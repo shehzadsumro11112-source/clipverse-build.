@@ -812,7 +812,9 @@ def suites(m):
         jobs += [("/hard?f=%s&busy=20" % f, k, w) for f, k, w in (
             ("noz", "abzcdzef", "abcdef"), ("five", "abcdefgh", "abcde"), ("four", "abcdefghijkl", "abcd efgh ijkl"),
             ("tags", "one two six ", "one|two|six>"), ("lines", "one/two/six", "one/two/six"), ("rich", "hello there you", "hello there you"),
-            ("digits", "123456789012", "1234 5678 9012"))]
+            ("digits", "123456789012", "1234 5678 9012"),
+            # a page that does nothing for 3 seconds after the first letter; a "Send" button pressed right after the last letter
+            ("stall", "hello world again", "hello world again"), ("send", "ok thanks", "ok thanks"))]
         letters = keys
         for i, (path, text, want) in enumerate(jobs):
             if not field(path + "&n=%d" % (i + 1)):
@@ -827,7 +829,15 @@ def suites(m):
                 m.note("no key for", [c for c in text if c not in keys], path)
                 continue
             n1 = len(site.logs)
-            m.shell(";".join("input tap %d %d" % keys[c] for c in text), timeout=90)
+            taps = [keys[c] for c in text]
+            if "f=send" in path:
+                b = m.find("SEND NOW", 5)
+                if b is None:
+                    check("typing " + path, False, "no button")
+                    continue
+                b = b.info["bounds"]
+                taps.append(((b["left"] + b["right"]) // 2, (b["top"] + b["bottom"]) // 2))
+            m.shell(";".join("input tap %d %d" % xy for xy in taps), timeout=90)
             got = (m.wait_log("FINAL", 18, n1) or "")[6:].replace("\xa0", " ").strip().lower()
             check("typing " + path, got == want, "%r instead of %r" % (got, want))
             if i in (0, len(jobs) - 1):

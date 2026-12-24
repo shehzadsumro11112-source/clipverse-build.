@@ -346,9 +346,13 @@ HARD = HEAD % ("Hard fields", "tomato") + """<style>#t{display:block;width:100%;
 const q=new URLSearchParams(location.search),B=+q.get('busy')||0,k=q.get('f');let w=0;const tags=[];
 h.innerHTML={noz:'<input id=t autocapitalize=off>',five:'<input id=t maxlength=5 autocapitalize=off>',four:'<input id=t autocapitalize=off>',
  tags:'<input id=t autocapitalize=off>',lines:'<textarea id=t rows=4 autocapitalize=off></textarea>',rich:'<div id=t contenteditable=true autocapitalize=off></div>',
- digits:'<input id=t type=tel>'}[k];
+ digits:'<input id=t type=tel>',stall:'<textarea id=t rows=3 autocapitalize=off></textarea>',
+ send:'<input id=t autocapitalize=off><button id=go class=b style="width:100%">SEND NOW</button>'}[k];
+let slept=0;
+if(k=='send')document.getElementById('go').onclick=()=>{fetch('/log',{method:'POST',body:'FINAL '+t.value});t.value=''};
 const t=document.getElementById('t');
-t.addEventListener('input',()=>{const e=performance.now()+B;while(performance.now()<e);
+t.addEventListener('input',()=>{const e=performance.now()+(k=='stall'&&!slept?3000:B);slept=1;while(performance.now()<e);
+ if(k=='send')return;
  const v=t.value;
  if(k=='noz'&&/z/.test(v))t.value=v.replace(/z/g,'');
  if(k=='four'||k=='digits'){const n=v.replace(/ /g,'').replace(/(.{4})(?=.)/g,'$1 ');if(n!=v)t.value=n}

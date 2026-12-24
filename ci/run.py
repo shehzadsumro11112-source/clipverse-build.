@@ -509,6 +509,8 @@ def run():
     note("phone:", d.info.get("productName"), "android", shell("getprop ro.build.version.release").strip(), "sdk", shell("getprop ro.build.version.sdk").strip())
     if {"compare", "typing"} & set(names):
         shell("setprop log.tag.RayanTyping DEBUG")
+        if os.environ.get("NOKEYS") == "1":
+            shell("setprop log.tag.RayanNoKeys DEBUG")
     # the first start of the engine takes long on an emulator
     shell("monkey -p %s -c android.intent.category.LAUNCHER 1" % PKG)
     time.sleep(25)
