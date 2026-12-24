@@ -612,6 +612,7 @@ class QuickTyping(
             handler = it
             undone = steps()
             known = undone != null
+            android.util.Log.d("RayanTyping", "LIST ${undone?.javaClass?.simpleName} ${undone?.size} on ${Thread.currentThread().name}")
         }
         if (waiting.isEmpty() && (!waits || settled(kind == KEY))) {
             run(s)
