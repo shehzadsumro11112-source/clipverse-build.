@@ -245,8 +245,9 @@ private class Petals(private val art: WishArt, ids: List<String>, private val n:
 /** Glowing hearts that grow out of the middle, two roses that travel to the corners and back, petals. */
 private class RoseOverlay(private val art: WishArt) : Overlay() {
     private val heart = art.pic(900f, 860f, detail = .6f) { c ->
-        val h = heartPath(450f, 440f, 330f); val glow = pen(hex(0xFFE0185A), 120f).apply { maskFilter = BlurMaskFilter(52f, BlurMaskFilter.Blur.NORMAL) }
-        c.save(); c.clipPath(h); c.drawPath(h, glow); c.drawPath(h, pen(argb(.85f, hex(0xFFE8205F)), 44f).apply { maskFilter = BlurMaskFilter(16f, BlurMaskFilter.Blur.NORMAL) }); c.restore()
+        val h = heartPath(450f, 440f, 330f); // strong at the edge, clear inside: the face must be seen through it
+        val glow = pen(argb(.72f, hex(0xFFE0185A)), 74f).apply { maskFilter = BlurMaskFilter(40f, BlurMaskFilter.Blur.NORMAL) }
+        c.save(); c.clipPath(h); c.drawPath(h, glow); c.drawPath(h, pen(argb(.80f, hex(0xFFE8205F)), 26f).apply { maskFilter = BlurMaskFilter(11f, BlurMaskFilter.Blur.NORMAL) }); c.restore()
         c.drawPath(h, pen(hex(0xFFF23A76), 9f)); c.drawPath(h, pen(argb(.55f, Color.WHITE), 2.5f))
     }
     private val rose = art.stored("fl_rose", 372f); private val petals = Petals(art, listOf("fl_petalred", "fl_petalred2"), 14)
@@ -254,10 +255,11 @@ private class RoseOverlay(private val art: WishArt) : Overlay() {
     override fun draw(c: Canvas, t: Float, b: Float) {
         art.put(c, edge, CX, CY)
         val every = 2f; val life = 2.9f; var k = floor(b / every).toInt()
-        while (k >= 0 && b - k * every < life) { val u = (b - k * every) / life; art.put(c, heart, CX, CY + 30f, .10f + 3.1f * u.pow(1.35f), (seg(u, 0f, .10f) * (1 - seg(u, .72f, 1f)))); k-- }
+        while (k >= 0 && b - k * every < life) { val u = (b - k * every) / life; art.put(c, heart, CX, CY + 30f, .12f + 3.9f * u.pow(1.12f), (seg(u, 0f, .10f) * (1 - seg(u, .66f, .95f)))); k-- }
         petals.draw(c, t, .95f)
-        val r = (.5f - .5f * cos(b * PI.toFloat() / 4f)).pow(.8f); val a = (-58f + 24f * wave(b, 16f) + (if ((b / 8f).toInt() % 2 == 0) 0f else 64f)) * PI.toFloat() / 180f
-        for (s in floatArrayOf(-1f, 1f)) art.put(c, rose, CX + s * cos(a) * (70f + 500f * r) * 1.05f, CY + s * sin(a) * (110f + 800f * r) * 1.02f, .86f + .10f * wave(b, 4f, .25f * s), 1f, s * (14f + 18f * wave(b, 8f)) + (if (s > 0) 160f else 0f) * 0f)
+        // from the middle to two corners and back, the next time to the other two
+        val r = (.5f - .5f * cos(b * PI.toFloat() / 4f)).pow(.6f); val up = 55f - 7f * wave(b, 16f); val a = (if ((b / 8f).toInt() % 2 == 0) up else 180f - up) * PI.toFloat() / 180f
+        for (s in floatArrayOf(-1f, 1f)) art.put(c, rose, CX + s * cos(a) * 530f * r, CY - s * (100f * (1 - r) + sin(a) * 830f * r), .86f + .10f * wave(b, 4f, .25f * s), 1f, s * (14f + 18f * wave(b, 8f)))
     }
 }
 
