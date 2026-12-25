@@ -49,7 +49,8 @@ fun AppNavigation() {
     val route = backStack?.destination?.route
     val onShorts = route == Routes.SHORTS
     // the full player and the full-screen Editor hide the bottom bar
-    val onWatch = route == Routes.WATCH || route == Routes.WISH || route == Routes.STYLE || ((route == Routes.UPLOAD || route == Routes.EDITOR) && EditorUi.fullScreen)
+    val playing = route == Routes.CATCH || route == Routes.ROOF || route == Routes.SHADOW      // their cameras need the whole screen
+    val onWatch = route == Routes.WATCH || route == Routes.WISH || route == Routes.STYLE || playing || ((route == Routes.UPLOAD || route == Routes.EDITOR) && EditorUi.fullScreen)
 
     // A video shared into ClipVerse (VEXORA "Post to ClipVerse", or another app): open the post screen
     val shared by com.clipverse.app.vexora.SharedVideo.uri.collectAsState()
@@ -137,6 +138,11 @@ fun AppNavigation() {
             PendingOpen.wish.value = null
         }
     }
+    // Catch It and One Roof links
+    val openCatch by PendingOpen.catchCode.collectAsState()
+    LaunchedEffect(openCatch) { openCatch?.let { c -> nav.currentBackStackEntryFlow.first(); if (nav.currentDestination?.route == Routes.CATCH) nav.popBackStack(); nav.navigate(Routes.catchIt(c)); PendingOpen.catchCode.value = null } }
+    val openRoof by PendingOpen.roofCode.collectAsState()
+    LaunchedEffect(openRoof) { openRoof?.let { c -> nav.currentBackStackEntryFlow.first(); if (nav.currentDestination?.route == Routes.ROOF) nav.popBackStack(); nav.navigate(Routes.roof(c)); PendingOpen.roofCode.value = null } }
     val goWish = { nav.navigate(Routes.wish()) { launchSingleTop = true } }
     val goStyle = { nav.navigate(Routes.style()) { launchSingleTop = true } }
     // Glam Camera and Hide My Face live on the Upload page; the page opens the camera itself
@@ -161,7 +167,7 @@ fun AppNavigation() {
         }
     ) { inner: PaddingValues ->
         // On Shorts the video goes under the bar; everywhere else the content sits above the bar.
-        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.WISH || route == Routes.STYLE || route == Routes.PHOTO || route == Routes.PHOTOFX) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else Modifier.fillMaxSize().padding(inner)
+        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.WISH || route == Routes.STYLE || route == Routes.PHOTO || route == Routes.PHOTOFX) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else if (playing) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(inner)
         Box(modifier = contentModifier) {
             NavHost(navController = nav, startDestination = Routes.SHORTS) {
                 composable(Routes.HOME) {
@@ -203,6 +209,9 @@ fun AppNavigation() {
                         onCamera = { f -> com.clipverse.app.feature.glam.GlamDoor.photo = true; com.clipverse.app.feature.glam.GlamDoor.filter = f; nav.popBackStack(); nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
                         onVideo = { nav.navigate(Routes.PHOTOFX) { launchSingleTop = true } }
                     )
+                }
+                composable(Routes.CATCH, arguments = listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { entry ->
+                    com.clipverse.app.feature.play.CatchScreen(start = entry.arguments?.getString("code"), onBack = { nav.popBackStack() }, onPost = { com.clipverse.app.vexora.SharedVideo.uri.value = it })
                 }
                 composable(Routes.PHOTOFX) {
                     com.clipverse.app.feature.photofx.PhotoFxScreen(
@@ -357,7 +366,7 @@ fun AppNavigation() {
             // long-video mini player (after dragging the player down)
             MiniPlayerOverlay(
                 onWatchScreen = route == Routes.WATCH,
-                suspended = route == Routes.SHORTS || route == Routes.WISH || route == Routes.STYLE || route == Routes.UPLOAD || route == Routes.EDITOR || route == Routes.AUTH,
+                suspended = playing || route == Routes.SHORTS || route == Routes.WISH || route == Routes.STYLE || route == Routes.UPLOAD || route == Routes.EDITOR || route == Routes.AUTH,
                 bottomPadding = if (onShorts) 72.dp else 0.dp,
                 onOpen = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
             )

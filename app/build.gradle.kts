@@ -236,6 +236,8 @@ dependencies {
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
     // Glam Camera / Hide My Face: 468 points of the face, on the phone itself (bundled model; uses the library Background Remove already has)
     implementation("com.google.mlkit:face-mesh-detection:16.0.0-beta3")
+    // Catch It: finds the hand in the camera's picture, on the phone (two small models in assets/play, Apache 2.0)
+    implementation("com.google.ai.edge.litert:litert:1.4.1")
 
     // Hybrid: the web app (other pages) opens full screen through this (Trusted Web Activity).
     implementation(libs.google.androidbrowserhelper)
