@@ -1,0 +1,26 @@
+name: Look into the release APK (classes that old Android versions do not have)
+
+# Start: push the branch "dexlook". Reads the APK of the run in .github/release-run.txt, changes nothing.
+on:
+  push:
+    branches: [dexlook]
+
+jobs:
+  look:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p apk x
+          gh run download "$(cat .github/release-run.txt)" --repo "$GITHUB_REPOSITORY" -n ClipVerse-release-apk -D apk
+          A=$(find apk -name '*.apk' | head -1); "$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)" dump badging "$A" | head -1
+          cd x && unzip -qo "../$A" 'classes*.dex'; DD=$(ls "$ANDROID_HOME"/build-tools/*/dexdump | sort -V | tail -1)
+          for f in classes*.dex; do "$DD" -d "$f" 2>/dev/null | awk '/^ +name +:/{n=$0} /Class descriptor/{c=$0} /(check-cast|const-class|instance-of|new-instance).*Landroid\/media\/metrics\//{print "LOOK", FILENAME, c, "|", n, "|", $0}' | cut -c1-260; done
+          echo "LOOK end"
