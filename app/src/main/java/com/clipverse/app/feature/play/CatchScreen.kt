@@ -80,6 +80,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -324,7 +326,7 @@ private fun Pill(text: String, color: Color, onClick: () -> Unit) = Text(text, c
 
 @Composable
 internal fun RecButton(onClick: () -> Unit) {
-    Box(Modifier.size(78.dp).clip(CircleShape).background(Color(0x55FFFFFF)).border(4.dp, Color.White, CircleShape).clickable(onClickLabel = "Record", onClick = onClick), contentAlignment = Alignment.Center) { Box(Modifier.size(58.dp).clip(CircleShape).background(Color(0xFFF2284B))) }
+    Box(Modifier.size(78.dp).clip(CircleShape).background(Color(0x55FFFFFF)).border(4.dp, Color.White, CircleShape).semantics { contentDescription = "Record" }.clickable(onClick = onClick), contentAlignment = Alignment.Center) { Box(Modifier.size(58.dp).clip(CircleShape).background(Color(0xFFF2284B))) }
 }
 
 /** the red point with the time, and a ring that fills until the longest time */

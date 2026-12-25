@@ -55,6 +55,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -183,7 +185,7 @@ private fun ShadowCamera(vm: ShadowViewModel, mic: Boolean, onBack: () -> Unit, 
                     RecButton { doing = Doing.COUNT_REC }; if (again2) Spacer(Modifier.width(92.dp))
                 }
             }
-            if (doing == Doing.REC) Box(Modifier.size(78.dp).clip(CircleShape).background(Color(0x55FFFFFF)).border(4.dp, Color.White, CircleShape).clickable(onClickLabel = "Stop") { stop() }, contentAlignment = Alignment.Center) { Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF2284B))) }
+            if (doing == Doing.REC) Box(Modifier.size(78.dp).clip(CircleShape).background(Color(0x55FFFFFF)).border(4.dp, Color.White, CircleShape).semantics { contentDescription = "Stop" }.clickable { stop() }, contentAlignment = Alignment.Center) { Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF2284B))) }
         }
         if (doing == Doing.SAVING) Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
         if (broken) CameraBroken(again)

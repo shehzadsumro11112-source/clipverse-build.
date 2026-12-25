@@ -40,7 +40,8 @@ object FilmJoin {
                     val items = clips.map { EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(it))).setEffects(Effects(emptyList(), size)).build() }.toMutableList()
                     if (end != null) items += EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(png)).setImageDurationMs(endMs).build()).setFrameRate(30).setEffects(Effects(emptyList(), size)).build()
                     val seq = EditedMediaItemSequence.Builder(*items.toTypedArray()).experimentalSetForceAudioTrack(true).build()
-                    val t = Transformer.Builder(ctx).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    // a slow phone may need long for the first picture: that is no reason to stop
+                    val t = Transformer.Builder(ctx).setMaxDelayBetweenMuxerSamplesMs(120_000L).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
                         .setEncoderFactory(DefaultEncoderFactory.Builder(ctx).setEnableFallback(true).setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(5_500_000).build()).build())
                         .addListener(object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) { main.removeCallbacksAndMessages(null); if (cont.isActive) cont.resume(Unit) }

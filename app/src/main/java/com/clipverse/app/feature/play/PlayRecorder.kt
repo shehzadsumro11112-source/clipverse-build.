@@ -106,6 +106,9 @@ class PlayRecorder(val file: File, val w: Int, val h: Int, private val microphon
     /** plays [pcm] (44.1 kHz, mono) into the recording at the moment [nano] */
     fun sound(pcm: ShortArray, nano: Long, gain: Float = 1f) { synchronized(sounds) { sounds += Sound(pcm, nano, gain) } }
 
+    /** the next picture can be jumped to in the file */
+    fun sync() { runCatching { video.setParameters(android.os.Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } }
+
     fun finish() {
         if (ending) return
         ending = true

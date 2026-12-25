@@ -35,6 +35,8 @@ interface PlayScene<R : Any> {
     fun between(a: R?, b: R?, k: Float): R?
     /** draws the finished picture into [into]. Called for every picture, in the order of time (nanoseconds). */
     fun draw(gl: PlayGl, pic: GlPicture, seen: R?, time: Long, into: GlPicture)
+    /** what [record] needs from other targets: runs right before it, when nothing of the recorder is bound yet */
+    fun prepare(gl: PlayGl, pic: GlPicture, seen: R?, time: Long) {}
     /** Draws what is recorded into the target that is bound ([w] x [h]); false = the same as on the screen. */
     fun record(gl: PlayGl, pic: GlPicture, seen: R?, time: Long, w: Int, h: Int): Boolean = false
     /** asked after every [draw]: does this picture belong into the recording? */
@@ -227,6 +229,7 @@ class PlayEngine<R : Any>(private val scene: PlayScene<R>, private val onError: 
             current(idle)
             val r = rec
             if (r != null && scene.keep) {
+                scene.prepare(g, x.pic, x.seen as R?, x.time)
                 if (EGL14.eglMakeCurrent(display, recEgl, recEgl, context)) {
                     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); GLES20.glViewport(0, 0, r.w, r.h)
                     if (!scene.record(g, x.pic, x.seen as R?, x.time, r.w, r.h)) g.show(o)

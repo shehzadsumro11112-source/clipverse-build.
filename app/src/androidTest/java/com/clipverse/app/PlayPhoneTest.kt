@@ -127,7 +127,30 @@ class PlayPhoneTest {
         val vm = com.clipverse.app.feature.play.ShadowViewModel(ctx.applicationContext as Application); show { com.clipverse.app.feature.play.ShadowScreen({}, {}, vm) }; assertNotNull(find("Bhangra")); Thread.sleep(4000); shot("q1_look")
         dev.findObject(By.desc("Wall colour"))?.click(); Thread.sleep(1200); shot("q2_walls"); assertTrue(press("My moves")); Thread.sleep(800); shot("q3_mine"); assertTrue(press("Dance crew"))
         val rec = dev.wait(Until.findObject(By.desc("Record")), 3000); say("record button by name: ${rec != null}"); if (rec != null) rec.click() else dev.click(dev.displayWidth / 2, dev.displayHeight - (105 * ctx.resources.displayMetrics.density).toInt()); Thread.sleep(1200); shot("q4_count"); Thread.sleep(5500); shot("q5_rec")
-        dev.click(dev.displayWidth / 2, dev.displayHeight - (105 * ctx.resources.displayMetrics.density).toInt()); assertNotNull("the video is there", find("Send on WhatsApp", 20_000)); Thread.sleep(2500); shot("q6_done"); val (l, s, n) = facts(vm.film!!); say("shadow page film: $l ms, $n pictures, sound $s")
+        dev.findObject(By.desc("Stop"))?.click(); assertNotNull("the video is there", find("Send on WhatsApp", 20_000)); Thread.sleep(2500); shot("q6_done"); val (l, s, n) = facts(vm.film!!); say("shadow page film: $l ms, $n pictures, sound $s")
+    }
+
+    // ---------------------------------------------------------------- One Roof
+
+    private fun guest(n: Int, dy: Float): Pair<File, com.clipverse.app.feature.play.GuestInfo> {
+        val view = View(photo("business-person.png")); var error: Throwable? = null; val scene = com.clipverse.app.feature.play.RoofScene(ctx, com.clipverse.app.feature.play.Room.EID, "Eid Mubarak", com.clipverse.app.feature.play.Seat(0f, true)); val eng = engine(scene) { error = it }; scene.post = { b -> eng.e.post(b) }; var seen = -1; scene.onSeen = { seen = it }; var still: Bitmap? = null; scene.onStill = { still = it }
+        var k = 0; fun push(c0: Int, gap: Long = 70) { repeat(c0) { val c = eng.input.lockHardwareCanvas(); view.draw(c, 5f * kotlin.math.sin(k++ * .3f), 150f + dy); eng.input.unlockCanvasAndPost(c); Thread.sleep(gap) } }
+        push(35, 90); eng.shown()?.let { save(it, "roof_live_$n") }; val f = File(dir, "play_guest$n.mp4"); f.delete(); val done = CountDownLatch(1); var ok = false; val r = PlayRecorder(f, com.clipverse.app.feature.play.RoofPainter.PW, com.clipverse.app.feature.play.RoofPainter.PH, true, 2_900_000) { o, _ -> ok = o; done.countDown() }
+        scene.on = true; eng.e.record(r); push(34); r.sync(); scene.mark(); push(30); r.sync(); scene.mark(); push(30); eng.e.endRecord(); assertTrue(done.await(20, TimeUnit.SECONDS)); assertTrue("recorder $error", ok); assertEquals(null, error)
+        var info: com.clipverse.app.feature.play.GuestInfo? = null; val got = CountDownLatch(1); eng.e.post { info = scene.info(); got.countDown() }; got.await(5, TimeUnit.SECONDS); val (l, s, c) = facts(f)
+        say("guest $n: seen $seen, face ${info?.face?.w} at ${info?.face?.cx} ${info?.face?.cy}, parts ${info?.parts?.toList()}, light ${info?.light?.toList()}; file $l ms, $c pictures, sound $s, ${f.length() / 1024} KB; still ${still?.width}; looks cost ${scene.finder.cost} ms"); assertNotNull(info); still?.let { save(Bitmap.createBitmap(it.width, it.height, Bitmap.Config.ARGB_8888).also { b -> val q = Canvas(b); q.drawColor(0xFF3A7A6A.toInt()); q.drawBitmap(it, 0f, 0f, null) }, "roof_still_$n") }
+        frame(f, l / 2)?.let { save(it, "roof_pack_$n") }; eng.close(); return f to info!!
+    }
+    @Test fun familySitsTogether() = runBlocking<Unit> {
+        val a = guest(1, 0f); val b = guest(2, 40f); val g = listOf(a, b, a, b, a).mapIndexed { i, x -> com.clipverse.app.feature.play.RoofFilm.Guest(x.first, x.second, listOf("Ammi", "Ali", "Sara", "Abbu", "Hina")[i], listOf("Karachi", "Lahore", "Dubai", "Karachi", "London")[i]) }
+        val out = File(dir, "play_roof.mp4"); val t0 = System.currentTimeMillis(); var p = 0; com.clipverse.app.feature.play.RoofFilm.make(ctx, com.clipverse.app.feature.play.Room.EID, "Eid Mubarak", g, true, out) { p = it }
+        val time = com.clipverse.app.feature.play.RoofTime(g.map { it.info }); val (l, s, c) = facts(out); say("roof film: $l ms of ${(time.total * 1000).toInt()} + 2000, $c pictures, sound $s, ${out.length() / 1024} KB, made in ${System.currentTimeMillis() - t0} ms, progress $p"); assertTrue(s); assertTrue(kotlin.math.abs(l - time.total * 1000 - 2000) < 300)
+        for ((i, t) in listOf(100L, 2400L, (time.speaks(1) * 1000 + 900).toLong(), (time.speaks(3) * 1000 + 900).toLong(), (time.finale * 1000 + 1500).toLong(), l - 300).withIndex()) frame(out, t)?.let { save(it, "roof_film_$i") }
+        // the pages with these people
+        val vm = com.clipverse.app.feature.play.RoofViewModel(ctx.applicationContext as Application); show { com.clipverse.app.feature.play.RoofScreen(null, {}, {}, vm) }; assertNotNull(find("Take my seat")); Thread.sleep(2500); shot("r1_home")
+        ins.runOnMainSync { vm.name("Shehzad"); vm.place("Karachi"); vm.open() }; Thread.sleep(6000); shot("r2_camera")
+        for ((i, x) in listOf(a, b).withIndex()) { val f = vm.newFile(); x.first.copyTo(f, true); ins.runOnMainSync { if (i > 0) { vm.sit(true); vm.otherName = "Ammi"; vm.otherPlace = "Lahore" }; vm.taken(f, x.second, null) }; Thread.sleep(3500) }
+        assertNotNull(find("Invite the family")); shot("r3_table"); assertTrue(press("Add someone here")); Thread.sleep(3500); shot("r4_who"); assertTrue(press("Take a seat")); Thread.sleep(2500); shot("r5_second"); dev.pressBack(); assertTrue(press("Make the film")); Thread.sleep(1500); shot("r6_making"); assertNotNull("${vm.problem}", find("Send on WhatsApp", 200_000)); Thread.sleep(2500); shot("r7_film")
     }
 
     // ---------------------------------------------------------------- the pages

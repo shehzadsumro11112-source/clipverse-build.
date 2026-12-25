@@ -28,10 +28,17 @@ class PersonFinder(private val post: (() -> Unit) -> Unit, private val stream: B
     private var faceBusy = false; private var faceAt = 0L; private var face: FaceBox? = null; private var faceGone = 0
     @Volatile var problem: Throwable? = null; private set
     @Volatile var cost = 0L; private set
+    /** the middle colour of the face (0..1), null = not known yet */
+    @Volatile var light: FloatArray? = null; private set
+    private fun measure(b: Bitmap) {
+        val f = face ?: return; val k = b.width / PlayEngine.W.toFloat(); var r = 0f; var g = 0f; var u = 0f; var n = 0
+        for (iy in -3..3) for (ix in -3..3) { val x = ((f.cx + ix * f.w * .11f) * k).toInt(); val y = ((f.cy + iy * f.h * .11f) * k).toInt(); if (x in 0 until b.width && y in 0 until b.height) { val c = b.getPixel(x, y); r += c shr 16 and 255; g += c shr 8 and 255; u += c and 255; n++ } }
+        if (n > 20) { val v = floatArrayOf(r / n / 255f, g / n / 255f, u / n / 255f); light = light?.let { o -> FloatArray(3) { o[it] + (v[it] - o[it]) * .2f } } ?: v }
+    }
 
     fun look(gl: PlayGl, pic: GlPicture, time: Long, answer: (PersonMask?) -> Unit) {
         val w = 288; val h = 512; val b = bmp ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp = it }; b.copyPixelsFromBuffer(gl.small(pic, w, h))
-        val t0 = System.nanoTime(); if (!faceBusy && (time - faceAt > 260_000_000L || time < faceAt)) { faceAt = time; findFace(b) }
+        val t0 = System.nanoTime(); if (!faceBusy && (time - faceAt > 260_000_000L || time < faceAt)) { faceAt = time; measure(b); findFace(b) }
         try {
             val s = seg ?: Segmentation.getClient(SelfieSegmenterOptions.Builder().setDetectorMode(if (stream) SelfieSegmenterOptions.STREAM_MODE else SelfieSegmenterOptions.SINGLE_IMAGE_MODE).enableRawSizeMask().build()).also { seg = it }
             s.process(InputImage.fromBitmap(b, 0)).addOnCompleteListener({ it.run() }) { r ->

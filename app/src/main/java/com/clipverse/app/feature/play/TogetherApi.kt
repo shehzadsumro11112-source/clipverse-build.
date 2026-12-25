@@ -48,7 +48,7 @@ object TogetherApi {
     /** a code as people type or paste it: the code alone or the whole link */
     fun codeOf(text: String): Pair<String?, String>? {
         val t = text.trim(); Regex("/(c|r)/([A-Za-z0-9]{6,12})").find(t)?.let { return it.groupValues[1] to it.groupValues[2] }
-        return Regex("^[A-Za-z0-9]{6,12}$").find(t.replace(" ", ""))?.let { null to it.value }
+        return Regex("^[A-Za-z0-9]{6,12}$").find(t)?.let { null to it.value }
     }
 
     private fun ask(r: Request): JSONObject {

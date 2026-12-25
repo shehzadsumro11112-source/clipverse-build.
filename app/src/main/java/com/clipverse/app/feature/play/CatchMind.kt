@@ -97,7 +97,7 @@ class CatchMind(val thing: Thing, private val entry: Leave? = null, private val 
         cover = 0f; touch = 0f; val seen = t - handAt < .12f
         when (phase) {
             Phase.FREE -> {
-                turn = (turn + dt / 7f) % 1f; val ty = REST_Y + 12f * sin(t * 2.1f); val k = 1 - exp(-dt * 7f); x += (W / 2 - x) * k; y += (ty - y) * k; size += (330f - size) * k; angle -= angle * k
+                val sway = .045f * sin(t * .9f); val far = (if (turn > .5f) turn - 1f else turn) - sway; turn = (sway + far * exp(-dt * 6f) + 1f) % 1f; val ty = REST_Y + 12f * sin(t * 2.1f); val k = 1 - exp(-dt * 7f); x += (W / 2 - x) * k; y += (ty - y) * k; size += (330f - size) * k; angle -= angle * k
                 if (seen) grab(Event.HELD)
             }
             Phase.HELD -> {
