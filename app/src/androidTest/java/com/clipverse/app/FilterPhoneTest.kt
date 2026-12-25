@@ -83,8 +83,9 @@ class FilterPhoneTest {
         val r = dev.findObject(By.descContains("Record")).visibleBounds; dev.swipe(r.centerX(), r.centerY(), r.centerX() - (74 * ctx.resources.displayMetrics.density).toInt(), r.centerY(), 30); Thread.sleep(3000); shot("cam_3_next")
         // one step with a swipe over the picture
         dev.swipe(dev.displayWidth * 7 / 10, dev.displayHeight * 4 / 10, dev.displayWidth * 2 / 10, dev.displayHeight * 4 / 10, 20); Thread.sleep(3000); shot("cam_4_swipe")
-        tap("Beauty"); Thread.sleep(800); shot("cam_5_beauty"); (dev.findObject(By.desc("Close list")) ?: dev.findObject(By.text("Beauty"))).click(); Thread.sleep(800)
-        if (dev.findObject(By.desc("Close list")) != null) { dev.findObject(By.desc("Close list")).click(); Thread.sleep(800) }
+        tap("Beauty"); Thread.sleep(800); shot("cam_5_beauty"); 
+        // the list may be drawn anew between finding the button and the tap: then it is looked for again
+        for (i in 0 until 6) { val o = dev.findObject(By.desc("Close list")) ?: break; runCatching { o.click() }; Thread.sleep(900) }
         // the back camera of the Android 11 emulator cannot record at all (not even with the camera library alone)
         tap("Flip"); Thread.sleep(3500)
         ring(); assertTrue("recording starts", dev.wait(Until.hasObject(By.text("Tap to pause")), 8000)); Thread.sleep(3500); var done = dev.wait(Until.findObject(By.desc("Done")), 25_000); say("while recording: ${texts()}"); shot("cam_6_recording"); if (done == null) done = dev.wait(Until.findObject(By.desc("Done")), 30_000); assertNotNull("the tick is there while recording: ${texts()}", done); done.click(); ended(); assertEquals("done", GlamHostActivity.ended)
