@@ -85,6 +85,8 @@ class FilterPhoneTest {
         dev.swipe(dev.displayWidth * 7 / 10, dev.displayHeight * 4 / 10, dev.displayWidth * 2 / 10, dev.displayHeight * 4 / 10, 20); Thread.sleep(3000); shot("cam_4_swipe")
         tap("Beauty"); Thread.sleep(800); shot("cam_5_beauty"); (dev.findObject(By.desc("Close list")) ?: dev.findObject(By.text("Beauty"))).click(); Thread.sleep(800)
         if (dev.findObject(By.desc("Close list")) != null) { dev.findObject(By.desc("Close list")).click(); Thread.sleep(800) }
+        // the back camera of the Android 11 emulator cannot record at all (not even with the camera library alone)
+        tap("Flip"); Thread.sleep(3500)
         ring(); assertTrue("recording starts", dev.wait(Until.hasObject(By.text("Tap to pause")), 8000)); Thread.sleep(3500); var done = dev.wait(Until.findObject(By.desc("Done")), 25_000); say("while recording: ${texts()}"); shot("cam_6_recording"); if (done == null) done = dev.wait(Until.findObject(By.desc("Done")), 30_000); assertNotNull("the tick is there while recording: ${texts()}", done); done.click(); ended(); assertEquals("done", GlamHostActivity.ended)
         val f = File(GlamHostActivity.result!!.path!!); val m = MediaMetadataRetriever(); m.setDataSource(f.path); say("recorded with a filter: ${m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)} ms, ${f.length() / 1024} KB"); m.getFrameAtTime(900_000)?.let { save(it, "fx_recorded") }; m.release()
     }

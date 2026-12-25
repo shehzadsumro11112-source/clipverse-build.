@@ -61,7 +61,7 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
     private var closed = false; private var broken = false
 
     private class Input(val texture: Int, val st: SurfaceTexture, val surface: Surface)
-    private class Output(val surface: Surface, val size: Size, val matrix: (FloatArray, FloatArray) -> Unit, var egl: EGLSurface = EGL14.EGL_NO_SURFACE)
+    private class Output(val surface: Surface, val size: Size, val matrix: (FloatArray, FloatArray) -> Unit, var egl: EGLSurface = EGL14.EGL_NO_SURFACE, var missed: Int = 0)
     private var input: Input? = null
     private val outputs = LinkedHashMap<Any, Output>()
 
@@ -267,7 +267,11 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
                 }
             }
             current(idle)
-            dead.forEach { closeOutput(it) }
+            // not ready yet, or gone? It is tried again for a few seconds; the camera library says itself when a target is really over
+            for ((key, o) in list) if (key !in dead) o.missed = 0 else {
+                if (o.missed++ == 0) android.util.Log.w("ClipVerseGlam", "a target of ${o.size} could not be drawn: ${EGL14.eglGetError()}")
+                if (o.missed > 120) closeOutput(key) else if (o.egl != EGL14.EGL_NO_SURFACE) { EGL14.eglDestroySurface(display, o.egl); o.egl = EGL14.EGL_NO_SURFACE }
+            }
             drawn++; drawnAt = android.os.SystemClock.elapsedRealtime()
             free.addLast(x)
         }
