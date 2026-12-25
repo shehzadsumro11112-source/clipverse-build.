@@ -26,3 +26,8 @@
 -keep class com.google.ai.edge.litert.** { *; }
 -dontwarn org.tensorflow.lite.**
 -dontwarn com.google.ai.edge.litert.**
+
+# Media3's Transformer (every export, joining clips, upload preparation) hands around an object of a class that only exists on
+# Android 12 and newer (android.media.metrics.LogSessionId). R8 merges classes and then casts to it: NoClassDefFoundError on Android 11
+# and older. These classes may be renamed, and removed when nobody uses them, but they must stay as they were written.
+-keep,allowobfuscation,allowshrinking class androidx.media3.transformer.** { *; }
