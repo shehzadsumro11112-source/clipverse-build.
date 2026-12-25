@@ -29,7 +29,7 @@ adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sl
 seen 'text="Home"' && adb shell input tap $(mid 'text="Home"'); sleep 8; shot 02_home
 
 # 2) Catch It: throw, give the phone to the next one, the film of both
-link "https://v.clipverse.click/c"; sleep 8; shot 03_catch
+link "https://v.clipverse.click/c"; await 'A friend threw' 30 && say "Catch It: the link opens the page" || { say "Catch It: the link does NOT open the page"; bad=1; }; shot 03_catch
 tap 'text="Throw it"'; sleep 9; shot 04_camera
 tap 'content-desc="Record"'; sleep 4; shot 05_recording
 tap 'text="Throw"'; await 'Send it to a friend' 60 && say "Catch It: a clip was MADE" || { say "Catch It: NO clip"; bad=1; }; shot 06_thrown
@@ -44,9 +44,9 @@ adb shell am force-stop $P; sleep 2; link "https://v.clipverse.click/shadow"; sl
 tap 'content-desc="Record"'; sleep 9; shot 12_shadow_rec; tap 'content-desc="Stop"'; await 'Send on WhatsApp' 60 && say "Living Shadow: MADE" || { say "Living Shadow: NOT made"; bad=1; }; shot 13_shadow_film
 
 # 4) One Roof
-adb shell am force-stop $P; sleep 2; link "https://v.clipverse.click/r"; sleep 10; shot 14_roof
+adb shell am force-stop $P; sleep 2; link "https://v.clipverse.click/r"; await 'Take my seat' 40 && say "One Roof: the link opens the page" || { say "One Roof: the link does NOT open the page"; bad=1; }; shot 14_roof
 seen 'text="Birthday"' && adb shell input tap $(mid 'text="Birthday"'); sleep 4; shot 15_roof_birthday
-adb shell input swipe 360 1200 360 500 300; sleep 2; tap 'text="Take my seat"'; sleep 14; shot 16_roof_camera; seen 'content-desc="Record"' && say "One Roof: the camera is there" || { say "One Roof: NO camera"; bad=1; }
+tap 'text="Take my seat"'; sleep 14; shot 16_roof_camera; seen 'content-desc="Record"' && say "One Roof: the camera is there" || { say "One Roof: NO camera"; bad=1; }
 
 # 5) crashes?
 adb logcat -d > all.log

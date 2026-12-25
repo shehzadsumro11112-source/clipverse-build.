@@ -136,7 +136,7 @@ class HerPhoneTest {
         show { Column(Modifier.padding(top = 60.dp)) { com.clipverse.app.feature.home.CreateRow({ went += "wish" }, { went += "style" }, { went += it.name }) } }
         Thread.sleep(2500); shot("8_cards")
         val y = (180 * ctx.resources.displayMetrics.density).toInt()
-        assertTrue(dev.wait(Until.hasObject(By.textContains("Filters")), 8000))
+        assertTrue(dev.wait(Until.hasObject(By.textContains("Catch It")), 8000))
         for (t in listOf("Photo effects", "Glam Camera", "Style videos", "Hide My Face")) {
             var n = 0
             while (n++ < 12) {

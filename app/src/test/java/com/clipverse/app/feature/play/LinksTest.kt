@@ -25,6 +25,13 @@ class LinksTest {
         open("v.clipverse.click", "c", "<script>"); assertEquals("", PendingOpen.catchCode.value); open("v.clipverse.click", "shadow"); assertTrue(PendingOpen.shadow.value)
         open("evil.example", "c", "aB3xY7k2"); assertNull(PendingOpen.catchCode.value); open("v.clipverse.click", "s", "abcdef12"); assertEquals("abcdef12", PendingOpen.videoId.value)
     }
+    @Test fun theAppAcceptsAllOurLinks() {
+        val app = RuntimeEnvironment.getApplication()
+        for (u in listOf("c", "c/aB3xY7k2", "r", "r/Zz99kk22", "shadow", "w", "w/neon", "s/abcdef12", "u/abc/name")) {
+            val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://v.clipverse.click/$u")).addCategory(android.content.Intent.CATEGORY_BROWSABLE).setPackage(app.packageName)
+            assertTrue(u, app.packageManager.queryIntentActivities(i, 0).any { it.activityInfo.name.endsWith(".MainActivity") })
+        }
+    }
     @Test fun theNoteOfGooglePlay() {
         assertEquals("aB3xY7k2" to null, InstallNote.codes("utm_source=catch&utm_medium=link&utm_campaign=c&cv_c=aB3xY7k2")); assertEquals(null to "Zz99kk22", InstallNote.codes("utm_source=roof&cv_r=Zz99kk22"))
         assertEquals(null to null, InstallNote.codes("utm_source=google-play&utm_medium=organic")); assertEquals(null to null, InstallNote.codes(null)); assertEquals(null to null, InstallNote.codes("cv_c=../../x"))
