@@ -353,10 +353,13 @@ internal class RecipeLook(art: WishArt, inp: StyleInput, plan: StylePlan) : Styl
         val r = 396f * s; c.drawCircle(cx, cy, r, paint(b, RectF(cx - r, cy - r, cx + r, cy + r), z, a, .5f)); c.drawCircle(cx, cy, r, pen(argb(.25f * a, Color.BLACK), 3f))
     }
     override fun title(c: Canvas, d: Float, out: Float) {
-        val a = 1 - out; dish(c, pic(0), CX, 730f - 60f * out, .94f + .006f * pulse(d), 1.03f + .02f * d, a); steam(c, CX, 330f, d, a)
-        val y = 1370f; head?.let { art.put(c, it, CX, y, 1f + .012f * pulse(d), a) }; val cy = y + (head?.h ?: 0f) / 2 + 92f
-        val sum = chips.sumOf { it.w.toDouble() }.toFloat() + 24f * max(0, chips.size - 1); var x = CX - sum / 2; for (k in chips) { art.put(c, k, x + k.w / 2, cy, 1f, a); x += k.w + 24f }
-        by?.let { art.put(c, it, CX, (if (chips.isEmpty()) cy - 10f else cy + 96f).coerceAtMost(1690f), 1f, a) }
+        // a title of two lines needs more room: the plate gets smaller and moves up, nothing lies on top of each other
+        val a = 1 - out; val th = head?.h ?: 0f; val under = (if (chips.isEmpty()) 0f else 128f) + (if (by == null) 0f else 80f); val top = min(1370f - th / 2, 1722f - under - th)
+        val size = if (top >= 1165f) .94f else min(.9f, (top - 250f) / 904f); val dy = if (top >= 1165f) 730f else 236f + 452f * size
+        dish(c, pic(0), CX, dy - 60f * out, size + .006f * pulse(d), 1.03f + .02f * d, a); steam(c, CX, dy - 425f * size, d, a)
+        head?.let { art.put(c, it, CX, top + th / 2, 1f + .012f * pulse(d), a) }; var y = top + th
+        if (chips.isNotEmpty()) { val sum = chips.sumOf { it.w.toDouble() }.toFloat() + 24f * max(0, chips.size - 1); var x = CX - sum / 2; for (k in chips) { art.put(c, k, x + k.w / 2, y + 74f, 1f, a); x += k.w + 24f }; y += 128f }
+        by?.let { art.put(c, it, CX, y + 46f, 1f, a) }
     }
     private fun steam(c: Canvas, x: Float, y: Float, t: Float, a: Float) { for (k in -1..1) { val path = Path(); for (i in 0..14) { val u = i / 14f; val px = x + k * 90f + 26f * sin(u * 6f + t * 2.6f + k); val py = y - 130f * u + 40f; if (i == 0) path.moveTo(px, py) else path.lineTo(px, py) }; c.drawPath(path, pen(argb(.5f * a * (.6f + .4f * wave(t, 1.6f, k * .3f)), Color.WHITE), 16f).apply { maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL) }) } }
 

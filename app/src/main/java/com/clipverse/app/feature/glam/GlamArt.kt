@@ -10,6 +10,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
@@ -331,30 +332,36 @@ object GlamArt {
         rosette(cv, 500f, 196f, 66f, 0xC4122F, g, 10); for (i in -2..2) pearl(cv, 500f + i * 26f, 280f - kotlin.math.abs(i) * 14f, 11f)
     }
 
+    /** a ginger kitten with stripes and a daisy */
     private fun kitty(cv: Canvas) {
-        val fur = c(0xFFFDFB); val shade = c(0xF1DCE2)
+        val fur = c(0xFFC57E); val shade = c(0xE9954B); val edge = c(0xC4732F); val stripe = c(0xD67A2E)
         for (s in intArrayOf(-1, 1)) {
             val ear = Path().apply { moveTo(500f + s * 130f, 250f); cubicTo(500f + s * 210f, 110f, 500f + s * 310f, 40f, 500f + s * 352f, 58f); cubicTo(500f + s * 402f, 120f, 500f + s * 412f, 270f, 500f + s * 374f, 420f); close() }
-            cv.drawPath(ear, linear(0f, 40f, 0f, 420f, shade, fur)); cv.drawPath(ear, line(c(0xE3C2CC), 6f))
+            cv.drawPath(ear, linear(0f, 40f, 0f, 420f, shade, fur)); cv.drawPath(ear, line(edge, 6f))
             cv.drawPath(Path().apply { moveTo(500f + s * 214f, 226f); cubicTo(500f + s * 260f, 150f, 500f + s * 312f, 108f, 500f + s * 336f, 112f); cubicTo(500f + s * 360f, 160f, 500f + s * 366f, 240f, 500f + s * 346f, 320f); close() }, linear(0f, 110f, 0f, 320f, c(0xF58FB0), c(0xFFC7D6)))
         }
         val head = Path().apply { moveTo(500f, 178f); cubicTo(770f, 178f, 910f, 340f, 910f, 560f); cubicTo(910f, 800f, 740f, 920f, 500f, 920f); cubicTo(260f, 920f, 90f, 800f, 90f, 560f); cubicTo(90f, 340f, 230f, 178f, 500f, 178f); close() }
-        cv.drawPath(head, radial(440f, 420f, 620f, c(0xFFFFFF), fur, shade)); cv.drawPath(head, line(c(0xE3C2CC), 6f))
+        cv.drawPath(head, radial(440f, 400f, 640f, c(0xFFDDA6), fur, shade)); cv.drawPath(head, line(edge, 6f))
+        // stripes on the forehead and the cheeks, a cream-coloured muzzle
+        for (q in -1..1) { val x = 500f + q * 88f; val y = 180f + abs(q) * 9f; val tx = 500f + q * 68f; val ty = 374f - abs(q) * 58f; cv.drawPath(Path().apply { moveTo(x - 23f, y); quadTo(x - 14f - q * 4f, (y + ty) / 2, tx, ty); quadTo(x + 14f - q * 4f, (y + ty) / 2, x + 23f, y); close() }, fill(stripe)) }
+        for (s in intArrayOf(-1, 1)) for (i in 0..1) cv.drawPath(Path().apply { moveTo(500f + s * (404f - i * 8f), 500f + i * 86f); quadTo(500f + s * 350f, 520f + i * 84f, 500f + s * 304f, 516f + i * 78f); quadTo(500f + s * 350f, 548f + i * 84f, 500f + s * (406f - i * 10f), 540f + i * 88f); close() }, fill(stripe))
+        for (s in intArrayOf(-1, 1)) cv.drawOval(RectF(500f + s * 92f - 128f, 640f, 500f + s * 92f + 128f, 850f), radial(500f + s * 92f, 730f, 150f, c(0xFFFBF2), c(0xFFF1DA)))
         for (s in intArrayOf(-1, 1)) {
             val x = 500f + s * 190f; val y = 540f
-            cv.drawOval(RectF(x - 74f, y - 96f, x + 74f, y + 96f), radial(x, y + 30f, 130f, c(0x7A4AD0), c(0x3B1F78), c(0x140A2C)))
-            cv.drawOval(RectF(x - 44f, y + 10f, x + 44f, y + 86f), radial(x, y + 60f, 70f, a(0xE79CFF, 220), a(0x7A4AD0, 0)))
+            cv.drawOval(RectF(x - 74f, y - 96f, x + 74f, y + 96f), radial(x, y + 34f, 128f, c(0x8FE36A), c(0x2C9A58), c(0x0C3524)))
+            cv.drawOval(RectF(x - 44f, y + 10f, x + 44f, y + 86f), radial(x, y + 60f, 70f, a(0xE4FFB0, 220), a(0x8FE36A, 0)))
             cv.drawCircle(x - 24f, y - 40f, 27f, fill(c(0xFFFFFF))); cv.drawCircle(x + 26f, y + 28f, 12f, fill(a(0xFFFFFF, 220)))
             for (i in 0..2) cv.drawPath(Path().apply { moveTo(x + s * (44f + i * 14f), y - 82f + i * 26f); quadTo(x + s * (78f + i * 14f), y - 104f + i * 26f, x + s * (96f + i * 12f), y - 116f + i * 32f) }, line(c(0x2A1640), 9f))
             cv.drawOval(RectF(x + s * 60f - 74f, 648f, x + s * 60f + 74f, 734f), radial(x + s * 60f, 691f, 78f, a(0xFF7FA4, 190), a(0xFF7FA4, 0)))
-            for (i in -1..1) cv.drawLine(500f + s * 250f, 700f + i * 34f, 500f + s * 452f, 676f + i * 62f, line(c(0xCDAAB6), 6f))
+            for (i in -1..1) cv.drawLine(500f + s * 250f, 700f + i * 34f, 500f + s * 452f, 676f + i * 62f, line(c(0xFFFFFF), 6f))
         }
         cv.drawPath(Path().apply { moveTo(466f, 660f); cubicTo(480f, 644f, 520f, 644f, 534f, 660f); cubicTo(530f, 690f, 508f, 700f, 500f, 706f); cubicTo(492f, 700f, 470f, 690f, 466f, 660f); close() }, linear(0f, 646f, 0f, 706f, c(0xFF9CBB), c(0xE85A88)))
         cv.drawPath(Path().apply { moveTo(500f, 706f); cubicTo(500f, 756f, 450f, 768f, 424f, 738f); moveTo(500f, 706f); cubicTo(500f, 756f, 550f, 768f, 576f, 738f) }, line(c(0x8A4A60), 8f))
-        // bow
-        cv.save(); cv.translate(742f, 226f); cv.rotate(24f)
-        for (s in intArrayOf(-1, 1)) { val b = Path().apply { moveTo(0f, 0f); cubicTo(s * 40f, -84f, s * 150f, -92f, s * 150f, -10f); cubicTo(s * 156f, 78f, s * 50f, 84f, 0f, 0f); close() }; cv.drawPath(b, radial(s * 70f, -20f, 120f, c(0xFF8FB4), c(0xE83E77), c(0xA81D4E))); cv.drawPath(b, line(c(0x9A1846), 5f)) }
-        cv.drawCircle(0f, 0f, 34f, radial(-8f, -10f, 46f, c(0xFFB3CB), c(0xE83E77), c(0xA81D4E))); cv.restore()
+        // a daisy at the ear
+        cv.save(); cv.translate(748f, 232f)
+        for (g in 0..1) { cv.save(); cv.rotate(120f + g * 70f); cv.drawPath(Path().apply { moveTo(40f, 0f); quadTo(96f, -44f, 160f, 0f); quadTo(96f, 44f, 40f, 0f); close() }, linear(40f, -30f, 160f, 30f, c(0x7CCB5A), c(0x2F8A3C))); cv.restore() }
+        for (g in 0 until 10) { cv.save(); cv.rotate(g * 36f); cv.drawOval(RectF(-23f, -112f, 23f, -20f), linear(0f, -112f, 0f, -20f, c(0xFFFFFF), c(0xE4E0F2))); cv.drawOval(RectF(-23f, -112f, 23f, -20f), line(c(0xC9C2DC), 3f)); cv.restore() }
+        cv.drawCircle(0f, 0f, 36f, radial(-8f, -10f, 46f, c(0xFFE77A), c(0xFFB92E), c(0xDB8A12))); cv.restore()
     }
 
     private fun panda(cv: Canvas) {

@@ -34,7 +34,7 @@ enum class HideStyle(val label: String, val sprite: String?) {
     MOSAIC("Mosaic", null),
     FLOWERS("Flowers", "flowers"),
     GOLD("Gold mask", "gold"),
-    KITTY("Kitty", "kitty"),
+    KITTY("Kitten", "kitty"),
     PANDA("Panda", "panda"),
     BUTTERFLY("Butterfly", "butterfly"),
     HEART("Heart", "heart")
