@@ -157,7 +157,7 @@ class PlayPhoneTest {
 
     private val dev = UiDevice.getInstance(ins)
     private fun shot(n: String) { Thread.sleep(400); dev.takeScreenshot(File(dir, "play_$n.png")) }
-    private fun show(page: @Composable () -> Unit) { PageHostActivity.page = page; ctx.startActivity(Intent(ctx, PageHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); Thread.sleep(2500) }
+    private fun show(page: @Composable () -> Unit) { ctx.getSharedPreferences("play", 0).edit().putInt("films", 0).commit(); PageHostActivity.page = page; ctx.startActivity(Intent(ctx, PageHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); Thread.sleep(2500) }
     private fun find(t: String, ms: Long = 12_000) = dev.wait(Until.findObject(By.textContains(t)), ms)
     private fun tap(t: String, ms: Long = 12_000) { val o = find(t, ms); if (o == null) { shot("missing_${t.take(8).replace(' ', '_')}"); say("not on the page: $t; there is ${runCatching { dev.findObjects(By.text(java.util.regex.Pattern.compile(".+"))).map { it.text } }.getOrNull()}") }; assertNotNull(t, o); o!!.click() }
     /** a button: the whole text must be the same */
