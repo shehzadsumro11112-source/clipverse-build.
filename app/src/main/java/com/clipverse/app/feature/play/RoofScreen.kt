@@ -159,11 +159,11 @@ internal fun RoomPicture(room: Room, words: String, people: List<Pair<Bitmap?, G
 @Composable
 private fun RoofHome(vm: RoofViewModel, onBack: () -> Unit) {
     val ctx = LocalContext.current; var code by rememberSaveable { mutableStateOf("") }; var askCode by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(Dark).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Dark).statusBarsPadding().imePadding()) {
         Head("One Roof", onBack)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Family in different cities? Everybody records 10 seconds, ClipVerse seats you all at one table.", color = CvColors.TextSecondary, fontSize = 14.5.sp, lineHeight = 20.sp)
-            RoomPicture(vm.room, vm.words, emptyList(), Modifier.fillMaxWidth().aspectRatio(.9f).clip(RoundedCornerShape(24.dp)), Cam(.92f, 360f, 640f), ghosts = 3)
+            RoomPicture(vm.room, vm.words, emptyList(), Modifier.fillMaxWidth().aspectRatio(.98f).clip(RoundedCornerShape(24.dp)), Cam(.92f, 360f, 612f), ghosts = 3)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { Room.entries.forEach { r ->
                 val on = vm.room == r
                 Column(Modifier.weight(1f).clickable { vm.choose(r) }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -173,7 +173,6 @@ private fun RoofHome(vm: RoofViewModel, onBack: () -> Unit) {
             } }
             NameField("Words on the wall", vm.words, vm.room.title, vm::words)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { NameField("Your name", vm.name, "Name", vm::name, Modifier.weight(1f)); NameField("City", vm.place, "City", vm::place, Modifier.weight(1f)) }
-            BigButton("Take my seat", Icons.Filled.PhotoCamera, CvColors.Gradient) { vm.open() }
             if (!askCode) Text("Somebody saved you a seat? Enter the code", color = CvColors.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { askCode = true }.padding(vertical = 9.dp))
             else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 NameField("Code or link", code, "aB3xY7k2", { code = it }, Modifier.weight(1f))
@@ -185,8 +184,10 @@ private fun RoofHome(vm: RoofViewModel, onBack: () -> Unit) {
                     Icon(Icons.Filled.Close, "Remove", tint = CvColors.TextSecondary, modifier = Modifier.size(36.dp).clip(CircleShape).clickable { vm.remove(h) }.padding(9.dp))
                 }
             } } }
-            Spacer(Modifier.navigationBarsPadding().height(20.dp))
+            Spacer(Modifier.height(4.dp))
         }
+        // always in sight, also on small phones and while somebody writes
+        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) { BigButton("Take my seat", Icons.Filled.PhotoCamera, CvColors.Gradient) { vm.open() } }
     }
 }
 

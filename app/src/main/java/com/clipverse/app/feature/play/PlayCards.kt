@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.clipverse.app.core.navigation.Routes
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.feature.home.CreateDoor
@@ -61,9 +63,10 @@ import kotlinx.coroutines.withContext
 private fun Banner(title: String, sub: String, button: String, ink: Color, back: List<Color>, modifier: Modifier, onClick: () -> Unit, art: @Composable () -> Unit) {
     val small = LocalConfiguration.current.screenWidthDp < 350
     Row(modifier.height(148.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(back)).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(start = if (small) 14.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = Color.White, fontSize = if (small) 15.sp else 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, false))
+        Column(Modifier.weight(1f).zIndex(1f).padding(start = if (small) 14.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            // a long title may reach a little into the picture
+            Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = Color.White, fontSize = if (small) 15.sp else 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
                 Text("NEW", color = ink, fontSize = 9.5.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 7.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFFFD54A)).padding(horizontal = 6.dp, vertical = 1.dp))
             }
             Text(sub, color = Color.White.copy(alpha = .94f), fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = 3)

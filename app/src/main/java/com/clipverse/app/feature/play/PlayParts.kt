@@ -185,7 +185,8 @@ internal fun sendText(ctx: Context, text: String, whatsapp: Boolean = true) {
 /** The person's name and city, the same in all three features. */
 internal class PlayMe(ctx: Context) {
     private val p = ctx.applicationContext.getSharedPreferences("play", Context.MODE_PRIVATE)
-    var name: String get() = p.getString("name", "").orEmpty(); set(v) { p.edit().putString("name", v.take(22)).apply() }
+    /** until something else is written: the name of the ClipVerse account */
+    var name: String get() = p.getString("name", null) ?: runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.displayName }.getOrNull().orEmpty().trim().take(22); set(v) { p.edit().putString("name", v.take(22)).apply() }
     var city: String get() = p.getString("city", "").orEmpty(); set(v) { p.edit().putString("city", v.take(22)).apply() }
     var thing: String get() = p.getString("thing", "").orEmpty(); set(v) { p.edit().putString("thing", v).apply() }
     /** films made so far: the first ones are free of ads */
