@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -18,6 +20,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import com.clipverse.app.BuildConfig
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
@@ -28,6 +34,7 @@ import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.delay
 
 /**
  * Feed ads (ClipVerse):
@@ -87,31 +94,48 @@ object FeedAds {
     }
 }
 
+/** When no ad came, the banner asks again after this time (a test makes it shorter). */
+internal var askAgainMs = 60_000L
+
 /**
  * Banner fixed under the feed (anchored adaptive: full width, height chosen by AdMob for this phone).
  * It takes NO space until an ad has really arrived ([onLoaded] true), so there is never an empty strip.
  * With an ad there is a small dark strip above and below it that cannot be tapped: Google wants room between an ad and the
  * buttons of the app (here the menu), so nobody taps an ad by mistake.
+ *
+ * Google often has no ad at the first try. The ad library asks again by itself only for a banner that can be seen, and this one
+ * has no height yet, so it is done here: once a minute, and only while the app is in front.
  */
 @Composable
 fun FeedBanner(modifier: Modifier = Modifier, onLoaded: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
     val widthDp = LocalConfiguration.current.screenWidthDp
     var shown by remember { mutableStateOf(false) }
+    var misses by remember { mutableIntStateOf(0) }        // how often no ad came; every miss starts the next wait
     val view = remember {
         AdView(context).apply {
             adUnitId = BuildConfig.ADMOB_BANNER_ID
             setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp))
             adListener = object : com.google.android.gms.ads.AdListener() {
                 override fun onAdLoaded() { shown = true; onLoaded(true) }
-                override fun onAdFailedToLoad(error: LoadAdError) { shown = false; onLoaded(false) }
+                // an ad that is there already stays there when the next one does not come: the room for it must stay too
+                override fun onAdFailedToLoad(error: LoadAdError) { Log.w("FeedAds", "no banner: " + error.message); misses++ }
             }
-            if (BuildConfig.ADMOB_BANNER_ID.isNotBlank()) runCatching { loadAd(AdRequest.Builder().build()) }
+            ask()
         }
     }
-    DisposableEffect(view) {
-        view.resume()
-        onDispose { view.destroy() }
+    LaunchedEffect(view, misses) {
+        if (misses == 0 || shown) return@LaunchedEffect
+        delay(askAgainMs)
+        owner.lifecycle.withResumed { view.ask() }
+    }
+    DisposableEffect(view, owner) {
+        val watch = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) view.resume() else if (e == Lifecycle.Event.ON_PAUSE) view.pause() }
+        owner.lifecycle.addObserver(watch)
+        onDispose { owner.lifecycle.removeObserver(watch); view.destroy() }
     }
     AndroidView(factory = { view }, modifier = modifier.fillMaxWidth().background(Color.Black).padding(top = if (shown) 7.dp else 0.dp, bottom = if (shown) 10.dp else 0.dp))
 }
+
+private fun AdView.ask() { if (BuildConfig.ADMOB_BANNER_ID.isNotBlank()) runCatching { loadAd(AdRequest.Builder().build()) } }
