@@ -91,6 +91,7 @@ fun ProfileScreen(
     onOpenAdmin: () -> Unit = {},
     onRail: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenUser: (String) -> Unit = {},
     vm: ProfileViewModel = viewModel(key = "profile_${uid ?: "me"}")
 ) {
     val ctx = LocalContext.current
@@ -118,7 +119,7 @@ fun ProfileScreen(
                     vm.consumeMessage()
                 }
             }
-            ProfileBody(vm = vm, target = target, onBack = onBack, onLogin = onLogin, onOpenWatch = onOpenWatch, onOpenAdmin = onOpenAdmin, onRail = onRail, onOpenSettings = onOpenSettings)
+            ProfileBody(vm = vm, target = target, onBack = onBack, onLogin = onLogin, onOpenWatch = onOpenWatch, onOpenAdmin = onOpenAdmin, onRail = onRail, onOpenSettings = onOpenSettings, onOpenUser = onOpenUser)
         }
     }
 }
@@ -142,7 +143,8 @@ private fun ProfileBody(
     onOpenWatch: (String) -> Unit,
     onOpenAdmin: () -> Unit,
     onRail: (String) -> Unit,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onOpenUser: (String) -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val me by ServiceLocator.auth.user.collectAsState()
@@ -455,7 +457,7 @@ private fun ProfileBody(
     if (showBlocked && isMe && !showSafe) BlockedDialog(vm = vm, onClose = { showBlocked = false })
     if (showDash && isMe) DashboardDialog(vm = vm, onClose = { showDash = false })
 
-    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onLogin = onLogin, follower = vm.iFollow, onMore = if (isMe) ({ x -> menuFor = x }) else null) }
+    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onLogin = onLogin, follower = vm.iFollow, onMore = if (isMe) ({ x -> menuFor = x }) else null, onOpenUser = { if (it != target) onOpenUser(it) }) }
 
     // ---- menu of my own video: Privacy, Delete ----
     menuFor?.let { v ->

@@ -83,7 +83,8 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
             loading = true
             error = null
             try {
-                user = profiles.loadUser(target)
+                // the newest photo and name also for the feed and the comments
+                user = profiles.loadUser(target)?.also { com.clipverse.app.core.util.UserCache.put(it) }
                 followers = profiles.countFollowers(target)
                 videos = profiles.videosBy(target)
                 liked = null
@@ -233,7 +234,7 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
                 val name = cleanName
                 profiles.saveProfile(me.uid, name, bio.trim().take(200), photo, cover).fold(
                     onSuccess = {
-                        user = profiles.loadUser(me.uid)
+                        user = profiles.loadUser(me.uid)?.also { com.clipverse.app.core.util.UserCache.put(it) }
                         message = "Profile saved."
                         onDone()
                     },

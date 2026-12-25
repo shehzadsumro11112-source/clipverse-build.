@@ -2,13 +2,19 @@
 
 package com.clipverse.app.feature.shorts
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -20,8 +26,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
@@ -34,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
@@ -61,6 +71,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.data.model.ShortVideo
+import com.clipverse.app.feature.home.ChannelAvatar
 import kotlinx.coroutines.delay
 
 private val BottomBarHeight = 60.dp
@@ -180,17 +191,16 @@ fun ShortPage(
             )
         }
 
-        // ---- right column: Follow, Like, Comment, Share ----
+        // ---- right column: the person who made it (with a plus to follow), Like, Comment, Share ----
+        val gap = if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 700) 9.dp else 16.dp
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 12.dp, bottom = bottomInset + 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (canFollow) {
-                FollowPill(isFollowing = isFollowing, onClick = onFollow)
-                Spacer(Modifier.height(18.dp))
-            }
+            CreatorPhoto(video.uid, video.user, canFollow, isFollowing, onUserClick, onFollow)
+            Spacer(Modifier.height(gap - 4.dp))
             ActionButton(count = likeCount, onClick = onLikeButton) {
                 Icon(
                     imageVector = if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
@@ -199,9 +209,9 @@ fun ShortPage(
                     modifier = Modifier.size(34.dp)
                 )
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(gap))
             ActionButton(count = commentCount, onClick = onComments) { CommentIcon() }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(gap))
             // Safe Mode: a video that is not public has no link that others could open
             if (video.isPublic) ActionButton(count = null, label = "Share", onClick = onShare) {
                 Icon(
@@ -332,22 +342,31 @@ private fun ProgressLine(player: Player, modifier: Modifier) {
     }
 }
 
+/**
+ * The round photo of the person who made the video, above all other buttons. A tap opens the profile. The small plus follows:
+ * then a tick is there for a moment and goes away (to stop following: the button on the profile).
+ */
 @Composable
-private fun FollowPill(isFollowing: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (isFollowing) Color(0x66FFFFFF) else CvColors.Pink)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = if (isFollowing) "Following" else "Follow",
-            color = Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
-        )
+private fun CreatorPhoto(uid: String, name: String, canFollow: Boolean, isFollowing: Boolean, onOpen: () -> Unit, onFollow: () -> Unit) {
+    // only after a tap here: people I follow already get no tick when the list of them arrives
+    var tapped by remember(uid) { mutableStateOf(false) }
+    LaunchedEffect(uid, isFollowing) { if (isFollowing && tapped) delay(1300); tapped = false }
+    Box(Modifier.size(56.dp, 61.dp), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.size(50.dp).clip(CircleShape).background(Color.White).clickable(onClickLabel = "Open the profile", onClick = onOpen)
+                .semantics { contentDescription = "Profile of $name" }.padding(1.5.dp)
+        ) { ChannelAvatar(uid, name, 47) }
+        AnimatedVisibility(canFollow && (!isFollowing || tapped), Modifier.align(Alignment.BottomCenter), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+            // the finger may land a little beside it
+            Box(
+                Modifier.size(38.dp, 24.dp).clickable(remember { MutableInteractionSource() }, null) { if (!isFollowing) { tapped = true; onFollow() } },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(Modifier.size(23.dp).clip(CircleShape).background(if (isFollowing) Color.White else CvColors.Pink), contentAlignment = Alignment.Center) {
+                    Icon(if (isFollowing) Icons.Filled.Check else Icons.Filled.Add, if (isFollowing) "Following" else "Follow", tint = if (isFollowing) CvColors.Pink else Color.White, modifier = Modifier.size(17.dp))
+                }
+            }
+        }
     }
 }
 

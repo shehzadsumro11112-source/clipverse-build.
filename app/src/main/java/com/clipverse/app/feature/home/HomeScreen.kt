@@ -462,7 +462,7 @@ fun VideoThumb(v: ShortVideo, modifier: Modifier, showDuration: Boolean = true) 
 private fun StoryAvatar(s: HomeViewModel.Story) {
     if (s.photo.isNotBlank()) {
         Box(Modifier.size(52.dp).clip(CircleShape).background(CvColors.SurfaceHigh)) {
-            AsyncImage(model = s.photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(model = s.photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), error = androidx.compose.ui.res.painterResource(com.clipverse.app.R.drawable.default_avatar))
         }
     } else {
         ChannelAvatar(s.uid, s.name, 52)
@@ -478,7 +478,8 @@ fun ChannelAvatar(uid: String, name: String, size: Int, modifier: Modifier = Mod
     ) {
         val photo = u?.photo.orEmpty()
         if (photo.isNotBlank()) {
-            AsyncImage(model = photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            // a photo that cannot be loaded (old link, no internet): the default picture, not an empty circle
+            AsyncImage(model = photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), error = androidx.compose.ui.res.painterResource(com.clipverse.app.R.drawable.default_avatar))
         } else {
             // same default picture as the website
             androidx.compose.foundation.Image(

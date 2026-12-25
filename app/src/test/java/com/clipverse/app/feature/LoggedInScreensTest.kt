@@ -13,6 +13,8 @@ import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.theme.ClipVerseTheme
@@ -72,8 +74,10 @@ class LoggedInScreensTest {
         override suspend fun loadTrending(limit: Int) = public; override suspend fun getVideo(id: String) = public.firstOrNull { it.id == id }; override suspend fun loadProfileName(uid: String) = "Sara Khan"; override suspend fun loadSavedSounds(myUid: String) = emptyList<com.clipverse.app.data.model.SoundRef>(); override suspend fun countView(videoId: String) {}
         override suspend fun loadFollowing(myUid: String) = setOf("a"); override suspend fun loadBlocked(myUid: String) = emptySet<String>()
     }
+    /** a photo as the website keeps it (a drawn face, nobody real) */
+    private val face by lazy { val b = com.clipverse.app.feature.glam.GlamArt.lookThumb(com.clipverse.app.feature.glam.Glam.looks[1], 200); "data:image/jpeg;base64," + android.util.Base64.encodeToString(java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray(), android.util.Base64.NO_WRAP) }
     private inner class Profiles : ProfileRepository by nothing(ProfileRepository::class.java) {
-        override suspend fun loadUser(uid: String) = ProfileUser(uid, if (uid == "me") "Sara Khan" else "Hina", "", "", "Mehndi artist from Lahore", false, false, listOf("a"), true); override suspend fun countFollowers(uid: String) = 312L
+        override suspend fun loadUser(uid: String) = ProfileUser(uid, if (uid == "me") "Sara Khan" else "Hina", if (uid == "a") face else "", "", "Mehndi artist from Lahore", false, false, listOf("a"), true); override suspend fun countFollowers(uid: String) = 312L
         override suspend fun videosBy(uid: String) = public; override suspend fun likedBy(uid: String) = emptyList<ShortVideo>(); override suspend fun savedBy(uid: String) = emptyList<ShortVideo>()
         override suspend fun loadRecentUsers(limit: Int) = emptyList<ProfileUser>(); override suspend fun loadNotifications(uid: String) = emptyList<com.clipverse.app.data.model.CvNotification>()
     }
@@ -85,6 +89,7 @@ class LoggedInScreensTest {
     private fun open(size: String = "w393dp-h852dp-420dpi", loggedIn: Boolean = true, content: @Composable () -> Unit): ComponentActivity {
         System.setProperty("robolectric.pixelCopyRenderMode", "hardware"); ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16)); RuntimeEnvironment.setQualifiers("+$size")
         ServiceLocator.init(RuntimeEnvironment.getApplication()); runCatching { com.google.firebase.FirebaseApp.initializeApp(RuntimeEnvironment.getApplication()) }
+        coil.Coil.setImageLoader(coil.ImageLoader.Builder(RuntimeEnvironment.getApplication()).components { add(com.clipverse.app.core.util.DataUrlMapper()) }.allowHardware(false).crossfade(false).build())
         pretend("auth", Auth().also { if (!loggedIn) it.user.value = null }); pretend("videos", Videos()); pretend("profiles", Profiles())
         val a = Robolectric.buildActivity(ComponentActivity::class.java).setup().get(); a.setContent { ClipVerseTheme { content() } }; live(1800); return a
     }
@@ -123,6 +128,20 @@ class LoggedInScreensTest {
         val a = open { com.clipverse.app.core.navigation.AppNavigation() }; assertEquals("nothing is asked before somebody looks", emptyList<String>(), asked); assertTrue(texts(a.window).none { "Only for my followers" in it })
         tap(a.window, "Following"); live(900); shot("app_following", a.window); assertEquals(listOf("followers of a"), asked); assertTrue("${texts(a.window)}", texts(a.window).any { "Only for my followers" in it })
         tap(a.window, "For You"); assertTrue(texts(a.window).none { "Only for my followers" in it }); tap(a.window, "Following"); assertEquals("not asked twice", listOf("followers of a"), asked)
+    }
+    /** The round photo of the creator is above the like button; the plus follows and goes away, the photo opens the profile. */
+    @Test fun photoOfTheCreator() {
+        for ((n, size) in listOf("high" to "w393dp-h852dp-420dpi", "low" to "w320dp-h568dp-320dpi")) {
+            var opened = 0; var follow = 0; var mine by androidx.compose.runtime.mutableStateOf(false); var on by androidx.compose.runtime.mutableStateOf(false)
+            val a = open(size) { com.clipverse.app.feature.shorts.ShortPage(video = public[0].copy(uid = if (mine) "me" else "a", user = "Hina"), player = null, isCurrent = true, portrait = true, buffering = false, failed = false, paused = false, liked = false, likeCount = 6570, commentCount = 192,
+                canFollow = !mine, isFollowing = on, onTogglePause = {}, onDoubleTapLike = {}, onLikeButton = {}, onFollow = { follow++; on = true }, onComments = {}, onShare = {}, onUserClick = { opened++ }) }
+            live(900); shot("creator_${n}_1", a.window); val all = nodes(a.window); fun at(t: String) = all.first { it.first == t }.second
+            assertTrue("the photo is above the heart", at("Profile of Hina").bottom <= at("Like").top + 8); assertTrue("on the screen", at("Profile of Hina").top >= 0); assertTrue("the plus is on the photo", at("Follow").top < at("Profile of Hina").bottom)
+            tap(a.window, "Profile of Hina"); assertEquals(1, opened); assertEquals(0, follow)
+            val r = at("Follow"); val t = android.os.SystemClock.uptimeMillis(); for (k in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) { a.window.decorView.dispatchTouchEvent(MotionEvent.obtain(t, t + 40, k, r.exactCenterX(), r.exactCenterY(), 0)); ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS) }; live(350)
+            assertEquals(1, follow); assertEquals("only the plus was touched", 1, opened); shot("creator_${n}_2", a.window); assertTrue("a tick for a moment ${texts(a.window)}", "Following" in texts(a.window)); live(2600); assertTrue("then it is gone ${texts(a.window)}", texts(a.window).none { it == "Following" || it == "Follow" }); shot("creator_${n}_3", a.window)
+            on = false; live(700); assertTrue("not followed any more: the plus is back", "Follow" in texts(a.window)); mine = true; live(700); assertTrue("my own video has no plus", texts(a.window).none { it == "Follow" }); a.finish(); live(300)
+        }
     }
     @Test fun appLoggedOut() = walk(false)
     @Test fun appLoggedIn() = walk(true)

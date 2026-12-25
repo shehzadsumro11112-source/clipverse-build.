@@ -73,6 +73,13 @@ fun AppNavigation() {
         me?.uid?.let { PushRegistrar.register(it) }
         com.clipverse.app.core.pro.ProAccess.watch(me?.uid)
     }
+    // The person's own document (name and photo), as the website makes it at the first login: others see the photo next to the videos.
+    LaunchedEffect(me?.uid) {
+        val uid = me?.uid ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(4000)                 // after "Sign up" the name is saved a moment later
+        try { if (ServiceLocator.profiles.ensureProfile(uid)) com.clipverse.app.core.util.UserCache.forget(uid) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* tried again at the next start */ }
+    }
     AskNotificationPermission(loggedIn = me != null)
 
     // Logged out by Firebase itself (not by the user): say why, and offer to log in again.
@@ -286,7 +293,8 @@ fun AppNavigation() {
                         onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
                         onOpenAdmin = { nav.navigate(Routes.ADMIN) { launchSingleTop = true } },
                         onRail = railGo,
-                        onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } }
+                        onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
                     )
                 }
                 composable(
@@ -297,7 +305,8 @@ fun AppNavigation() {
                         kind = entry.arguments?.getString("kind").orEmpty(),
                         onSelect = railGo,
                         onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
+                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
                     )
                 }
                 composable(Routes.EARN) { com.clipverse.app.feature.library.EarningsScreen(onBack = { nav.popBackStack() }) }
@@ -336,7 +345,8 @@ fun AppNavigation() {
                         uid = entry.arguments?.getString("uid"),
                         onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onBack = { nav.popBackStack() },
-                        onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } }
+                        onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
+                        onOpenUser = { nav.navigate(Routes.user(it)) }
                     )
                 }
                 composable(Routes.AUTH) {

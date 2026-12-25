@@ -59,6 +59,17 @@ class FirestoreProfileRepository(
         emptyList()
     }
 
+    override suspend fun ensureProfile(uid: String): Boolean {
+        val u = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.takeIf { it.uid == uid } ?: return false
+        val ref = db.collection("users").document(uid)
+        val d = ref.get(com.google.firebase.firestore.Source.SERVER).await()
+        val data = missingFields(uid, d.exists(), d.data.orEmpty(), u.displayName.orEmpty().trim(), u.photoUrl?.toString().orEmpty())
+        if (data.isEmpty()) return false
+        if (!d.exists()) { data["joined"] = FieldValue.serverTimestamp(); data["createdAt"] = FieldValue.serverTimestamp() }
+        ref.set(data, SetOptions.merge()).await()
+        return true
+    }
+
     override suspend fun countFollowers(uid: String): Long = try {
         db.collection("users").whereArrayContains("following", uid)
             .count().get(AggregateSource.SERVER).await().count
@@ -162,4 +173,20 @@ class FirestoreProfileRepository(
         } catch (e: Exception) {
         }
     }
+}
+
+/**
+ * What a user document still needs. A photo that the person took away (saved as an empty text) does not come back, and a part of the
+ * email address is never used as a name.
+ */
+internal fun missingFields(uid: String, exists: Boolean, now: Map<String, Any?>, name: String, photo: String): HashMap<String, Any> {
+    val data = HashMap<String, Any>()
+    fun text(k: String) = (now[k] as? String).orEmpty()
+    if (name.isNotBlank() && text("name").isBlank() && text("displayName").isBlank()) { data["name"] = name.take(40); data["displayName"] = name.take(40) }
+    if (photo.isNotBlank() && "photo" !in now && "photoURL" !in now) {
+        // Google gives a very small picture (96 dots); the same address has a larger one
+        val p = photo.replace(Regex("=s\\d+-c$"), "=s256-c"); data["photo"] = p; data["photoURL"] = p
+    }
+    if (!exists) { data["uid"] = uid; data["bio"] = ""; data["following"] = emptyList<String>() }
+    return data
 }

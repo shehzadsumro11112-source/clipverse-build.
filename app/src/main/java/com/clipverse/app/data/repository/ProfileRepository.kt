@@ -24,4 +24,10 @@ interface ProfileRepository {
     suspend fun markNotificationRead(id: String)
 
     suspend fun saveProfile(uid: String, name: String, bio: String, photo: String?, cover: String?): Result<Unit>
+
+    /**
+     * After the login: the same user document that the website makes for a new person (name and photo of the Google account), so
+     * others see the photo next to the videos. What is already there stays as it is. True = something was added.
+     */
+    suspend fun ensureProfile(uid: String): Boolean
 }

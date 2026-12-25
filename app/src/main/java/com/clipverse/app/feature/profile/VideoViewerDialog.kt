@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 
 /** Plays one video full screen (opened from a profile grid) with the same player, like and comments as the Shorts feed. */
 @Composable
-fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> Unit, follower: Boolean = false, onMore: ((ShortVideo) -> Unit)? = null) {
+fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> Unit, follower: Boolean = false, onMore: ((ShortVideo) -> Unit)? = null, onOpenUser: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val repo = ServiceLocator.videos
     val me by ServiceLocator.auth.user.collectAsState()
@@ -116,6 +116,8 @@ fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> U
                 onLikeButton = { like(true) },
                 onFollow = {},
                 onComments = { showComments = true },
+                // on a profile this page closes and the person is there again, or somebody else's profile opens
+                onUserClick = { onDismiss(); if (v.uid.isNotBlank()) onOpenUser(v.uid) },
                 onMore = { onMore?.invoke(v) },
                 onShare = {
                     val send = Intent(Intent.ACTION_SEND).apply {

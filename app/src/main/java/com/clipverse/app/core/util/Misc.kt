@@ -31,6 +31,8 @@ object UserCache {
     fun put(u: ProfileUser) {
         map[u.uid] = u
     }
+
+    fun forget(uid: String) { map.remove(uid) }
 }
 
 object Fmt {
