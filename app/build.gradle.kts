@@ -116,6 +116,11 @@ android {
             initWith(getByName("debug"))
             applicationIdSuffix = ".test"
             signingConfig = signingConfigs.getByName("debug")
+            // shrunk and quick like the Play build, so what works here works there too
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Always Google's own test ads here: this copy is not on Google Play, and AdMob counts real ads in it as an unknown app
             // ("Apps to confirm": com.clipverse.app.test). The Play build (release) has the real ids, see the check at the end of this file.
             manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
@@ -124,8 +129,8 @@ android {
             buildConfigField("String", "ADMOB_FEED_INTERSTITIAL_ID", "\"\"")
             buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/9214589741\"")
             matchingFallbacks += listOf("debug")
-            // phones only (arm64), so the file is smaller
-            ndk { abiFilters += listOf("arm64-v8a") }
+            // phones only (arm64), so the file is smaller; the check on an emulator needs -PlocalAbi=x86_64
+            ndk { abiFilters.clear(); abiFilters += (project.findProperty("localAbi") as String?) ?: "arm64-v8a" }
         }
         if (vexora) sourceSets.getByName("local").res.setSrcDirs(listOf("src/vexora/res", "src/vexoraLocal/res"))
         debug {
