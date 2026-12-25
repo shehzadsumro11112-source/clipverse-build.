@@ -193,7 +193,7 @@ fun AppNavigation() {
                 composable(Routes.PHOTO) {
                     com.clipverse.app.feature.photo.PhotoLabScreen(
                         onBack = { nav.popBackStack() },
-                        onCamera = { f -> com.clipverse.app.feature.glam.GlamDoor.filter = f; nav.popBackStack(); nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
+                        onCamera = { f -> com.clipverse.app.feature.glam.GlamDoor.photo = true; com.clipverse.app.feature.glam.GlamDoor.filter = f; nav.popBackStack(); nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
                         onVideo = { nav.navigate(Routes.PHOTOFX) { launchSingleTop = true } }
                     )
                 }

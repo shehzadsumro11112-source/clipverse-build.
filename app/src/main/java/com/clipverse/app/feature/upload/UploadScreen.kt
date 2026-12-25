@@ -260,10 +260,11 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
     }
     var showCamera by remember { mutableStateOf(false) }
     var cameraFilter by remember { mutableStateOf<String?>(null) }
+    var cameraPhoto by remember { mutableStateOf(false) }
     var cameraWith by remember { mutableStateOf<com.clipverse.app.feature.glam.GlamSheet?>(null) }     // Glam Camera or Hide My Face opened directly
     LaunchedEffect(com.clipverse.app.feature.glam.GlamDoor.filter) {
         val f = com.clipverse.app.feature.glam.GlamDoor.filter
-        if (f != null && !editorMode) { com.clipverse.app.feature.glam.GlamDoor.filter = null; cameraWith = null; cameraFilter = f; showCamera = true }
+        if (f != null && !editorMode) { com.clipverse.app.feature.glam.GlamDoor.filter = null; cameraWith = null; cameraFilter = f; cameraPhoto = com.clipverse.app.feature.glam.GlamDoor.photo; com.clipverse.app.feature.glam.GlamDoor.photo = false; showCamera = true }
     }
     // the same, from a card on Home or in Edit
     LaunchedEffect(com.clipverse.app.feature.glam.GlamDoor.open) {
@@ -382,7 +383,7 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
                 onDone = { u -> showCamera = false; if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) },
                 onClose = { showCamera = false },
                 onFallback = { showCamera = false; systemCamera() },
-                open = cameraWith, filter = cameraFilter,
+                open = cameraWith, filter = cameraFilter, photoFirst = cameraPhoto && cameraFilter != null,
                 // a photo goes to Photo filters: there it can be changed, saved, shared or become a video
                 onPhoto = if (editorMode || SoundHub.duet != null || SoundHub.pending != null) null else { b, s ->
                     com.clipverse.app.feature.photo.PhotoDoor.photo = b; com.clipverse.app.feature.photo.PhotoDoor.settings = s

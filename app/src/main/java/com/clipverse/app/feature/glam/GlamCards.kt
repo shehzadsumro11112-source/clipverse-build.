@@ -34,6 +34,8 @@ object GlamDoor {
     var open by androidx.compose.runtime.mutableStateOf<GlamSheet?>(null)
     /** the camera opens with this filter */
     var filter by androidx.compose.runtime.mutableStateOf<String?>(null)
+    /** ... and in Photo mode */
+    var photo = false
 }
 
 /** The two doors to the new camera: on the Upload page and in the editor's start page. */

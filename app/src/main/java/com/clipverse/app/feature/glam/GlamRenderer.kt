@@ -281,8 +281,13 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         return b
     }
 
-    private fun sized(src: GlPicture) {
-        val qw = maxOf(2, src.w / 4); val qh = maxOf(2, src.h / 4)
+    /** the small copy is a quarter of the picture; an eighth when a face is very large (photos), so the skin is worked on in the same measure */
+    private var part = 4
+    private var before: GlPicture? = null
+
+    private fun sized(src: GlPicture, face: Float) {
+        part = if (face > 1000f) 8 else 4
+        val qw = maxOf(2, src.w / part); val qh = maxOf(2, src.h / part)
         if (quarter?.w == qw && quarter?.h == qh) return
         releasePictures()
         quarter = GlPicture(qw, qh); mean = GlPicture(qw, qh); tmp = GlPicture(qw, qh); det = GlPicture(qw, qh); mask = GlPicture(qw, qh)
@@ -306,18 +311,17 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         val fx = s.filter; val some = frame.faces.isNotEmpty(); val hiding = s.hiding
         val colours = (!fx.none && s.filterMix > .01f) || (!hiding && some && s.bright != .5f)
         if (!colours && frame.veil <= 0f && frame.stale.isEmpty() && (s.plain || !some)) { targets.forEachIndexed { i, t -> t(); plain(src); after(i) }; return }
-        sized(src)
+        val size = if (some) frame.faces.maxOf { Pose(it).w } else 0f
+        sized(src, size)
         val map = uprightToGl(turn, src.w, src.h)
         val q = quarter!!; val m = mean!!; val t = tmp!!; val d = det!!; val k = mask!!
         // small copy of the picture; its alpha = where the skin of a face can be
-        blend(false); clear(q)
-        down.use(); down.tex("uS", 0, src.tex); down.f2("uPx", 1f / src.w, 1f / src.h); quad(down)
+        blend(false); shrink(src, q)
         if (hiding || frame.veil > 0f) {
             tiny!!.into(); down.use(); down.tex("uS", 0, q.tex); down.f2("uPx", 1f / q.w, 1f / q.h); quad(down)
         }
         val skin = !hiding && some
         if (skin) {
-            val size = frame.faces.maxOf { Pose(it).w }
             q.into(); GLES20.glColorMask(false, false, false, true); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT); flat.use()
             GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFuncSeparate(GLES20.GL_ONE, GLES20.GL_ZERO, GLES20.GL_ONE, GLES20.GL_ZERO)
             for (f in frame.faces) { t0.clear(); FaceGeometry.neck(f, t0); flat.color("uColor", 0xFFFFFF, .75f); tris(flat, t0, map) }
@@ -326,11 +330,11 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
                 t0.clear(); FaceGeometry.features(f, t0); flat.color("uColor", 0xFFFFFF, 0f); tris(flat, t0, map)
             }
             blend(false); GLES20.glColorMask(true, true, true, true)
-            val step = (size / 4f * .0115f).coerceIn(.45f, 2.6f)
+            val step = (size / part * .0115f).coerceIn(.45f, 2.6f)
             blur(q, t, m, step)
             t.into(); detail.use(); detail.tex("uS", 0, q.tex); detail.tex("uM", 1, m.tex); quad(detail); blur(t, k, d, step)
             // the tone of the skin in a wide circle, only from real skin
-            val e = eighth!!; val w = wide!!; val far = (size / 8f * .030f).coerceIn(.6f, 3.5f)
+            val e = eighth!!; val w = wide!!; val far = (size / part / 2f * .030f).coerceIn(.6f, 3.5f)
             e.into(); weight.use(); weight.tex("uS", 0, q.tex); weight.f3("uTone", tone); quad(weight); blur(e, soft!!, w, far); blur(w, e, w, far)
             t.into(); weight.use(); weight.tex("uS", 0, q.tex); weight.f3("uTone", tone); quad(weight); blur(t, q, k, step * .8f)
         } else if (colours) clear(k)
@@ -339,11 +343,11 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         val st = stage?.takeIf { it.w == src.w && it.h == src.h } ?: GlPicture(src.w, src.h).also { stage?.release(); stage = it }
         st.into(); people(src, map, frame, s, timeNs); blend(false)
         // a soft copy for glow; its alpha = where the heads are
-        clear(q); down.use(); down.tex("uS", 0, st.tex); down.f2("uPx", 1f / st.w, 1f / st.h); quad(down)
+        shrink(st, q)
         GLES20.glColorMask(false, false, false, true); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT); flat.use(); flat.color("uColor", 0xFFFFFF, 1f)
         for (f in frame.faces) { t0.clear(); FaceGeometry.head(f, t0); tris(flat, t0, map) }
         GLES20.glColorMask(true, true, true, true)
-        val e = eighth!!; val g = soft!!; val wide = minOf(src.w, src.h) / 8f * .020f * fx.radius
+        val e = eighth!!; val g = soft!!; val wide = minOf(src.w, src.h) / part / 2f * .020f * fx.radius
         e.into(); blur.use(); blur.tex("uS", 0, q.tex); blur.f2("uStep", .6f / q.w, 0f); quad(blur)
         blur(e, this.wide!!, g, wide); blur(g, this.wide!!, g, wide)
 
@@ -360,6 +364,14 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         }
         targets.forEachIndexed { i, target -> target(); finish(st, turn, s, time, old, fx.trail); after(i) }
         blend(false)
+    }
+
+    /** [from] in the size of [to] (a quarter or an eighth), every pixel the mean of what it covers */
+    private fun shrink(from: GlPicture, to: GlPicture) {
+        var s = from
+        if (part == 8) { val w = from.w / 4; val h = from.h / 4; s = before?.takeIf { it.w == w && it.h == h } ?: GlPicture(w, h).also { before?.release(); before = it }; clear(s); down.use(); down.tex("uS", 0, from.tex); down.f2("uPx", 1f / from.w, 1f / from.h); quad(down) }
+        val k = if (part == 8) .5f else 1f
+        clear(to); down.use(); down.tex("uS", 0, s.tex); down.f2("uPx", k / s.w, k / s.h); quad(down)
     }
 
     private fun clear(p: GlPicture) { p.into(); GLES20.glClearColor(0f, 0f, 0f, 0f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT) }
@@ -559,8 +571,8 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
     }
 
     private fun releasePictures() {
-        listOf(quarter, mean, tmp, det, tiny, mask, wide, eighth, soft, stage, now, echo, echoOld).forEach { it?.release() }
-        quarter = null; mean = null; tmp = null; det = null; tiny = null; mask = null; wide = null; eighth = null; soft = null; stage = null; now = null; echo = null; echoOld = null; echoAt = 0L
+        listOf(quarter, mean, tmp, det, tiny, mask, wide, eighth, soft, stage, now, echo, echoOld, before).forEach { it?.release() }
+        quarter = null; mean = null; tmp = null; det = null; tiny = null; mask = null; wide = null; eighth = null; soft = null; stage = null; now = null; echo = null; echoOld = null; before = null; echoAt = 0L
     }
 
     fun release() {

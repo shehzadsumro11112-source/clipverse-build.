@@ -109,10 +109,10 @@ import java.io.File
  *  - filters: round pictures around the record button, swipe to change (feature/glam/Filters.kt); Photo mode takes a picture in full size
  *  - Glam (make-up, jewellery, smooth skin), Hide My Face and a changed voice (feature/glam); all effects start only when they are chosen
  * [onDone] gets the video file; [onFallback] = the phone's own camera app (when permission is refused or the camera fails);
- * [onPhoto] gets a photo without effects and what was chosen for it (null = there is no Photo mode here); [filter] = the filter that is on at the start.
+ * [onPhoto] gets a photo without effects and what was chosen for it (null = there is no Photo mode here); [filter] = the filter that is on at the start, [photoFirst] = begin in Photo mode.
  */
 @Composable
-fun CameraScreen(onDone: (Uri) -> Unit, onClose: () -> Unit, onFallback: () -> Unit, open: GlamSheet? = null, onPhoto: ((android.graphics.Bitmap, GlamSettings) -> Unit)? = null, filter: String? = null) {
+fun CameraScreen(onDone: (Uri) -> Unit, onClose: () -> Unit, onFallback: () -> Unit, open: GlamSheet? = null, onPhoto: ((android.graphics.Bitmap, GlamSettings) -> Unit)? = null, filter: String? = null, photoFirst: Boolean = false) {
     val ctx = LocalContext.current
     fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
     var camOk by remember { mutableStateOf(granted(Manifest.permission.CAMERA)) }
@@ -125,13 +125,13 @@ fun CameraScreen(onDone: (Uri) -> Unit, onClose: () -> Unit, onFallback: () -> U
     LaunchedEffect(Unit) { if (!camOk || !micOk) ask.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
     BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (camOk) CameraBody(micOk, onDone, onClose, onFallback, open, onPhoto, filter)
+        if (camOk) CameraBody(micOk, onDone, onClose, onFallback, open, onPhoto, filter, photoFirst && onPhoto != null)
     }
 }
 
 @SuppressLint("MissingPermission")
 @Composable
-private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () -> Unit, onFallback: () -> Unit, open: GlamSheet?, onPhoto: ((android.graphics.Bitmap, GlamSettings) -> Unit)?, filter: String?) {
+private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () -> Unit, onFallback: () -> Unit, open: GlamSheet?, onPhoto: ((android.graphics.Bitmap, GlamSettings) -> Unit)?, filter: String?, photoFirst: Boolean) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var front by remember { mutableStateOf(false) }
@@ -169,7 +169,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     }
 
     // Photo mode: the phone takes a real photo in full size, the effects are drawn on it afterwards
-    var photo by remember { mutableStateOf(false) }
+    var photo by remember { mutableStateOf(photoFirst) }
     var taking by remember { mutableStateOf(false) }
     val still = remember {
         ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).setResolutionSelector(
