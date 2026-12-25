@@ -48,6 +48,7 @@ class GlamLookTest {
     /** the finished picture, upright again; [turn] = how the camera's buffer lies */
     private fun render(r: GlamRenderer, b: Bitmap, f: List<FloatArray>, s: GlamSettings, turn: Int = 90, veil: Float = 0f, stale: List<FaceGeometry.Cover> = emptyList()): Bitmap {
         val src = upload(turned(b, 360 - turn)); val dst = GlPicture(src.w, src.h)
+        f.firstOrNull()?.let { p -> FaceGeometry.tone(p) { x, y -> if (x in 0 until b.width && y in 0 until b.height) b.getPixel(x, y) and 0xFFFFFF else -1 }?.let { r.tone = it } }
         r.draw(src, turn, FaceFrame(f, stale, veil), s, 1_000_000_000L, listOf({ dst.into() }))
         assertEquals("no OpenGL error", 0, GLES20.glGetError())
         val o = turned(read(dst), turn); src.release(); dst.release(); return o
@@ -75,6 +76,31 @@ class GlamLookTest {
             for (id in want) save(render(r, b, listOf(f), GlamSettings(lookId = id)), "look_${n}_$id")
         }
         r.release()
+    }
+
+    /** every filter on every face; also without a face, with a hidden face, and turned the way the phone's camera lies */
+    @Test fun filters() {
+        assumeTrue(faces != null && System.getenv("GLAM_OUT") != null && RealGl.start())
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication(); val r = GlamRenderer { FilterArt.bitmap(ctx, it) }
+        val want = System.getenv("GLAM_LOOKS")?.split(',') ?: Filters.all.map { it.id }; var ms = 0L; var n = 0
+        for (name in (System.getenv("GLAM_NAMES") ?: "a,c").split(',')) {
+            val b = picture(name); val f = points(name)
+            for (id in want) { val t = System.currentTimeMillis(); val o = render(r, b, listOf(f), GlamSettings(filterId = id, smooth = .62f)); ms += System.currentTimeMillis() - t; n++; save(o, "fx_${name}_$id") }
+            // the four ways the camera's picture can lie give the same result
+            val up = render(r, b, listOf(f), GlamSettings(filterId = "cocoa", smooth = .62f), 0)
+            for (turn in listOf(90, 180, 270)) assertTrue("turn $turn", far(up, render(r, b, listOf(f), GlamSettings(filterId = "cocoa", smooth = .62f), turn)) < 3f)
+            save(render(r, b, emptyList(), GlamSettings(filterId = "golden", smooth = .62f)), "fx_${name}_NOFACE")
+            save(render(r, b, listOf(f), GlamSettings(filterId = "honey", hide = HideStyle.BLUR)), "fx_${name}_HIDDEN")
+            save(render(r, b, listOf(f), GlamSettings(filterId = "snow", lookId = "bridal", smooth = .62f)), "fx_${name}_BRIDAL")
+        }
+        println("STYLE filters: ${ms / maxOf(1, n)} ms each"); r.release()
+    }
+
+    /** mean difference of two pictures, 0..255 */
+    private fun far(a: Bitmap, b: Bitmap): Float {
+        assertEquals(a.width, b.width); assertEquals(a.height, b.height); var d = 0L; var n = 0
+        for (y in 0 until a.height step 7) for (x in 0 until a.width step 7) { val p = a.getPixel(x, y); val q = b.getPixel(x, y); for (s in intArrayOf(0, 8, 16)) { d += kotlin.math.abs(((p shr s) and 255) - ((q shr s) and 255)); n++ } }
+        return d / n.toFloat()
     }
 
     @Test fun hiddenFaces() {

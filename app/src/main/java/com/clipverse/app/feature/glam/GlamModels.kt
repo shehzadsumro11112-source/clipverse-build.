@@ -97,8 +97,13 @@ data class GlamSettings(
     val jewelId: String = "look",
     val smooth: Float = .45f,
     val makeup: Float = 1f,
-    val hide: HideStyle = HideStyle.OFF
+    val hide: HideStyle = HideStyle.OFF,
+    /** the filter (see [Filters]), its strength, and how bright the skin is (.5 = as the filter says) */
+    val filterId: String = "none",
+    val filterMix: Float = 1f,
+    val bright: Float = .5f
 ) {
+    val filter: LookFilter = Filters.of(filterId)
     val look: GlamLook get() = Glam.look(lookId)
     val jewel: Jewel get() = if (jewelId == "look") Glam.jewel(look.jewel) else Glam.jewel(jewelId)
     /** the lipstick to draw: colour and strength */
@@ -106,5 +111,10 @@ data class GlamSettings(
     val lipStrength: Float get() = when (shadeId) { "look" -> look.lipA; "off" -> 0f; else -> maxOf(look.lipA, .62f) } * makeup
     val hiding: Boolean get() = hide != HideStyle.OFF
     /** true = nothing to draw: the camera picture stays as it is and no face is searched */
-    val plain: Boolean get() = !hiding && look.empty && jewel.empty && smooth <= 0f && lipStrength <= 0f
+    val plain: Boolean get() = !hiding && look.empty && jewel.empty && smooth <= 0f && lipStrength <= 0f && filter.none && bright == .5f
+
+    companion object {
+        /** how smooth the skin is when a filter is chosen for the first time: clean, but still real skin */
+        const val SMOOTH = .62f
+    }
 }

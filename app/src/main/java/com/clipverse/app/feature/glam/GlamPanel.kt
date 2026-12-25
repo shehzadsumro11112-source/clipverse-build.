@@ -56,7 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Which list is open in the camera. */
-enum class GlamSheet { GLAM, HIDE, VOICE }
+enum class GlamSheet { BEAUTY, GLAM, HIDE, VOICE }
 
 private enum class GlamTab(val label: String) { LOOKS("Looks"), LIPS("Lipstick"), JEWELS("Jewellery"), SMOOTH("Smooth") }
 
@@ -79,6 +79,7 @@ fun GlamPanel(
             .padding(top = 10.dp, bottom = 12.dp)
     ) {
         when (sheet) {
+            GlamSheet.BEAUTY -> { Head("Beauty", onClose); BeautyDials(s, onChange) }
             GlamSheet.GLAM -> GlamLists(s, onChange, onClose)
             GlamSheet.HIDE -> HideList(s, onChange, onClose)
             GlamSheet.VOICE -> VoiceList(voice, onVoice, onClose)
@@ -144,6 +145,21 @@ private fun GlamLists(s: GlamSettings, onChange: (GlamSettings) -> Unit, onClose
         GlamTab.SMOOTH -> Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
             Dial("Smooth skin", s.smooth) { onChange(s.copy(smooth = it)) }
             Dial("Makeup strength", s.makeup / 1.2f) { onChange(s.copy(makeup = it * 1.2f)) }
+        }
+    }
+}
+
+/** How strong everything is: for the camera and for photos. */
+@Composable
+fun BeautyDials(s: GlamSettings, onChange: (GlamSettings) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp)) {
+        if (!s.filter.none) Dial("Filter", s.filterMix) { onChange(s.copy(filterMix = it)) }
+        if (s.hiding) Text("Hide My Face is on, so only the colours can be changed.", color = CvColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+        else {
+            Dial("Smooth skin", s.smooth) { onChange(s.copy(smooth = it)) }
+            Dial("Bright skin", s.bright) { onChange(s.copy(bright = if (kotlin.math.abs(it - .5f) < .03f) .5f else it)) }
+            Text("Reset", color = Color(0xCCFFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.End).clip(RoundedCornerShape(14.dp)).clickable { onChange(s.copy(filterMix = 1f, smooth = GlamSettings.SMOOTH, bright = .5f)) }.padding(horizontal = 12.dp, vertical = 7.dp))
         }
     }
 }

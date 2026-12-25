@@ -318,20 +318,105 @@ object FaceGeometry {
         out.spot(f.px(0) + p.ux * w * .014f, f.py(0) + p.uy * w * .014f, p.rx * w * .035f, p.ry * w * .035f, p.ux * w * .010f, p.uy * w * .010f, .6f)
     }
 
-    /** The skin of the face (for smoothing): [skin] = the whole face, [keep] = eyes, eyebrows and lips, which stay sharp. */
-    fun skin(f: FloatArray, skin: Tris, keep: Tris) {
-        val w = Pose(f).w
-        skin.fan(curve(f, FaceIdx.oval, 2, true), 1f)
-        fun ring(a: IntArray, b: IntArray, grow: Float) {
-            val u = curve(f, a, 2, false); val l = curve(f, b, 2, false); val n = u.size / 2
-            val r = FloatArray(4 * n)
-            System.arraycopy(u, 0, r, 0, 2 * n)
-            for (k in 0 until n) { r[2 * n + 2 * k] = l[2 * (n - 1 - k)]; r[2 * n + 2 * k + 1] = l[2 * (n - 1 - k) + 1] }
-            keep.fan(grown(r, w * grow), 1f)
+    // ---------------------------------------------------------------- the filters
+
+    /** a usual skin tone, until the real one is known */
+    val TONE = floatArrayOf(.72f, .56f, .47f)
+    private val TONE_AT = intArrayOf(50, 280, 101, 330, 151, 108, 337, 205, 425, 4, 6, 117, 346, 69, 299)
+
+    /** The tone of this skin: the middle one of 15 places on the face, so shine, shadow and hair do not count. [at] = colour of a pixel (0xRRGGBB), or -1 outside. */
+    fun tone(f: FloatArray, at: (Int, Int) -> Int): FloatArray? {
+        val list = ArrayList<FloatArray>()
+        for (i in TONE_AT) {
+            var r = 0f; var g = 0f; var b = 0f; var n = 0; val x = f.px(i).toInt(); val y = f.py(i).toInt()
+            for (dy in -1..1) for (dx in -1..1) { val c = at(x + dx, y + dy); if (c != -1) { r += (c shr 16) and 255; g += (c shr 8) and 255; b += c and 255; n++ } }
+            if (n > 0) list += floatArrayOf(r / n / 255f, g / n / 255f, b / n / 255f)
         }
-        ring(FaceIdx.creaseR, FaceIdx.underR, .004f); ring(FaceIdx.creaseL, FaceIdx.underL, .004f)
-        ring(FaceIdx.browUpR, FaceIdx.browLoR, .012f); ring(FaceIdx.browUpL, FaceIdx.browLoL, .012f)
-        keep.fan(grown(curve(f, FaceIdx.lipsOut, 2, true), w * .012f), 1f)
+        if (list.size < 6) return null
+        list.sortBy { .299f * it[0] + .587f * it[1] + .114f * it[2] }
+        val m = list.size / 2; val part = list.subList((m - 2).coerceAtLeast(0), (m + 4).coerceAtMost(list.size))
+        return FloatArray(3) { k -> (part.sumOf { it[k].toDouble() } / part.size).toFloat() }
+    }
+
+    /** The face up to the hairline and a little to the sides (the skin test of the drawing program leaves out hair and beard). */
+    fun wholeFace(f: FloatArray, out: Tris) {
+        val p = Pose(f); val o = curve(f, FaceIdx.oval, 2, true); val r2 = max(1e-3f, p.rx * p.rx + p.ry * p.ry); val u2 = max(1e-3f, p.ux * p.ux + p.uy * p.uy)
+        for (i in 0 until o.size / 2) {
+            val dx = o[2 * i] - p.cx; val dy = o[2 * i + 1] - p.cy; val up = (dx * p.ux + dy * p.uy) / u2 / p.h; val side = (dx * p.rx + dy * p.ry) / r2 / p.w
+            val a = ((up - .05f) / .45f).coerceIn(0f, 1f) * .30f * p.h; val b = side * .10f * p.w
+            o[2 * i] += p.ux * a + p.rx * b; o[2 * i + 1] += p.uy * a + p.ry * b
+        }
+        out.fan(o, 1f)
+    }
+
+    fun neck(f: FloatArray, out: Tris) {
+        val p = Pose(f); out.spot(p.cx - p.ux * p.h * .62f, p.cy - p.uy * p.h * .62f, p.rx * p.w * .56f, p.ry * p.w * .56f, p.ux * p.h * .40f, p.uy * p.h * .40f, 1f)
+    }
+
+    private fun ring(f: FloatArray, a: IntArray, b: IntArray, sub: Int, grow: Float): FloatArray {
+        val u = curve(f, a, sub, false); val l = curve(f, b, sub, false); val n = u.size / 2; val r = FloatArray(4 * n); System.arraycopy(u, 0, r, 0, 2 * n)
+        for (k in 0 until n) { r[2 * n + 2 * k] = l[2 * (n - 1 - k)]; r[2 * n + 2 * k + 1] = l[2 * (n - 1 - k) + 1] }
+        return grown(r, grow)
+    }
+
+    /** eyes, eyebrows and lips: no skin */
+    fun features(f: FloatArray, out: Tris) {
+        val w = Pose(f).w
+        out.fan(ring(f, FaceIdx.upR, FaceIdx.loR, 2, w * .004f), 1f); out.fan(ring(f, FaceIdx.upL, FaceIdx.loL, 2, w * .004f), 1f)
+        out.fan(ring(f, FaceIdx.browUpR, FaceIdx.browLoR, 2, w * .012f), 1f); out.fan(ring(f, FaceIdx.browUpL, FaceIdx.browLoL, 2, w * .012f), 1f)
+        out.fan(grown(curve(f, FaceIdx.lipsOut, 2, true), w * .012f), 1f)
+    }
+
+    /** inside of the open eyes, soft at the lids */
+    fun eyes(f: FloatArray, out: Tris) {
+        val w = Pose(f).w
+        for ((a, b) in listOf(FaceIdx.upR to FaceIdx.loR, FaceIdx.upL to FaceIdx.loL)) {
+            val i = ring(f, a, b, 3, -w * .004f); val o = ring(f, a, b, 3, w * .003f); val n = i.size / 2
+            out.fan(i, 1f); out.band(i, FloatArray(n) { 1f }, o, FloatArray(n), true)
+        }
+    }
+
+    /** the places under the eyes where tiredness shows */
+    fun underEyes(f: FloatArray, out: Tris) {
+        val p = Pose(f)
+        for ((ids, s) in listOf(FaceIdx.underR to -1f, FaceIdx.underL to 1f)) {
+            var x = 0f; var y = 0f; for (k in 2..6) { x += f.px(ids[k]) / 5f; y += f.py(ids[k]) / 5f }
+            out.spot(x - p.ux * p.w * .030f + p.rx * s * p.w * .004f, y - p.uy * p.w * .030f + p.ry * s * p.w * .004f, p.rx * p.w * .115f, p.ry * p.w * .115f, p.ux * p.w * .052f, p.uy * p.w * .052f, .9f)
+        }
+    }
+
+    /** the whole head with the hair */
+    fun head(f: FloatArray, out: Tris) {
+        val p = Pose(f); val cx = p.cx + p.uux * p.h * .16f; val cy = p.cy + p.uuy * p.h * .16f; val n = 40; val o = FloatArray(2 * n)
+        for (i in 0 until n) { val t = 2 * PI * i / n; val c = cos(t).toFloat() * p.w * .80f; val s = sin(t).toFloat() * p.h * .86f; o[2 * i] = cx + p.rux * c + p.uux * s; o[2 * i + 1] = cy + p.ruy * c + p.uuy * s }
+        out.fan(o, 1f)
+    }
+
+    /** A flower over the ear on the left side of the picture. It goes away when the head turns to that side. */
+    fun flower(f: FloatArray, aspect: Float): Quad {
+        val p = Pose(f); val x = f.px(127) * .5f + f.px(162) * .5f; val y = f.py(127) * .5f + f.py(162) * .5f; val h = p.w * .44f; val a = -.20f
+        val rx = p.rux * cos(a) - p.uux * sin(a); val ry = p.ruy * cos(a) - p.uuy * sin(a); val dx = -p.uux * cos(a) - p.rux * sin(a); val dy = -p.uuy * cos(a) - p.ruy * sin(a)
+        val turned = 1f - .30f * smooth01((-p.rz - .10f) / .50f)
+        return quad(x - p.rux * p.w * .055f + p.uux * p.w * .07f, y - p.ruy * p.w * .055f + p.uuy * p.w * .07f, rx * turned, ry * turned, dx, dy, h * aspect, h, .5f, .5f, 1f - smooth01((-p.rz - .34f) / .24f))
+    }
+
+    /** Glasses as a curved strip in front of the eyes, so they turn with the head. Corners of a strip: x, y, u, v. */
+    fun glasses(f: FloatArray, aspect: Float, cols: Int = 16): FloatArray {
+        val p = Pose(f)
+        fun mid(k: Int) = (f[3 * 33 + k] + f[3 * 133 + k] + f[3 * 263 + k] + f[3 * 362 + k]) / 4f
+        // right and up on the face in space, and forward (towards the camera = smaller z)
+        val hx = f.px(10) - f.px(152); val hy = f.py(10) - f.py(152); val hz = f[32] - f[3 * 152 + 2]
+        val r = floatArrayOf(p.rx, p.ry, p.rz); val u = floatArrayOf(hx / p.h, hy / p.h, hz / p.h)
+        var n = floatArrayOf(r[1] * u[2] - r[2] * u[1], r[2] * u[0] - r[0] * u[2], r[0] * u[1] - r[1] * u[0]); if (n[2] > 0f) n = floatArrayOf(-n[0], -n[1], -n[2])
+        val w = p.w * 1.15f; val h = w / aspect; val front = p.w * .085f; val out = FloatArray(8 * (cols + 1))
+        val cx = mid(0) - p.ux * p.w * .012f; val cy = mid(1) - p.uy * p.w * .012f
+        for (i in 0..cols) for (j in 0..1) {
+            val s = i / cols.toFloat() - .5f; val x = s * w; val y = (.5f - j) * h; val z = front - .42f * x * x / p.w
+            val deep = r[2] * x + u[2] * y + n[2] * z; val near = 1f - .16f * (deep - n[2] * front) / p.w                // a little bigger where it is nearer
+            val o = 8 * i + 4 * j
+            out[o] = cx + (r[0] * x + u[0] * y + n[0] * z) * near; out[o + 1] = cy + (r[1] * x + u[1] * y + n[1] * z) * near; out[o + 2] = i / cols.toFloat(); out[o + 3] = j.toFloat()
+        }
+        return out
     }
 
     /** the same shape, every point moved away from the middle by [d] */
@@ -501,4 +586,12 @@ fun uprightToGl(turn: Int, bufW: Int, bufH: Int): FloatArray {
         2f * m[1] / w, -2f * m[4] / h, 0f,
         2f * m[2] / w - 1f, 1f - 2f * m[5] / h, 1f
     )
+}
+
+/** Place on the camera buffer (0..1, y up) -> place in the upright picture (0..1, y down). Column order. */
+fun glToUpright(turn: Int): FloatArray = when (((turn % 360) + 360) % 360) {
+    90 -> floatArrayOf(0f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+    180 -> floatArrayOf(-1f, 0f, 0f, 0f, 1f, 0f, 1f, 0f, 1f)
+    270 -> floatArrayOf(0f, -1f, 0f, -1f, 0f, 0f, 1f, 1f, 1f)
+    else -> floatArrayOf(1f, 0f, 0f, 0f, -1f, 0f, 0f, 1f, 1f)
 }

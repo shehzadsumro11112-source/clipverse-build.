@@ -9,7 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
@@ -22,6 +26,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -64,7 +70,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -73,6 +83,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.feature.glam.FilterArt
+import com.clipverse.app.feature.glam.FilterGroups
+import com.clipverse.app.feature.glam.FilterName
+import com.clipverse.app.feature.glam.FilterThumbs
+import com.clipverse.app.feature.glam.FilterWheel
+import com.clipverse.app.feature.glam.Filters
 import com.clipverse.app.feature.glam.GlamEffect
 import com.clipverse.app.feature.glam.GlamEngine
 import com.clipverse.app.feature.glam.GlamPanel
@@ -90,11 +106,13 @@ import java.io.File
  * ClipVerse's own camera (Record a video), TikTok / CapCut style:
  *  - flip front / back, flash (torch), timer 3 s / 10 s, length 15 s / 60 s / 3 min
  *  - tap the big button to record, tap again to pause, record more parts, then the tick
- *  - Glam (make-up, jewellery, smooth skin), Hide My Face and a changed voice (feature/glam); they start only when they are chosen
- * [onDone] gets the video file; [onFallback] = the phone's own camera app (when permission is refused or the camera fails).
+ *  - filters: round pictures around the record button, swipe to change (feature/glam/Filters.kt); Photo mode takes a picture in full size
+ *  - Glam (make-up, jewellery, smooth skin), Hide My Face and a changed voice (feature/glam); all effects start only when they are chosen
+ * [onDone] gets the video file; [onFallback] = the phone's own camera app (when permission is refused or the camera fails);
+ * [onPhoto] gets a photo without effects and what was chosen for it (null = there is no Photo mode here); [filter] = the filter that is on at the start.
  */
 @Composable
-fun CameraScreen(onDone: (Uri) -> Unit, onClose: () -> Unit, onFallback: () -> Unit, open: GlamSheet? = null) {
+fun CameraScreen(onDone: (Uri) -> Unit, onClose: () -> Unit, onFallback: () -> Unit, open: GlamSheet? = null, onPhoto: ((android.graphics.Bitmap, GlamSettings) -> Unit)? = null, filter: String? = null) {
     val ctx = LocalContext.current
     fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
     var camOk by remember { mutableStateOf(granted(Manifest.permission.CAMERA)) }
@@ -107,13 +125,13 @@ fun CameraScreen(onDone: (Uri) -> Unit, onClose: () -> Unit, onFallback: () -> U
     LaunchedEffect(Unit) { if (!camOk || !micOk) ask.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
     BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (camOk) CameraBody(micOk, onDone, onClose, onFallback, open)
+        if (camOk) CameraBody(micOk, onDone, onClose, onFallback, open, onPhoto, filter)
     }
 }
 
 @SuppressLint("MissingPermission")
 @Composable
-private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () -> Unit, onFallback: () -> Unit, open: GlamSheet?) {
+private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () -> Unit, onFallback: () -> Unit, open: GlamSheet?, onPhoto: ((android.graphics.Bitmap, GlamSettings) -> Unit)?, filter: String?) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var front by remember { mutableStateOf(false) }
@@ -150,6 +168,15 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         VideoCapture.withOutput(Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.FHD, androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build())
     }
 
+    // Photo mode: the phone takes a real photo in full size, the effects are drawn on it afterwards
+    var photo by remember { mutableStateOf(false) }
+    var taking by remember { mutableStateOf(false) }
+    val still = remember {
+        ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).setResolutionSelector(
+            ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                .setResolutionStrategy(ResolutionStrategy(android.util.Size(3840, 2160), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build()).build()
+    }
+
     // ---- Glam Camera and Hide My Face. The engine starts only when one of them is chosen; without it the camera works as always.
     val scope = rememberCoroutineScope()
     val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
@@ -173,28 +200,39 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         engine = null; glam = GlamSettings(smooth = 0f); sheet = null; faces = -1
         android.widget.Toast.makeText(ctx, if (hid) "Hide My Face does not work on this phone." else "Camera effects do not work on this phone.", android.widget.Toast.LENGTH_LONG).show()
     }
+    fun startEngine(first: GlamSettings) {
+        val app = ctx.applicationContext
+        val e = GlamEngine({ FilterArt.bitmap(app, it) }) { why -> main.post { engine?.let { effectsFailed(it, why) } } }
+        val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        if (am.isLowRamDevice || mem.totalMem < 3_400_000_000L || Runtime.getRuntime().availableProcessors() < 8) e.maxSide = 1280
+        e.onFaces = { n -> main.post { faces = n } }
+        glam = first; e.settings = first; engine = e
+    }
+    /** another filter; the first one also makes the skin smooth */
+    fun choose(id: String) {
+        if (id == glam.filterId) return
+        if (engine == null) { if (id != "none" && recording == null) startEngine(GlamSettings(smooth = GlamSettings.SMOOTH, filterId = id)); return }
+        change(if (id == "none" && glam.look.empty && glam.jewel.empty && !glam.hiding) GlamSettings(smooth = 0f)
+            else glam.copy(filterId = id, smooth = if (glam.plain || glam.smooth <= 0f && glam.filter.none) GlamSettings.SMOOTH else glam.smooth))
+    }
     fun openSheet(k: GlamSheet) {
         sheet = k
         if (k == GlamSheet.VOICE) return
         if (engine == null) {
             if (recording != null) return
-            val e = GlamEngine { why -> main.post { engine?.let { effectsFailed(it, why) } } }
-            val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-            val mem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-            if (am.isLowRamDevice || mem.totalMem < 3_400_000_000L || Runtime.getRuntime().availableProcessors() < 8) e.maxSide = 1280
-            e.onFaces = { n -> main.post { faces = n } }
-            // the first look: natural for Glam, blur for Hide My Face, so something happens at once
-            glam = if (k == GlamSheet.GLAM) GlamSettings(lookId = "natural") else GlamSettings(smooth = 0f, hide = HideStyle.BLUR)
-            e.settings = glam; engine = e
-            front = true; torch = false
+            // the first look: natural for Glam, blur for Hide My Face, a clear skin for Beauty, so something happens at once
+            startEngine(when (k) { GlamSheet.GLAM -> GlamSettings(lookId = "natural"); GlamSheet.HIDE -> GlamSettings(smooth = 0f, hide = HideStyle.BLUR); else -> GlamSettings(smooth = GlamSettings.SMOOTH, filterId = "clear") })
+            if (k != GlamSheet.BEAUTY) { front = true; torch = false }
         } else if (k == GlamSheet.HIDE && !glam.hiding) change(glam.copy(hide = HideStyle.BLUR))
-        else if (k == GlamSheet.GLAM && !glam.hiding && glam.plain) change(GlamSettings(lookId = "natural"))
+        else if (k == GlamSheet.GLAM && !glam.hiding && glam.look.empty) change(glam.copy(lookId = "natural", smooth = if (glam.smooth <= 0f) .45f else glam.smooth))
+        else if (k == GlamSheet.BEAUTY && glam.plain) change(GlamSettings(smooth = GlamSettings.SMOOTH, filterId = "clear"))
     }
-    LaunchedEffect(Unit) { if (open != null) openSheet(open) }
+    LaunchedEffect(Unit) { if (open != null) openSheet(open) else if (filter != null) { front = true; choose(filter) } }
     DisposableEffect(Unit) { onDispose { engine?.close() } }
 
-    // bind the camera (again when it is flipped or the effects start; not while recording)
-    DisposableEffect(front, engine) {
+    // bind the camera (again when it is flipped, for photos, or when the effects start; not while recording)
+    DisposableEffect(front, engine, photo) {
         val e = engine
         val future = ProcessCameraProvider.getInstance(ctx)
         var provider: ProcessCameraProvider? = null
@@ -206,9 +244,10 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 provider?.unbindAll()
                 val which = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                camera = if (e == null) provider?.bindToLifecycle(owner, which, preview, capture)
-                else provider?.bindToLifecycle(owner, which, androidx.camera.core.UseCaseGroup.Builder().addUseCase(preview).addUseCase(capture)
-                    .addEffect(GlamEffect.of(e) { why -> main.post { effectsFailed(e, why) } }).build())
+                val out: androidx.camera.core.UseCase = if (photo) still else capture
+                camera = if (e == null) provider?.bindToLifecycle(owner, which, preview, out)
+                else provider?.bindToLifecycle(owner, which, androidx.camera.core.UseCaseGroup.Builder().addUseCase(preview).addUseCase(out)
+                    .addEffect(GlamEffect.of(e, photo) { why -> main.post { effectsFailed(e, why) } }).build())
                 camera?.cameraControl?.enableTorch(torch && !front)
             } catch (x: Exception) {
                 com.clipverse.app.core.util.CrashReport.crumb("camera bind failed: ${x.message}")
@@ -269,14 +308,32 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     }
     BackHandler { leave() }
 
+    fun takePhoto() {
+        val give = onPhoto ?: return
+        if (taking) return
+        taking = true
+        fun got(b: android.graphics.Bitmap?) { taking = false; if (b != null) give(b, glam) else android.widget.Toast.makeText(ctx, "The photo could not be taken. Please try again.", android.widget.Toast.LENGTH_SHORT).show() }
+        /** what the screen shows is used when the phone does not give a photo */
+        fun fromScreen() { val e = engine; if (e == null) got(previewView.bitmap) else e.takePhoto(false) { b -> main.post { got(b) } } }
+        val mirror = front
+        still.targetRotation = deviceRot
+        runCatching {
+            still.takePicture(java.util.concurrent.Executors.newSingleThreadExecutor(), object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: androidx.camera.core.ImageProxy) { val b = runCatching { CameraPhoto.read(image, mirror) }.getOrNull(); image.close(); main.post { if (b != null) got(b) else fromScreen() } }
+                override fun onError(why: androidx.camera.core.ImageCaptureException) { com.clipverse.app.core.util.CrashReport.crumb("photo failed: ${why.message}"); main.post { fromScreen() } }
+            })
+        }.onFailure { fromScreen() }
+    }
+
     // timer countdown, then record
     LaunchedEffect(countdown) {
-        if (countdown > 0) { delay(1000); countdown--; if (countdown == 0) { if (recording == null) startRecording() else { recording?.resume(); paused = false } } }
+        if (countdown > 0) { delay(1000); countdown--; if (countdown == 0) { if (photo) takePhoto() else if (recording == null) startRecording() else { recording?.resume(); paused = false } } }
     }
     // length limit
     LaunchedEffect(recordedMs) { if (recording != null && recordedMs >= limitSec * 1000L) finish() }
 
     fun onShutter() {
+        if (photo) { if (countdown > 0) countdown = 0 else if (timer > 0) countdown = timer else takePhoto(); return }
         when {
             countdown > 0 -> countdown = 0
             recording == null -> if (timer > 0) countdown = timer else startRecording()
@@ -285,22 +342,45 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         }
     }
 
+    // the small pictures of the filters show the user's own picture; new ones every few seconds while the wheel is there
+    val thumbs = remember { FilterThumbs() }
+    val wheel = recording == null && sheet == null && countdown == 0
+    LaunchedEffect(engine, wheel) {
+        if (!wheel) return@LaunchedEffect
+        if (thumbs.empty) thumbs.update(ctx, null)
+        while (true) {
+            delay(1200); val e = engine
+            val now = if (e == null) runCatching { previewView.bitmap }.getOrNull() else e.peek
+            if (now != null) { thumbs.update(ctx, now); delay(5000) }
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         AndroidView({ previewView }, Modifier.fillMaxSize())
+        // a swipe over the picture = the next or the last filter
+        if (wheel) Box(Modifier.fillMaxSize().pointerInput(Unit) {
+            var way = 0f
+            detectHorizontalDragGestures(onDragStart = { way = 0f }, onDragEnd = {
+                if (kotlin.math.abs(way) > 56.dp.toPx()) { val i = Filters.all.indexOfFirst { it.id == glam.filterId } + (if (way < 0) 1 else -1); Filters.all.getOrNull(i)?.let { choose(it.id) } }
+            }) { _, d -> way += d }
+        })
         // a tap on the picture closes the open list
         if (sheet != null) Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { sheet = null })
 
         // progress bar (how much of the length is used)
-        Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x55FFFFFF))) {
+        if (!photo) Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x55FFFFFF))) {
             Box(Modifier.fillMaxWidth((recordedMs / (limitSec * 1000f)).coerceIn(0f, 1f)).height(4.dp).background(CvColors.Gradient))
         }
         // top bar
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 16.dp, start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CamIcon(Icons.Filled.Close, "Close") { leave() }
             Spacer(Modifier.weight(1f))
-            Text(fmt(recordedMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (!photo) Text(fmt(recordedMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            Spacer(Modifier.size(44.dp))
+            // standing or lying video
+            if (recording == null && !photo) Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0x55000000)).clickable { wide = !wide }.semantics { contentDescription = if (wide) "Video 16:9, change to 9:16" else "Video 9:16, change to 16:9" }, contentAlignment = Alignment.Center) {
+                Text(if (wide) "16:9" else "9:16", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            } else Spacer(Modifier.size(44.dp))
         }
         // what is on: makes sure that nobody forgets it
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 66.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -314,18 +394,20 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
             }
             hint?.let { Pill(it, Color(0x99000000)) }
         }
+        if (sheet == null) FilterName(glam.filterId, Modifier.align(Alignment.Center).padding(bottom = 60.dp))
         // right side tools (hidden while recording and while a list is open)
         if ((recording == null || paused) && sheet == null) Column(
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 10.dp, top = 70.dp), verticalArrangement = Arrangement.spacedBy(13.dp),
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 10.dp, top = 70.dp), verticalArrangement = Arrangement.spacedBy(if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 720) 6.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (recording == null || engine != null) {
-                CamTool(Icons.Filled.AutoAwesome, "Glam", engine != null && !glam.hiding && !glam.plain) { openSheet(GlamSheet.GLAM) }
+                CamTool(Icons.Filled.Face, "Beauty", engine != null && !glam.hiding && glam.smooth > 0f) { openSheet(GlamSheet.BEAUTY) }
+                CamTool(Icons.Filled.AutoAwesome, "Glam", engine != null && !glam.hiding && !(glam.look.empty && glam.jewel.empty)) { openSheet(GlamSheet.GLAM) }
                 CamTool(Icons.Filled.VisibilityOff, "Hide face", glam.hiding) { openSheet(GlamSheet.HIDE) }
             }
-            if (withAudio) CamTool(Icons.Filled.RecordVoiceOver, "Voice", voice != VoiceStyle.ORIGINAL) { openSheet(GlamSheet.VOICE) }
+            if (withAudio && !photo) CamTool(Icons.Filled.RecordVoiceOver, "Voice", voice != VoiceStyle.ORIGINAL) { openSheet(GlamSheet.VOICE) }
             if (recording == null) CamTool(Icons.Filled.FlipCameraAndroid, "Flip") { front = !front; if (front) torch = false }
-            CamTool(if (torch) Icons.Filled.FlashOn else Icons.Filled.FlashOff, "Flash") { if (!front) torch = !torch }
+            if (!front) CamTool(if (torch) Icons.Filled.FlashOn else Icons.Filled.FlashOff, "Flash") { torch = !torch }
             CamTool(Icons.Filled.Timer, if (timer == 0) "Timer" else "${timer}s") { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
         }
         // countdown
@@ -334,27 +416,19 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         // bottom: length chips, shutter, done
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             sheet?.let { k -> if (recording == null || paused) { GlamPanel(k, glam, { change(it) }, voice, { voice = it }, { sheet = null }); Spacer(Modifier.height(14.dp)) } }
-            if (recording == null && sheet == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                listOf(false to "9:16", true to "16:9").forEach { (w, l) ->
-                    Text(l, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(14.dp))
-                            .background(if (wide == w) CvColors.Gradient else androidx.compose.ui.graphics.SolidColor(Color(0x55000000)))
-                            .clickable { wide = w }.padding(horizontal = 16.dp, vertical = 6.dp))
-                }
-            }
-            if (wide && sheet == null && recording == null && (deviceRot == android.view.Surface.ROTATION_0 || deviceRot == android.view.Surface.ROTATION_180)) Text(
+            if (wide && !photo && sheet == null && recording == null && (deviceRot == android.view.Surface.ROTATION_0 || deviceRot == android.view.Surface.ROTATION_180)) Text(
                 "Turn the phone sideways for 16:9", color = Color.White, fontSize = 13.sp,
                 modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x88000000)).padding(horizontal = 10.dp, vertical = 4.dp)
             )
-            if (recording == null && sheet == null) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(bottom = 14.dp)) {
-                listOf(15 to "15s", 60 to "60s", 180 to "3m").forEach { (s, l) ->
-                    Text(l, color = if (limitSec == s) Color.White else Color(0xAAFFFFFF), fontSize = 14.sp,
-                        fontWeight = if (limitSec == s) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (limitSec == s) Color(0x55000000) else Color.Transparent)
-                            .clickable { limitSec = s }.padding(horizontal = 12.dp, vertical = 5.dp))
+            if (recording == null && sheet == null) {
+                FilterGroups(glam.filterId, { choose(it) })
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)) {
+                    if (onPhoto != null) Mode("Photo", photo) { photo = true; wide = false }
+                    listOf(15 to "15s", 60 to "60s", 180 to "3m").forEach { (s, l) -> Mode(l, !photo && limitSec == s) { photo = false; limitSec = s } }
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+            if (wheel) FilterWheel(glam.filterId, { choose(it) }, thumbs, if (photo) "Take a photo" else "Record", { onShutter() })
+            else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
                 Spacer(Modifier.size(52.dp))
                 val active = recording != null && !paused
                 Box(
@@ -370,7 +444,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
                 else Spacer(Modifier.size(52.dp))
             }
             Text(
-                when { finishing -> "Saving..."; recording == null -> "Tap to record"; paused -> "Paused: tap to record more"; else -> "Tap to pause" },
+                when { finishing -> "Saving..."; taking -> "Taking the photo..."; photo -> "Tap the ring to take a photo"; recording == null -> "Tap the ring to record"; paused -> "Paused: tap to record more"; else -> "Tap to pause" },
                 color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)
             )
         }
@@ -408,6 +482,10 @@ private fun Choice(text: String, onClick: () -> Unit) = Text(text, color = Color
 @Composable
 private fun Pill(text: String, back: Color) = Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
     modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(back).padding(horizontal = 12.dp, vertical = 6.dp))
+
+@Composable
+private fun Mode(text: String, on: Boolean, onClick: () -> Unit) = Text(text, color = if (on) Color(0xFF17101F) else Color.White, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+    modifier = Modifier.clip(RoundedCornerShape(15.dp)).background(if (on) Color.White else Color.Transparent).clickable(onClick = onClick).semantics { selected = on }.padding(horizontal = 13.dp, vertical = 5.dp))
 
 @Composable
 private fun CamIcon(icon: ImageVector, label: String, onClick: () -> Unit) {

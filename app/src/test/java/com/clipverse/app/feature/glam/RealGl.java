@@ -63,6 +63,7 @@ public final class RealGl {
         @Implementation protected static int glGetAttribLocation(int p, String n) { return i("glGetAttribLocation", p, n); }
         @Implementation protected static void glUniform1f(int l, float a) { v("glUniform1f", l, a); }
         @Implementation protected static void glUniform2f(int l, float a, float b) { v("glUniform2f", l, a, b); }
+        @Implementation protected static void glUniform3f(int l, float a, float b, float c) { v("glUniform3f", l, a, b, c); }
         @Implementation protected static void glUniform4f(int l, float a, float b, float c, float d) { v("glUniform4f", l, a, b, c, d); }
         @Implementation protected static void glUniform1i(int l, int a) { v("glUniform1i", l, a); }
         @Implementation protected static void glUniformMatrix3fv(int l, int n, boolean t, float[] m, int o) { float[] c = new float[9 * n]; System.arraycopy(m, o, c, 0, c.length); v("glUniformMatrix3fv", l, n, (byte) 0, c); }

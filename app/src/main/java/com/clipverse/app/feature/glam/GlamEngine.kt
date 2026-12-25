@@ -38,7 +38,7 @@ import kotlin.math.hypot
  *  - no face found -> the whole picture is hidden,
  *  - the phone is too slow -> pictures are left out, but never shown without the check.
  */
-class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
+class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, private val onError: (Throwable) -> Unit = {}) {
     private val thread = HandlerThread("clipverse-glam").apply { start() }
     private val handler = Handler(thread.looper)
     /** everything here runs on one thread; the camera library uses it as well */
@@ -82,6 +82,12 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
     private class Lost(val cover: FaceGeometry.Cover, val until: Long)
     private var lost: List<Lost> = emptyList()
     private var told = -2
+    /** the skin tone of the person, followed slowly so the picture never flickers */
+    private var tone: FloatArray? = null
+    private var photo: Pair<Boolean, (Bitmap?) -> Unit>? = null
+    /** a small upright picture as the camera sees it, without effects (for the pictures of the filter list) */
+    @Volatile var peek: Bitmap? = null; private set
+    private var peekAt = 0L
     /** counts for tests: pictures in, out, left out */
     @Volatile var seen = 0; @Volatile var drawn = 0; @Volatile var skipped = 0; @Volatile var searches = 0
 
@@ -102,7 +108,7 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
         if (context == EGL14.EGL_NO_CONTEXT) throw GlamGlException("no EGL context ${EGL14.eglGetError()}")
         idle = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
         current(idle)
-        return GlamRenderer { GlamArt.bitmap(it) }.also { renderer = it }
+        return GlamRenderer(art).also { renderer = it }
     }
     private fun current(s: EGLSurface) { if (!EGL14.eglMakeCurrent(display, s, s, context)) throw GlamGlException("eglMakeCurrent ${EGL14.eglGetError()}") }
 
@@ -114,10 +120,13 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
     /** runs on the engine's thread */
     fun post(block: () -> Unit) { handler.post(block) }
 
+    /** The next camera picture without effects, upright, in full size ([flip] = left and right change places). [done] is called on the engine's thread; null = it did not work. */
+    fun takePhoto(flip: Boolean, done: (Bitmap?) -> Unit) { handler.post { if (closed || broken || input == null) done(null) else { photo?.second?.invoke(null); photo = flip to done } } }
+
     fun close() {
         handler.post {
             if (closed) return@post
-            closed = true
+            closed = true; photo?.second?.invoke(null); photo = null
             runCatching { detector?.close() }; detector = null
             runCatching {
                 if (renderer != null) {
@@ -180,6 +189,7 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
         val shot = shot(out.size, s) ?: run { skipped++; return }
         shot.time = inp.st.timestamp; shot.turn = turn; shot.ready = false; shot.checked = false; shot.frame = NOTHING
         r.fromCamera(inp.texture, turned, shot.pic)
+        photo?.let { (flip, done) -> photo = null; done(runCatching { r.upright(shot.pic, shot.turn, flip) }.getOrNull()); current(idle) }
         line.addLast(shot)
         if (s.plain) { for (x in line) if (!x.ready) { x.ready = true; x.frame = NOTHING }; if (last != null) forgetFaces(); tell(-1) }
         else if (!searching) search(shot)
@@ -223,21 +233,21 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
                 else -> x.frame
             }
             val dead = ArrayList<Any>()
-            val targets = outputs.entries.map { (key, o) -> { ->
+            val list = outputs.entries.map { it.key to it.value }
+            tone?.let { r.tone = it }
+            current(idle)
+            // everything is worked out once; then each target (the screen, the video) is a surface of its own: draw, then show
+            r.draw(x.pic, x.turn, f, s, x.time, list.map { (key, o) -> {
                 // a surface can disappear at any moment (screen off, camera closed): then this target is left out, nothing else
                 if (o.egl == EGL14.EGL_NO_SURFACE) o.egl = try { EGL14.eglCreateWindowSurface(display, config, o.surface, intArrayOf(EGL14.EGL_NONE), 0) ?: EGL14.EGL_NO_SURFACE } catch (e: IllegalArgumentException) { EGL14.EGL_NO_SURFACE }
                 val ok = o.egl != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, o.egl, o.egl, context)
                 if (!ok) { dead += key; current(idle) }
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); GLES20.glViewport(0, 0, if (ok) o.size.width else 1, if (ok) o.size.height else 1)
-            } to (key to o) }
-            // each target is a surface of its own: draw, then show
-            for ((bind, ko) in targets) {
-                current(idle)
-                r.draw(x.pic, x.turn, f, s, x.time, listOf(bind))
-                val o = ko.second
-                if (ko.first !in dead) {
+            } }) { i ->
+                val (key, o) = list[i]
+                if (key !in dead) {
                     EGLExt.eglPresentationTimeANDROID(display, o.egl, x.time)
-                    if (!EGL14.eglSwapBuffers(display, o.egl)) dead += ko.first
+                    if (!EGL14.eglSwapBuffers(display, o.egl)) dead += key
                 }
             }
             current(idle)
@@ -296,6 +306,11 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
             val n = Pose(now[0]); if (apart(Pose(before.faces[1]), n) < apart(Pose(before.faces[0]), n)) { /* the first one left */ smoothers[0].reset() }
         }
         now = now.mapIndexed { i, f -> smoothers[i].next(f) }
+        small?.let { b ->
+            val seen = now.firstOrNull()?.let { f -> FaceGeometry.tone(f) { x, y -> val a = (x / sx).toInt(); val c = (y / sy).toInt(); if (a in 0 until b.width && c in 0 until b.height) b.getPixel(a, c) and 0xFFFFFF else -1 } }
+            if (seen != null) tone = tone?.let { o -> FloatArray(3) { o[it] + (seen[it] - o[it]) * .15f } } ?: seen
+            if (t - peekAt > 1_500_000_000L || t < peekAt) { peekAt = t; peek = b.copy(Bitmap.Config.ARGB_8888, false) }
+        }
         if (now.size < 2) smoothers[1].reset(); if (now.isEmpty()) smoothers[0].reset()
 
         // whose face is gone? that place stays hidden for a second
@@ -342,10 +357,11 @@ class GlamEngine(private val onError: (Throwable) -> Unit = {}) {
 }
 
 /** Connects the engine to the camera library: one effect for the screen and the video together. */
-class GlamEffect private constructor(val engine: GlamEngine, processor: SurfaceProcessor, onError: (Throwable) -> Unit) :
-    CameraEffect(PREVIEW or VIDEO_CAPTURE, engine.executor, processor, Consumer { onError(it) }) {
+class GlamEffect private constructor(val engine: GlamEngine, targets: Int, processor: SurfaceProcessor, onError: (Throwable) -> Unit) :
+    CameraEffect(targets, engine.executor, processor, Consumer { onError(it) }) {
     companion object {
-        fun of(engine: GlamEngine, onError: (Throwable) -> Unit): GlamEffect = GlamEffect(engine, object : SurfaceProcessor {
+        /** [photo] = only the screen shows the effects, a photo is worked on afterwards in full size */
+        fun of(engine: GlamEngine, photo: Boolean = false, onError: (Throwable) -> Unit): GlamEffect = GlamEffect(engine, if (photo) PREVIEW else PREVIEW or VIDEO_CAPTURE, object : SurfaceProcessor {
             override fun onInputSurface(request: SurfaceRequest) {
                 val s = engine.openInput(request.resolution)
                 if (s == null) { request.willNotProvideSurface(); return }

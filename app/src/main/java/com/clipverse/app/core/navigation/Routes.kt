@@ -25,6 +25,8 @@ object Routes {
     const val LIVE = "live"
     const val WISH = "wish?design={design}"   // wish videos: a video with the friend's name
     const val STYLE = "style?kind={kind}"      // style videos: own photos as a mehndi, outfit, before & after or recipe video
+    const val PHOTO = "photofilter"          // the camera's filters on a photo
+    const val PHOTOFX = "photofx"            // photos become a moving video
     const val EDITOR = "editor"      // the Pro editor on its own (Edit tab); "+" = quick upload
 
     fun user(uid: String) = "user/$uid"

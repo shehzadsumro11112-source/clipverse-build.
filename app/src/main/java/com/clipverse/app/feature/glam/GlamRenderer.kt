@@ -13,7 +13,7 @@ import java.nio.FloatBuffer
  * It does not know the camera: it gets a picture as a texture and the face points that belong to exactly this picture.
  */
 
-private const val QUAD_VS = """
+internal const val QUAD_VS = """
 attribute vec2 aPos; attribute vec2 aTex; varying vec2 vT;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); vT = aTex; }"""
 
@@ -25,7 +25,7 @@ private const val TRI_VS = """
 attribute vec3 aV; uniform mat3 uMap; varying vec2 vT; varying float vA; varying vec2 vPx;
 void main() { vec2 p = (uMap * vec3(aV.xy, 1.0)).xy; gl_Position = vec4(p, 0.0, 1.0); vT = p * 0.5 + 0.5; vA = aV.z; vPx = aV.xy; }"""
 
-private const val HEAD = """
+internal const val HEAD = """
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -64,17 +64,6 @@ void main() {
 private const val DETAIL_FS = HEAD + """
 uniform sampler2D uS; uniform sampler2D uM; varying vec2 vT;
 void main() { vec3 d = texture2D(uS, vT).rgb - texture2D(uM, vT).rgb; gl_FragColor = vec4(min(d * d * 50.0, 1.0), 1.0); }"""
-
-private const val BASE_FS = HEAD + """
-uniform sampler2D uS; uniform sampler2D uM; uniform sampler2D uD; uniform float uSmooth; varying vec2 vT;
-void main() {
-  vec3 c = texture2D(uS, vT).rgb;
-  vec4 m = texture2D(uM, vT);
-  vec3 d = texture2D(uD, vT).rgb;
-  float e = (d.r + d.g + d.b) / 3.0;
-  float k = (1.0 - e / (e + 0.12)) * m.a * uSmooth;
-  gl_FragColor = vec4(mix(c, m.rgb, k * 0.88), 1.0);
-}"""
 
 private const val FLAT_FS = HEAD + """
 uniform vec4 uColor; varying float vA;
@@ -159,6 +148,8 @@ class GlProgram(vs: String, fs: String) {
     fun attr(n: String) = a.getOrPut(n) { GLES20.glGetAttribLocation(id, n) }
     fun f(n: String, v: Float) = GLES20.glUniform1f(loc(n), v)
     fun f2(n: String, x: Float, y: Float) = GLES20.glUniform2f(loc(n), x, y)
+    fun f3(n: String, v: FloatArray) = GLES20.glUniform3f(loc(n), v[0], v[1], v[2])
+    fun f4(n: String, x: Float, y: Float, z: Float, w: Float) = GLES20.glUniform4f(loc(n), x, y, z, w)
     fun color(n: String, rgb: Int, alpha: Float) = GLES20.glUniform4f(loc(n), ((rgb shr 16) and 255) / 255f, ((rgb shr 8) and 255) / 255f, (rgb and 255) / 255f, alpha)
     fun tex(n: String, unit: Int, texture: Int, target: Int = GLES20.GL_TEXTURE_2D) {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit); GLES20.glBindTexture(target, texture); GLES20.glUniform1i(loc(n), unit)
@@ -201,16 +192,29 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
     private val down = GlProgram(QUAD_VS, DOWN_FS)
     private val blur = GlProgram(QUAD_VS, BLUR_FS)
     private val detail = GlProgram(QUAD_VS, DETAIL_FS)
-    private val base = GlProgram(QUAD_VS, BASE_FS)
+    private val beauty = GlProgram(QUAD_VS, BEAUTY_FS)
     private val flat = GlProgram(TRI_VS, FLAT_FS)
     private val lip = GlProgram(TRI_VS, LIP_FS)
     private val skin = GlProgram(TRI_VS, SKIN_FS)
     private val hide = GlProgram(TRI_VS, HIDE_FS)
     private val sprite = GlProgram(QUAD_VS, SPRITE_FS)
-    private val all = listOf(copy, down, blur, detail, base, flat, lip, skin, hide, sprite)
+    private val weight = GlProgram(QUAD_VS, WEIGHT_FS)
+    private val eye = GlProgram(TRI_VS, EYE_FS)
+    private val conceal = GlProgram(TRI_VS, CONCEAL_FS)
+    private val tint = GlProgram(TRI_VS, TINT_FS)
+    private val finish by lazy { GlProgram(FINISH_VS, FINISH_FS) }
+    private val trail by lazy { GlProgram(QUAD_VS, TRAIL_FS) }
+    private val all = listOf(copy, down, blur, detail, beauty, flat, lip, skin, hide, sprite, weight, eye, conceal, tint)
 
     private var quarter: GlPicture? = null; private var mean: GlPicture? = null; private var tmp: GlPicture? = null
     private var det: GlPicture? = null; private var tiny: GlPicture? = null; private var look: GlPicture? = null
+    // skin mask (1/4), wide skin tone and soft copy (1/8), the picture before the colours (full size), trails (1/2)
+    private var mask: GlPicture? = null; private var wide: GlPicture? = null; private var eighth: GlPicture? = null; private var soft: GlPicture? = null; private var stage: GlPicture? = null
+    private var now: GlPicture? = null; private var echo: GlPicture? = null; private var echoOld: GlPicture? = null; private var echoAt = 0L
+    private var curveOf: LookFilter? = null; private var curve = 0
+
+    /** the tone of this person's skin (r, g, b 0..1), found by whoever looks for the faces */
+    var tone: FloatArray = FaceGeometry.TONE
     private var bytes: ByteBuffer? = null
 
     private var fb: FloatBuffer = floats(4096)
@@ -226,11 +230,11 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
     private val full = floatArrayOf(-1f, -1f, 0f, 0f, 1f, -1f, 1f, 0f, -1f, 1f, 0f, 1f, 1f, 1f, 1f, 1f)
 
     /** four corners: x, y, u, v */
-    private fun quad(p: GlProgram, v: FloatArray = full) {
-        val b = load(v, 16); val a = p.attr("aPos"); val t = p.attr("aTex")
+    private fun quad(p: GlProgram, v: FloatArray = full, corners: Int = 4) {
+        val b = load(v, corners * 4); val a = p.attr("aPos"); val t = p.attr("aTex")
         b.position(0); GLES20.glEnableVertexAttribArray(a); GLES20.glVertexAttribPointer(a, 2, GLES20.GL_FLOAT, false, 16, b)
         b.position(2); GLES20.glEnableVertexAttribArray(t); GLES20.glVertexAttribPointer(t, 2, GLES20.GL_FLOAT, false, 16, b)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, corners)
         GLES20.glDisableVertexAttribArray(a); GLES20.glDisableVertexAttribArray(t)
     }
 
@@ -278,7 +282,9 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         val qw = maxOf(2, src.w / 4); val qh = maxOf(2, src.h / 4)
         if (quarter?.w == qw && quarter?.h == qh) return
         releasePictures()
-        quarter = GlPicture(qw, qh); mean = GlPicture(qw, qh); tmp = GlPicture(qw, qh); det = GlPicture(qw, qh)
+        quarter = GlPicture(qw, qh); mean = GlPicture(qw, qh); tmp = GlPicture(qw, qh); det = GlPicture(qw, qh); mask = GlPicture(qw, qh)
+        val ew = maxOf(2, qw / 2); val eh = maxOf(2, qh / 2)
+        wide = GlPicture(ew, eh); eighth = GlPicture(ew, eh); soft = GlPicture(ew, eh)
         tiny = GlPicture(maxOf(2, qw / 4), maxOf(2, qh / 4))
     }
 
@@ -290,47 +296,163 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
     }
 
     /**
-     * Draws [src] with everything the user chose. [begin] is called right before the finished picture is drawn: it must bind the target
-     * (the screen, the video) and set its size; with more than one target it is drawn once for each.
+     * Draws [src] with everything the user chose. A target is called right before the finished picture is drawn: it must bind the screen
+     * or the video and set its size; [after] is called when that target is finished.
      */
-    fun draw(src: GlPicture, turn: Int, frame: FaceFrame, s: GlamSettings, timeNs: Long, targets: List<() -> Unit>) {
-        if (frame.veil <= 0f && frame.stale.isEmpty() && (s.plain || frame.faces.isEmpty())) { for (t in targets) { t(); plain(src) }; return }
+    fun draw(src: GlPicture, turn: Int, frame: FaceFrame, s: GlamSettings, timeNs: Long, targets: List<() -> Unit>, after: (Int) -> Unit = {}) {
+        val fx = s.filter; val some = frame.faces.isNotEmpty(); val hiding = s.hiding
+        val colours = (!fx.none && s.filterMix > .01f) || (!hiding && some && s.bright != .5f)
+        if (!colours && frame.veil <= 0f && frame.stale.isEmpty() && (s.plain || !some)) { targets.forEachIndexed { i, t -> t(); plain(src); after(i) }; return }
         sized(src)
         val map = uprightToGl(turn, src.w, src.h)
-        val hiding = s.hiding
-        val soft = !hiding && s.smooth > 0f && frame.faces.isNotEmpty()
-        val q = quarter!!; val m = mean!!; val t = tmp!!; val d = det!!
-        // small copy of the picture; its alpha = where the skin of a face is
-        q.into(); blend(false); GLES20.glClearColor(0f, 0f, 0f, 0f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        val q = quarter!!; val m = mean!!; val t = tmp!!; val d = det!!; val k = mask!!
+        // small copy of the picture; its alpha = where the skin of a face can be
+        blend(false); clear(q)
         down.use(); down.tex("uS", 0, src.tex); down.f2("uPx", 1f / src.w, 1f / src.h); quad(down)
-        val size = frame.faces.maxOfOrNull { Pose(it).w } ?: (minOf(src.w, src.h) * .4f)
         if (hiding || frame.veil > 0f) {
             tiny!!.into(); down.use(); down.tex("uS", 0, q.tex); down.f2("uPx", 1f / q.w, 1f / q.h); quad(down)
         }
-        if (!hiding) {
-            q.into(); GLES20.glColorMask(false, false, false, true); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-            if (soft) {
-                val a = Tris(); val b = Tris(); for (f in frame.faces) FaceGeometry.skin(f, a, b)
-                flat.use(); flat.color("uColor", 0xFFFFFF, 1f); tris(flat, a, map)
-                flat.color("uColor", 0xFFFFFF, 0f); tris(flat, b, map)
+        val skin = !hiding && some
+        if (skin) {
+            val size = frame.faces.maxOf { Pose(it).w }
+            q.into(); GLES20.glColorMask(false, false, false, true); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT); flat.use()
+            GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFuncSeparate(GLES20.GL_ONE, GLES20.GL_ZERO, GLES20.GL_ONE, GLES20.GL_ZERO)
+            for (f in frame.faces) { t0.clear(); FaceGeometry.neck(f, t0); flat.color("uColor", 0xFFFFFF, .75f); tris(flat, t0, map) }
+            for (f in frame.faces) {
+                t0.clear(); FaceGeometry.wholeFace(f, t0); flat.color("uColor", 0xFFFFFF, 1f); tris(flat, t0, map)
+                t0.clear(); FaceGeometry.features(f, t0); flat.color("uColor", 0xFFFFFF, 0f); tris(flat, t0, map)
             }
-            GLES20.glColorMask(true, true, true, true)
+            blend(false); GLES20.glColorMask(true, true, true, true)
             val step = (size / 4f * .0115f).coerceIn(.45f, 2.6f)
             blur(q, t, m, step)
-            if (soft) {
-                t.into(); detail.use(); detail.tex("uS", 0, q.tex); detail.tex("uM", 1, m.tex); quad(detail)
-                // q is not needed any more: it is the second picture for this blur
-                blur(t, q, d, step)
-            }
+            t.into(); detail.use(); detail.tex("uS", 0, q.tex); detail.tex("uM", 1, m.tex); quad(detail); blur(t, k, d, step)
+            // the tone of the skin in a wide circle, only from real skin
+            val e = eighth!!; val w = wide!!; val far = (size / 8f * .030f).coerceIn(.6f, 3.5f)
+            e.into(); weight.use(); weight.tex("uS", 0, q.tex); weight.f3("uTone", tone); quad(weight); blur(e, soft!!, w, far); blur(w, e, w, far)
+            t.into(); weight.use(); weight.tex("uS", 0, q.tex); weight.f3("uTone", tone); quad(weight); blur(t, q, k, step * .8f)
+        } else if (colours) clear(k)
+        if (!colours) { targets.forEachIndexed { i, target -> target(); people(src, map, frame, s, timeNs); after(i) }; blend(false); return }
+
+        val st = stage?.takeIf { it.w == src.w && it.h == src.h } ?: GlPicture(src.w, src.h).also { stage?.release(); stage = it }
+        st.into(); people(src, map, frame, s, timeNs); blend(false)
+        // a soft copy for glow; its alpha = where the heads are
+        clear(q); down.use(); down.tex("uS", 0, st.tex); down.f2("uPx", 1f / st.w, 1f / st.h); quad(down)
+        GLES20.glColorMask(false, false, false, true); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT); flat.use(); flat.color("uColor", 0xFFFFFF, 1f)
+        for (f in frame.faces) { t0.clear(); FaceGeometry.head(f, t0); tris(flat, t0, map) }
+        GLES20.glColorMask(true, true, true, true)
+        val e = eighth!!; val g = soft!!; val wide = minOf(src.w, src.h) / 8f * .020f * fx.radius
+        e.into(); blur.use(); blur.tex("uS", 0, q.tex); blur.f2("uStep", .6f / q.w, 0f); quad(blur)
+        blur(e, this.wide!!, g, wide); blur(g, this.wide!!, g, wide)
+
+        val time = (timeNs % 600_000_000_000L) / 1e9f
+        var old = st.tex
+        if (fx.trail > 0f) {
+            val hw = src.w / 2; val hh = src.h / 2
+            if (now?.w != hw || now?.h != hh) { listOf(now, echo, echoOld).forEach { it?.release() }; now = GlPicture(hw, hh); echo = GlPicture(hw, hh); echoOld = GlPicture(hw, hh); echoAt = 0L }
+            now!!.into(); finish(st, turn, s, time, st.tex, 0f)
+            val gap = timeNs - echoAt; val keep = if (echoAt == 0L || gap < 0 || gap > 600_000_000L) 0f else .80f
+            if (gap != 0L || echoAt == 0L) { val x = echo; echo = echoOld; echoOld = x }
+            echo!!.into(); trail.use(); trail.tex("uS", 0, now!!.tex); trail.tex("uE", 1, echoOld!!.tex); trail.f("uKeep", keep); quad(trail)
+            echoAt = timeNs; old = echo!!.tex
         }
-        for (target in targets) {
-            target(); blend(false)
-            if (soft) {
-                base.use(); base.tex("uS", 0, src.tex); base.tex("uM", 1, m.tex); base.tex("uD", 2, d.tex); base.f("uSmooth", s.smooth); quad(base)
-            } else plain(src)
-            if (hiding || frame.veil > 0f) hidden(src, map, frame, s) else for ((i, f) in frame.faces.withIndex()) glam(src, map, f, s, timeNs, i == 0)
-        }
+        targets.forEachIndexed { i, target -> target(); finish(st, turn, s, time, old, fx.trail); after(i) }
         blend(false)
+    }
+
+    private fun clear(p: GlPicture) { p.into(); GLES20.glClearColor(0f, 0f, 0f, 0f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT) }
+
+    /** the people in the picture, still without the colours of the filter */
+    private fun people(src: GlPicture, map: FloatArray, frame: FaceFrame, s: GlamSettings, timeNs: Long) {
+        blend(false)
+        if (s.hiding || frame.veil > 0f) { plain(src); hidden(src, map, frame, s); return }
+        if (frame.faces.isEmpty() || (s.smooth <= 0f && s.filter.none)) plain(src) else {
+            beauty.use(); beauty.tex("uS", 0, src.tex); beauty.tex("uM", 1, mean!!.tex); beauty.tex("uD", 2, det!!.tex); beauty.tex("uW", 3, wide!!.tex); beauty.tex("uK", 4, mask!!.tex)
+            beauty.f("uSmooth", s.smooth); beauty.f("uEven", s.smooth * .30f); beauty.f("uCrisp", if (s.filter.none) 0f else s.filter.crisp); quad(beauty)
+        }
+        for ((i, f) in frame.faces.withIndex()) { natural(src, map, f, s); glam(src, map, f, s, timeNs, i == 0); worn(map, f, s) }
+    }
+
+    /** what a filter does to the face itself: rested eyes, a little colour in the lips and cheeks; no make-up that can be seen as such */
+    private fun natural(src: GlPicture, map: FloatArray, f: FloatArray, s: GlamSettings) {
+        val fx = s.filter; if (fx.none) return
+        val power = s.filterMix * s.makeup.coerceAtMost(1f); if (power <= .01f) return
+        blend(true)
+        t0.clear(); FaceGeometry.underEyes(f, t0); conceal.use(); conceal.tex("uS", 0, src.tex); conceal.tex("uM", 1, mean!!.tex); conceal.tex("uW", 2, wide!!.tex); conceal.f("uAlpha", .30f * power); tris(conceal, t0, map)
+        t0.clear(); FaceGeometry.eyes(f, t0); eye.use(); eye.tex("uS", 0, src.tex); eye.tex("uM", 1, mean!!.tex); eye.f("uAlpha", .70f * power); tris(eye, t0, map)
+        if (fx.blushA > 0f && s.look.blushA <= 0f) {
+            t0.clear(); FaceGeometry.blush(f, t0); skin.use(); skin.tex("uM", 0, mean!!.tex); skin.color("uColor", fx.blush, fx.blushA * power); skin.f("uKind", 0f); skin.f("uShimmer", 0f); skin.f("uSize", 1f); tris(skin, t0, map)
+        }
+        if (fx.lipA > 0f && s.lipStrength <= .01f) { t0.clear(); FaceGeometry.lips(f, t0); tint.use(); tint.tex("uS", 0, src.tex); tint.color("uColor", fx.lip, fx.lipA * power); tris(tint, t0, map) }
+    }
+
+    /** a flower at the ear, glasses */
+    private fun worn(map: FloatArray, f: FloatArray, s: GlamSettings) {
+        s.filter.flower?.let { put(it, FaceGeometry.flower(f, aspect(it)), map) }
+        s.filter.glasses?.let { id ->
+            val v = FaceGeometry.glasses(f, aspect(id)); val n = v.size / 4
+            for (i in 0 until n) { val x = v[4 * i]; val y = v[4 * i + 1]; v[4 * i] = map[0] * x + map[3] * y + map[6]; v[4 * i + 1] = map[1] * x + map[4] * y + map[7] }
+            GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFuncSeparate(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ZERO, GLES20.GL_ONE)
+            sprite.use(); sprite.tex("uS", 0, texture(id)[0]); sprite.f("uAlpha", 1f); quad(sprite, v, n)
+            blend(true)
+        }
+    }
+
+    /** colours, light on the skin, glow, leaks, grain: [st] -> the target that is bound now */
+    private fun finish(st: GlPicture, turn: Int, s: GlamSettings, time: Float, old: Int, trails: Float) {
+        val x = s.filter; val sideways = turn % 180 != 0; val p = finish
+        blend(false); p.use()
+        p.tex("uS", 0, st.tex); p.tex("uG", 1, soft!!.tex); p.tex("uK", 2, mask!!.tex); p.tex("uC", 3, curves(x)); p.tex("uE", 4, old)
+        GLES20.glUniformMatrix3fv(p.loc("uUp"), 1, false, glToUpright(turn), 0)
+        p.f("uMix", if (x.none) 1f else s.filterMix); p.f("uSat", x.saturation); p.f4("uSkin", (x.skin[0] + (s.bright - .5f) * .9f).coerceIn(-.6f, 1.4f), x.skin[1], x.skin[2], x.skin[3]); p.f("uSkinSat", x.skin[4])
+        p.f("uShape", if (x.none) 0f else .26f)
+        p.f4("uGlow", x.haze, x.bloom, x.pearl, trails); p.f4("uFilm", x.grain, x.gsize * (minOf(st.w, st.h) / 1080f).coerceAtLeast(.7f), x.vig, x.fade); p.f4("uLeak", x.leak, x.leakKind.toFloat(), 0f, 0f)
+        p.color("uDots", x.dotRgb, x.dots.toFloat()); p.f2("uSize", (if (sideways) st.h else st.w).toFloat(), (if (sideways) st.w else st.h).toFloat()); p.f("uTime", time)
+        quad(p)
+    }
+
+    private fun curves(x: LookFilter): Int {
+        if (curveOf === x && curve != 0) return curve
+        if (curve == 0) {
+            val t = IntArray(1); GLES20.glGenTextures(1, t, 0); curve = t[0]; GLES20.glActiveTexture(GLES20.GL_TEXTURE3); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, curve)
+            for ((k, v) in listOf(GLES20.GL_TEXTURE_MIN_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_MAG_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_WRAP_S to GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_TEXTURE_WRAP_T to GLES20.GL_CLAMP_TO_EDGE))
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, k, v)
+        }
+        val b = ByteBuffer.allocateDirect(256 * 4).order(ByteOrder.nativeOrder()); for (c in x.curves) { b.put((c shr 16).toByte()); b.put((c shr 8).toByte()); b.put(c.toByte()); b.put(-1) }; b.position(0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE3); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, curve)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 256, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b)
+        curveOf = x; return curve
+    }
+
+    /** a picture of the camera as it came (no effect), upright, as a bitmap; [flip] = left and right change places */
+    fun upright(src: GlPicture, turn: Int, flip: Boolean): Bitmap {
+        val sideways = turn % 180 != 0; val w = if (sideways) src.h else src.w; val h = if (sideways) src.w else src.h; val p = GlPicture(w, h)
+        try {
+            val m = uprightToGl(turn, src.w, src.h); val v = FloatArray(16); var i = 0
+            for (ny in floatArrayOf(-1f, 1f)) for (nx in floatArrayOf(-1f, 1f)) {          // y = -1 is read first, so it is the top row
+                val x = (if (flip) 1f - nx else nx + 1f) / 2f * w; val y = (ny + 1f) / 2f * h
+                v[i++] = nx; v[i++] = ny; v[i++] = (m[0] * x + m[3] * y + m[6]) * .5f + .5f; v[i++] = (m[1] * x + m[4] * y + m[7]) * .5f + .5f
+            }
+            p.into(); blend(false); copy.use(); copy.tex("uS", 0, src.tex); quad(copy, v)
+            return pixels(p)
+        } finally { p.release() }
+    }
+
+    /** a bitmap as a picture that stands upright (turn 0) */
+    fun fromBitmap(b: Bitmap): GlPicture {
+        val t = IntArray(1); GLES20.glGenTextures(1, t, 0); GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t[0])
+        for ((k, v) in listOf(GLES20.GL_TEXTURE_MIN_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_MAG_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_WRAP_S to GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_TEXTURE_WRAP_T to GLES20.GL_CLAMP_TO_EDGE))
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, k, v)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0)
+        val p = GlPicture(b.width, b.height); p.into(); blend(false); copy.use(); copy.tex("uS", 0, t[0])
+        quad(copy, floatArrayOf(-1f, -1f, 0f, 1f, 1f, -1f, 1f, 1f, -1f, 1f, 0f, 0f, 1f, 1f, 1f, 0f))          // a bitmap begins at the top, OpenGL at the bottom
+        GLES20.glDeleteTextures(1, t, 0); return p
+    }
+
+    /** the pixels of a picture; its first row becomes the top row */
+    fun pixels(p: GlPicture): Bitmap {
+        p.into(); val b = ByteBuffer.allocateDirect(p.w * p.h * 4).order(ByteOrder.nativeOrder()); GLES20.glPixelStorei(GLES20.GL_PACK_ALIGNMENT, 4)
+        GLES20.glReadPixels(0, 0, p.w, p.h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b); b.position(0)
+        return Bitmap.createBitmap(p.w, p.h, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(b) }
     }
 
     private fun plain(src: GlPicture) { blend(false); copy.use(); copy.tex("uS", 0, src.tex); quad(copy) }
@@ -426,13 +548,14 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
     }
 
     private fun releasePictures() {
-        listOf(quarter, mean, tmp, det, tiny).forEach { it?.release() }
-        quarter = null; mean = null; tmp = null; det = null; tiny = null
+        listOf(quarter, mean, tmp, det, tiny, mask, wide, eighth, soft, stage, now, echo, echoOld).forEach { it?.release() }
+        quarter = null; mean = null; tmp = null; det = null; tiny = null; mask = null; wide = null; eighth = null; soft = null; stage = null; now = null; echo = null; echoOld = null; echoAt = 0L
     }
 
     fun release() {
         releasePictures(); look?.release(); look = null
         for (t in sprites.values) GLES20.glDeleteTextures(1, intArrayOf(t[0]), 0); sprites.clear()
+        if (curve != 0) { GLES20.glDeleteTextures(1, intArrayOf(curve), 0); curve = 0; curveOf = null }
         all.forEach { it.release() }
     }
 }

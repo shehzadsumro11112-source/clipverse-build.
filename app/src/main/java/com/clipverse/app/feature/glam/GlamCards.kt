@@ -30,7 +30,11 @@ import androidx.compose.ui.unit.sp
 import com.clipverse.app.core.theme.CvColors
 
 /** A card on Home or in Edit was tapped: the Upload page opens the camera with this. */
-object GlamDoor { var open by androidx.compose.runtime.mutableStateOf<GlamSheet?>(null) }
+object GlamDoor {
+    var open by androidx.compose.runtime.mutableStateOf<GlamSheet?>(null)
+    /** the camera opens with this filter */
+    var filter by androidx.compose.runtime.mutableStateOf<String?>(null)
+}
 
 /** The two doors to the new camera: on the Upload page and in the editor's start page. */
 @Composable

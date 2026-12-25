@@ -133,6 +133,8 @@ fun AppNavigation() {
     val goWish = { nav.navigate(Routes.wish()) { launchSingleTop = true } }
     val goStyle = { nav.navigate(Routes.style()) { launchSingleTop = true } }
     // Glam Camera and Hide My Face live on the Upload page; the page opens the camera itself
+    // cards on Home, in Edit and on the Upload page open these pages themselves
+    LaunchedEffect(com.clipverse.app.feature.home.CreateDoor.route) { com.clipverse.app.feature.home.CreateDoor.route?.let { r -> com.clipverse.app.feature.home.CreateDoor.route = null; nav.currentBackStackEntryFlow.first(); nav.navigate(r) { launchSingleTop = true } } }
     val goCamera = { s: com.clipverse.app.feature.glam.GlamSheet -> com.clipverse.app.feature.glam.GlamDoor.open = s; nav.navigate(Routes.UPLOAD) { launchSingleTop = true } }
 
     Scaffold(
@@ -152,7 +154,7 @@ fun AppNavigation() {
         }
     ) { inner: PaddingValues ->
         // On Shorts the video goes under the bar; everywhere else the content sits above the bar.
-        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.WISH || route == Routes.STYLE) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else Modifier.fillMaxSize().padding(inner)
+        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.WISH || route == Routes.STYLE || route == Routes.PHOTO || route == Routes.PHOTOFX) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else Modifier.fillMaxSize().padding(inner)
         Box(modifier = contentModifier) {
             NavHost(navController = nav, startDestination = Routes.SHORTS) {
                 composable(Routes.HOME) {
@@ -184,6 +186,19 @@ fun AppNavigation() {
                 ) { entry ->
                     com.clipverse.app.feature.style.StyleScreen(
                         start = entry.arguments?.getString("kind"),
+                        onBack = { nav.popBackStack() },
+                        onPost = { com.clipverse.app.vexora.SharedVideo.uri.value = it }
+                    )
+                }
+                composable(Routes.PHOTO) {
+                    com.clipverse.app.feature.photo.PhotoLabScreen(
+                        onBack = { nav.popBackStack() },
+                        onCamera = { f -> com.clipverse.app.feature.glam.GlamDoor.filter = f; nav.popBackStack(); nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
+                        onVideo = { nav.navigate(Routes.PHOTOFX) { launchSingleTop = true } }
+                    )
+                }
+                composable(Routes.PHOTOFX) {
+                    com.clipverse.app.feature.photofx.PhotoFxScreen(
                         onBack = { nav.popBackStack() },
                         onPost = { com.clipverse.app.vexora.SharedVideo.uri.value = it }
                     )

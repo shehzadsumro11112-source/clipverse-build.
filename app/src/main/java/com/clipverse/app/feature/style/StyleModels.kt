@@ -10,7 +10,7 @@ import com.clipverse.app.feature.wish.WishTime
 
 /** Tunes in assets/style/music (composed for ClipVerse, 31.5 s; the app fades them out where the video ends). */
 enum class StyleTune(val label: String, val file: String?) {
-    MEHNDI("Dholki", "mehndi"), CHIC("Chic", "chic"), COZY("Cozy", "cozy"), NONE("No music", null);
+    MEHNDI("Dholki", "mehndi"), CHIC("Chic", "chic"), COZY("Cozy", "cozy"), ROMANCE("Romance", "romance"), HYPE("Hype", "hype"), NONE("No music", null);
     val asset: String? get() = file?.let { "style/music/$it.m4a" }
 }
 

@@ -13,7 +13,6 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import com.clipverse.app.R
 import com.clipverse.app.feature.wish.CX
 import com.clipverse.app.feature.wish.GOLD
 import com.clipverse.app.feature.wish.GOLD_STOPS
@@ -86,27 +85,13 @@ class StyleRenderer(ctx: Context, val input: StyleInput, px: Int = 720) {
         StyleKind.MEHNDI -> MehndiLook(art, input, plan); StyleKind.OUTFIT -> OutfitLook(art, input, plan)
         StyleKind.GLOW -> GlowLook(art, input, plan); StyleKind.RECIPE -> RecipeLook(art, input, plan)
     }
-    private val brand = art.asset(R.drawable.cv_logo)
-    private val mark: Sprite?; private val markWhite: Sprite?; private val logo: Sprite?; private val invite: Sprite; private val pill: Sprite; private val link: Sprite
+    private val brand = BrandCard(art)
+    private val mark: Sprite?; private val markWhite: Sprite?
     @Volatile private var gone = false
-    private val plain = solid()
 
     init {
         look.build()
-        fun logoPaint(b: Bitmap, at: Float, size: Float) = solid().apply { shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(size / b.width, size / b.height); postTranslate(at, at) }) } }
-        fun markIn(col: Int): Sprite? = if (!input.mark) null else {
-            val txt = art.text("ClipVerse", TextLook("wish_text", col, shadow = if (Color.luminance(col) > .5f) hex(0xAA000000) else hex(0xAAFFFFFF), shadowR = .12f), 34f, 400f)
-            art.pic(txt.w + 100f, 70f) { c -> brand?.let { c.drawRoundRect(12f, 12f, 58f, 58f, 13f, 13f, logoPaint(it, 12f, 46f)) }; art.put(c, txt, 70f + txt.w / 2, 36f) }
-        }
-        mark = markIn(look.markColor); markWhite = if (look.onPhoto(StylePlan.What.TITLE)) markIn(Color.WHITE) else mark
-        logo = brand?.let { b -> art.pic(300f, 300f) { c -> art.radial(c, 150f, 150f, 150f, hex(0x88D13FC8), hex(0x00D13FC8)); c.drawRoundRect(40f, 40f, 260f, 260f, 50f, 50f, logoPaint(b, 40f, 220f)) } }
-        invite = art.text("Make your own video", TextLook("wish_bold", Color.WHITE, shadow = hex(0x99000000), shadowR = .10f, line = 1.18f), 84f, 900f, 2)
-        val inPill = art.text("Free on Google Play", TextLook("wish_bold", Color.WHITE), 48f, 640f); val w = inPill.w + 180f
-        pill = art.pic(w, 122f) { c ->
-            c.drawRoundRect(8f, 8f, w - 8f, 114f, 53f, 53f, solid().apply { shader = LinearGradient(0f, 0f, w, 0f, hex(0xFFD13FC8), hex(0xFF8B3DF0), Shader.TileMode.CLAMP) })
-            c.drawPath(Path().apply { moveTo(56f, 38f); lineTo(56f, 84f); lineTo(94f, 61f); close() }, solid().apply { style = Paint.Style.FILL_AND_STROKE; strokeWidth = 8f; strokeJoin = Paint.Join.ROUND }); art.put(c, inPill, 120f + inPill.w / 2, 61f)
-        }
-        link = art.text("clipverse.click", TextLook("wish_text", hex(0xFFEDE6FF), shadow = hex(0x88000000), shadowR = .1f), 46f, 800f)
+        mark = if (input.mark) brand.mark(look.markColor) else null; markWhite = if (look.onPhoto(StylePlan.What.TITLE) && input.mark) brand.mark(Color.WHITE) else mark
     }
 
     fun release() { gone = true; art.release() }
@@ -124,7 +109,7 @@ class StyleRenderer(ctx: Context, val input: StyleInput, px: Int = 720) {
             look.front(c, t)
             (if (look.onPhoto(part.what)) markWhite else mark)?.let { art.put(c, it, CX, 1846f, 1f, .85f) }
         } else {
-            one(c, plan.parts[k - 1], t - plan.parts[k - 1].at, 0f); look.front(c, t); end(c, d)
+            one(c, plan.parts[k - 1], t - plan.parts[k - 1].at, 0f); look.front(c, t); brand.end(c, d)
         }
         c.restore()
     }
@@ -132,15 +117,6 @@ class StyleRenderer(ctx: Context, val input: StyleInput, px: Int = 720) {
     private fun one(c: Canvas, p: StylePlan.Part, d: Float, out: Float) = when (p.what) {
         StylePlan.What.TITLE -> look.title(c, d, out); StylePlan.What.LIST -> look.list(c, d, out)
         StylePlan.What.PHOTO -> look.photo(c, p.index, d, p.len, out); StylePlan.What.LAST -> look.last(c, d, out); StylePlan.What.END -> Unit
-    }
-
-    private fun end(c: Canvas, d: Float) {
-        plain.color = argb(.87f * smooth(seg(d, 0f, .3f)), hex(0xFF0B0418)); c.drawRect(0f, 0f, W, H, plain)
-        fun pop(at: Float) = backOut(clamp01((d - at) / .34f), 1.5f)
-        fun a(at: Float) = clamp01((d - at) / .14f)
-        logo?.let { art.put(c, it, CX, 690f, pop(.05f), a(.05f)) }
-        if (d > .12f) art.put(c, invite, CX, 950f, .8f + .2f * pop(.12f), a(.12f)); val y = 950f + invite.h / 2 + 120f
-        if (d > .22f) art.put(c, pill, CX, y, pop(.22f) * (1 + .02f * wave(d, BEAT * 2)), a(.22f)); if (d > .32f) art.put(c, link, CX, y + 124f, 1f, a(.32f))
     }
 }
 
