@@ -39,6 +39,9 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-boot-timeout: 900
+          # memory like a cheap phone of today (without this the emulator of Android 10 gives an app only 16 MB)
+          ram-size: 3072M
+          heap-size: 256M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -camera-front emulated
           script: sh .github/apk-check.sh
       - name: Keep the pictures

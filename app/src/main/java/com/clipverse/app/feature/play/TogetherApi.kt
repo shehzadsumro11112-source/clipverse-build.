@@ -57,7 +57,8 @@ object TogetherApi {
         if (code in 200..299) return j
         throw TogetherProblem(when {
             j.optString("message").isNotBlank() -> j.optString("message")
-            code == 404 -> "This link does not work any more."
+            // our server always says why; a bare 404 comes from one that does not know these links yet
+            code == 404 -> "Links are not switched on yet on the ClipVerse server. Please try again later."
             code == 429 -> "Too many tries. Please wait a few minutes."
             else -> "The ClipVerse server has a problem ($code). Please try again later."
         }, code)
