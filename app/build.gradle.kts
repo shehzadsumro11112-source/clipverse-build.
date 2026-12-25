@@ -116,6 +116,13 @@ android {
             initWith(getByName("debug"))
             applicationIdSuffix = ".test"
             signingConfig = signingConfigs.getByName("debug")
+            // Always Google's own test ads here: this copy is not on Google Play, and AdMob counts real ads in it as an unknown app
+            // ("Apps to confirm": com.clipverse.app.test). The Play build (release) has the real ids, see the check at the end of this file.
+            manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+            buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"ca-app-pub-3940256099942544/1033173712\"")
+            buildConfigField("String", "ADMOB_INTERSTITIAL_ID_2", "\"\"")
+            buildConfigField("String", "ADMOB_FEED_INTERSTITIAL_ID", "\"\"")
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/9214589741\"")
             matchingFallbacks += listOf("debug")
             // phones only (arm64), so the file is smaller
             ndk { abiFilters += listOf("arm64-v8a") }
