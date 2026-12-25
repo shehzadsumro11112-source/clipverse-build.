@@ -35,10 +35,20 @@ public final class RealGl {
             Pointer c = cfg.getPointer(0);
             Pointer ctx = (Pointer) egl.getFunction("eglCreateContext").invoke(Pointer.class, new Object[]{dpy, c, null, new int[]{0x3098, 2, 0x3038}});
             Pointer sur = (Pointer) egl.getFunction("eglCreatePbufferSurface").invoke(Pointer.class, new Object[]{dpy, c, new int[]{0x3057, 16, 0x3056, 16, 0x3038}});
+            display = dpy; surface = sur; context = ctx;
             if (egl.getFunction("eglMakeCurrent").invokeInt(new Object[]{dpy, sur, sur, ctx}) == 0) return false;
             gl = g; return true;
         } catch (Throwable t) { System.err.println("RealGl: " + t); return false; }
     }
+
+    private static Pointer display, surface, context;
+
+    /** the drawing thread changes: the one real context goes with it */
+    static boolean here() {
+        if (gl == null && !start()) return false;
+        return egl.getFunction("eglMakeCurrent").invokeInt(new Object[]{display, surface, surface, context}) != 0;
+    }
+    static void away() { egl.getFunction("eglMakeCurrent").invokeInt(new Object[]{display, Pointer.NULL, Pointer.NULL, Pointer.NULL}); }
 
     static Pointer at(Buffer b, int size) { return b == null ? Pointer.NULL : Native.getDirectBufferPointer(b).share((long) b.position() * size); }
 
@@ -94,6 +104,22 @@ public final class RealGl {
         @Implementation protected static void glBlendFuncSeparate(int a, int b, int c, int d) { v("glBlendFuncSeparate", a, b, c, d); }
         @Implementation protected static void glGenerateMipmap(int a) { v("glGenerateMipmap", a); }
         @Implementation protected static int glGetError() { return i("glGetError"); }
+    }
+
+    /** a page that makes its own context gets the one real context (only one thread at a time) */
+    @Implements(android.opengl.EGL14.class)
+    public static class Egl {
+        private static <T> T make(Class<T> c) { return org.robolectric.util.ReflectionHelpers.callConstructor(c, org.robolectric.util.ReflectionHelpers.ClassParameter.from(long.class, 7L)); }
+        @Implementation protected static android.opengl.EGLDisplay eglGetDisplay(int id) { return make(android.opengl.EGLDisplay.class); }
+        @Implementation protected static boolean eglInitialize(android.opengl.EGLDisplay d, int[] a, int ao, int[] b, int bo) { return true; }
+        @Implementation protected static boolean eglChooseConfig(android.opengl.EGLDisplay d, int[] want, int wo, android.opengl.EGLConfig[] c, int co, int size, int[] n, int no) { c[co] = make(android.opengl.EGLConfig.class); n[no] = 1; return true; }
+        @Implementation protected static android.opengl.EGLContext eglCreateContext(android.opengl.EGLDisplay d, android.opengl.EGLConfig c, android.opengl.EGLContext s, int[] a, int o) { return make(android.opengl.EGLContext.class); }
+        @Implementation protected static android.opengl.EGLSurface eglCreatePbufferSurface(android.opengl.EGLDisplay d, android.opengl.EGLConfig c, int[] a, int o) { return make(android.opengl.EGLSurface.class); }
+        @Implementation protected static boolean eglMakeCurrent(android.opengl.EGLDisplay d, android.opengl.EGLSurface r, android.opengl.EGLSurface w, android.opengl.EGLContext c) { if (c == android.opengl.EGL14.EGL_NO_CONTEXT) { away(); return true; } return here(); }
+        @Implementation protected static boolean eglDestroySurface(android.opengl.EGLDisplay d, android.opengl.EGLSurface s) { return true; }
+        @Implementation protected static boolean eglDestroyContext(android.opengl.EGLDisplay d, android.opengl.EGLContext c) { return true; }
+        @Implementation protected static boolean eglReleaseThread() { return true; }
+        @Implementation protected static int eglGetError() { return 0x3000; }
     }
 
     @Implements(GLUtils.class)

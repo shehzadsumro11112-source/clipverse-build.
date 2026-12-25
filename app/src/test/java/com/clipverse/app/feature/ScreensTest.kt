@@ -13,8 +13,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.clipverse.app.core.safe.SafeMode
@@ -66,9 +70,34 @@ class ScreensTest {
 
     @Test fun createCards() {
         assumeTrue(out != null)
-        shot("create_all", "w393dp-h700dp-420dpi", 4500) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { for (i in 0..3) { val st = rememberLazyListState(i); CreateRowAt(st) } } }
-        shot("create_small", "w330dp-h700dp-320dpi", 4500) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { for (i in 0..3) { val st = rememberLazyListState(i); CreateRowAt(st) } } }
+        shot("create_all", "w393dp-h1000dp-420dpi", 6500) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { for (i in 0..5) { val st = rememberLazyListState(i); CreateRowAt(st) } } }
+        shot("create_small", "w330dp-h1000dp-320dpi", 6500) { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { for (i in 0..5) { val st = rememberLazyListState(i); CreateRowAt(st) } } }
     }
+    /** the parts of the camera page over a picture, Photo filters and Photo effects. SHOTS_FACE = a picture and its points (name.png, name.txt) */
+    @Test @org.robolectric.annotation.Config(shadows = [com.clipverse.app.feature.glam.RealGl.Gles::class, com.clipverse.app.feature.glam.RealGl.Utils::class, com.clipverse.app.feature.glam.RealGl.Egl::class])
+    fun filterPages() {
+        assumeTrue(out != null); val app = ApplicationProvider.getApplicationContext<Application>()
+        val face = System.getenv("SHOTS_FACE")?.let { android.graphics.BitmapFactory.decodeFile("$it.png", android.graphics.BitmapFactory.Options().apply { inScaled = false }) } ?: com.clipverse.app.feature.photofx.PhotoFxSamples.get(app)[0].bitmap
+        for ((n, id) in listOf("a" to "none", "b" to "lavender", "c" to "gl")) shot("filters_camera_$n", if (n == "c") "w360dp-h640dp-320dpi" else "w393dp-h852dp-420dpi", 4500) {
+            var f by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (id == "gl") "glasses" else id) }; val thumbs = androidx.compose.runtime.remember { com.clipverse.app.feature.glam.FilterThumbs() }
+            androidx.compose.runtime.LaunchedEffect(Unit) { thumbs.update(app, face) }
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                androidx.compose.foundation.Image(face.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                com.clipverse.app.feature.glam.FilterName(f, Modifier.align(androidx.compose.ui.Alignment.Center))
+                Column(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 40.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    com.clipverse.app.feature.glam.FilterGroups(f, { f = it }); com.clipverse.app.feature.glam.FilterWheel(f, { f = it }, thumbs, "Record", {})
+                }
+            }
+        }
+        val lab = com.clipverse.app.feature.photo.PhotoLabViewModel(app); com.clipverse.app.feature.photo.PhotoDoor.photo = face; com.clipverse.app.feature.photo.PhotoDoor.settings = com.clipverse.app.feature.glam.GlamSettings(filterId = "golden", smooth = .62f)
+        shot("photolab", waitMs = 7000) { com.clipverse.app.feature.photo.PhotoLabScreen({}, {}, {}, lab) }
+        println("SHOT photolab: faces ${lab.faces}, shown ${lab.shown?.width}, problem ${lab.problem}")
+        shot("photolab_empty", waitMs = 5000) { com.clipverse.app.feature.photo.PhotoLabScreen({}, {}, {}, com.clipverse.app.feature.photo.PhotoLabViewModel(app)) }
+        val fx = com.clipverse.app.feature.photofx.PhotoFxViewModel(app); shot("photofx_empty", waitMs = 7000) { com.clipverse.app.feature.photofx.PhotoFxScreen({}, {}, fx) }
+        for (p in com.clipverse.app.feature.photofx.PhotoFxSamples.get(app)) fx.addBitmap(p.bitmap); fx.choose(com.clipverse.app.feature.photofx.PhotoFxKind.GARDEN); shot("photofx_small", "w360dp-h640dp-320dpi", 7000) { com.clipverse.app.feature.photofx.PhotoFxScreen({}, {}, fx) }
+        shot("photo_cards", "w393dp-h260dp-420dpi", 4500) { Column(Modifier.padding(24.dp)) { com.clipverse.app.feature.home.PhotoCards() } }
+    }
+
     @Composable private fun CreateRowAt(st: LazyListState) = com.clipverse.app.feature.home.CreateRow({}, {}, {}, list = st)
 
     private fun photos(k: StyleKind): List<Uri> = StyleSamples.of(k).mapIndexed { i, p -> File.createTempFile("photo$i", ".jpg").also { f -> f.outputStream().use { p.bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) } }.let(Uri::fromFile) }

@@ -71,6 +71,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -85,14 +86,13 @@ class FilterThumbs {
 
     /** [from] = any picture; [middle] = what should be in the middle (0..1 of its height), faces are in the upper half */
     suspend fun update(ctx: Context, from: Bitmap?, middle: Float = .42f) {
-        if (!one.tryLock()) return                                       // the last ones are still being drawn
-        try {
+        one.withLock {
             withContext(Dispatchers.Default) {
                 val base = cut(from ?: FilterArt.bitmap(ctx, "fl_rosepink"), middle, from == null)
                 val px = IntArray(SIDE * SIDE); base.getPixels(px, 0, SIDE, 0, 0, SIDE, SIDE)
                 for (f in Filters.all) { val b = draw(ctx, f, px).asImageBitmap(); withContext(Dispatchers.Main.immediate) { map[f.id] = b } }
             }
-        } finally { one.unlock() }
+        }
     }
 
     companion object {

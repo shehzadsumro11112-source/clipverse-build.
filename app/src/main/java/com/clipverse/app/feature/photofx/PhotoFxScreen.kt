@@ -127,7 +127,7 @@ internal fun rememberFxCover(k: PhotoFxKind): Bitmap? {
     val ctx = LocalContext.current.applicationContext
     val b by produceState(covers[k], k) {
         if (value == null) value = withContext(Dispatchers.Default) { runCatching {
-            val r = PhotoFxRenderer(ctx, PhotoFxInput(k, PhotoFxSamples.get(ctx), mark = false), 270); val at = when (k) { PhotoFxKind.FRAMES -> 2.6f; PhotoFxKind.ROSES -> 4.9f; PhotoFxKind.HEARTS -> 1.15f; PhotoFxKind.WALL -> .95f; PhotoFxKind.GARDEN -> 3.2f }
+            val r = PhotoFxRenderer(ctx, PhotoFxInput(k, PhotoFxSamples.get(ctx), mark = false), 270); val at = when (k) { PhotoFxKind.FRAMES -> 1.5f; PhotoFxKind.ROSES -> 1.02f; PhotoFxKind.HEARTS -> 1.15f; PhotoFxKind.WALL -> .95f; PhotoFxKind.GARDEN -> 3.2f }
             Bitmap.createBitmap(270, 480, Bitmap.Config.ARGB_8888).also { r.draw(android.graphics.Canvas(it), at); r.release(); covers[k] = it }
         }.getOrNull() }
     }

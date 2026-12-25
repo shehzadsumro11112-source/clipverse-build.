@@ -125,9 +125,10 @@ class HerPhoneTest {
     @Test fun createCardsAndSafeMode() {
         val went = ArrayList<String>()
         show { Column(Modifier.padding(top = 60.dp)) { com.clipverse.app.feature.home.CreateRow({ went += "wish" }, { went += "style" }, { went += it.name }) } }
-        Thread.sleep(2500); shot("8_cards"); dev.findObject(By.textContains("New Year videos"))?.click() ?: dev.findObject(By.textContains("Wish videos")).click()
+        Thread.sleep(2500); shot("8_cards")
         val y = (180 * ctx.resources.displayMetrics.density).toInt()
-        for (t in listOf("Glam Camera", "Style videos", "Hide My Face")) {
+        assertTrue(dev.wait(Until.hasObject(By.textContains("Filters")), 8000))
+        for (t in listOf("Photo effects", "Glam Camera", "Style videos", "Hide My Face")) {
             var n = 0
             while (n++ < 12) {
                 // the card must stand in the picture, not only look out at the side
@@ -137,7 +138,7 @@ class HerPhoneTest {
             }
             Thread.sleep(500)
         }
-        shot("8b_cards_end"); assertEquals(listOf("wish", "GLAM", "style", "HIDE"), went)
+        shot("8b_cards_end"); assertEquals(listOf("GLAM", "style", "HIDE"), went); assertEquals("photofx", com.clipverse.app.feature.home.CreateDoor.route); com.clipverse.app.feature.home.CreateDoor.route = null
         // the page of Safe Mode without a login: it opens, and says so when it cannot save
         show { com.clipverse.app.feature.safe.SafeModeScreen("nobody", false, {}, {}, {}) }; assertNotNull(dev.wait(Until.findObject(By.text("Turn on Safe Mode")), 8000)); shot("9_safe")
         dev.findObject(By.text("Turn on Safe Mode")).click(); Thread.sleep(6000); shot("9b_safe_tapped")

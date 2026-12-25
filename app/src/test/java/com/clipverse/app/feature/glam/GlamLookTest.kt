@@ -96,6 +96,23 @@ class GlamLookTest {
         println("STYLE filters: ${ms / maxOf(1, n)} ms each"); r.release()
     }
 
+    /** the page for photos has a context of its own and gives the same picture as the camera's code, the right way up */
+    @Test @Config(shadows = [RealGl.Gles::class, RealGl.Utils::class, RealGl.Egl::class], sdk = [34]) fun photosLookLikeTheCamera() {
+        assumeTrue(faces != null && System.getenv("GLAM_OUT") != null && RealGl.start())
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication(); val name = (System.getenv("GLAM_NAMES") ?: "a").split(',')[0]; val b = picture(name); val f = points(name); val s = GlamSettings(filterId = "rose", smooth = .62f)
+        val r = GlamRenderer { FilterArt.bitmap(ctx, it) }; val camera = render(r, b, listOf(f), s, 0); r.release(); RealGl.away()
+        val p = PhotoFilter(ctx, b); p.useFaces(listOf(f))
+        kotlinx.coroutines.runBlocking {
+            // the computer keeps red and blue the other way round than a phone when bytes are copied into a bitmap
+            val full = p.draw(s).swapped(); save(full, "photo_full"); assertTrue("same as the camera: ${far(camera, full)}", far(camera, full) < 2.5f)
+            val small = p.draw(s, 400).swapped(); assertEquals(400, maxOf(small.width, small.height)); save(small, "photo_small")
+            val plain = p.draw(GlamSettings(smooth = 0f)).swapped(); assertTrue("nothing chosen, nothing changed: ${far(b, plain)}", far(b, plain) < 1f)
+        }
+        p.close(); Thread.sleep(300); assertTrue(RealGl.here())
+    }
+
+    private fun Bitmap.swapped(): Bitmap { val px = IntArray(width * height); getPixels(px, 0, width, 0, 0, width, height); for (i in px.indices) { val c = px[i]; px[i] = (c and 0xFF00FF00.toInt()) or ((c and 255) shl 16) or ((c shr 16) and 255) }; return Bitmap.createBitmap(px, width, height, Bitmap.Config.ARGB_8888) }
+
     /** mean difference of two pictures, 0..255 */
     private fun far(a: Bitmap, b: Bitmap): Float {
         assertEquals(a.width, b.width); assertEquals(a.height, b.height); var d = 0L; var n = 0

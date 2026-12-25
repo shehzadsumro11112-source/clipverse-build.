@@ -444,7 +444,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
                 else Spacer(Modifier.size(52.dp))
             }
             Text(
-                when { finishing -> "Saving..."; taking -> "Taking the photo..."; photo -> "Tap the ring to take a photo"; recording == null -> "Tap the ring to record"; paused -> "Paused: tap to record more"; else -> "Tap to pause" },
+                when { finishing -> "Saving..."; taking -> "Taking the photo..."; photo -> "Tap to take a photo"; recording == null -> "Tap to record"; paused -> "Paused: tap to record more"; else -> "Tap to pause" },
                 color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)
             )
         }

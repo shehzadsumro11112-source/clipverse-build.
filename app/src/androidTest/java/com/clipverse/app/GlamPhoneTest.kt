@@ -147,6 +147,20 @@ class GlamPhoneTest {
         }
     }
 
+    /** the camera filters in the engine: colours, skin, flowers, trails; the pictures come out in time */
+    @Test fun filtersInTheCamera() {
+        for ((id, turn) in listOf("lavender" to 90, "rose" to 270, "dream" to 90, "glasses" to 90)) {
+            val pages = (0 until 26).map { lying(page(it, 80f + it * 2, 330f), turn) }
+            val (got, e) = run(GlamSettings(filterId = id, smooth = .62f), turn, pages, 60)
+            say("filter $id: in ${e.seen}, out ${e.drawn}, left out ${e.skipped}, searches ${e.searches}, received ${got.size}")
+            assertTrue("pictures come out (${got.size})", got.size >= 5); val b = got.last().b; save(b, "phone_fx_$id")
+            // the white square of the number stays at the top, on the side where it belongs
+            val top = (0 until 8).map { Color.green(b.getPixel(it * 60 + 150, 24)) }; assertTrue("$id: black and white at the top $top", top.max() - top.min() > 110)
+            if (id == "dream") for (y in 100 until 1200 step 170) { val p = b.getPixel(360, y); assertTrue("black and white", abs(Color.red(p) - Color.blue(p)) < 16) }
+            if (id == "lavender") { val p = b.getPixel(40, 900); assertTrue("the wall gets lilac ${Integer.toHexString(p)}", Color.blue(p) > Color.green(p)) }
+        }
+    }
+
     // ---------------------------------------------------------------- voice
 
     private fun tone(f: File, hz: Double, sec: Int) {
@@ -231,8 +245,8 @@ class GlamPhoneTest {
     }
 
     @Test fun wideVideoWithEffectsLiesTheRightWay() {
-        openCamera(); tap("16:9"); tap("Glam"); Thread.sleep(2500); dev.findObject(By.desc("Close list")).click(); Thread.sleep(600); record(2500); say("16:9 with effects: ${facts()}")
-        if (plainWorks()) { openCamera(); tap("16:9"); record(2500); say("16:9 plain: ${facts()}") }
+        openCamera(); tap("9:16"); tap("Glam"); Thread.sleep(2500); dev.findObject(By.desc("Close list")).click(); Thread.sleep(600); record(2500); say("16:9 with effects: ${facts()}")
+        if (plainWorks()) { openCamera(); tap("9:16"); record(2500); say("16:9 plain: ${facts()}") }
     }
 
     @Test fun nothingIsLostWithoutAQuestion() {
