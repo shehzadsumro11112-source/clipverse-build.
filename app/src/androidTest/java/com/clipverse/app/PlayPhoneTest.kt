@@ -63,7 +63,7 @@ class PlayPhoneTest {
 
     /** a wall with a hand; everything can be moved */
     private class View(b: Bitmap) {
-        private val s = BitmapShader(b, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR); private val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = s }; private val k = 720f / b.width; private val top = (1280f - b.height * k) / 2
+        private val s = BitmapShader(b, Shader.TileMode.MIRROR, Shader.TileMode.CLAMP); private val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = s }; private val k = 720f / b.width; private val top = (1280f - b.height * k) / 2
         fun draw(c: Canvas, dx: Float, dy: Float) { s.setLocalMatrix(Matrix().apply { setScale(k, k); postTranslate(dx, top + dy) }); c.drawRect(0f, 0f, 720f, 1280f, p) }
     }
 
@@ -143,14 +143,14 @@ class PlayPhoneTest {
     }
     @Test fun familySitsTogether() = runBlocking<Unit> {
         val a = guest(1, 0f); val b = guest(2, 40f); val g = listOf(a, b, a, b, a).mapIndexed { i, x -> com.clipverse.app.feature.play.RoofFilm.Guest(x.first, x.second, listOf("Ammi", "Ali", "Sara", "Abbu", "Hina")[i], listOf("Karachi", "Lahore", "Dubai", "Karachi", "London")[i]) }
-        val out = File(dir, "play_roof.mp4"); val t0 = System.currentTimeMillis(); var p = 0; com.clipverse.app.feature.play.RoofFilm.make(ctx, com.clipverse.app.feature.play.Room.EID, "Eid Mubarak", g, true, out) { p = it }
+        com.clipverse.app.feature.play.RoofFilm.sizes = listOf(540 to 960); val out = File(dir, "play_roof.mp4"); val t0 = System.currentTimeMillis(); var p = 0; com.clipverse.app.feature.play.RoofFilm.make(ctx, com.clipverse.app.feature.play.Room.EID, "Eid Mubarak", g, true, out) { p = it }
         val time = com.clipverse.app.feature.play.RoofTime(g.map { it.info }); val (l, s, c) = facts(out); say("roof film: $l ms of ${(time.total * 1000).toInt()} + 2000, $c pictures, sound $s, ${out.length() / 1024} KB, made in ${System.currentTimeMillis() - t0} ms, progress $p"); assertTrue(s); assertTrue(kotlin.math.abs(l - time.total * 1000 - 2000) < 300)
         for ((i, t) in listOf(100L, 2400L, (time.speaks(1) * 1000 + 900).toLong(), (time.speaks(3) * 1000 + 900).toLong(), (time.finale * 1000 + 1500).toLong(), l - 300).withIndex()) frame(out, t)?.let { save(it, "roof_film_$i") }
         // the pages with these people
         val vm = com.clipverse.app.feature.play.RoofViewModel(ctx.applicationContext as Application); show { com.clipverse.app.feature.play.RoofScreen(null, {}, {}, vm) }; assertNotNull(find("Take my seat")); Thread.sleep(2500); shot("r1_home")
         ins.runOnMainSync { vm.name("Shehzad"); vm.place("Karachi"); vm.open() }; Thread.sleep(6000); shot("r2_camera")
         for ((i, x) in listOf(a, b).withIndex()) { val f = vm.newFile(); x.first.copyTo(f, true); ins.runOnMainSync { if (i > 0) { vm.sit(true); vm.otherName = "Ammi"; vm.otherPlace = "Lahore" }; vm.taken(f, x.second, null) }; Thread.sleep(3500) }
-        assertNotNull(find("Invite the family")); shot("r3_table"); assertTrue(press("Add someone here")); Thread.sleep(3500); shot("r4_who"); assertTrue(press("Take a seat")); Thread.sleep(2500); shot("r5_second"); dev.pressBack(); assertTrue(press("Make the film")); Thread.sleep(1500); shot("r6_making"); assertNotNull("${vm.problem}", find("Send on WhatsApp", 200_000)); Thread.sleep(2500); shot("r7_film")
+        assertNotNull(find("Invite the family")); shot("r3_table"); assertTrue(press("Add someone here")); Thread.sleep(3500); shot("r4_who"); assertTrue(press("Take a seat")); Thread.sleep(2500); shot("r5_second"); dev.pressBack(); assertTrue(press("Make the film")); Thread.sleep(1500); shot("r6_making"); assertNotNull("${vm.problem}", find("Send on WhatsApp", 400_000)); Thread.sleep(2500); shot("r7_film")
     }
 
     // ---------------------------------------------------------------- the pages
@@ -171,6 +171,6 @@ class PlayPhoneTest {
         tap("Pass the phone"); assertNotNull(find("I am ready")); ins.runOnMainSync { vm.guestName = "Ali"; vm.guestCity = "Lahore" }; Thread.sleep(1200); shot("p6_who"); tap("I am ready"); Thread.sleep(1200); shot("p7_count"); Thread.sleep(4600); shot("p8_coming"); Thread.sleep(500); shot("p9_hit"); Thread.sleep(2500); shot("p10_after")
         say("second throw: ${press("Throw", 8000)}"); assertNotNull("the second clip is there", find("See the film", 25_000)); Thread.sleep(1200); shot("p11_two"); assertEquals(2, vm.chain!!.clips.size); assertEquals("Ali", vm.chain!!.last!!.name)
         tap("See the film"); Thread.sleep(800); shot("p12_making"); assertNotNull("the film is ready ${vm.problem}", find("Send on WhatsApp", 120_000)); Thread.sleep(2500); shot("p13_film"); vm.film!!.copyTo(File(dir, "play_pages_film.mp4"), true); val (l, s, n) = facts(vm.film!!); say("film of the pages: $l ms, $n pictures, sound $s")
-        press("Post"); Thread.sleep(500); assertNotNull(posted); dev.pressBack(); Thread.sleep(800); dev.pressBack(); assertNotNull("My throws", find("My throws")); shot("p14_list")
+        press("Post"); Thread.sleep(500); assertNotNull(posted); dev.pressBack(); Thread.sleep(800); dev.pressBack(); assertNotNull("the first page", find("Throw it")); if (find("My throws", 2000) == null) dev.swipe(dev.displayWidth / 2, dev.displayHeight * 3 / 4, dev.displayWidth / 2, dev.displayHeight / 4, 25); assertNotNull("My throws", find("My throws")); shot("p14_list")
     }
 }

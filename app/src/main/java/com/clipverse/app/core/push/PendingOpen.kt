@@ -18,6 +18,8 @@ object PendingOpen {
     val catchCode = MutableStateFlow<String?>(null)
     /** A tapped One Roof link (https://v.clipverse.click/r/<code>). */
     val roofCode = MutableStateFlow<String?>(null)
+    /** The link of a Living Shadow video (https://v.clipverse.click/shadow). */
+    val shadow = MutableStateFlow(false)
 
     const val EXTRA_VID = "vid"
 
@@ -41,6 +43,7 @@ object PendingOpen {
         if (segments.firstOrNull() == "w") { wish.value = segments.getOrNull(1)?.takeIf { Regex("^[a-z]{2,20}$").matches(it) }.orEmpty(); return }
         if (segments.firstOrNull() == "c") { catchCode.value = segments.getOrNull(1)?.takeIf { CODE.matches(it) }.orEmpty(); return }
         if (segments.firstOrNull() == "r") { roofCode.value = segments.getOrNull(1)?.takeIf { CODE.matches(it) }.orEmpty(); return }
+        if (segments.firstOrNull() == "shadow") { shadow.value = true; return }
         val key = segments.getOrNull(1)?.takeIf { ID.matches(it) } ?: return
         when (segments.firstOrNull()) {
             "s", "v", "watch" -> videoId.value = key

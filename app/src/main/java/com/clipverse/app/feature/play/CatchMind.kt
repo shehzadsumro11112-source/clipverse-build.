@@ -205,7 +205,7 @@ class CatchMind(val thing: Thing, private val entry: Leave? = null, private val 
         if (seen && looks.size >= 3) {
             val b = looks.last(); val a = looks.lastOrNull { b.t - it.t >= .055f } ?: looks.first(); val dt = b.t - a.t
             if (dt > .02f) {
-                val s = max(hs, 40f); val ux = (b.x - a.x) / dt / s; val uy = (b.y - a.y) / dt / s; val g = ln(b.s / max(a.s, 1f)) / dt; val v = hypot(ux, uy) + 2.4f * max(0f, g)
+                val s = max(hs, 40f); val ux = (b.x - a.x) / dt / s; val uy = (b.y - a.y) / dt / s; val g = ln(b.s / max(a.s, 1f)) / dt; val v = hypot(ux, uy) + 3.0f * max(0f, g)
                 if (v > FAST) { swing = true; if (v > peak) { peak = v; peakAt = now; peakVx = ux; peakVy = uy; peakG = g } }
                 // the hand slows down again: this is the moment the thing leaves it
                 if (swing && (v < peak * .74f || now - peakAt > .10f)) throwIt(way(peakVx, peakVy, peakG), peakVx * s, peakVy * s)
@@ -228,7 +228,7 @@ class CatchMind(val thing: Thing, private val entry: Leave? = null, private val 
     companion object {
         const val W = 720f; const val H = 1280f; const val REST_Y = 830f; const val HUGE = 2700f
         private const val GRAB = .20f
-        /** hands per second */
-        const val FAST = 7.5f
+        /** hands per second: about one metre a second, quicker than people move while they talk */
+        const val FAST = 10.5f
     }
 }

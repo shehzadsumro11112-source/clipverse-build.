@@ -73,13 +73,15 @@ object RoofFilm {
     private const val FPS = 30
     /** the end card */
     private const val CARD = 2.0f
+    /** the largest one that works on this phone is taken */
+    internal var sizes = listOf(1080 to 1920, 720 to 1280, 540 to 960)
 
     suspend fun make(ctx: Context, room: Room, words: String, guests: List<Guest>, mark: Boolean, out: File, onProgress: (Int) -> Unit) {
         require(guests.isNotEmpty()); val single = Executors.newSingleThreadExecutor()
         try {
             withContext(single.asCoroutineDispatcher()) {
                 var problem: Throwable? = null
-                for ((w, h) in listOf(1080 to 1920, 720 to 1280, 540 to 960)) {
+                for ((w, h) in sizes) {
                     try { write(ctx.applicationContext, room, words, guests, mark, out, w, h, { ensureActive() }, onProgress); return@withContext }
                     catch (e: CancellationException) { out.delete(); throw e } catch (e: Throwable) { Log.w("RoofFilm", "$w x $h", e); problem = e; out.delete() }
                 }
@@ -95,7 +97,7 @@ object RoofFilm {
         val calls = HandlerThread("roof-frames").apply { start() }; val handler = Handler(calls.looper)
         var enc: MediaCodec? = null; var surface: Surface? = null; var mux: PlayMux? = null; var aac: PlayAac? = null; var egl: Window? = null; var gl: PlayGl? = null; val reels = arrayOfNulls<Reel>(guests.size); val now = arrayOfNulls<GlPicture>(guests.size); val was = arrayOfNulls<GlPicture>(guests.size); var done = false
         try {
-            val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply { setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface); setInteger(MediaFormat.KEY_BIT_RATE, if (w >= 1080) 8_000_000 else w * h * 5); setInteger(MediaFormat.KEY_FRAME_RATE, FPS); setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1); if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
+            val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply { setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface); setInteger(MediaFormat.KEY_BIT_RATE, if (w >= 1080) 6_000_000 else w * h * 4); setInteger(MediaFormat.KEY_FRAME_RATE, FPS); setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1); if (Build.VERSION.SDK_INT >= 29) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) }
             val e = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC); enc = e; e.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); val s = e.createInputSurface(); surface = s; val win = Window(s); egl = win; e.start()
             val m = PlayMux(out, 2); mux = m; val a = PlayAac(m, Pcm.RATE, 1); aac = a; val g = PlayGl(); gl = g; val paint = RoofPainter(ctx, g, room, words); val info = MediaCodec.BufferInfo()
             fun drain(end: Boolean) {

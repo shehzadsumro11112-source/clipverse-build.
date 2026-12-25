@@ -25,6 +25,6 @@ class ClipFcmService : FirebaseMessagingService() {
         val n = message.notification
         val title = n?.title ?: message.data["title"] ?: "ClipVerse"
         val body = n?.body ?: message.data["body"] ?: return
-        PushChannel.show(applicationContext, title, body, message.data[PendingOpen.EXTRA_VID].orEmpty())
+        PushChannel.show(applicationContext, title, body, message.data[PendingOpen.EXTRA_VID].orEmpty(), message.data.filterKeys { it == "catch" || it == "roof" })
     }
 }

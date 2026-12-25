@@ -22,10 +22,43 @@ class PersonMask(val w: Int, val h: Int, val data: ByteArray, /** the face, in p
 }
 class FaceBox(val cx: Float, val cy: Float, val w: Float, val h: Float) { fun to(o: FaceBox, k: Float) = FaceBox(cx + (o.cx - cx) * k, cy + (o.cy - cy) * k, w + (o.w - w) * k, h + (o.h - h) * k) }
 
+/**
+ * A picture of people on the wall, a television, somebody far behind: small pieces of the mask that lie apart from the person are taken away.
+ * A hand next to the body stays, and so does a second person who sits next to the first one.
+ */
+internal class MaskTidy {
+    private var label = ShortArray(0); private var row = IntArray(0); private var far = ByteArray(0); private val size = IntArray(MOST + 1); private val near = BooleanArray(MOST + 1)
+
+    fun clean(d: ByteArray, w: Int, h: Int) {
+        val n = w * h; if (d.size < n || n == 0) return; if (label.size != n) { label = ShortArray(n); row = IntArray(n); far = ByteArray(n) } else label.fill(0)
+        var parts = 0
+        for (s in 0 until n) if (label[s] == NONE && (d[s].toInt() and 255) > IN) {
+            if (parts == MOST) break; parts++; val k = parts.toShort(); var a = 0; var top = 0; row[top++] = s; label[s] = k
+            while (top > 0) {
+                val i = row[--top]; a++; val x = i % w
+                fun go(j: Int) { if (label[j] == NONE && (d[j].toInt() and 255) > IN) { label[j] = k; row[top++] = j } }
+                if (x > 0) go(i - 1); if (x < w - 1) go(i + 1); if (i >= w) go(i - w); if (i < n - w) go(i + w)
+            }
+            size[parts] = a
+        }
+        if (parts < 2) return
+        val main = (1..parts).maxByOrNull { size[it] }!!; val least = size[main] * BIG; for (k in 1..parts) near[k] = k == main || size[k] >= least; if ((1..parts).all { near[it] }) return
+        // what lies within a hand's breadth of the big pieces belongs to them
+        val reach = w / 13; far.fill(-1); var head = 0; var tail = 0; for (i in 0 until n) if (label[i] != NONE && near[label[i].toInt()]) { far[i] = 0; row[tail++] = i }
+        while (head < tail) {
+            val i = row[head++]; val f = far[i] + 1; if (f > reach) break; val x = i % w
+            fun go(j: Int) { if (far[j] < 0) { far[j] = f.toByte(); row[tail++] = j; val k = label[j].toInt(); if (k > 0) near[k] = true } }
+            if (x > 0) go(i - 1); if (x < w - 1) go(i + 1); if (i >= w) go(i - w); if (i < n - w) go(i + w)
+        }
+        for (i in 0 until n) { val k = label[i].toInt(); if (k > 0 && !near[k]) { val x = i % w; val y = i / w; for (yy in maxOf(0, y - 3)..minOf(h - 1, y + 3)) for (xx in maxOf(0, x - 3)..minOf(w - 1, x + 3)) { val j = yy * w + xx; val o = label[j].toInt(); if (o == 0 || !near[o]) d[j] = 0 } } }
+    }
+    companion object { private const val MOST = 60; private const val NONE: Short = 0; private const val IN = 105; private const val BIG = .22f }
+}
+
 /** Finds the person and the face in every picture, with the models the app already has. */
 class PersonFinder(private val post: (() -> Unit) -> Unit, private val stream: Boolean = true) {
     private var seg: Segmenter? = null; private var mesh: FaceMeshDetector? = null; private var bmp: Bitmap? = null; private var faceBmp: Bitmap? = null
-    private var faceBusy = false; private var faceAt = 0L; private var face: FaceBox? = null; private var faceGone = 0
+    private val tidy = MaskTidy(); private var faceBusy = false; private var faceAt = 0L; private var face: FaceBox? = null; private var faceGone = 0
     @Volatile var problem: Throwable? = null; private set
     @Volatile var cost = 0L; private set
     /** the middle colour of the face (0..1), null = not known yet */
@@ -43,7 +76,7 @@ class PersonFinder(private val post: (() -> Unit) -> Unit, private val stream: B
             val s = seg ?: Segmentation.getClient(SelfieSegmenterOptions.Builder().setDetectorMode(if (stream) SelfieSegmenterOptions.STREAM_MODE else SelfieSegmenterOptions.SINGLE_IMAGE_MODE).enableRawSizeMask().build()).also { seg = it }
             s.process(InputImage.fromBitmap(b, 0)).addOnCompleteListener({ it.run() }) { r ->
                 val m = if (r.isSuccessful) r.result else null; cost = (System.nanoTime() - t0) / 1_000_000; if (m == null) { problem = r.exception; answer(null) } else {
-                    val f = m.buffer.order(ByteOrder.nativeOrder()); f.rewind(); val n = m.width * m.height; val d = ByteArray(n); for (i in 0 until n) d[i] = (f.float.coerceIn(0f, 1f) * 255f).toInt().toByte(); answer(PersonMask(m.width, m.height, d, face))
+                    val f = m.buffer.order(ByteOrder.nativeOrder()); f.rewind(); val n = m.width * m.height; val d = ByteArray(n); for (i in 0 until n) d[i] = (f.float.coerceIn(0f, 1f) * 255f).toInt().toByte(); tidy.clean(d, m.width, m.height); answer(PersonMask(m.width, m.height, d, face))
                 }
             }
         } catch (e: Throwable) { problem = e; answer(null) }

@@ -238,6 +238,8 @@ dependencies {
     implementation("com.google.mlkit:face-mesh-detection:16.0.0-beta3")
     // Catch It: finds the hand in the camera's picture, on the phone (two small models in assets/play, Apache 2.0)
     implementation("com.google.ai.edge.litert:litert:1.4.1")
+    // a friend's link (Catch It, One Roof) still works after the app had to be installed first
+    implementation("com.android.installreferrer:installreferrer:2.2")
 
     // Hybrid: the web app (other pages) opens full screen through this (Trusted Web Activity).
     implementation(libs.google.androidbrowserhelper)

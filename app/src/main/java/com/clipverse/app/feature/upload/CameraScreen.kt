@@ -261,7 +261,8 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         onDispose { gone = true; runCatching { provider?.unbindAll() }; if (e != null && engine !== e) e.close() }
     }
     // the way the phone is held: a face can only be found when it stands upright
-    LaunchedEffect(engine, camera, deviceRot) { val c = camera; val e = engine; if (c != null && e != null) e.turn = c.cameraInfo.getSensorRotationDegrees(deviceRot) }
+    // In Photo mode the effect gets the pictures of the screen, those stand upright already; for a video it gets them as the sensor sees them.
+    LaunchedEffect(engine, camera, deviceRot, photo) { val c = camera; val e = engine; if (c != null && e != null) e.turn = if (photo) (360 - 90 * deviceRot) % 360 else c.cameraInfo.getSensorRotationDegrees(deviceRot) }
     LaunchedEffect(torch, camera) { runCatching { camera?.cameraControl?.enableTorch(torch && !front) } }
 
     /** hands the video on, with the chosen voice. If that fails the user decides; the real voice is never used by itself. */

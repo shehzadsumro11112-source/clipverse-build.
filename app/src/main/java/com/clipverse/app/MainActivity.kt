@@ -16,6 +16,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.clipverse.app.core.push.PendingOpen.fromIntent(intent)
         com.clipverse.app.vexora.SharedVideo.fromIntent(intent)
+        com.clipverse.app.core.push.InstallNote.readOnce(this)
         // the app is dark everywhere: white clock and battery and a dark strip behind the phone's buttons, also when the phone itself is set to light
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {

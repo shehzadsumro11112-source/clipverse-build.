@@ -84,7 +84,6 @@ import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.util.CrashReport
 import com.clipverse.app.core.util.findActivity
 import com.clipverse.app.feature.wish.BigButton
-import com.clipverse.app.feature.wish.Chip
 import com.clipverse.app.feature.wish.Head
 import com.clipverse.app.feature.wish.Label
 import com.clipverse.app.feature.wish.NameField
@@ -127,7 +126,7 @@ private class RoomBits(val wall: Bitmap, val sofa: Bitmap, val table: Bitmap)
 
 /** The room with the people who are there. [plus] = the free seats can be touched. */
 @Composable
-internal fun RoomPicture(room: Room, words: String, people: List<Pair<Bitmap?, GuestInfo>>, modifier: Modifier = Modifier, cam: Cam = RoofPlan.WIDE, seats: List<Seat> = RoofPlan.seats(people.size), free: Seat? = null, onFree: () -> Unit = {}) {
+internal fun RoomPicture(room: Room, words: String, people: List<Pair<Bitmap?, GuestInfo>>, modifier: Modifier = Modifier, cam: Cam = RoofPlan.WIDE, seats: List<Seat> = RoofPlan.seats(people.size), free: Seat? = null, ghosts: Int = 0, onFree: () -> Unit = {}) {
     val ctx = LocalContext.current; val app = ctx.applicationContext
     val bits by produceState<RoomBits?>(null, room) { value = withContext(Dispatchers.IO) { runCatching { RoomBits(RoofArt.layer(app, room, "wall", true), RoofArt.layer(app, room, "sofa", true), RoofArt.layer(app, room, "table", true)) }.getOrNull() } }
     val title by produceState<Bitmap?>(null, room, words) { delay(120); value = withContext(Dispatchers.Default) { RoofArt.title(app, room, words) } }
@@ -136,11 +135,16 @@ internal fun RoomPicture(room: Room, words: String, people: List<Pair<Bitmap?, G
         Canvas(Modifier.fillMaxSize()) {
             val b = bits ?: return@Canvas; val k = size.width / 720f; val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
             drawIntoCanvas { c ->
-                val n = c.nativeCanvas
+                // in a lower frame the middle of the camera is the middle of the frame
+                val n = c.nativeCanvas; n.save(); n.translate(0f, (size.height - 1280f * k) / 2)
                 fun put(m: Bitmap, q: Place) = n.drawBitmap(m, null, RectF(q.x * k, q.y * k, (q.x + q.w) * k, (q.y + q.h) * k), p)
                 put(b.wall, RoofPlan.seen(RoofPlan.LAYER, cam, RoofPlan.WALL)); title?.let { t -> put(t, RoofPlan.seen(Place(room.tx - t.width / 4f, room.ty - t.height / 4f, t.width / 2f, t.height / 2f), cam, RoofPlan.WALL)) }
                 fun row(front: Boolean) { for (i in people.indices.filter { seats[it].front == front }.sortedByDescending { kotlin.math.abs(seats[it].x) }) people[i].first?.let { s -> put(s, RoofPlan.seen(RoofPlan.place(people[i].second, seats[i]), cam, if (front) RoofPlan.FRONT else RoofPlan.BACK)) } }
-                row(false); put(b.sofa, RoofPlan.seen(RoofPlan.LAYER, cam, RoofPlan.SOFA)); row(true); put(b.table, RoofPlan.seen(RoofPlan.LAYER, cam, RoofPlan.TABLE))
+                row(false); put(b.sofa, RoofPlan.seen(RoofPlan.LAYER, cam, RoofPlan.SOFA)); row(true)
+                // before anybody is there: soft outlines show where people will sit
+                if (ghosts > 0) { p.color = 0x38FFFFFF; for (g in RoofPlan.seats(ghosts)) { val f = RoofPlan.faceAt(g); val d = if (g.front) RoofPlan.FRONT else RoofPlan.BACK; val q = RoofPlan.seen(Place(f.cx, f.cy, f.w, f.h), cam, d); val e = q.w * k; val x = q.x * k; val y = q.y * k
+                    val o = android.graphics.Path().apply { addOval(RectF(x - .62f * e, y - .86f * e, x + .62f * e, y + .74f * e), android.graphics.Path.Direction.CW) }; o.op(android.graphics.Path().apply { addRoundRect(RectF(x - 1.45f * e, y + .98f * e, x + 1.45f * e, y + 7f * e), 1.05f * e, 1.05f * e, android.graphics.Path.Direction.CW) }, android.graphics.Path.Op.UNION); o.op(android.graphics.Path().apply { addRect(x - .28f * e, y + .5f * e, x + .28f * e, y + 1.3f * e, android.graphics.Path.Direction.CW) }, android.graphics.Path.Op.UNION); n.drawPath(o, p) }; p.color = -0x1000000 }
+                put(b.table, RoofPlan.seen(RoofPlan.LAYER, cam, RoofPlan.TABLE)); n.restore()
             }
         }
         if (free != null) {
@@ -159,8 +163,14 @@ private fun RoofHome(vm: RoofViewModel, onBack: () -> Unit) {
         Head("One Roof", onBack)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Family in different cities? Everybody records 10 seconds, ClipVerse seats you all at one table.", color = CvColors.TextSecondary, fontSize = 14.5.sp, lineHeight = 20.sp)
-            RoomPicture(vm.room, vm.words, emptyList(), Modifier.fillMaxWidth().aspectRatio(1.12f).clip(RoundedCornerShape(24.dp)), Cam(1f, 360f, 470f))
-            if (Room.entries.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Room.entries.forEach { r -> Chip("${r.emoji} ${r.label}", vm.room == r) { vm.choose(r) } } }
+            RoomPicture(vm.room, vm.words, emptyList(), Modifier.fillMaxWidth().aspectRatio(.9f).clip(RoundedCornerShape(24.dp)), Cam(.92f, 360f, 640f), ghosts = 3)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { Room.entries.forEach { r ->
+                val on = vm.room == r
+                Column(Modifier.weight(1f).clickable { vm.choose(r) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1.15f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF241A38)).border(if (on) 3.dp else 1.dp, if (on) CvColors.Pink else CvColors.Outline, RoundedCornerShape(16.dp))) { roomSmall(r)?.let { Image(it.asImageBitmap(), r.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+                    Text(r.label, color = if (on) Color.White else CvColors.TextSecondary, fontSize = 12.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
+                }
+            } }
             NameField("Words on the wall", vm.words, vm.room.title, vm::words)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { NameField("Your name", vm.name, "Name", vm::name, Modifier.weight(1f)); NameField("City", vm.place, "City", vm::place, Modifier.weight(1f)) }
             BigButton("Take my seat", Icons.Filled.PhotoCamera, CvColors.Gradient) { vm.open() }
@@ -245,6 +255,7 @@ private fun RoofCamera(vm: RoofViewModel, mic: Boolean, onBack: () -> Unit, agai
         } catch (e: Throwable) { fail(e) }
     }
     LaunchedEffect(child) { scene.child = child }
+    val resumed = rememberResumed(); LaunchedEffect(resumed) { if (!resumed && (sit == Sit.COUNT || sit == Sit.SMILE || sit == Sit.SAY || sit == Sit.WAVE)) again() }
     LaunchedEffect(sit) {
         suspend fun run(seconds: Float) { val t0 = System.currentTimeMillis(); done = false; while (true) { part = (System.currentTimeMillis() - t0) / 1000f; if (part >= seconds || done) break; delay(40) } }
         when (sit) {

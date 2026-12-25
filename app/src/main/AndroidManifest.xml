@@ -69,7 +69,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- ClipVerse share links (https://v.clipverse.click/s/<video>, /u/<user>, /w/<wish design>, /c/<catch it>, /r/<one roof>) open right here, not in the browser -->
+            <!-- ClipVerse share links (https://v.clipverse.click/s/<video>, /u/<user>, /w/<wish design>, /c/<catch it>, /r/<one roof>, /shadow) open right here, not in the browser -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -79,6 +79,7 @@
                 <data android:scheme="https" android:host="v.clipverse.click" android:pathPrefix="/w" />
                 <data android:scheme="https" android:host="v.clipverse.click" android:pathPrefix="/c/" />
                 <data android:scheme="https" android:host="v.clipverse.click" android:pathPrefix="/r/" />
+                <data android:scheme="https" android:host="v.clipverse.click" android:pathPrefix="/shadow" />
             </intent-filter>
             <!-- a video shared from VEXORA (Post to ClipVerse) or another app opens the post screen -->
             <intent-filter>

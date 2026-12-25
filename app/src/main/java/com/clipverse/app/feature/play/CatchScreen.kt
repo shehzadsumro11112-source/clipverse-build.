@@ -99,6 +99,7 @@ import com.clipverse.app.feature.wish.Head
 import com.clipverse.app.feature.wish.Label
 import com.clipverse.app.feature.wish.NameField
 import com.clipverse.app.feature.wish.Small
+import com.clipverse.app.feature.wish.rememberResumed
 import com.clipverse.app.feature.wish.send
 import com.clipverse.app.feature.wish.shareUri
 import kotlinx.coroutines.Dispatchers
@@ -226,7 +227,7 @@ private fun CatchRound(vm: CatchViewModel, mic: Boolean, again: () -> Unit) {
     val ctx = LocalContext.current; val view = LocalView.current; val main = remember { Handler(Looper.getMainLooper()) }; val from = vm.from; val thing = vm.chain?.thing ?: vm.thing
     var stage by remember { mutableStateOf(if (from == null) Stage.LIVE else Stage.WAIT) }; var front by rememberSaveable { mutableStateOf(true) }
     var recording by remember { mutableStateOf(false) }; var hand by remember { mutableStateOf(false) }; var held by remember { mutableStateOf(false) }; var hit by remember { mutableStateOf(false) }; var thrown by remember { mutableStateOf(false) }
-    var began by remember { mutableLongStateOf(0L) }; var count by remember { mutableIntStateOf(3) }; var broken by remember { mutableStateOf(false) }; var alive by remember { mutableStateOf(true) }
+    var began by remember { mutableLongStateOf(0L) }; var count by remember { mutableIntStateOf(3) }; var broken by remember { mutableStateOf(false) }; var alive by remember { mutableStateOf(true) }; var practised by remember { mutableStateOf(false) }
     val sounds = remember { PlaySounds(ctx).apply { load("whoosh", "come", thing.smack, thing.bonk, "tick", "go") } }; DisposableEffect(Unit) { onDispose { alive = false; sounds.release() } }
     val finder = remember { HandFinder(ctx) }
     // the label carries the name: it is made when the name is known
@@ -260,15 +261,18 @@ private fun CatchRound(vm: CatchViewModel, mic: Boolean, again: () -> Unit) {
                     CatchMind.Event.CAUGHT -> { held = true; hit = false; view.feel(true) }
                     CatchMind.Event.HIT -> { hit = true; view.feel(true) }
                     CatchMind.Event.THROWN -> { thrown = true; view.feel(true) }
-                    CatchMind.Event.GONE -> if (rec) stage = Stage.ENDING else main.postDelayed({ if (alive) { thrown = false; held = false; engine.post { scene.mind.again() } } }, 650)
+                    CatchMind.Event.GONE -> if (rec) stage = Stage.ENDING else main.postDelayed({ if (alive) { thrown = false; held = false; practised = true; engine.post { scene.mind.again() } } }, 650)
                     CatchMind.Event.FELL -> Unit
                 }
             }
         }
         true
     }
-    // nobody throws for a long time: it flies by itself
-    LaunchedEffect(recording) { if (recording) { delay(LONGEST); if (stage == Stage.LIVE) scene.mind.toss() } }
+    // nobody throws for a long time: it flies by itself; if there is nothing to throw, the clip ends here
+    LaunchedEffect(recording) { if (recording) { delay(LONGEST); if (stage == Stage.LIVE) scene.mind.toss(); delay(2500); if (stage == Stage.LIVE) { stage = Stage.ENDING; engine.post { scene.keepIt() }; engine.endRecord() } } }
+    // another app came to the front: a clip with a hole is no use
+    val resumed = rememberResumed(); LaunchedEffect(resumed) { if (!resumed && stage != Stage.WAIT && !(stage == Stage.LIVE && !recording) && stage != Stage.ENDING) again() }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { for (n in listOf("whoosh", "come", thing.smack, thing.bonk)) sounds.pcm(n) } }
     LaunchedEffect(stage) {
         if (stage == Stage.COUNT) { for (i in 3 downTo 1) { count = i; sounds.play("tick", .5f); delay(800) }; if (prepare()) stage = Stage.SHOW }
     }
@@ -305,6 +309,7 @@ private fun CatchRound(vm: CatchViewModel, mic: Boolean, again: () -> Unit) {
                 from != null && held -> "You have it! Say something, then throw it on"
                 from != null -> null
                 !recording && !held -> "Show your open hand to the camera ✋"
+                !recording && practised -> "Good throw! Now press the red button and do it again"
                 !recording -> "Now press the red button"
                 !hand -> "Show your hand ✋"
                 else -> "Say something, then throw it at the camera!"

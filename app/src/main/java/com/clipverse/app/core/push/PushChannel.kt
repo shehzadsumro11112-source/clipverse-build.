@@ -23,14 +23,14 @@ object PushChannel {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Likes, comments and followers", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Tells you when someone likes, comments or follows you."
+                NotificationChannel(CHANNEL_ID, "Likes, comments, followers and friends", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Tells you when someone likes, comments or follows you, or catches what you threw."
                 }
             )
         }
     }
 
-    fun show(ctx: Context, title: String, body: String, videoId: String) {
+    fun show(ctx: Context, title: String, body: String, videoId: String, more: Map<String, String> = emptyMap()) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -38,9 +38,10 @@ object PushChannel {
         val open = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(PendingOpen.EXTRA_VID, videoId)
+            more.forEach { (k, v) -> putExtra(k, v) }
         }
         val pi = PendingIntent.getActivity(
-            ctx, videoId.hashCode(), open,
+            ctx, (videoId + more).hashCode(), open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val n = NotificationCompat.Builder(ctx, CHANNEL_ID)

@@ -361,6 +361,7 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
             onClick = { cameraWith = null; cameraFilter = null; showCamera = true }
         )
         Spacer(Modifier.height(14.dp))
+        com.clipverse.app.feature.play.PlayCards(); Spacer(Modifier.height(12.dp))
         com.clipverse.app.feature.glam.GlamCards { cameraWith = it; cameraFilter = null; showCamera = true }
         if (!editorMode) { Spacer(Modifier.height(12.dp)); com.clipverse.app.feature.home.PhotoCards() }
         if (!editorMode) { Spacer(Modifier.height(14.dp)); com.clipverse.app.feature.style.StyleBanner(onStyle) }

@@ -72,8 +72,11 @@ import com.clipverse.app.core.util.findActivity
 import com.clipverse.app.feature.proeditor.ExportManager
 import com.clipverse.app.feature.wish.BigButton
 import com.clipverse.app.feature.wish.Head
+import com.clipverse.app.feature.wish.rememberResumed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class ShadowViewModel(app: Application) : AndroidViewModel(app) {
@@ -84,7 +87,7 @@ class ShadowViewModel(app: Application) : AndroidViewModel(app) {
     fun newFile(): File { dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.delete() }; return File(dir, "ClipVerse-shadow-${System.currentTimeMillis()}.mp4") }
     fun taken(f: File) { film = f; saved = false; me.films = me.films + 1 }
     suspend fun save(): Boolean { val f = film ?: return false; saved = try { ExportManager(getApplication<Application>()).saveToGallery(f) != null } catch (e: CancellationException) { throw e } catch (e: Throwable) { Log.w("Shadow", "save", e); false }; return saved }
-    fun words() = when (move) { ShadowMove.AWAY -> "🚶 My shadow left me 😅"; ShadowMove.GIANT -> "👹 Look behind me!"; ShadowMove.WAVE -> "👋 Wait for my shadow..."; else -> "🕺 I stand still. My shadow dances!" } + "\nMake your own, free in ClipVerse:\n${ShareLinks.BASE}/w"
+    fun words() = when (move) { ShadowMove.AWAY -> "🚶 My shadow left me 😅"; ShadowMove.GIANT -> "👹 Look behind me!"; ShadowMove.WAVE -> "👋 Wait for my shadow..."; else -> "🕺 I stand still. My shadow dances!" } + "\nMake your own, free in ClipVerse:\n${ShareLinks.BASE}/shadow"
 }
 
 /** Living Shadow: the person stands still, the shadow on the wall does what it wants. */
@@ -126,6 +129,7 @@ private fun ShadowCamera(vm: ShadowViewModel, mic: Boolean, onBack: () -> Unit, 
     DisposableEffect(Unit) { onDispose { alive = false; sounds.release(); engine.close() } }
     LaunchedEffect(vm.move) { scene.move = vm.move; scene.restart(.5f); help = true; delay(4500); help = false }
     LaunchedEffect(vm.wall) { scene.wall = vm.wall }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { for (n in listOf("dhol", "hum", "step")) sounds.pcm(n) } }
 
     fun start() {
         val f = vm.newFile()
@@ -134,6 +138,7 @@ private fun ShadowCamera(vm: ShadowViewModel, mic: Boolean, onBack: () -> Unit, 
             rec[0] = r; scene.on = true; engine.record(r); scene.restart(1.1f); began = System.currentTimeMillis(); doing = Doing.REC; view.feel(true)
         } catch (e: Throwable) { fail(e) }
     }
+    val resumed = rememberResumed(); LaunchedEffect(resumed) { if (!resumed && doing != Doing.LOOK && doing != Doing.SAVING) { if (doing == Doing.REC && System.currentTimeMillis() - began > 1500) { doing = Doing.SAVING; engine.endRecord() } else again() } }
     fun stop() { if (doing == Doing.REC) { doing = Doing.SAVING; engine.endRecord(); view.feel(true) } }
     LaunchedEffect(doing) {
         when (doing) {

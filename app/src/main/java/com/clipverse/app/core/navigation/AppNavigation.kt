@@ -143,6 +143,8 @@ fun AppNavigation() {
     LaunchedEffect(openCatch) { openCatch?.let { c -> nav.currentBackStackEntryFlow.first(); if (nav.currentDestination?.route == Routes.CATCH) nav.popBackStack(); nav.navigate(Routes.catchIt(c)); PendingOpen.catchCode.value = null } }
     val openRoof by PendingOpen.roofCode.collectAsState()
     LaunchedEffect(openRoof) { openRoof?.let { c -> nav.currentBackStackEntryFlow.first(); if (nav.currentDestination?.route == Routes.ROOF) nav.popBackStack(); nav.navigate(Routes.roof(c)); PendingOpen.roofCode.value = null } }
+    val openShadow by PendingOpen.shadow.collectAsState()
+    LaunchedEffect(openShadow) { if (openShadow) { nav.currentBackStackEntryFlow.first(); nav.navigate(Routes.SHADOW) { launchSingleTop = true }; PendingOpen.shadow.value = false } }
     val goWish = { nav.navigate(Routes.wish()) { launchSingleTop = true } }
     val goStyle = { nav.navigate(Routes.style()) { launchSingleTop = true } }
     // Glam Camera and Hide My Face live on the Upload page; the page opens the camera itself

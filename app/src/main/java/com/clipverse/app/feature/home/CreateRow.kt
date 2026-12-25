@@ -59,7 +59,7 @@ import com.clipverse.app.feature.wish.WishBanner
 /** A page that a card wants to open; the navigation takes it from here. */
 object CreateDoor { var route by androidx.compose.runtime.mutableStateOf<String?>(null) }
 
-/** What can be made in ClipVerse, one card after the other (swipe): wish videos, Glam Camera, style videos, Hide My Face. */
+/** What can be made in ClipVerse, one card after the other (swipe): Catch It, One Roof, Living Shadow, filters, wish videos, Glam Camera, style videos, Hide My Face. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CreateRow(onWish: () -> Unit, onStyle: () -> Unit, onCamera: (GlamSheet) -> Unit, modifier: Modifier = Modifier, side: Dp = 14.dp, list: LazyListState = rememberLazyListState()) {
@@ -67,6 +67,9 @@ fun CreateRow(onWish: () -> Unit, onStyle: () -> Unit, onCamera: (GlamSheet) -> 
     val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val card = Modifier.width(minOf(wide - 2 * side.value.toInt() - 26, 420).dp)       // the next card looks out a little at the right side
     LazyRow(modifier, state = list, contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(10.dp), flingBehavior = rememberSnapFlingBehavior(list)) {
+        item(key = "catch") { com.clipverse.app.feature.play.CatchBanner(card) }
+        item(key = "roof") { com.clipverse.app.feature.play.RoofBanner(card) }
+        item(key = "shadow") { com.clipverse.app.feature.play.ShadowBanner(card) }
         item(key = "filters") {
             FaceBanner("✨ Filters", "Beauty, colours, flowers and glasses, live in the camera", "Open camera", Color(0xFF7A2BD0), listOf(Color(0xFF3B1478), Color(0xFF8B3DF0), Color(0xFFF06BA4)),
                 listOf("flt_a" to { FilterPics.card(ctx, "fl_cosmos", 0xFFF9D5E4.toInt(), 0xFFE07AA8.toInt()) }, "flt_b" to { FilterPics.card(ctx, "gl_heart", 0xFFFFF0F6.toInt(), 0xFFF3A9C8.toInt()) }), card) { GlamDoor.filter = "porcelain"; CreateDoor.route = Routes.UPLOAD }

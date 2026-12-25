@@ -20,3 +20,9 @@
 -keep class com.clipverse.app.feature.proeditor.OverlayKeyframe { *; }
 -keep class com.clipverse.app.feature.proeditor.ProDraft$Wrapper { *; }
 -dontwarn com.google.gson.**
+
+# Catch It: the hand finder's native library calls these classes by their names
+-keep class org.tensorflow.lite.** { *; }
+-keep class com.google.ai.edge.litert.** { *; }
+-dontwarn org.tensorflow.lite.**
+-dontwarn com.google.ai.edge.litert.**

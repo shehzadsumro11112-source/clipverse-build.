@@ -25,7 +25,7 @@ enum class Thing(
     val id: String, val label: String, val emoji: String, val said: String, val size: Float, val gx: Float, val gy: Float, val reach: Float, val follow: Float, val spin: Float,
     val cover: Int, val bits: Bits, val smack: String, val bonk: String
 ) {
-    SLIPPER("slipper", "Flying slipper", "🩴", "a flying slipper", 3.0f, .60f, .74f, .10f, 1f, 1.9f, 0xFF2C5FDB.toInt(), Bits.STARS, "slap", "slap2"),
+    SLIPPER("slipper", "Flying slipper", "🥿", "a flying slipper", 3.0f, .60f, .74f, .10f, 1f, 1.9f, 0xFF2C5FDB.toInt(), Bits.STARS, "slap", "slap2"),
     ROSE("rose", "Rose", "🌹", "a rose", 3.7f, .455f, .70f, .05f, 1f, 1.1f, 0xFF8E0B1C.toInt(), Bits.PETALS, "soft", "soft"),
     HEART("heart", "Heart", "❤️", "a heart", 1.9f, .5f, .62f, .25f, .6f, 1.3f, 0xFFD40C2C.toInt(), Bits.HEARTS, "pop", "pop"),
     FOOTBALL("football", "Football", "⚽", "a football", 2.1f, .5f, .60f, .30f, .4f, 1.6f, 0xFFE9EAEC.toInt(), Bits.STARS, "ball", "ball2"),

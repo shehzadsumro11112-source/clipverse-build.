@@ -131,7 +131,7 @@ class CatchScene(ctx: Context, val thing: Thing, entry: Leave?, @Volatile privat
             }
         }
         if (m.cover > 0f) gl.cover(thing.cover, m.cover)
-        tag(gl); if (tag != 0) gl.sticker(tag, W, H, 24f, 26f, 24f + tagW, 26f + tagH)
+        tag(gl); if (tag != 0) gl.sticker(tag, W, H, 24f, TAG_Y, 24f + tagW, TAG_Y + tagH)
     }
 
     private val bent = FloatArray(4)
@@ -154,5 +154,5 @@ class CatchScene(ctx: Context, val thing: Thing, entry: Leave?, @Volatile privat
 
     override fun close() { runCatching { faces?.close() } }
 
-    companion object { private const val W = PlayEngine.W; private const val H = PlayEngine.H }
+    companion object { private const val W = PlayEngine.W; private const val H = PlayEngine.H; /** below the buttons of the camera page */ private const val TAG_Y = 118f }
 }

@@ -130,6 +130,13 @@ if getent hosts "$SHARE" >/dev/null 2>&1; then
   else say "Wish videos: the page does not answer yet (${WC:-no answer}). Try again in a minute: https://$SHARE/w"; fi
 fi
 
+# Catch It and One Roof: clips between friends
+if getent hosts "$SHARE" >/dev/null 2>&1; then
+  TC="$(curl -s -m 15 -o /dev/null -w '%{http_code}' "https://$SHARE/c" 2>/dev/null || true)"; TR="$(curl -s -m 15 -o /dev/null -w '%{http_code}' "https://$SHARE/r" 2>/dev/null || true)"
+  if [ "$TC$TR" = 200200 ]; then say "Catch It and One Roof links are ON: https://$SHARE/c and https://$SHARE/r   (numbers: https://$SHARE/together/stats)"
+  else say "Catch It / One Roof: the pages do not answer yet ($TC $TR). Try again in a minute: https://$SHARE/c"; fi
+fi
+
 # ---- can a stranger (no login) read private data? Only asks "open or closed" (the HTTP status), reads nothing.
 PID="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).project_id' "$(getv FIREBASE_SERVICE_ACCOUNT_FILE "$ENV")" 2>/dev/null || true)"
 probe() { curl -s -m 10 -o /dev/null -w '%{http_code}' "https://firestore.googleapis.com/v1/projects/$PID/databases/(default)/documents/$1?pageSize=1" 2>/dev/null || true; }

@@ -22,7 +22,7 @@ enum class Room(
 ) {
     EID("eid", "Eid table", "🌙", "Eid Mubarak", "Eid Mubarak!", "wish_script", intArrayOf(0xFFFFF3C4.toInt(), 0xFFF2C14E.toInt(), 0xFFB9791F.toInt()), 360f, 326f, 310f, floatArrayOf(1.05f, .985f, .90f), "daff",
         listOf(lamp(-.84f, 1.12f, 2.26f, 86f, .5f), lamp(.86f, 1.05f, 2.31f, 80f, .5f), lamp(-.60f, 1.35f, 2.63f, 58f, .45f), lamp(.62f, 1.38f, 2.67f, 60f, .45f), flame(-.02f, -1.20f), flame(-.42f, -1.19f), flame(.43f, -1.21f), flame(.62f, -.545f), flame(-.56f, -.53f), flame(0f, -.50f))),
-    LIVING("living", "Family evening", "🫖", "Family Time", "We miss you!", "wish_script", intArrayOf(0xFFFFF6D8.toInt(), 0xFFFFD27A.toInt(), 0xFFC98A2B.toInt()), 360f, 300f, 330f, floatArrayOf(1.06f, .98f, .88f), "warm",
+    LIVING("living", "Family evening", "☕", "Family Time", "We miss you!", "wish_script", intArrayOf(0xFFFFF6D8.toInt(), 0xFFFFD27A.toInt(), 0xFFC98A2B.toInt()), 360f, 300f, 330f, floatArrayOf(1.06f, .98f, .88f), "warm",
         listOf(lamp(-1.18f, 1.02f, 2.52f, 120f, .4f), lamp(1.18f, 1.02f, 2.52f, 120f, .4f), flame(.02f, -1.20f), flame(-.50f, -1.21f), flame(.56f, -1.20f), flame(.86f, -.70f), flame(-.90f, -.72f))),
     BIRTHDAY("birthday", "Birthday", "🎂", "Happy Birthday", "Happy birthday!", "wish_script", intArrayOf(0xFFF2738C.toInt(), 0xFFD0265F.toInt(), 0xFF8E1045.toInt()), 360f, 318f, 330f, floatArrayOf(1.03f, 1f, .96f), "party",
         listOf(flame(-.02f, -1.20f), flame(-.62f, -1.20f), flame(.66f, -1.21f), flame(0f, -.82f, 1.112f, 46f), flame(.045f, -.80f, 1.112f, 26f), flame(-.045f, -.84f, 1.112f, 26f)));
