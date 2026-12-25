@@ -122,7 +122,8 @@ void main() {
       float p = (vU.y * 0.80 - vU.x * 0.42 + 0.10 - 0.04 * sin(t * 2.0)) / 0.30;
       vec3 r = rainbow(p); add = mix(vec3(dot(r, L)), r, 0.60) * smoothstep(-0.2, 0.2, p) * (1.0 - smoothstep(0.8, 1.2, p)) * (0.40 + 0.60 * noise(vU.x * 2.5 + t)) * away;
     }
-    g = 1.0 - (1.0 - g) * (1.0 - clamp(add * uLeak.x, 0.0, 1.0));
+    // light is seen in light places; in the dark only a trace of it
+    g = 1.0 - (1.0 - g) * (1.0 - clamp(add * uLeak.x * (0.30 + 0.70 * smoothstep(0.08, 0.55, dot(gs, L))), 0.0, 1.0));
   }
   // a pattern behind the face
   if (uDots.w > 0.0) {

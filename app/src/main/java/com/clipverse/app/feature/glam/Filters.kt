@@ -26,23 +26,28 @@ class LookFilter(
 ) {
     val none: Boolean get() = id == "none"
 
-    /** the three colour curves as 256 pixels (r, g, b), used by the drawing program and for the small pictures of the list */
-    val curves: IntArray by lazy {
-        val k = g[3]; val a = 1f / (1f + exp(k / 2f)); val b = 1f / (1f + exp(-k / 2f))
-        IntArray(256) { i ->
+    /**
+     * The three colour curves as 256 pixels (r, g, b), used by the drawing program and for the small pictures of the list.
+     * [calm] 0..1 = the face is very bright already (light skin, sun, a lamp): the look keeps its colours but does not make it brighter, so skin never turns white.
+     */
+    fun curves(calm: Float = 0f): IntArray {
+        val up = ((1.10f - (g[0] + g[1] + g[2]) / 3f) * calm).coerceAtLeast(0f); val k = if (g[3] > 1.7f) g[3] + (1.7f - g[3]) * calm else g[3]
+        val a = 1f / (1f + exp(k / 2f)); val b = 1f / (1f + exp(-k / 2f))
+        return IntArray(256) { i ->
             fun one(c: Int): Int {
-                var x = (i / 255f).coerceAtLeast(1e-4f).pow(g[c])
+                var x = (i / 255f).coerceAtLeast(1e-4f).pow(g[c] + up)
                 if (abs(k) >= .05f) x = (1f / (1f + exp(-k * (x - .5f))) - a) / (b - a)
                 return ((g[4 + c] + (g[7 + c] - g[4 + c]) * x).coerceIn(0f, 1f) * 255f).roundToInt()
             }
             (one(0) shl 16) or (one(1) shl 8) or one(2)
         }
     }
+    private val usual: IntArray by lazy { curves() }
     val saturation: Float get() = g[10]
 
     /** the colours of one pixel, for small pictures drawn without OpenGL; [mix] = strength */
     fun tint(argb: Int, mix: Float = 1f): Int {
-        val r = (argb shr 16) and 255; val gr = (argb shr 8) and 255; val b = argb and 255; val c = curves
+        val r = (argb shr 16) and 255; val gr = (argb shr 8) and 255; val b = argb and 255; val c = usual
         val x = ((c[r] shr 16) and 255).toFloat(); val y = ((c[gr] shr 8) and 255).toFloat(); val z = (c[b] and 255).toFloat(); val l = .299f * x + .587f * y + .114f * z
         fun m(v: Float, old: Int) = (old + ((l + (v - l) * saturation).coerceIn(0f, 255f) - old) * mix).roundToInt().coerceIn(0, 255)
         return (argb and (255 shl 24)) or (m(x, r) shl 16) or (m(y, gr) shl 8) or m(z, b)
