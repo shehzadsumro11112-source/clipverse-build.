@@ -3,13 +3,20 @@ package com.clipverse.app.core.ads
 import android.app.Activity
 import android.content.Context
 import android.util.Log
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.clipverse.app.BuildConfig
 import com.google.android.gms.ads.AdError
@@ -83,18 +90,21 @@ object FeedAds {
 /**
  * Banner fixed under the feed (anchored adaptive: full width, height chosen by AdMob for this phone).
  * It takes NO space until an ad has really arrived ([onLoaded] true), so there is never an empty strip.
+ * With an ad there is a small dark strip above and below it that cannot be tapped: Google wants room between an ad and the
+ * buttons of the app (here the menu), so nobody taps an ad by mistake.
  */
 @Composable
 fun FeedBanner(modifier: Modifier = Modifier, onLoaded: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val widthDp = LocalConfiguration.current.screenWidthDp
+    var shown by remember { mutableStateOf(false) }
     val view = remember {
         AdView(context).apply {
             adUnitId = BuildConfig.ADMOB_BANNER_ID
             setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp))
             adListener = object : com.google.android.gms.ads.AdListener() {
-                override fun onAdLoaded() { onLoaded(true) }
-                override fun onAdFailedToLoad(error: LoadAdError) { onLoaded(false) }
+                override fun onAdLoaded() { shown = true; onLoaded(true) }
+                override fun onAdFailedToLoad(error: LoadAdError) { shown = false; onLoaded(false) }
             }
             if (BuildConfig.ADMOB_BANNER_ID.isNotBlank()) runCatching { loadAd(AdRequest.Builder().build()) }
         }
@@ -103,5 +113,5 @@ fun FeedBanner(modifier: Modifier = Modifier, onLoaded: (Boolean) -> Unit = {}) 
         view.resume()
         onDispose { view.destroy() }
     }
-    AndroidView(factory = { view }, modifier = modifier.fillMaxWidth())
+    AndroidView(factory = { view }, modifier = modifier.fillMaxWidth().background(Color.Black).padding(top = if (shown) 7.dp else 0.dp, bottom = if (shown) 10.dp else 0.dp))
 }

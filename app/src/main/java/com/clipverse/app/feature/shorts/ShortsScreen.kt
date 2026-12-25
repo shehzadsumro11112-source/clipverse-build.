@@ -76,6 +76,8 @@ fun ShortsScreen(
         }
     }
 
+    // the banner only takes room once an ad has arrived; until then the video fills the screen as before
+    var bannerShown by remember { mutableStateOf(false) }
     // the feed banner sits UNDER the videos (never on top of one)
     Column(modifier = modifier.fillMaxSize().background(Color.Black)) {
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -87,6 +89,7 @@ fun ShortsScreen(
                     loggedIn = me != null,
                     onOpenUser = onOpenUser,
                     onOpenUpload = onOpenUpload,
+                    adBelow = bannerShown,
                     onLogin = {
                         Toast.makeText(ctx, "Log in to continue", Toast.LENGTH_SHORT).show()
                         onLogin()
@@ -132,8 +135,6 @@ fun ShortsScreen(
         // on very low screens it would lie on the Follow button
         if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 680) com.clipverse.app.feature.wish.WishPill(onWish, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 50.dp, end = 10.dp))
     }
-    // the banner only takes room once an ad has arrived; until then the video fills the screen as before
-    var bannerShown by remember { mutableStateOf(false) }
     com.clipverse.app.core.ads.FeedBanner(onLoaded = { bannerShown = it })
     // the bottom bar lies over this screen: keep the banner just above it
     if (bannerShown) Spacer(Modifier.navigationBarsPadding().height(60.dp))
@@ -182,6 +183,7 @@ private fun FeedPager(
     loggedIn: Boolean,
     onOpenUser: (String) -> Unit,
     onOpenUpload: () -> Unit = {},
+    adBelow: Boolean = false,
     onLogin: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -258,6 +260,7 @@ private fun FeedPager(
             video = video,
             player = if (pool.boundPage[slot] == page) pool.playerFor(page) else null,
             isCurrent = page == current,
+            adBelow = adBelow,
             portrait = pool.portrait[slot],
             buffering = pool.buffering[slot] && pool.boundPage[slot] == page,
             failed = pool.failed[page] == true,

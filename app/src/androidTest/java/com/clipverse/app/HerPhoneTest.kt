@@ -125,6 +125,12 @@ class HerPhoneTest {
         dev.pressBack(); assertNotNull("back to the edit page with everything still there", dev.wait(Until.findObject(By.text("Make video")), 5000)); assertEquals(2, vm.photos.size); Thread.sleep(800); dev.pressBack(); assertNotNull(dev.wait(Until.findObject(By.text("Style videos")), 5000)); shot("7_back")
     }
 
+    /** The real first page with its ad (an emulator gets a test ad): pictures to look at. The line lies right above the ad, the ad does not touch the menu. */
+    @Test fun feedWithTheAd() {
+        ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); Thread.sleep(28_000); shot("feed_ad_1"); Thread.sleep(8000); shot("feed_ad_2")
+        dev.findObject(By.text("Home"))?.click(); Thread.sleep(12_000); shot("feed_ad_3_home"); dev.pressHome()
+    }
+
     @Test fun createCardsAndSafeMode() {
         val went = ArrayList<String>()
         show { Column(Modifier.padding(top = 60.dp)) { com.clipverse.app.feature.home.CreateRow({ went += "wish" }, { went += "style" }, { went += it.name }) } }

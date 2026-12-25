@@ -2,6 +2,7 @@ package com.clipverse.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -15,7 +16,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.clipverse.app.core.push.PendingOpen.fromIntent(intent)
         com.clipverse.app.vexora.SharedVideo.fromIntent(intent)
-        enableEdgeToEdge()
+        // the app is dark everywhere: white clock and battery and a dark strip behind the phone's buttons, also when the phone itself is set to light
+        enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
             ClipVerseTheme {
                 AppNavigation()

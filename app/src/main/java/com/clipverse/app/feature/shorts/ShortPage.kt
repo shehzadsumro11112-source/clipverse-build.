@@ -100,9 +100,11 @@ fun ShortPage(
     onShare: () -> Unit,
     onMore: () -> Unit = {},
     onSound: () -> Unit = {},
-    onUserClick: () -> Unit = {}
+    onUserClick: () -> Unit = {},
+    /** true = an ad and the menu are below this page; else the menu lies over its lower end */
+    adBelow: Boolean = false
 ) {
-    val bottomInset = BottomBarHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomInset = if (adBelow) 0.dp else BottomBarHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // big heart that pops up on double tap
     var heartTick by remember { mutableIntStateOf(0) }
