@@ -509,7 +509,7 @@ private fun CamIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
 /** [high] = the room this tool has; the name is only there when it fits */
 @Composable
 private fun CamTool(icon: ImageVector, label: String, high: Dp, on: Boolean = false, onClick: () -> Unit) {
-    val name = high >= 58.dp; val round = minOf(44.dp, if (name) high - 17.dp else high - 3.dp)
+    val name = high >= 52.dp; val round = minOf(44.dp, if (name) high - 17.dp else high - 3.dp)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.size(56.dp, high).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClick = onClick)) {
         Box(Modifier.size(round).clip(CircleShape).background(if (on) CvColors.Gradient else androidx.compose.ui.graphics.SolidColor(Color(0x55000000))), contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = Color.White, modifier = Modifier.size(round * .55f))

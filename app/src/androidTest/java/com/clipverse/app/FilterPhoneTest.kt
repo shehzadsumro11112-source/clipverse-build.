@@ -51,7 +51,7 @@ class FilterPhoneTest {
     private fun save(b: Bitmap, n: String) = File(dir, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
     private val dev = UiDevice.getInstance(ins)
     private fun shot(n: String) { Thread.sleep(700); dev.takeScreenshot(File(dir, "fx_$n.png")) }
-    private fun tap(text: String) { val o = dev.wait(Until.findObject(By.text(text)), 8000); assertNotNull("\"$text\" is on the page", o); o.click(); Thread.sleep(500) }
+    private fun tap(text: String) { val o = dev.wait(Until.findObject(By.text(text)), 4000) ?: dev.wait(Until.findObject(By.desc(text)), 4000); assertNotNull("\"$text\" is on the page", o); o.click(); Thread.sleep(500) }
     private fun texts() = runCatching { dev.findObjects(By.text(java.util.regex.Pattern.compile(".+"))).map { it.text } }.getOrDefault(emptyList())
     private fun show(page: @Composable () -> Unit) { PageHostActivity.page = page; ctx.startActivity(Intent(ctx, PageHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); Thread.sleep(2500) }
 

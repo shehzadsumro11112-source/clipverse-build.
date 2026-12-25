@@ -102,7 +102,7 @@ class ScreensTest {
     @Test fun cameraPage() {
         assumeTrue(out != null); val app = ApplicationProvider.getApplicationContext<Application>()
         org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
-        for ((n, size) in listOf("high" to "w393dp-h852dp-420dpi", "cheap" to "w360dp-h780dp-320dpi", "low" to "w360dp-h640dp-320dpi", "narrow" to "w320dp-h568dp-320dpi"))
+        for ((n, size) in listOf("high" to "w393dp-h852dp-420dpi", "cheap" to "w360dp-h780dp-320dpi", "older" to "w360dp-h650dp-320dpi", "low" to "w360dp-h592dp-320dpi", "narrow" to "w320dp-h568dp-320dpi"))
             shot("camera_$n", size, 3500) { com.clipverse.app.feature.upload.CameraScreen({}, {}, {}, onPhoto = { _, _ -> }) }
     }
 
