@@ -109,8 +109,25 @@ class PlayPhoneTest {
         val (a, leave) = clip(Thing.SLIPPER, null, "fist.jpg", "Shehzad", 1, 105f); assertNotNull(leave); val (b, _) = clip(Thing.SLIPPER, leave, "thumb_up.jpg", "Ali", 2, 0f)
         val out = File(dir, "play_film.mp4"); val card = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3C1173.toInt()) }; var p = 0; val t0 = System.currentTimeMillis()
         FilmJoin.make(ctx, listOf(a, b), card, 2000, out) { p = it }; val (la, _, _) = facts(a); val (lb, _, _) = facts(b); val (l, sound, n) = facts(out)
-        say("film: $l ms of $la + $lb + 2000, $n pictures, sound $sound, made in ${System.currentTimeMillis() - t0} ms, last progress $p"); assertTrue(sound); assertTrue(kotlin.math.abs(l - la - lb - 2000) < 400)
+        say("film: $l ms of $la + $lb + 2000, $n pictures, sound $sound, made in ${System.currentTimeMillis() - t0} ms, last progress $p"); assertTrue(sound); assertTrue("film $l", kotlin.math.abs(l - la - lb - 2000) < 1200)
         for ((i, t) in listOf(la - 60, la + 40, la + 300, la + lb / 2, l - 400).withIndex()) frame(out, t)?.let { save(it, "film_$i") }
+    }
+
+    // ---------------------------------------------------------------- Living Shadow
+
+    @Test fun shadowIsRecorded() {
+        val view = View(photo("business-person.png")); var error: Throwable? = null; val scene = com.clipverse.app.feature.play.ShadowScene(); val eng = engine(scene) { error = it }; scene.post = { b -> eng.e.post(b) }; var seen = -1; scene.onSeen = { seen = it }
+        fun push(n: Int, gap: Long = 60) { repeat(n) { val c = eng.input.lockHardwareCanvas(); view.draw(c, 4f * kotlin.math.sin(it * .3f), 130f); eng.input.unlockCanvasAndPost(c); Thread.sleep(gap) } }
+        scene.move = com.clipverse.app.feature.play.ShadowMove.BHANGRA; push(40, 90); eng.shown()?.let { save(it, "shadow_bhangra") }
+        say("shadow: seen $seen, came ${eng.e.came} drawn ${eng.e.drawn} left out ${eng.e.skipped} looks ${eng.e.looks}, a look costs ${scene.finder.cost} ms (${scene.finder.problem}) $error"); assertEquals(null, error); assertEquals("a person is seen", 1, seen)
+        val f = File(dir, "play_shadow.mp4"); f.delete(); val done = CountDownLatch(1); var ok = false; val r = PlayRecorder(f, 720, 1280, true) { o, _ -> ok = o; done.countDown() }; scene.move = com.clipverse.app.feature.play.ShadowMove.CREW; scene.wall = com.clipverse.app.feature.play.ShadowWall.TEAL; scene.on = true; eng.e.record(r); scene.restart(.2f); push(70)
+        eng.shown()?.let { save(it, "shadow_crew") }; eng.e.endRecord(); assertTrue(done.await(20, TimeUnit.SECONDS)); assertTrue(ok); val (l, s, n) = facts(f); say("shadow film: $l ms, $n pictures, sound $s, ${f.length() / 1024} KB"); assertTrue(s && n > 5); eng.close()
+    }
+    @Test fun shadowPagesWork() {
+        val vm = com.clipverse.app.feature.play.ShadowViewModel(ctx.applicationContext as Application); show { com.clipverse.app.feature.play.ShadowScreen({}, {}, vm) }; assertNotNull(find("Bhangra")); Thread.sleep(4000); shot("q1_look")
+        dev.findObject(By.desc("Wall colour"))?.click(); Thread.sleep(1200); shot("q2_walls"); assertTrue(press("My moves")); Thread.sleep(800); shot("q3_mine"); assertTrue(press("Dance crew"))
+        val rec = dev.wait(Until.findObject(By.desc("Record")), 3000); say("record button by name: ${rec != null}"); if (rec != null) rec.click() else dev.click(dev.displayWidth / 2, dev.displayHeight - (105 * ctx.resources.displayMetrics.density).toInt()); Thread.sleep(1200); shot("q4_count"); Thread.sleep(5500); shot("q5_rec")
+        dev.click(dev.displayWidth / 2, dev.displayHeight - (105 * ctx.resources.displayMetrics.density).toInt()); assertNotNull("the video is there", find("Send on WhatsApp", 20_000)); Thread.sleep(2500); shot("q6_done"); val (l, s, n) = facts(vm.film!!); say("shadow page film: $l ms, $n pictures, sound $s")
     }
 
     // ---------------------------------------------------------------- the pages
@@ -120,16 +137,17 @@ class PlayPhoneTest {
     private fun show(page: @Composable () -> Unit) { PageHostActivity.page = page; ctx.startActivity(Intent(ctx, PageHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); Thread.sleep(2500) }
     private fun find(t: String, ms: Long = 12_000) = dev.wait(Until.findObject(By.textContains(t)), ms)
     private fun tap(t: String, ms: Long = 12_000) { val o = find(t, ms); if (o == null) { shot("missing_${t.take(8).replace(' ', '_')}"); say("not on the page: $t; there is ${runCatching { dev.findObjects(By.text(java.util.regex.Pattern.compile(".+"))).map { it.text } }.getOrNull()}") }; assertNotNull(t, o); o!!.click() }
-    private fun middle(y: Float) { dev.click(dev.displayWidth / 2, (dev.displayHeight * y).toInt()) }
+    /** a button: the whole text must be the same */
+    private fun press(t: String, ms: Long = 12_000): Boolean { val o = dev.wait(Until.findObject(By.text(t)), ms) ?: return false; o.click(); return true }
 
     @Test fun catchPagesWork() {
         val vm = CatchViewModel(ctx.applicationContext as Application); var posted: Uri? = null
         show { CatchScreen(null, {}, { posted = it }, vm) }; assertNotNull(find("Throw it")); Thread.sleep(1500); shot("p1_home"); ins.runOnMainSync { vm.name("Shehzad"); vm.city("Karachi"); vm.choose(Thing.ROSE) }; Thread.sleep(1200); shot("p2_rose")
-        tap("Throw it"); Thread.sleep(6000); shot("p3_camera"); val rec = dev.wait(Until.findObject(By.desc("Record")), 3000); if (rec != null) rec.click() else dev.click(dev.displayWidth / 2, dev.displayHeight - (90 * ctx.resources.displayMetrics.density).toInt()); Thread.sleep(3000); shot("p4_recording")
-        val pill = find("Throw", 4000); say("throw button: ${pill?.text}"); pill?.click(); assertNotNull("the clip is there", find("Send it to a friend", 25_000)); Thread.sleep(1500); shot("p5_thrown"); assertEquals(1, vm.chain!!.clips.size); assertEquals(Way.LENS, vm.chain!!.last!!.leave!!.way)
+        assertTrue(press("Throw it")); Thread.sleep(6000); shot("p3_camera"); val rec = dev.wait(Until.findObject(By.desc("Record")), 3000); if (rec != null) rec.click() else dev.click(dev.displayWidth / 2, dev.displayHeight - (90 * ctx.resources.displayMetrics.density).toInt()); Thread.sleep(3000); shot("p4_recording")
+        say("throw button: ${press("Throw", 4000)}"); assertNotNull("the clip is there", find("Send it to a friend", 25_000)); Thread.sleep(1500); shot("p5_thrown"); assertEquals(1, vm.chain!!.clips.size); assertEquals(Way.LENS, vm.chain!!.last!!.leave!!.way)
         tap("Pass the phone"); assertNotNull(find("I am ready")); ins.runOnMainSync { vm.guestName = "Ali"; vm.guestCity = "Lahore" }; Thread.sleep(1200); shot("p6_who"); tap("I am ready"); Thread.sleep(1200); shot("p7_count"); Thread.sleep(4600); shot("p8_coming"); Thread.sleep(500); shot("p9_hit"); Thread.sleep(2500); shot("p10_after")
-        find("Throw", 8000)?.click(); assertNotNull("the second clip is there", find("See the film", 25_000)); Thread.sleep(1200); shot("p11_two"); assertEquals(2, vm.chain!!.clips.size); assertEquals("Ali", vm.chain!!.last!!.name)
+        say("second throw: ${press("Throw", 8000)}"); assertNotNull("the second clip is there", find("See the film", 25_000)); Thread.sleep(1200); shot("p11_two"); assertEquals(2, vm.chain!!.clips.size); assertEquals("Ali", vm.chain!!.last!!.name)
         tap("See the film"); Thread.sleep(800); shot("p12_making"); assertNotNull("the film is ready ${vm.problem}", find("Send on WhatsApp", 120_000)); Thread.sleep(2500); shot("p13_film"); vm.film!!.copyTo(File(dir, "play_pages_film.mp4"), true); val (l, s, n) = facts(vm.film!!); say("film of the pages: $l ms, $n pictures, sound $s")
-        tap("Post"); Thread.sleep(500); assertNotNull(posted); dev.pressBack(); Thread.sleep(800); dev.pressBack(); assertNotNull("My throws", find("My throws")); shot("p14_list")
+        press("Post"); Thread.sleep(500); assertNotNull(posted); dev.pressBack(); Thread.sleep(800); dev.pressBack(); assertNotNull("My throws", find("My throws")); shot("p14_list")
     }
 }

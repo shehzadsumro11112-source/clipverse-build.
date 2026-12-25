@@ -28,6 +28,7 @@ jobs:
         run: |
           mkdir -p app/src/androidTest/assets/hands
           for n in fist thumb_up victory woman_hands pose portrait; do curl -fsS -o app/src/androidTest/assets/hands/$n.jpg "https://storage.googleapis.com/mediapipe-assets/$n.jpg" || echo "no $n"; done
+          curl -fsS -o app/src/androidTest/assets/hands/business-person.png "https://storage.googleapis.com/mediapipe-assets/business-person.png" || echo "no person"
           ls -l app/src/androidTest/assets/hands
       - name: Build
         run: gradle assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace 2>&1 | tail -40

@@ -315,11 +315,7 @@ private fun CatchRound(vm: CatchViewModel, mic: Boolean, again: () -> Unit) {
             }
         }
         if (stage == Stage.ENDING) Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
-        if (broken) Column(Modifier.fillMaxSize().background(CvColors.Background).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
-            Text("The camera could not start", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text("Close other apps that use the camera and try again.", color = CvColors.TextSecondary, fontSize = 15.sp, textAlign = TextAlign.Center)
-            BigButton("Try again", Icons.Filled.Refresh, CvColors.Gradient) { again() }
-        }
+        if (broken) CameraBroken(again)
     }
 }
 

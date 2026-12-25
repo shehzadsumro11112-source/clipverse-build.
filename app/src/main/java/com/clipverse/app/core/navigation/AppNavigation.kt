@@ -213,6 +213,7 @@ fun AppNavigation() {
                 composable(Routes.CATCH, arguments = listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { entry ->
                     com.clipverse.app.feature.play.CatchScreen(start = entry.arguments?.getString("code"), onBack = { nav.popBackStack() }, onPost = { com.clipverse.app.vexora.SharedVideo.uri.value = it })
                 }
+                composable(Routes.SHADOW) { com.clipverse.app.feature.play.ShadowScreen(onBack = { nav.popBackStack() }, onPost = { com.clipverse.app.vexora.SharedVideo.uri.value = it }) }
                 composable(Routes.PHOTOFX) {
                     com.clipverse.app.feature.photofx.PhotoFxScreen(
                         onBack = { nav.popBackStack() },
