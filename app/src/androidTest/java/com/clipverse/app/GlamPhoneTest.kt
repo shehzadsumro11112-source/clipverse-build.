@@ -195,7 +195,8 @@ class GlamPhoneTest {
 
     private val dev = UiDevice.getInstance(ins)
     private fun shot(n: String) { dev.waitForIdle(); Thread.sleep(700); dev.takeScreenshot(File(dir, "$n.png")) }
-    private fun tap(text: String) { val o = dev.wait(Until.findObject(By.text(text)), 8000); assertNotNull("\"$text\" is on the page", o); o.click(); Thread.sleep(500) }
+    /** by its name; on low screens the tools of the camera are only pictures (with a description) */
+    private fun tap(text: String) { val o = dev.wait(Until.findObject(By.text(text)), 3000) ?: dev.wait(Until.findObject(By.desc(text)), 5000); assertNotNull("\"$text\" is on the page", o); o.click(); Thread.sleep(500) }
     private fun openCamera() {
         for (p in listOf("CAMERA", "RECORD_AUDIO")) ins.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.$p").close()
         Thread.sleep(500); ctx.startActivity(Intent(ctx, GlamHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); assertTrue(dev.wait(Until.hasObject(By.text("Tap to record")), 20000)); Thread.sleep(2500)
