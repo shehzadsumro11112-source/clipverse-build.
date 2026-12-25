@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.scale
@@ -133,7 +134,8 @@ fun ShortPage(
     ) {
         // ---- video ----
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            // "zoom" makes the picture larger than the page; without the cut the next video would lie on the lower end of this one
+            modifier = Modifier.fillMaxSize().clipToBounds(),
             factory = { c ->
                 // TextureView surface: a SurfaceView inside a pager often stays black
                 (android.view.LayoutInflater.from(c).inflate(com.clipverse.app.R.layout.editor_player, null) as PlayerView).apply {
