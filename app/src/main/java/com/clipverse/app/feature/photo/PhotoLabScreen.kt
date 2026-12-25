@@ -118,7 +118,7 @@ fun PhotoLabScreen(onBack: () -> Unit, onCamera: (String) -> Unit, onVideo: () -
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Tab.entries.forEach { t -> val on = t == tab
                 Text(t.label, color = if (on) Color.White else Color(0xAAFFFFFF), fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Color(0x33FFFFFF) else Color.Transparent).clickable { tab = t }.semantics { selected = on }.padding(horizontal = 14.dp, vertical = 7.dp)) }
-            Text("Hold the photo to compare", color = CvColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(1f).padding(end = 6.dp))
+            Text("Hold to compare", color = CvColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(1f).padding(end = 6.dp))
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 134.dp)) {
             when (tab) {
@@ -132,9 +132,9 @@ fun PhotoLabScreen(onBack: () -> Unit, onCamera: (String) -> Unit, onVideo: () -
                 if (!vm.saved && !vm.saving) scope.launch { val ok = vm.save(); Toast.makeText(ctx, if (!ok) "Could not save the photo" else if (android.os.Build.VERSION.SDK_INT >= 29) "Saved in your gallery (Pictures/ClipVerse)" else "Saved in the phone's ClipVerse folder. To keep it in the gallery, use Share.", Toast.LENGTH_LONG).show() }
             }
             Small("Share", Icons.Filled.Share, Modifier.weight(1f)) { scope.launch { vm.file()?.let { sendPhoto(ctx, it) } } }
-            Box(Modifier.weight(1.35f).clip(RoundedCornerShape(23.dp)).background(CvColors.Gradient)) {
+            Box(Modifier.weight(1.5f).clip(RoundedCornerShape(23.dp)).background(CvColors.Gradient)) {
                 Row(Modifier.fillMaxWidth().height(46.dp).clickable { scope.launch { vm.forVideo()?.let { PhotoFxDoor.photos += it; onVideo() } } }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Filled.MovieFilter, null, tint = Color.White, modifier = Modifier.size(19.dp)); Text("Make a video", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 7.dp))
+                    Icon(Icons.Filled.MovieFilter, null, tint = Color.White, modifier = Modifier.size(19.dp)); Text("Make a video", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(start = 7.dp))
                 }
             }
         }

@@ -52,6 +52,7 @@ class FilterPhoneTest {
     private val dev = UiDevice.getInstance(ins)
     private fun shot(n: String) { Thread.sleep(700); dev.takeScreenshot(File(dir, "fx_$n.png")) }
     private fun tap(text: String) { val o = dev.wait(Until.findObject(By.text(text)), 8000); assertNotNull("\"$text\" is on the page", o); o.click(); Thread.sleep(500) }
+    private fun texts() = runCatching { dev.findObjects(By.text(java.util.regex.Pattern.compile(".+"))).map { it.text } }.getOrDefault(emptyList())
     private fun show(page: @Composable () -> Unit) { PageHostActivity.page = page; ctx.startActivity(Intent(ctx, PageHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); Thread.sleep(2500) }
 
     /** a drawn face on a blue wall, a red corner at the top left */
@@ -84,7 +85,7 @@ class FilterPhoneTest {
         dev.swipe(dev.displayWidth * 7 / 10, dev.displayHeight * 4 / 10, dev.displayWidth * 2 / 10, dev.displayHeight * 4 / 10, 20); Thread.sleep(3000); shot("cam_4_swipe")
         tap("Beauty"); Thread.sleep(800); shot("cam_5_beauty"); (dev.findObject(By.desc("Close list")) ?: dev.findObject(By.text("Beauty"))).click(); Thread.sleep(800)
         if (dev.findObject(By.desc("Close list")) != null) { dev.findObject(By.desc("Close list")).click(); Thread.sleep(800) }
-        ring(); assertTrue("recording starts", dev.wait(Until.hasObject(By.text("Tap to pause")), 8000)); Thread.sleep(3500); val done = dev.wait(Until.findObject(By.desc("Done")), 12_000); assertNotNull(done); done.click(); ended(); assertEquals("done", GlamHostActivity.ended)
+        ring(); assertTrue("recording starts", dev.wait(Until.hasObject(By.text("Tap to pause")), 8000)); Thread.sleep(3500); var done = dev.wait(Until.findObject(By.desc("Done")), 25_000); say("while recording: ${texts()}"); shot("cam_6_recording"); if (done == null) done = dev.wait(Until.findObject(By.desc("Done")), 30_000); assertNotNull("the tick is there while recording: ${texts()}", done); done.click(); ended(); assertEquals("done", GlamHostActivity.ended)
         val f = File(GlamHostActivity.result!!.path!!); val m = MediaMetadataRetriever(); m.setDataSource(f.path); say("recorded with a filter: ${m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)} ms, ${f.length() / 1024} KB"); m.getFrameAtTime(900_000)?.let { save(it, "fx_recorded") }; m.release()
     }
 

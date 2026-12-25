@@ -129,7 +129,7 @@ fun FilterGroups(chosen: String, onChoose: (String) -> Unit, modifier: Modifier 
     Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Filters.groups.forEach { g ->
             val on = g == group
-            Text(g, color = if (on) Color.White else Color(0xCCFFFFFF), fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1,
+            Text(g, color = if (on) Color.White else Color(0xE6FFFFFF), fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, style = shade,
                 modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Color(0x66000000) else Color.Transparent).clickable { onChoose(Filters.all.first { it.group == g }.id) }.semantics { selected = on }.padding(horizontal = 11.dp, vertical = 6.dp))
         }
     }
@@ -199,7 +199,8 @@ fun FilterName(id: String, modifier: Modifier = Modifier) {
         }
     }
 }
-private val shade = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 14f))
+/** white words that can also be read on a bright picture */
+internal val shade = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0xAA000000), blurRadius = 12f))
 
 /** The filters as a list with names (for photos). */
 @Composable

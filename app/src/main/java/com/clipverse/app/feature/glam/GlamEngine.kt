@@ -90,6 +90,9 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
     private var peekAt = 0L
     /** counts for tests: pictures in, out, left out */
     @Volatile var seen = 0; @Volatile var drawn = 0; @Volatile var skipped = 0; @Volatile var searches = 0
+    /** milliseconds one picture takes here, followed slowly */
+    @Volatile var cost = 0f; private set
+    private var measured = 0
 
     // ---------------------------------------------------------------- start and end
 
@@ -178,7 +181,17 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
 
     private val camera = FloatArray(16); private val turned = FloatArray(16)
 
-    private fun picture(inp: Input) {
+    private fun picture(inp: Input) { val t = System.nanoTime(); work(inp); keepUp((System.nanoTime() - t) / 1e6f) }
+
+    /** a phone that cannot draw 30 pictures a second in full size gets a little smaller ones: the camera stays smooth, the video keeps its size */
+    private fun keepUp(ms: Float) {
+        cost = if (measured == 0) ms else cost + (ms - cost) * .08f
+        if (++measured < 45 || cost < 30f) return
+        maxSide = when { maxSide > 1600 -> 1600; maxSide > 1280 -> 1280; maxSide > 960 -> 960; else -> return }
+        measured = 0
+    }
+
+    private fun work(inp: Input) {
         val r = ready(); current(idle)
         inp.st.updateTexImage(); inp.st.getTransformMatrix(camera)
         if (inp !== input) return
@@ -216,7 +229,10 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
             head.ready = true
         }
         draw(1)
-        return free.removeFirstOrNull()?.takeIf { fits(it) }
+        val x = free.removeFirstOrNull() ?: return null
+        if (fits(x)) return x
+        // the size was changed while this one was waiting
+        x.pic.release(); return Shot(GlPicture(w, h))
     }
 
     private fun draw(count: Int) {

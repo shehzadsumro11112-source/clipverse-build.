@@ -29,6 +29,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -77,6 +78,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -95,9 +97,11 @@ import com.clipverse.app.feature.glam.GlamPanel
 import com.clipverse.app.feature.glam.GlamSettings
 import com.clipverse.app.feature.glam.GlamSheet
 import com.clipverse.app.feature.glam.HideStyle
+import com.clipverse.app.feature.glam.shade
 import com.clipverse.app.feature.glam.VoiceFx
 import com.clipverse.app.feature.glam.VoiceStyle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -318,7 +322,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         val mirror = front
         still.targetRotation = deviceRot
         runCatching {
-            still.takePicture(java.util.concurrent.Executors.newSingleThreadExecutor(), object : ImageCapture.OnImageCapturedCallback() {
+            still.takePicture(kotlinx.coroutines.Dispatchers.IO.asExecutor(), object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: androidx.camera.core.ImageProxy) { val b = runCatching { CameraPhoto.read(image, mirror) }.getOrNull(); image.close(); main.post { if (b != null) got(b) else fromScreen() } }
                 override fun onError(why: androidx.camera.core.ImageCaptureException) { com.clipverse.app.core.util.CrashReport.crumb("photo failed: ${why.message}"); main.post { fromScreen() } }
             })
@@ -375,7 +379,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 16.dp, start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CamIcon(Icons.Filled.Close, "Close") { leave() }
             Spacer(Modifier.weight(1f))
-            if (!photo) Text(fmt(recordedMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (!photo) Text(fmt(recordedMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = shade)
             Spacer(Modifier.weight(1f))
             // standing or lying video
             if (recording == null && !photo) Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0x55000000)).clickable { wide = !wide }.semantics { contentDescription = if (wide) "Video 16:9, change to 9:16" else "Video 9:16, change to 16:9" }, contentAlignment = Alignment.Center) {
@@ -388,27 +392,35 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
             if (voice != VoiceStyle.ORIGINAL && withAudio) Pill(if (voice == VoiceStyle.MUTE) "No sound" else "Voice: ${voice.label}", Color(0x99000000))
             // a moment later, so it does not flicker
             var hint by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(faces, glam.hiding, glam.plain, engine) {
+            // colours work without a face: the hint is only for what is worn, and goes away again
+            val face = glam.hiding || !glam.look.empty || !glam.jewel.empty || glam.filter.flower != null || glam.filter.glasses != null || sheet == GlamSheet.BEAUTY
+            LaunchedEffect(faces, glam.hiding, face, engine) {
                 hint = null
-                if (engine != null && faces == 0 && !glam.plain) { delay(if (glam.hiding) 500 else 1500); hint = if (glam.hiding) "No face found: the whole picture is hidden" else "Show your face to the camera" }
+                if (engine == null || faces != 0 || !face) return@LaunchedEffect
+                if (glam.hiding) { delay(500); hint = "No face found: the whole picture is hidden" } else { delay(1500); hint = "Show your face to the camera"; delay(4000); hint = null }
             }
             hint?.let { Pill(it, Color(0x99000000)) }
         }
         if (sheet == null) FilterName(glam.filterId, Modifier.align(Alignment.Center).padding(bottom = 60.dp))
         // right side tools (hidden while recording and while a list is open)
-        if ((recording == null || paused) && sheet == null) Column(
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 10.dp, top = 70.dp), verticalArrangement = Arrangement.spacedBy(if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 720) 6.dp else 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (recording == null || engine != null) {
-                CamTool(Icons.Filled.Face, "Beauty", engine != null && !glam.hiding && glam.smooth > 0f) { openSheet(GlamSheet.BEAUTY) }
-                CamTool(Icons.Filled.AutoAwesome, "Glam", engine != null && !glam.hiding && !(glam.look.empty && glam.jewel.empty)) { openSheet(GlamSheet.GLAM) }
-                CamTool(Icons.Filled.VisibilityOff, "Hide face", glam.hiding) { openSheet(GlamSheet.HIDE) }
+        if ((recording == null || paused) && sheet == null) {
+            val fx = recording == null || engine != null
+            val tools = buildList<@Composable (Dp) -> Unit> {
+                if (fx) {
+                    add { CamTool(Icons.Filled.Face, "Beauty", it, engine != null && !glam.hiding && glam.smooth > 0f) { openSheet(GlamSheet.BEAUTY) } }
+                    add { CamTool(Icons.Filled.AutoAwesome, "Glam", it, engine != null && !glam.hiding && !(glam.look.empty && glam.jewel.empty)) { openSheet(GlamSheet.GLAM) } }
+                    add { CamTool(Icons.Filled.VisibilityOff, "Hide face", it, glam.hiding) { openSheet(GlamSheet.HIDE) } }
+                }
+                if (withAudio && !photo) add { CamTool(Icons.Filled.RecordVoiceOver, "Voice", it, voice != VoiceStyle.ORIGINAL) { openSheet(GlamSheet.VOICE) } }
+                if (recording == null) add { CamTool(Icons.Filled.FlipCameraAndroid, "Flip", it) { front = !front; if (front) torch = false } }
+                if (!front) add { CamTool(if (torch) Icons.Filled.FlashOn else Icons.Filled.FlashOff, "Flash", it) { torch = !torch } }
+                add { CamTool(Icons.Filled.Timer, if (timer == 0) "Timer" else "${timer}s", it) { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } } }
             }
-            if (withAudio && !photo) CamTool(Icons.Filled.RecordVoiceOver, "Voice", voice != VoiceStyle.ORIGINAL) { openSheet(GlamSheet.VOICE) }
-            if (recording == null) CamTool(Icons.Filled.FlipCameraAndroid, "Flip") { front = !front; if (front) torch = false }
-            if (!front) CamTool(if (torch) Icons.Filled.FlashOn else Icons.Filled.FlashOff, "Flash") { torch = !torch }
-            CamTool(Icons.Filled.Timer, if (timer == 0) "Timer" else "${timer}s") { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
+            // between the top bar and the groups of the filters; closer together, or without their names, where the screen is low
+            BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(end = 6.dp, top = 68.dp, bottom = 206.dp), contentAlignment = Alignment.TopEnd) {
+                val each = minOf(maxHeight / tools.size, 76.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { tools.forEach { it(each) } }
+            }
         }
         // countdown
         if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.Center))
@@ -445,7 +457,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
             }
             Text(
                 when { finishing -> "Saving..."; taking -> "Taking the photo..."; photo -> "Tap to take a photo"; recording == null -> "Tap to record"; paused -> "Paused: tap to record more"; else -> "Tap to pause" },
-                color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)
+                color = Color.White, fontSize = 13.sp, style = shade, modifier = Modifier.padding(top = 10.dp)
             )
         }
 
@@ -484,7 +496,7 @@ private fun Pill(text: String, back: Color) = Text(text, color = Color.White, fo
     modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(back).padding(horizontal = 12.dp, vertical = 6.dp))
 
 @Composable
-private fun Mode(text: String, on: Boolean, onClick: () -> Unit) = Text(text, color = if (on) Color(0xFF17101F) else Color.White, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+private fun Mode(text: String, on: Boolean, onClick: () -> Unit) = Text(text, color = if (on) Color(0xFF17101F) else Color.White, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, style = if (on) androidx.compose.ui.text.TextStyle.Default else shade,
     modifier = Modifier.clip(RoundedCornerShape(15.dp)).background(if (on) Color.White else Color.Transparent).clickable(onClick = onClick).semantics { selected = on }.padding(horizontal = 13.dp, vertical = 5.dp))
 
 @Composable
@@ -494,13 +506,15 @@ private fun CamIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
+/** [high] = the room this tool has; the name is only there when it fits */
 @Composable
-private fun CamTool(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onClick)) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(if (on) CvColors.Gradient else androidx.compose.ui.graphics.SolidColor(Color(0x55000000))), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = Color.White, modifier = Modifier.size(24.dp))
+private fun CamTool(icon: ImageVector, label: String, high: Dp, on: Boolean = false, onClick: () -> Unit) {
+    val name = high >= 58.dp; val round = minOf(44.dp, if (name) high - 17.dp else high - 3.dp)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.size(56.dp, high).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClick = onClick)) {
+        Box(Modifier.size(round).clip(CircleShape).background(if (on) CvColors.Gradient else androidx.compose.ui.graphics.SolidColor(Color(0x55000000))), contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = Color.White, modifier = Modifier.size(round * .55f))
         }
-        Text(label, color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+        if (name) Text(label, color = Color.White, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, style = shade, modifier = Modifier.padding(top = 2.dp))
     }
 }
 

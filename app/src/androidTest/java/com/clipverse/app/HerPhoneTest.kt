@@ -101,6 +101,9 @@ class HerPhoneTest {
 
     private val dev = UiDevice.getInstance(ins)
     private fun shot(n: String) { Thread.sleep(500); dev.takeScreenshot(File(dir, "her_$n.png")) }
+    /** finds a text; what the system remembers of the page is thrown away first (Android 14 sometimes keeps the page from before a swipe) */
+    private fun look(text: String) = run { dev.waitForIdle(900); if (android.os.Build.VERSION.SDK_INT >= 34) runCatching { ins.uiAutomation.clearCache() }; dev.findObject(By.textContains(text)) }
+    private fun texts() = runCatching { dev.findObjects(By.text(java.util.regex.Pattern.compile(".+"))).map { it.text } }.getOrDefault(emptyList())
     private fun <T> again(f: () -> T): T { repeat(6) { try { return f() } catch (e: Throwable) { Thread.sleep(700) } }; return f() }
     private fun show(page: @Composable () -> Unit) { PageHostActivity.page = page; ctx.startActivity(Intent(ctx, PageHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); Thread.sleep(2500) }
 
@@ -108,8 +111,8 @@ class HerPhoneTest {
         val vm = StyleViewModel(ctx.applicationContext as Application); var posted: Uri? = null
         show { StyleScreen(null, {}, { posted = it }, vm) }
         assertNotNull(dev.wait(Until.findObject(By.text("Mehndi Designs")), 15_000)); Thread.sleep(3000); shot("1_pick")
-        var n = 0; while (dev.findObject(By.text("Before & After")) == null && n++ < 5) { dev.swipe(dev.displayWidth / 2, dev.displayHeight * 7 / 10, dev.displayWidth / 2, dev.displayHeight * 4 / 10, 20); Thread.sleep(1000) }
-        dev.findObject(By.text("Before & After")).click(); assertNotNull(dev.wait(Until.findObject(By.text("Make video")), 8000)); Thread.sleep(3000); shot("2_example")
+        var n = 0; while (look("Before & After") == null && n++ < 6) { dev.swipe(dev.displayWidth / 2, dev.displayHeight * 7 / 10, dev.displayWidth / 2, dev.displayHeight * 4 / 10, 20); Thread.sleep(1000) }
+        val card = look("Before & After"); if (card == null) { shot("1b_not_found"); say("on the page: ${texts()}") }; assertNotNull("the card", card); card!!.click(); assertNotNull(dev.wait(Until.findObject(By.text("Make video")), 8000)); Thread.sleep(3000); shot("2_example")
         val files = StyleSamples.of(StyleKind.GLOW).mapIndexed { i, p -> File(ctx.cacheDir, "test$i.jpg").also { f -> f.outputStream().use { p.bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) } }.let(Uri::fromFile) }
         ins.runOnMainSync { vm.add(files) }; val until = System.currentTimeMillis() + 15_000; while (vm.photos.size < 2 && System.currentTimeMillis() < until) Thread.sleep(200)
         assertEquals("the photos are in the list (${vm.problem})", 2, vm.photos.size); assertNotNull(dev.wait(Until.findObject(By.text("Before")), 5000)); Thread.sleep(3000); shot("3_photos")
@@ -132,8 +135,9 @@ class HerPhoneTest {
             var n = 0
             while (n++ < 12) {
                 // the card must stand in the picture, not only look out at the side
-                val o = runCatching { dev.findObject(By.textContains(t))?.takeIf { it.visibleBounds.width() > dev.displayWidth / 5 } }.getOrNull()
-                if (o != null) { Thread.sleep(700); if (runCatching { dev.findObject(By.textContains(t)).click() }.isSuccess) break }
+                val o = runCatching { look(t)?.takeIf { it.visibleBounds.width() > dev.displayWidth / 5 } }.getOrNull()
+                if (o != null) { Thread.sleep(700); if (runCatching { look(t)!!.click() }.isSuccess) break }
+                if (n == 1 || n == 6) say("looking for $t: ${texts()}")
                 dev.swipe(dev.displayWidth * 8 / 10, y, dev.displayWidth * 2 / 10, y, 24); Thread.sleep(1100)
             }
             Thread.sleep(500)

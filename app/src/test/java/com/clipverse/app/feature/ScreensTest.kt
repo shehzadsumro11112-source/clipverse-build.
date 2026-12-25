@@ -98,6 +98,14 @@ class ScreensTest {
         shot("photo_cards", "w393dp-h260dp-420dpi", 4500) { Column(Modifier.padding(24.dp)) { com.clipverse.app.feature.home.PhotoCards() } }
     }
 
+    /** the camera page itself (there is no camera here, so it stays black): nothing may lie on top of something else, on high and low screens */
+    @Test fun cameraPage() {
+        assumeTrue(out != null); val app = ApplicationProvider.getApplicationContext<Application>()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
+        for ((n, size) in listOf("high" to "w393dp-h852dp-420dpi", "cheap" to "w360dp-h780dp-320dpi", "low" to "w360dp-h640dp-320dpi", "narrow" to "w320dp-h568dp-320dpi"))
+            shot("camera_$n", size, 3500) { com.clipverse.app.feature.upload.CameraScreen({}, {}, {}, onPhoto = { _, _ -> }) }
+    }
+
     @Composable private fun CreateRowAt(st: LazyListState) = com.clipverse.app.feature.home.CreateRow({}, {}, {}, list = st)
 
     private fun photos(k: StyleKind): List<Uri> = StyleSamples.of(k).mapIndexed { i, p -> File.createTempFile("photo$i", ".jpg").also { f -> f.outputStream().use { p.bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) } }.let(Uri::fromFile) }
