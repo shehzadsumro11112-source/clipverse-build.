@@ -139,8 +139,10 @@ class JoinPagesTest {
             tap(top(a), "Keep watching"); live(500); assertTrue("the video goes on", !JoinDoor.welcoming); assertEquals(a.window, top(a))
             // the bubble: joined, welcomed, then the comments are open
             user.value = null; live(900); val r = nodes(a.window).filter { !it.second.isEmpty && it.first == "0" }[1].second; val t = android.os.SystemClock.uptimeMillis(); for (k in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) { a.window.decorView.dispatchTouchEvent(MotionEvent.obtain(t, t + 40, k, r.exactCenterX(), r.exactCenterY(), 0)); ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS) }; live(900)
-            shot("w_3_comments", top(a)); println("SHOT ${texts(top(a))}"); tap(top(a), "Add comment"); assertEquals(JoinWhy.COMMENT, JoinDoor.ask?.why); live(600); shot("w_4_ask", top(a)); user.value = CvUser("me", "Emily Carter", "emily@example.invalid", null); live(7000)
+            shot("w_3_comments", top(a)); println("SHOT ${texts(top(a))}"); tap(top(a), "Add comment"); assertEquals(JoinWhy.COMMENT, JoinDoor.ask?.why); live(600); shot("w_4_ask", top(a)); user.value = CvUser("me2", "Emily Carter", "emily2@example.invalid", null); live(7000)
             assertTrue("${texts(top(a))}", texts(top(a)).any { "Welcome, Emily!" in it }); tap(top(a), "Keep watching"); live(900); shot("w_5_comments_open", top(a)); println("SHOT ${texts(top(a))}"); assertTrue("${texts(top(a))}", texts(top(a)).none { "Welcome" in it } && top(a) != a.window)
+            // logged out and in again at once: this account was welcomed already
+            user.value = null; live(900); user.value = CvUser("me2", "Emily Carter", "emily2@example.invalid", null); live(1500); assertTrue("welcomed once", texts(top(a)).none { "Welcome, Emily" in it } && !JoinDoor.welcoming)
         } finally { Gift.justJoined = old; Gift.madeAt = gift }
     }
     /** Every tab without an account: nothing sends the person away to a login form. */

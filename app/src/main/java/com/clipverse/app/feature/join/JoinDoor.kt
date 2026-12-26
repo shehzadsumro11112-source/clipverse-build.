@@ -96,6 +96,9 @@ object JoinInvite {
     /** true only once: the first time the app is opened on this phone */
     fun firstStart(ctx: Context): Boolean = p(ctx).let { if (it.getBoolean("hello", false)) false else { it.edit().putBoolean("hello", true).apply(); true } }
 
+    /** every account is welcomed once on a phone, also when somebody logs out and in again right after joining */
+    fun firstWelcome(ctx: Context, uid: String): Boolean = p(ctx).let { if (it.getString("welcomed", "") == uid) false else { it.edit().putString("welcomed", uid).apply(); true } }
+
     /** somebody has logged in on this phone before: the login page then opens as "Welcome back" */
     fun knows(ctx: Context) = p(ctx).getBoolean("member", false)
     fun remember(ctx: Context) { if (!knows(ctx)) p(ctx).edit().putBoolean("member", true).apply() }

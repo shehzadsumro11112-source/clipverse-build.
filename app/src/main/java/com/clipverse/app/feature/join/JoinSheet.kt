@@ -123,7 +123,7 @@ fun JoinHost(onEmail: (Boolean) -> Unit, onMake: () -> Unit) {
     LaunchedEffect(me?.uid) {
         val uid = me?.uid; if (uid != null) JoinInvite.remember(ctx)
         val changed = uid != null && uid != before; before = uid; if (!changed) return@LaunchedEffect
-        val why = JoinDoor.wanted; val new = Gift.justJoined(); if (new) JoinDoor.welcoming = true
+        val why = JoinDoor.wanted; val new = Gift.justJoined() && JoinInvite.firstWelcome(ctx, uid!!); if (new) JoinDoor.welcoming = true
         JoinDoor.close(keep = true); val act = JoinDoor.take()
         if (new) {
             posting = why == JoinWhy.POST; fresh = true  // the welcome opens at once, the card turns in when the number is known
