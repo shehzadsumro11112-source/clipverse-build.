@@ -74,9 +74,10 @@ adb shell am force-stop $P; sleep 2
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 15
 seen 'text="Home"'; adb shell input tap $(mid 'text="Home"'); sleep 8; shot 9_home_cards
 size=$(adb shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1); SW=${size%x*}
-fx=0; for i in 1 2 3 4 5 6; do
+# the row of cards starts with "Catch It": its height is the height of the whole row
+seen 'text="Throw it"'; Y=$(mid 'text="Throw it"'); Y=${Y#* }; [ -n "$Y" ] || Y=$((${size#*x} * 50 / 100))
+fx=0; for i in 1 2 3 4 5 6 7 8 9 10; do
   if seen 'Photo effects' && X=$(mid 'Photo effects') && [ -n "$X" ] && [ "${X% *}" -lt $((SW * 7 / 10)) ]; then adb shell input tap $X; fx=1; break; fi
-  seen 'Open camera'; Y=$(mid 'Open camera'); Y=${Y#* }; [ -n "$Y" ] || Y=700
   adb shell input swipe $((SW * 8 / 10)) $Y $((SW * 2 / 10)) $Y 300; sleep 3
 done
 sleep 8; shot 10_photo_effects
