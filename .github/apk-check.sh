@@ -28,7 +28,7 @@ adb shell wm size 720x1560; adb shell wm density 320; sleep 4
 
 # 1) the first page, as somebody who has just installed the app and has no account
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'Watch everything without an account' 24 && say "guest: the first line is there" || say "guest: the first line was not seen"; shot 01_start; sleep 12
-swipe() { adb shell input swipe 360 1150 360 350 180; }
+swipe() { adb shell input swipe 360 950 360 200 300; }          # starts above the ad under the feed, also on the lower screens of the old emulators
 tap 'content-desc="Like"'; await 'Continue with Google' 24 && say "guest: the heart asks to join" || { say "guest: the heart does NOT ask to join"; bad=1; }; sleep 2; shot 01b_join
 tap 'Is it safe'; await 'ClipVerse in plain words' 16 && say "guest: the plain words open" || { say "guest: NO plain words"; bad=1; }; shot 01c_words; adb shell input keyevent BACK; sleep 2
 tap 'content-desc="Close"'; sleep 2; shot 01d_feed
