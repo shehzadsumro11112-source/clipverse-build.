@@ -28,18 +28,18 @@ class JoinAsk(val why: JoinWhy, val name: String = "", val uid: String = "", val
         JoinWhy.BREAK -> "Enjoying ClipVerse?"
     }
     val text: String get() = when (why) {
-        JoinWhy.LIKE -> "Two taps with Google, and your like counts."
-        JoinWhy.FOLLOW -> "Two taps with Google, and you see every new video of $who."
-        JoinWhy.COMMENT -> "Two taps with Google, then write your comment."
-        JoinWhy.SAVE -> "Two taps with Google, and you find it again on every phone."
-        JoinWhy.SOUND -> "Two taps with Google, and you find it with your saved sounds."
-        JoinWhy.POST -> "Two taps with Google and it goes out now. New videos are the first ones people see in My World."
-        JoinWhy.BOOK -> "Two taps with Google, then talk with everybody."
-        JoinWhy.REPORT -> "Two taps with Google, then tell us what is wrong with it."
-        JoinWhy.BLOCK -> "Two taps with Google, and you never see these videos again."
+        JoinWhy.LIKE -> "A few seconds with Google, and your like counts."
+        JoinWhy.FOLLOW -> "A few seconds with Google, and you see every new video of $who."
+        JoinWhy.COMMENT -> "A few seconds with Google, then write your comment."
+        JoinWhy.SAVE -> "A few seconds with Google, and you find it again on every phone."
+        JoinWhy.SOUND -> "A few seconds with Google, and you find it with your saved sounds."
+        JoinWhy.POST -> "A few seconds with Google and it goes out. New videos are the first ones people see in My World."
+        JoinWhy.BOOK -> "A few seconds with Google, then talk with everybody."
+        JoinWhy.REPORT -> "A few seconds with Google, then tell us what is wrong with it."
+        JoinWhy.BLOCK -> "A few seconds with Google, and you never see these videos again."
         JoinWhy.SPACE -> "Your videos, likes and followers, safe on every phone."
         JoinWhy.AI -> "They run on our own server, so they need an account. Everything else in the editor works without one."
-        JoinWhy.BREAK -> "Join with two taps and watch $GIFT_DAYS days without ads."
+        JoinWhy.BREAK -> "Join in a few seconds and watch $GIFT_DAYS days without ads."
     }
 }
 

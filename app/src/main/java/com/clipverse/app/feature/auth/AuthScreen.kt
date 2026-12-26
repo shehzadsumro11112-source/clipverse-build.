@@ -106,7 +106,7 @@ fun AuthScreen(onDone: () -> Unit, vm: AuthViewModel = viewModel()) {
             Text(if (state.signUp) "Join ClipVerse" else "Welcome back", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (state.signUp) "Free, and two taps with Google" else "Use the way you joined with",
+                if (state.signUp) "Free, and done in a few seconds with Google" else "Use the way you joined with",
                 color = CvColors.TextSecondary, fontSize = 15.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(18.dp))

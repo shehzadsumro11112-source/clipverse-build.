@@ -68,6 +68,26 @@ export async function look({ token, log = console.log }) {
   } finally { await ask('Close the edit', base, { method: 'DELETE', headers: auth }).catch(() => {}); }
 }
 
+/**
+ * Only looks: takes one small part of the app exactly as Google Play gives it to phones. It shows with which key Google signs ClipVerse
+ * ("Continue with Google" works only when this key is known in Firebase). Nothing is changed.
+ */
+export async function fromPlay({ token, version, file, log = console.log }) {
+  const auth = { authorization: `Bearer ${token}` };
+  const { generatedApks = [] } = await ask('Apps made by Play', `${apiOf()}/generatedApks/${version}`, { headers: auth });
+  const g = generatedApks[0]; if (!g) throw new Error('Play has made no app of this version yet');
+  log(`Play signs version ${version} with SHA-256 ${g.certificateSha256Hash}`);
+  const parts = [...(g.generatedSplitApks || []), ...(g.generatedStandaloneApks || [])].map(x => x.downloadId).concat(g.generatedUniversalApk?.downloadId || []).filter(Boolean);
+  // a language part is only a few KB and has the same signature
+  let best = null;
+  for (const id of (g.generatedSplitApks || []).filter(x => x.splitId && /^config\.[a-z]{2}$/.test(x.splitId)).map(x => x.downloadId).concat(parts).slice(0, 1)) {
+    const r = await fetch(`${apiOf()}/generatedApks/${version}/downloads/${id}:download?alt=media`, { headers: auth });
+    if (!r.ok) throw new Error(`Take the app from Play: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
+    fs.writeFileSync(file, Buffer.from(await r.arrayBuffer())); best = file;
+  }
+  return best;
+}
+
 export async function publish({ token, aab, release, log = console.log }) {
   const { track, status, name, notes } = release;
   if (!['draft', 'completed'].includes(status)) throw new Stop(`status must be draft or completed, not "${status}"`);
@@ -121,7 +141,12 @@ async function main() {
   const token = await login(read('google.json'));
   if (env.GITHUB_ACTIONS) console.log(`::add-mask::${token}`);
   console.log('LOGIN: Google knows this project');
-  if (only) { await look({ token }); console.log('PLAY CHECK: allowed to release ClipVerse'); return; }
+  if (only) {
+    const { tracks } = await look({ token }); console.log('PLAY CHECK: allowed to release ClipVerse');
+    const live = Math.max(0, ...tracks.filter(t => t.track === 'production').flatMap(t => t.releases || []).flatMap(r => (r.versionCodes || []).map(Number)));
+    if (live && process.argv[2]) await fromPlay({ token, version: live, file: process.argv[2] }).catch(e => console.log(`(${e.message})`));
+    return;
+  }
   const r = await publish({ token, aab, release });
   console.log(`PLAY UPLOAD: version ${r.code} "${release.name}" is on ${r.track} as ${r.status}${r.status === 'completed' ? (r.review ? ' and was sent to Google for review' : '. In Play Console: Publishing overview > Send for review') : '. In Play Console: open the draft and roll it out'}`);
 }

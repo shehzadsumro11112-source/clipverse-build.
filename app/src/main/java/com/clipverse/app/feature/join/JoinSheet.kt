@@ -164,7 +164,7 @@ internal fun JoinWords(ask: JoinAsk, vm: AuthViewModel, onEmail: (Boolean) -> Un
     }
 }
 
-/** Google first (two taps), e-mail below, then what people want to know before they join. The same block stands on every page that asks. */
+/** Google first (nothing to type), e-mail below, then what people want to know before they join. The same block stands on every page that asks. */
 @Composable
 internal fun ColumnScope.JoinButtons(vm: AuthViewModel, onEmail: ((Boolean) -> Unit)?) {
     val ctx = LocalContext.current; val s = vm.state

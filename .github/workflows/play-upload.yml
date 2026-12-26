@@ -33,4 +33,12 @@ jobs:
       - name: Upload
         run: |
           set -o pipefail
-          node .github/play/upload.mjs "$(find aab -name '*.aab' | head -1)" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          F=$(find aab -name '*.aab' | head -1)
+          node .github/play/upload.mjs "${F:-aab/from-play.apk}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The key Google Play signs the app with (public, needed for "Continue with Google")
+        if: always()
+        run: |
+          [ -f aab/from-play.apk ] || exit 0
+          AS=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$AS" verify --min-sdk-version 24 --print-certs aab/from-play.apk 2>/dev/null | grep -iE "SHA-1|SHA-256" || (unzip -o -q aab/from-play.apk 'META-INF/*' -d x; for c in x/META-INF/*.RSA; do openssl pkcs7 -inform DER -in "$c" -print_certs | openssl x509 -noout -fingerprint -sha1; done)
+          echo "known in the app's Firebase file:"; grep -o '"certificate_hash": "[0-9a-f]*"' app/google-services.json
