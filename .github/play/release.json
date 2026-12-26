@@ -1,7 +1,7 @@
 {
-  "run": 51890795394,
+  "run": 51910102510,
   "track": "production",
-  "status": "check",
-  "name": "5.5.0 - Catch It, One Roof, Living Shadow",
-  "notes": "• NEW Catch It: throw a slipper, a rose or a cup of chai out of your video. Your friend catches it in the next one!\n• NEW One Roof: everybody records at home, ClipVerse seats the whole family in one room\n• NEW Living Shadow: you stand still, your shadow dances\n• Fixed: saving and uploading videos on Android 11 and older\n• Photo mode finds faces better for filters\n• Small fixes"
+  "status": "completed",
+  "name": "5.6.0 - Easy joining and member card",
+  "notes": "• Watch everything and make videos without an account\n• Joining is much easier now, with 7 days without ads as a gift\n• The first 1,000 members get a card with their own number\n• NEW Catch It: throw a slipper out of your video, a friend catches it\n• NEW One Roof: the whole family in one room, everybody records at home\n• NEW Living Shadow: you stand still, your shadow dances\n• Fixed: saving and uploading videos on Android 11 and older\n• Small fixes"
 }
