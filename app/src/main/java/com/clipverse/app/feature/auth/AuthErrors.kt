@@ -30,7 +30,7 @@ fun friendlyAuthError(e: Throwable): String? = when (e) {
 }
 
 /**
- * Google's own reason, in plain words, so the real problem can be fixed (not a vague "not ready").
+ * Google's own reason, in words that help the person; "Code 10" is for the developer:
  * "Developer console is not set up correctly" / code 10 = this app's signing SHA-1 is missing in Firebase
  * (for the Play Store copy: the "App signing key" SHA-1 from Play Console > App integrity).
  */
@@ -38,7 +38,7 @@ private fun googleReason(e: GetCredentialException): String {
     val msg = (e.message ?: "").lowercase()
     return when {
         "developer console" in msg || "[10]" in msg || " 10:" in msg || "10: " in msg ->
-            "Google login is blocked for this copy of the app (its key is not added in Firebase yet). Please use email for now."
+            "Google sign-in is not available right now. Please use your e-mail instead. (Code 10)"
         "network" in msg || "[7]" in msg ->
             "No internet connection. Please check your network."
         "reauth" in msg || "[16]" in msg ->
