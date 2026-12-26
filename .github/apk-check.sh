@@ -1,6 +1,8 @@
 #!/bin/sh
-# Runs on the emulator host. The test app exactly as it is sent to a phone (shrunk like the Play build), only driven from outside.
-P=com.clipverse.app.test
+# Runs on the emulator host. The finished app exactly as it is sent to a phone or to Play (shrunk), only driven from outside.
+#   PKG  the app's id (default: the test copy)      APK  the file (default: the test copy that was just built)
+P=${PKG:-com.clipverse.app.test}
+APK=${APK:-$(find app/build/outputs/apk/local -name '*.apk' 2>/dev/null | head -1)}
 bad=0
 say() { echo "CHECK $*"; }
 shot() { adb exec-out screencap -p > "apk_$1.png"; }
@@ -20,7 +22,7 @@ tap() { i=0; while [ $i -lt "${2:-20}" ]; do if seen "$1"; then X=$(mid "$1"); [
 await() { i=0; while [ $i -lt "$2" ]; do seen "$1" && return 0; i=$((i + 3)); sleep 2; done; return 1; }
 link() { adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -p $P -d "$1" >/dev/null; }
 
-adb install -r -g "$(find app/build/outputs/apk/local -name '*.apk' | head -1)" || exit 1
+adb install -r -g "$APK" || exit 1
 adb logcat -G 8M; adb logcat -c
 adb shell wm size 720x1560; adb shell wm density 320; sleep 4
 
