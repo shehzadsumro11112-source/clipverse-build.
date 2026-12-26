@@ -30,7 +30,7 @@ adb shell wm size 720x1560; adb shell wm density 320; sleep 4
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'Watch everything without an account' 24 && say "guest: the first line is there" || say "guest: the first line was not seen"; shot 01_start; sleep 12
 swipe() { adb shell input swipe 360 950 360 200 300; }          # starts above the ad under the feed, also on the lower screens of the old emulators
 tap 'content-desc="Like"'; await 'Continue with Google' 24 && say "guest: the heart asks to join" || { say "guest: the heart does NOT ask to join"; bad=1; }; sleep 2; shot 01b_join
-tap 'Is it safe'; await 'ClipVerse in plain words' 16 && say "guest: the plain words open" || { say "guest: NO plain words"; bad=1; }; shot 01c_words; adb shell input keyevent BACK; sleep 2
+tap 'Is it safe'; await 'shehzadsumro11112@gmail.com' 16 && say "guest: the plain words open, with the address" || { say "guest: NO plain words"; bad=1; }; shot 01c_words; adb shell input keyevent BACK; sleep 2
 tap 'content-desc="Close"'; sleep 2; shot 01d_feed
 n=0; while [ $n -lt 9 ]; do swipe; sleep 3; n=$((n + 1)); [ $n -ge 5 ] && seen 'Enjoying ClipVerse' && break; done; seen 'Enjoying ClipVerse' && say "guest: the invitation came after $n videos" || say "guest: no invitation after $n videos (fewer videos in the feed?)"; shot 01e_invite; seen 'content-desc="Close"' && adb shell input tap $(mid 'content-desc="Close"'); sleep 2
 tap 'text="My Verse"'; await 'Your place in ClipVerse' 20 && say "guest: My Verse shows the invitation" || { say "guest: My Verse is WRONG"; bad=1; }; shot 01f_verse

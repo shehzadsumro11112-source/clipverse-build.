@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreditCardOff
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
@@ -47,6 +49,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -75,9 +78,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
@@ -265,7 +270,7 @@ private fun Rules() {
 
 /** What people ask themselves before they join. Only things that are true today: change them here when ClipVerse changes. */
 internal val PLAIN_WORDS = listOf(
-    "Who makes ClipVerse?" to "One independent developer, not a big company. ClipVerse is new and still small, so your ideas really change it.",
+    "Who makes ClipVerse?" to "One independent developer, not a big company. ClipVerse is new and still small, so your ideas really change it. Questions? Write any time:",
     "Do I need an account?" to "No. You can watch, use the camera and make videos without one. You only need it to like, follow, comment and post.",
     "What does Google give you?" to "Your name, your e-mail address and your profile photo. Never your password, your contacts or your files.",
     "Who sees my e-mail?" to "Nobody but ClipVerse. It is not on your profile, we do not sell it and we send no newsletters.",
@@ -288,10 +293,27 @@ internal fun Facts(onClose: () -> Unit) {
 internal fun PlainWords(onWrite: () -> Unit, onClose: () -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("ClipVerse in plain words", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-        PLAIN_WORDS.forEach { (q, a) -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF20123A)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(q, color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold); Text(a, color = Color(0xFFE6DDF5), fontSize = 14.sp, lineHeight = 19.sp) } }
+        PLAIN_WORDS.forEachIndexed { i, (q, a) ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF20123A)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(q, color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold); Text(a, color = Color(0xFFE6DDF5), fontSize = 14.sp, lineHeight = 19.sp)
+                // the first card says who it is: the address stands right there, a tap opens the mail app
+                if (i == 0) Row(Modifier.padding(top = 7.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x338B3DF0)).clickable(onClickLabel = "Write an e-mail", onClick = onWrite).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Email, null, tint = Color(0xFFCDB4FF), modifier = Modifier.size(19.dp)); Spacer(Modifier.width(10.dp))
+                    OneLine(CONTACT, Modifier.weight(1f))
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onWrite) { Text("Ask us something", color = CvColors.Pink, fontWeight = FontWeight.SemiBold) }; TextButton(onClick = onClose) { Text("Close", color = Color.White) }
         }
         Spacer(Modifier.height(6.dp))
     }
+}
+
+/** a text that always stays on one line: where there is little room it is written smaller (an address must not be cut in two) */
+@Composable
+private fun OneLine(t: String, modifier: Modifier) = BoxWithConstraints(modifier) {
+    val style = LocalTextStyle.current.merge(TextStyle(color = Color.White, fontSize = 14.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)); val measure = rememberTextMeasurer(); val room = constraints.maxWidth
+    val k = remember(t, room, style) { (room * .985f / measure.measure(t, style, softWrap = false, maxLines = 1).size.width.coerceAtLeast(1)).coerceAtMost(1f) }
+    Text(t, style = style.copy(fontSize = 14.sp * k), maxLines = 1, softWrap = false)
 }
