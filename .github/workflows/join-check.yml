@@ -1,0 +1,52 @@
+name: Joining with a pretend login and database (emulators)
+
+# Start: push the branch "jointest". The pictures go to the pre-release "studio-apk" (join_check.tar). Nothing real is touched.
+on:
+  push:
+    branches: [jointest]
+
+jobs:
+  check:
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+      - name: Build
+        run: gradle assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace 2>&1 | tail -40
+      - name: Login and database emulators with the live rules
+        run: |
+          npm i -g firebase-tools@13.29.1 2>&1 | tail -1
+          mkdir -p emu && cp firebase/firestore.rules emu/
+          echo '{"firestore":{"rules":"firestore.rules"},"emulators":{"auth":{"host":"0.0.0.0","port":9099},"firestore":{"host":"0.0.0.0","port":8080},"ui":{"enabled":false},"singleProjectMode":true}}' > emu/firebase.json
+          ID=$(node -p "JSON.parse(require('fs').readFileSync('app/google-services.json','utf8')).project_info.project_id")
+          (cd emu && nohup firebase emulators:start --only auth,firestore --project "$ID" > ../emulators.log 2>&1 &)
+          for i in $(seq 1 60); do grep -q "All emulators ready" emulators.log && break; sleep 2; done; tail -15 emulators.log; grep -q "All emulators ready" emulators.log
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: sh .github/join-check.sh
+      - name: Keep the pictures
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload studio-apk join_check.tar --repo "$GITHUB_REPOSITORY" --clobber || true

@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <!-- debug builds only: the phone test of joining talks to emulators on the test computer (http) -->
+    <application android:usesCleartextTraffic="true">
         <!-- debug builds only: host for the emulator test of the live filter preview -->
         <activity android:name="com.clipverse.app.TestHostActivity" android:exported="false" />
         <!-- debug builds only: the camera page alone (phone test of Glam Camera) -->
