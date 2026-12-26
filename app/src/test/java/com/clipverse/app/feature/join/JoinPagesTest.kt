@@ -113,7 +113,7 @@ class JoinPagesTest {
             "welcome" to { WelcomePage("Emily", CardOwner("Emily Carter", Member(34, dec), null), System.currentTimeMillis() + 7 * 86_400_000L, false, {}, {}) }, "posting" to { WelcomePage("Emily", CardOwner("Emily Carter", Member(34, dec), null), System.currentTimeMillis() + 7 * 86_400_000L, true, {}, {}) },
             "card" to { CardPage(CardOwner("Emily Carter", Member(34, dec), null), true) {} }, "strip" to { GuestStrip() }
         )
-        for ((n, c) in all) if (want == null || n in want.split(",")) for ((s, size, font) in listOf(Triple("n", NORMAL, 1f), Triple("s", SMALL, 1f), Triple("b", NORMAL, 1.4f))) {
+        for ((n, c) in all) if (want == null || n in want.split(",")) for ((s, size, font) in listOf(Triple("n", NORMAL, 1f), Triple("l", LOW, 1f), Triple("s", SMALL, 1f), Triple("b", NORMAL, 1.4f))) {
             if (s != "n" && n in listOf("card", "strip", "posting")) continue
             val a = open(size, font, c); live(if (n == "welcome") 2500 else 700); shot("p_${n}_$s", a.window); println("SHOT $n $s ${texts(a.window)}"); a.finish(); live(100)
         }
@@ -153,5 +153,5 @@ class JoinPagesTest {
         user.value = CvUser("me", "Emily Carter", "emily@example.invalid", null); val a = open { com.clipverse.app.feature.profile.ProfileScreen() }; live(1500); shot("h_profile", a.window); assertTrue("${texts(a.window)}", texts(a.window).any { "Founding member No. 34" in it })
         tap(a.window, "Founding member No. 34"); live(2500); shot("h_card", top(a)); assertTrue("${texts(top(a))}", texts(top(a)).any { "Share my card" in it })
     }
-    private companion object { const val NORMAL = "w393dp-h852dp-420dpi"; const val SMALL = "w320dp-h568dp-320dpi" }
+    private companion object { const val NORMAL = "w393dp-h852dp-420dpi"; const val SMALL = "w320dp-h568dp-320dpi"; const val LOW = "w360dp-h760dp-320dpi" }
 }

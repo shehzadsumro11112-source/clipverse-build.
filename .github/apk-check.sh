@@ -31,8 +31,8 @@ adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; aw
 swipe() { adb shell input swipe 360 1150 360 350 180; }
 tap 'content-desc="Like"'; await 'Continue with Google' 24 && say "guest: the heart asks to join" || { say "guest: the heart does NOT ask to join"; bad=1; }; sleep 2; shot 01b_join
 tap 'Is it safe'; await 'ClipVerse in plain words' 16 && say "guest: the plain words open" || { say "guest: NO plain words"; bad=1; }; shot 01c_words; adb shell input keyevent BACK; sleep 2
-tap 'text="Not now"'; sleep 2; shot 01d_feed
-n=0; while [ $n -lt 9 ]; do swipe; sleep 3; n=$((n + 1)); [ $n -ge 5 ] && seen 'Enjoying ClipVerse' && break; done; seen 'Enjoying ClipVerse' && say "guest: the invitation came after $n videos" || say "guest: no invitation after $n videos (fewer videos in the feed?)"; shot 01e_invite; seen 'text="Not now"' && adb shell input tap $(mid 'text="Not now"'); sleep 2
+tap 'content-desc="Close"'; sleep 2; shot 01d_feed
+n=0; while [ $n -lt 9 ]; do swipe; sleep 3; n=$((n + 1)); [ $n -ge 5 ] && seen 'Enjoying ClipVerse' && break; done; seen 'Enjoying ClipVerse' && say "guest: the invitation came after $n videos" || say "guest: no invitation after $n videos (fewer videos in the feed?)"; shot 01e_invite; seen 'content-desc="Close"' && adb shell input tap $(mid 'content-desc="Close"'); sleep 2
 tap 'text="My Verse"'; await 'Your place in ClipVerse' 20 && say "guest: My Verse shows the invitation" || { say "guest: My Verse is WRONG"; bad=1; }; shot 01f_verse
 tap 'text="Use e-mail"'; await 'Join ClipVerse' 20 && say "guest: the join page opens" || { say "guest: NO join page"; bad=1; }; shot 01g_page; adb shell input keyevent BACK; sleep 2
 tap 'text="Home"'; sleep 8; shot 02_home

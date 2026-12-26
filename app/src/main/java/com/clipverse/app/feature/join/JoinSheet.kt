@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreditCardOff
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
@@ -152,15 +153,19 @@ private fun JoinSheet(ask: JoinAsk, vm: AuthViewModel, onEmail: (Boolean) -> Uni
 
 @Composable
 internal fun JoinWords(ask: JoinAsk, vm: AuthViewModel, onEmail: (Boolean) -> Unit, onClose: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF3A1670), Color(0x003A1670)), endY = 620f)).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.padding(top = 10.dp).size(40.dp, 4.dp).clip(CircleShape).background(Color(0x55FFFFFF)))
-        Spacer(Modifier.height(16.dp)); Hero(ask); Spacer(Modifier.height(12.dp))
-        Text(ask.title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, lineHeight = 28.sp)
-        Spacer(Modifier.height(6.dp)); Text(ask.text, color = CvColors.TextSecondary, fontSize = 15.sp, textAlign = TextAlign.Center, lineHeight = 20.sp)
-        Spacer(Modifier.height(16.dp)); GiftBox(); Spacer(Modifier.height(16.dp))
-        JoinButtons(vm, onEmail)
-        TextButton(onClick = onClose) { Text("Not now", color = CvColors.TextSecondary, fontSize = 14.sp) }
-        Spacer(Modifier.height(6.dp))
+    val low = LocalConfiguration.current.screenHeightDp < 820; val gap = if (low) 10.dp else 16.dp       // on low phones everything moves closer, so nothing hides below
+    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF3A1670), Color(0x003A1670)), endY = 620f))) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.padding(top = 10.dp).size(40.dp, 4.dp).clip(CircleShape).background(Color(0x55FFFFFF)))
+            Spacer(Modifier.height(gap)); Hero(ask, if (low) .8f else 1f); Spacer(Modifier.height(gap - 4.dp))
+            Text(ask.title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, lineHeight = 28.sp)
+            Spacer(Modifier.height(4.dp)); Text(ask.text, color = CvColors.TextSecondary, fontSize = 15.sp, textAlign = TextAlign.Center, lineHeight = 20.sp)
+            Spacer(Modifier.height(gap)); GiftBox(); Spacer(Modifier.height(gap))
+            JoinButtons(vm, onEmail)
+            TextButton(onClick = onClose) { Text("Not now", color = CvColors.TextSecondary, fontSize = 14.sp) }
+        }
+        // always in sight: nobody is kept here
+        Icon(Icons.Filled.Close, "Close", tint = Color(0xCCFFFFFF), modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).clip(CircleShape).clickable(onClick = onClose).padding(9.dp).size(22.dp))
     }
 }
 
@@ -188,7 +193,7 @@ internal fun GoogleButton(busy: Boolean, modifier: Modifier = Modifier, onClick:
 
 /** the picture of what it is about, with a small sign */
 @Composable
-private fun Hero(ask: JoinAsk) {
+private fun Hero(ask: JoinAsk, k: Float = 1f) {
     val photo by produceState<String?>(null, ask.uid) { if (ask.uid.isNotBlank()) value = UserCache.get(ask.uid)?.photo?.takeIf { it.isNotBlank() } }
     val pop = remember(ask) { Animatable(.2f) }; LaunchedEffect(ask) { delay(180); pop.animateTo(1f, spring(dampingRatio = .42f, stiffness = Spring.StiffnessMediumLow)) }
     val (sign, colour) = when (ask.why) {
@@ -196,11 +201,11 @@ private fun Hero(ask: JoinAsk) {
         JoinWhy.SAVE -> Icons.Filled.Bookmark to Color(0xFFE0A94A); JoinWhy.SOUND -> Icons.Filled.MusicNote to CvColors.Pink; JoinWhy.POST -> Icons.Filled.Public to CvColors.Pink
         JoinWhy.REPORT, JoinWhy.BLOCK -> Icons.Filled.Shield to CvColors.Purple; JoinWhy.AI -> Icons.Filled.AutoAwesome to CvColors.Purple; JoinWhy.SPACE, JoinWhy.BREAK -> Icons.Filled.Favorite to Color(0xFFFF3B6B)
     }
-    Box(Modifier.size(if (ask.picture != null) 116.dp else 92.dp), contentAlignment = Alignment.Center) {
-        if (ask.picture != null) Image(ask.picture.asImageBitmap(), null, Modifier.height(112.dp).aspectRatio(.72f).clip(RoundedCornerShape(16.dp)).border(2.dp, Color.White, RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
-        else if (photo != null) AsyncImage(photo, null, Modifier.size(82.dp).clip(CircleShape).border(3.dp, Color.White, CircleShape), contentScale = ContentScale.Crop)
-        else Box(Modifier.size(80.dp).clip(RoundedCornerShape(24.dp)).background(CvColors.Gradient), contentAlignment = Alignment.Center) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(48.dp)) }
-        Box(Modifier.align(Alignment.BottomEnd).scale(pop.value).size(38.dp).clip(CircleShape).background(Night).padding(3.dp).clip(CircleShape).background(colour), contentAlignment = Alignment.Center) { Icon(sign, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
+    Box(Modifier.size((if (ask.picture != null) 116.dp else 92.dp) * k), contentAlignment = Alignment.Center) {
+        if (ask.picture != null) Image(ask.picture.asImageBitmap(), null, Modifier.height(112.dp * k).aspectRatio(.72f).clip(RoundedCornerShape(16.dp)).border(2.dp, Color.White, RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
+        else if (photo != null) AsyncImage(photo, null, Modifier.size(82.dp * k).clip(CircleShape).border(3.dp, Color.White, CircleShape), contentScale = ContentScale.Crop)
+        else Box(Modifier.size(80.dp * k).clip(RoundedCornerShape(24.dp)).background(CvColors.Gradient), contentAlignment = Alignment.Center) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(48.dp * k)) }
+        Box(Modifier.align(Alignment.BottomEnd).scale(pop.value).size(if (k < 1f) 33.dp else 38.dp).clip(CircleShape).background(Night).padding(3.dp).clip(CircleShape).background(colour), contentAlignment = Alignment.Center) { Icon(sign, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
     }
 }
 
@@ -235,7 +240,7 @@ internal class CardOwner(val name: String, val member: Member, val photo: androi
 internal fun Trust(modifier: Modifier = Modifier) {
     var facts by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TrustSign(Icons.Filled.Lock, "Your e-mail\nstays private", Modifier.weight(1f)); TrustSign(Icons.Filled.CreditCardOff, "Free. No card,\nno phone number", Modifier.weight(1f)); TrustSign(Icons.Filled.DeleteOutline, "Leave any time,\nyour data goes too", Modifier.weight(1f))
         }
         Text("Is it safe? Read it in plain words", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline, modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { facts = true }.padding(8.dp))
@@ -247,7 +252,7 @@ internal fun Trust(modifier: Modifier = Modifier) {
 @Composable
 private fun TrustSign(i: ImageVector, t: String, m: Modifier) = Column(m, horizontalAlignment = Alignment.CenterHorizontally) {
     Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0x338B3DF0)), contentAlignment = Alignment.Center) { Icon(i, null, tint = Color(0xFFCDB4FF), modifier = Modifier.size(19.dp)) }
-    Text(t, color = CvColors.TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 5.dp))
+    Text(t, color = CvColors.TextSecondary, fontSize = 11.5.sp, letterSpacing = 0.sp, lineHeight = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 5.dp))
 }
 
 @Composable
