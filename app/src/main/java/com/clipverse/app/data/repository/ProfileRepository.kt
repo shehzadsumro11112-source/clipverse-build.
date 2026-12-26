@@ -30,4 +30,13 @@ interface ProfileRepository {
      * others see the photo next to the videos. What is already there stays as it is. True = something was added.
      */
     suspend fun ensureProfile(uid: String): Boolean
+
+    /**
+     * Which member this is, counted by the day of joining (1 = the first), and when that was (ms). The own number ([mine]) is written down once,
+     * so it stays the same when somebody else leaves. Null = nobody can tell (no profile yet, or no date in it).
+     */
+    suspend fun member(uid: String, mine: Boolean): Pair<Long, Long>?
+
+    /** How many people have joined so far; null = not known now. */
+    suspend fun membersSoFar(): Long?
 }

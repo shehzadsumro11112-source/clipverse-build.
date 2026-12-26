@@ -79,7 +79,7 @@ object AiSongApi {
     class Job(val state: String, val ahead: Int, val error: String, val track: SafeMusicApi.Track?, val lyrics: String)
 
     private suspend fun token(): String =
-        FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token ?: throw IllegalStateException("Please log in first.")
+        FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token ?: throw com.clipverse.app.feature.join.JoinDoor.needed()
 
     private suspend fun call(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
         val b = Request.Builder().url(BASE + path).header("Authorization", "Bearer ${token()}")

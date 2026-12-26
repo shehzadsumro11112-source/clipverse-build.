@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.feature.join.JoinDoor
+import com.clipverse.app.feature.join.JoinWhy
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.util.Fmt
 import com.clipverse.app.feature.home.ChannelAvatar
@@ -66,7 +68,6 @@ private val imageCache = object : LruCache<String, Bitmap>(12) {}
 /** Slice 1I: Verse Book (the website's community). Same `community_posts` collection. */
 @Composable
 fun CommunityScreen(
-    onLogin: () -> Unit,
     onOpenUser: (String) -> Unit,
     vm: CommunityViewModel = viewModel()
 ) {
@@ -84,10 +85,6 @@ fun CommunityScreen(
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
         if (u != null) vm.pickPhoto(u)
-    }
-    fun needLogin() {
-        Toast.makeText(ctx, "Log in to continue", Toast.LENGTH_SHORT).show()
-        onLogin()
     }
 
     Column(Modifier.fillMaxSize().background(CvColors.Background).statusBarsPadding()) {
@@ -111,8 +108,7 @@ fun CommunityScreen(
                 Column(Modifier.fillMaxWidth().background(CvColors.Surface).padding(14.dp)) {
                     val u = me
                     if (u == null) {
-                        Text("Log in to post in Verse Book.", color = CvColors.TextSecondary)
-                        TextButton(onClick = onLogin) { Text("Log in", color = CvColors.Pink) }
+                        Text("What is on your mind?", color = CvColors.TextSecondary, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CvColors.SurfaceHigh).clickable { JoinDoor.open(JoinWhy.BOOK) }.padding(horizontal = 14.dp, vertical = 16.dp))
                     } else {
                         Row(verticalAlignment = Alignment.Top) {
                             ChannelAvatar(u.uid, u.name, 40)
@@ -206,9 +202,9 @@ fun CommunityScreen(
                     mine = me?.uid == p.uid && p.uid.isNotBlank(),
                     commentsOpen = openComments == p.id,
                     onOpenUser = { if (p.uid.isNotBlank()) onOpenUser(p.uid) },
-                    onLike = { if (me == null) needLogin() else vm.toggleLike(p) },
+                    onLike = { if (me != null) vm.toggleLike(p) else JoinDoor.open(JoinWhy.LIKE, p.name, p.uid) { if (!vm.isLiked(p)) vm.toggleLike(p) } },
                     onToggleComments = { openComments = if (openComments == p.id) null else p.id },
-                    onSendComment = { t -> if (me == null) needLogin() else vm.comment(p, t) },
+                    onSendComment = { t -> JoinDoor.member(JoinWhy.COMMENT, p.name, p.uid) { vm.comment(p, t) } },
                     onShare = {
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"

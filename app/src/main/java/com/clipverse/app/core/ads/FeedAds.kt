@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.clipverse.app.BuildConfig
+import com.clipverse.app.feature.join.Gift
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
@@ -42,6 +44,7 @@ import kotlinx.coroutines.delay
  *    of a video, and never pauses one.
  *  - [betweenVideos]: one interstitial after every [EVERY] videos, shown only when the person moves on from a video
  *    (never in the middle of one). An ad that is not ready is simply skipped; the next video starts at once.
+ * New members see no ads in their first days ([Gift]).
  */
 object FeedAds {
     private const val TAG = "FeedAds"
@@ -73,13 +76,14 @@ object FeedAds {
      * shown first if one is ready; [then] runs right away otherwise, or when the ad is closed. Returns true while an
      * ad is being shown (the caller keeps the next video paused until [then]).
      */
-    fun betweenVideos(activity: Activity?, then: () -> Unit): Boolean {
-        if (activity == null || showing) { then(); return false }
+    fun betweenVideos(activity: Activity?, instead: () -> Boolean = { false }, then: () -> Unit): Boolean {
+        if (activity == null || showing || Gift.adFree()) { then(); return false }
         seen++
         if (seen % EVERY != 0) {
             if (seen % EVERY == EVERY - 1) preload(activity)       // load it one video early
             then(); return false
         }
+        if (instead()) { then(); return false }                    // something else stands in the place of this ad
         val ad = ready
         if (ad == null) { preload(activity); then(); return false }
         ready = null
@@ -108,6 +112,10 @@ internal var askAgainMs = 60_000L
  */
 @Composable
 fun FeedBanner(modifier: Modifier = Modifier, onLoaded: (Boolean) -> Unit = {}) {
+    // the welcome gift: no ads in the first days. Asked again when somebody joins or logs out.
+    val users = remember { runCatching { com.clipverse.app.core.di.ServiceLocator.auth.user }.getOrNull() }
+    val uid = users?.collectAsState()?.value?.uid
+    if (uid != null && remember(uid) { Gift.adFree() }) { LaunchedEffect(uid) { onLoaded(false) }; return }
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val widthDp = LocalConfiguration.current.screenWidthDp

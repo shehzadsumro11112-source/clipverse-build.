@@ -25,6 +25,8 @@ class HomeViewModel : ViewModel() {
     var seeAll by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
     private var following by mutableStateOf<Set<String>>(emptySet())
+    /** followed since the login: stays when the list from the server is a moment older */
+    private var justNow: Set<String> = emptySet()
     private var blocked by mutableStateOf<Set<String>>(emptySet())
     private var hidden by mutableStateOf<Set<String>>(emptySet())
     private val auth = ServiceLocator.auth
@@ -119,6 +121,7 @@ class HomeViewModel : ViewModel() {
         val u = me ?: return
         if (v.uid.isBlank() || v.uid == u.uid) return
         val want = v.uid !in following
+        justNow = if (want) justNow + v.uid else justNow - v.uid
         following = if (want) following + v.uid else following - v.uid
         viewModelScope.launch {
             repo.setFollow(u.uid, v.uid, want).onFailure {
@@ -147,11 +150,11 @@ class HomeViewModel : ViewModel() {
     private fun loadMine() {
         val u = me
         if (u == null) {
-            following = emptySet(); blocked = emptySet()
+            following = emptySet(); blocked = emptySet(); justNow = emptySet()
             return
         }
         viewModelScope.launch {
-            following = repo.loadFollowing(u.uid)
+            following = repo.loadFollowing(u.uid) + justNow
             blocked = repo.loadBlocked(u.uid)
         }
     }

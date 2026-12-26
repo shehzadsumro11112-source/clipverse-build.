@@ -40,6 +40,7 @@ object VisitTracker {
     suspend fun record(uid: String?) {
         try {
             val ctx = ServiceLocator.appContext
+            if (TestPhone.here(ctx)) return          // a check of a new version, not a person
             val device = deviceId(ctx)
             val day = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
             val cc = country ?: lookupCountry(ctx).also { country = it }

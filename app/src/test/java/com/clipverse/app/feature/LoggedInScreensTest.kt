@@ -166,5 +166,5 @@ class LoggedInScreensTest {
         val a = open { CommentsSheet(v("q", Audience.EVERYONE, "Dress", CommentRule.FOLLOWERS, "z"), true, "me", { _, _ -> }, {}, {}, {}) }; live(900); shot("in_7_comments_closed", top(a)); println("SHOT texts ${texts(top(a))}")
         assertTrue(texts(top(a)).none { "idden" in it })
     }
-    @Test fun upload() { val a = open("w393dp-h1000dp-420dpi") { UploadScreen(onLogin = {}, onOpenShorts = {}) }; live(2500); shot("in_8_upload", a.window); println("SHOT texts ${texts(a.window)}") }
+    @Test fun upload() { val a = open("w393dp-h1000dp-420dpi") { UploadScreen(onOpenShorts = {}) }; live(2500); shot("in_8_upload", a.window); println("SHOT texts ${texts(a.window)}") }
 }

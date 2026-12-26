@@ -2058,7 +2058,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     when (val r = com.clipverse.app.core.util.ElevenLabsApi.speak(elevenId, t, localeTag, out)) {
                         is com.clipverse.app.core.util.ElevenLabsApi.Result.Ok -> aiLeft = r.remaining
                         com.clipverse.app.core.util.ElevenLabsApi.Result.Limit -> { toast("Daily limit reached (500 characters). Using the phone voice."); usePhone = true }
-                        com.clipverse.app.core.util.ElevenLabsApi.Result.NoLogin -> { toast("Log in to use AI voices. Using the phone voice."); usePhone = true }
+                        com.clipverse.app.core.util.ElevenLabsApi.Result.NoLogin -> { com.clipverse.app.feature.join.JoinDoor.needed(); toast("The AI voices need an account. Using the phone voice."); usePhone = true }
                         is com.clipverse.app.core.util.ElevenLabsApi.Result.Fail -> { toast(r.message + " Using the phone voice."); usePhone = true }
                     }
                     if (usePhone) { out.delete(); out = File(dir, "tts_${System.currentTimeMillis()}.wav") }

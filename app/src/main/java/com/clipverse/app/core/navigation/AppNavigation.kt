@@ -31,6 +31,8 @@ import com.clipverse.app.feature.auth.AuthScreen
 import com.clipverse.app.feature.community.CommunityScreen
 import com.clipverse.app.feature.editor.EditorUi
 import com.clipverse.app.feature.home.HomeScreen
+import com.clipverse.app.feature.join.JoinDoor
+import com.clipverse.app.feature.join.JoinHost
 import com.clipverse.app.feature.profile.ProfileScreen
 import com.clipverse.app.feature.shorts.ShortsScreen
 import com.clipverse.app.feature.upload.UploadScreen
@@ -80,8 +82,12 @@ fun AppNavigation() {
         kotlinx.coroutines.delay(4000)                 // after "Sign up" the name is saved a moment later
         try { if (ServiceLocator.profiles.ensureProfile(uid)) com.clipverse.app.core.util.UserCache.forget(uid) }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* tried again at the next start */ }
+        com.clipverse.app.feature.join.Members.of(uid, mine = true)         // the own member number is written down once
     }
-    AskNotificationPermission(loggedIn = me != null)
+    // Asks people without an account when they want more than watching, does it right after joining, and says welcome.
+    val goAuth = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
+    JoinHost(onEmail = { new -> JoinDoor.signUp = new; goAuth() }, onMake = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } })
+    AskNotificationPermission(loggedIn = me != null && !JoinDoor.welcoming)
 
     // Logged out by Firebase itself (not by the user): say why, and offer to log in again.
     val forcedOut by ServiceLocator.auth.forcedOut.collectAsState()
@@ -90,7 +96,7 @@ fun AppNavigation() {
         containerColor = CvColors.Surface,
         title = { androidx.compose.material3.Text("You were logged out", color = CvColors.TextPrimary) },
         text = { androidx.compose.material3.Text("This happens when your password was changed (for example with \"Forgot password?\") or your account was changed on another phone. Please log in again.", color = CvColors.TextSecondary) },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { ServiceLocator.auth.clearForcedOut(); nav.navigate(Routes.AUTH) { launchSingleTop = true } }) { androidx.compose.material3.Text("Log in", color = CvColors.Pink) } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { ServiceLocator.auth.clearForcedOut(); JoinDoor.signUp = false; goAuth() }) { androidx.compose.material3.Text("Log in", color = CvColors.Pink) } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { ServiceLocator.auth.clearForcedOut() }) { androidx.compose.material3.Text("Later", color = CvColors.TextSecondary) } }
     )
 
@@ -179,7 +185,7 @@ fun AppNavigation() {
                         onOpenUpload = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
                         onOpenSearch = { nav.navigate(Routes.SEARCH) { launchSingleTop = true } },
                         onOpenProfile = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onLogin = goAuth,
                         onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
                         onWish = goWish, onStyle = goStyle, onCamera = goCamera
                     )
@@ -233,14 +239,12 @@ fun AppNavigation() {
                         id = entry.arguments?.getString("id").orEmpty(),
                         onBack = { nav.popBackStack() },
                         onOpenVideo = { nav.navigate(Routes.watch(it)) },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
+                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
                     )
                 }
                 composable(Routes.SHORTS) {
                     ShortsScreen(
                         onWish = goWish,
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
                         onOpenUpload = {
                             nav.navigate(Routes.UPLOAD) {
@@ -256,7 +260,6 @@ fun AppNavigation() {
                         editorMode = false,
                         onStyle = goStyle,
                         onOpenEditor = { nav.navigate(Routes.EDITOR) { launchSingleTop = true } },
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenShorts = {
                             nav.navigate(Routes.SHORTS) {
                                 popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -276,7 +279,6 @@ fun AppNavigation() {
                 composable(Routes.EDITOR) {
                     UploadScreen(
                         editorMode = true,
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenShorts = {
                             nav.navigate(Routes.SHORTS) {
                                 popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -295,7 +297,6 @@ fun AppNavigation() {
                 }
                 composable(Routes.COMMUNITY) {
                     CommunityScreen(
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
                     )
                 }
@@ -304,7 +305,7 @@ fun AppNavigation() {
                 }
                 composable(Routes.PROFILE) {
                     ProfileScreen(
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onLogin = goAuth,
                         onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
                         onOpenAdmin = { nav.navigate(Routes.ADMIN) { launchSingleTop = true } },
                         onRail = railGo,
@@ -320,7 +321,6 @@ fun AppNavigation() {
                         kind = entry.arguments?.getString("kind").orEmpty(),
                         onSelect = railGo,
                         onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
                         onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
                     )
                 }
@@ -349,7 +349,7 @@ fun AppNavigation() {
                     com.clipverse.app.feature.settings.SettingsScreen(
                         onBack = { nav.popBackStack() },
                         onOpenProfile = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
+                        onLogin = goAuth
                     )
                 }
                 composable(
@@ -358,7 +358,7 @@ fun AppNavigation() {
                 ) { entry ->
                     ProfileScreen(
                         uid = entry.arguments?.getString("uid"),
-                        onLogin = { nav.navigate(Routes.AUTH) { launchSingleTop = true } },
+                        onLogin = goAuth,
                         onBack = { nav.popBackStack() },
                         onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
                         onOpenUser = { nav.navigate(Routes.user(it)) }

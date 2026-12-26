@@ -79,6 +79,7 @@ class FirestoreVideoRepository(
     }
 
     override suspend fun countView(videoId: String) {
+        if (com.clipverse.app.core.util.TestPhone.here(com.clipverse.app.core.di.ServiceLocator.appContext)) return
         try {
             ref(videoId).update("views", FieldValue.increment(1)).await()
         } catch (e: CancellationException) {

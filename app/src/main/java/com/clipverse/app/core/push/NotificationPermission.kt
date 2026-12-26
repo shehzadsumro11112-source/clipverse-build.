@@ -24,6 +24,7 @@ fun AskNotificationPermission(loggedIn: Boolean) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return@LaunchedEffect
         val prefs = ctx.getSharedPreferences("cv_push", Context.MODE_PRIVATE)
         if (prefs.getBoolean("asked", false)) return@LaunchedEffect
+        kotlinx.coroutines.delay(1500)                 // a new member is welcomed first: then this is stopped here and asked afterwards
         prefs.edit().putBoolean("asked", true).apply()
         launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }

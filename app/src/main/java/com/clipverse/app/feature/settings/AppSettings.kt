@@ -82,11 +82,11 @@ fun AppSettingsCards(onOpenProfile: () -> Unit, onLogin: () -> Unit, onBack: () 
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CvColors.Surface)
             .border(1.dp, CvColors.Outline, RoundedCornerShape(18.dp)).padding(vertical = 6.dp)
     ) {
-        Line("👤", "Profile", if (me != null) (me?.name?.ifBlank { null } ?: "My profile") else "Log in to see your profile") {
-            if (me != null) onOpenProfile() else onLogin()
+        Line("👤", "Profile", if (me != null) (me?.name?.ifBlank { null } ?: "My profile") else "Join or log in") {
+            onOpenProfile()
         }
         if (me != null) Line("🚪", "Log out", me?.email.orEmpty()) { askLogout = true }
-        else Line("🔑", "Log in", "Use your ClipVerse account") { onLogin() }
+        else Line("🔑", "Join or log in", "With Google or with your e-mail") { onLogin() }
         Line("🧹", "Clear cache", "Videos and files kept on the phone: " + mb(cache)) {
             AppPrefs.clearCache(ctx)
             cache = AppPrefs.cacheBytes(ctx)

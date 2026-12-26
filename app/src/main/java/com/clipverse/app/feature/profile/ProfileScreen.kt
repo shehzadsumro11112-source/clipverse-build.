@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.feature.join.JoinDoor
+import com.clipverse.app.feature.join.JoinWhy
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.ui.GradientButton
 import com.clipverse.app.core.util.VideoUrls
@@ -100,17 +102,7 @@ fun ProfileScreen(
 
     Box(modifier = modifier.fillMaxSize().background(CvColors.Background)) {
         if (target == null) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text("Profile", color = CvColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-                Text("Log in to see and edit your profile.", color = CvColors.TextSecondary, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(20.dp))
-                GradientButton(text = "Log in / Sign up", onClick = onLogin)
-            }
+            com.clipverse.app.feature.join.GuestPage(onEmail = { new -> JoinDoor.signUp = new; onLogin() }, onSettings = onOpenSettings)
         } else {
             LaunchedEffect(target) { vm.load(target) }
             LaunchedEffect(vm.message) {
@@ -119,7 +111,7 @@ fun ProfileScreen(
                     vm.consumeMessage()
                 }
             }
-            ProfileBody(vm = vm, target = target, onBack = onBack, onLogin = onLogin, onOpenWatch = onOpenWatch, onOpenAdmin = onOpenAdmin, onRail = onRail, onOpenSettings = onOpenSettings, onOpenUser = onOpenUser)
+            ProfileBody(vm = vm, target = target, onBack = onBack, onOpenWatch = onOpenWatch, onOpenAdmin = onOpenAdmin, onRail = onRail, onOpenSettings = onOpenSettings, onOpenUser = onOpenUser)
         }
     }
 }
@@ -139,7 +131,6 @@ private fun ProfileBody(
     vm: ProfileViewModel,
     target: String,
     onBack: (() -> Unit)?,
-    onLogin: () -> Unit,
     onOpenWatch: (String) -> Unit,
     onOpenAdmin: () -> Unit,
     onRail: (String) -> Unit,
@@ -278,6 +269,7 @@ private fun ProfileBody(
                         }
                     }
                     Text("@$handle", color = CvColors.TextSecondary, fontSize = 14.sp)
+                    com.clipverse.app.feature.join.FounderPill(target, name, photo, isMe, Modifier.padding(top = 8.dp))
                     if (!u?.bio.isNullOrBlank()) {
                         Spacer(Modifier.height(8.dp))
                         Text(u!!.bio, color = CvColors.TextPrimary, fontSize = 14.sp)
@@ -299,7 +291,7 @@ private fun ProfileBody(
                                 text = if (vm.iFollow) "Following" else "Follow",
                                 filled = !vm.iFollow,
                                 modifier = Modifier.weight(1f)
-                            ) { if (me == null) onLogin() else vm.toggleFollow() }
+                            ) { if (me != null) vm.toggleFollow() else JoinDoor.open(JoinWhy.FOLLOW, name, target) { if (!vm.iFollow) vm.toggleFollow() } }
                         }
                         ActionPill("Share Profile", filled = false, modifier = Modifier.weight(1f)) {
                             val slug = name.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "user" }
@@ -457,7 +449,7 @@ private fun ProfileBody(
     if (showBlocked && isMe && !showSafe) BlockedDialog(vm = vm, onClose = { showBlocked = false })
     if (showDash && isMe) DashboardDialog(vm = vm, onClose = { showDash = false })
 
-    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onLogin = onLogin, follower = vm.iFollow, onMore = if (isMe) ({ x -> menuFor = x }) else null, onOpenUser = { if (it != target) onOpenUser(it) }) }
+    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, follower = vm.iFollow, onMore = if (isMe) ({ x -> menuFor = x }) else null, onOpenUser = { if (it != target) onOpenUser(it) }) }
 
     // ---- menu of my own video: Privacy, Delete ----
     menuFor?.let { v ->

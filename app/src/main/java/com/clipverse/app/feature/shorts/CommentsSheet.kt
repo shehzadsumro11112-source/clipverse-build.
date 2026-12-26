@@ -225,9 +225,11 @@ fun CommentsSheet(
                     }
                 }
             } else {
-                TextButton(onClick = onLogin, modifier = Modifier.padding(horizontal = 12.dp)) {
-                    Text("Log in to comment", color = CvColors.Pink)
-                }
+                // the same field as for members; a tap asks to join first
+                Text(
+                    "Add comment...", color = CvColors.TextSecondary, fontSize = 15.sp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).clip(RoundedCornerShape(50)).background(CvColors.SurfaceHigh).clickable(onClick = onLogin).padding(horizontal = 18.dp, vertical = 14.dp)
+                )
             }
             Spacer(Modifier.height(12.dp))
         }

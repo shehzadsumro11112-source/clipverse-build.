@@ -30,7 +30,9 @@ data class VisitStats(
     val countries: List<CountryRow>,
     val recent: List<VisitRow>,
     /** your own visits (your account, and phones you used it on) were left out */
-    val mineLeftOut: Int = 0
+    val mineLeftOut: Int = 0,
+    /** computers that only opened the app to check a new version */
+    val testsLeftOut: Int = 0
 )
 
 data class AdminStats(
@@ -168,7 +170,9 @@ class AdminRepository(private val db: FirebaseFirestore = FirebaseFirestore.getI
         val me = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
         fun dev(d: DocumentSnapshot) = d.getString("device").orEmpty().ifBlank { d.id }
         val myPhones = if (me.isBlank()) emptySet() else docs.filter { it.getString("uid") == me }.map(::dev).toSet()
-        val others = docs.filter { d -> !(me.isNotBlank() && d.getString("uid") == me) && dev(d) !in myPhones }
+        // emulators that only checked a new version are no visitors (newer versions do not save them any more)
+        val (tests, people) = docs.partition { com.clipverse.app.core.util.TestPhone.looksLikeOne(it.getString("model").orEmpty()) }
+        val others = people.filter { d -> !(me.isNotBlank() && d.getString("uid") == me) && dev(d) !in myPhones }
 
         // a phone that was ever logged in belongs to that member
         val owner = HashMap<String, String>()
@@ -208,7 +212,7 @@ class AdminRepository(private val db: FirebaseFirestore = FirebaseFirestore.getI
                     last = ms(d, "last")
                 )
             },
-            mineLeftOut = docs.size - others.size
+            mineLeftOut = people.size - others.size, testsLeftOut = tests.map(::dev).distinct().size
         )
     }
 }

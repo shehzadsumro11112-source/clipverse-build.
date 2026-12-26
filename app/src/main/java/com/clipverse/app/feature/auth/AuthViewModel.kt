@@ -32,6 +32,9 @@ class AuthViewModel : ViewModel() {
     var state by mutableStateOf(AuthUiState())
         private set
 
+    /** another question on the join sheet: old error texts go */
+    fun fresh(signUp: Boolean = state.signUp) { if (!state.loading) state = AuthUiState(signUp = signUp) }
+
     fun setSignUp(value: Boolean) {
         state = state.copy(signUp = value, error = null, info = null)
     }

@@ -28,7 +28,7 @@ class ServerCaptionProvider(private val context: Context, private val exporter: 
         .build()
 
     suspend fun transcribe(clips: List<Clip>, lang: CaptionLang): List<CaptionLine> = withContext(Dispatchers.IO) {
-        val user = FirebaseAuth.getInstance().currentUser ?: throw IllegalStateException("Please log in first")
+        val user = FirebaseAuth.getInstance().currentUser ?: throw com.clipverse.app.feature.join.JoinDoor.needed()
         // always a fresh login token (a stale one was the cause of "log in again")
         var token = user.getIdToken(true).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")
         val out = ArrayList<CaptionLine>()
@@ -52,7 +52,7 @@ class ServerCaptionProvider(private val context: Context, private val exporter: 
 
     /** Auto lyrics: the words of the music track [a], placed on the timeline where the music plays. */
     suspend fun transcribeAudio(a: AudioItem, totalMs: Long, lang: CaptionLang): List<CaptionLine> = withContext(Dispatchers.IO) {
-        val user = FirebaseAuth.getInstance().currentUser ?: throw IllegalStateException("Please log in first")
+        val user = FirebaseAuth.getInstance().currentUser ?: throw com.clipverse.app.feature.join.JoinDoor.needed()
         var token = user.getIdToken(true).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")
         val lines = try { transcribeSource(a.uri, lang, token) } catch (e: AuthExpired) {
             token = user.getIdToken(true).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")
@@ -67,7 +67,7 @@ class ServerCaptionProvider(private val context: Context, private val exporter: 
 
     /** Translates caption texts on the server (POST /api/translate, Groq / Gemini keys stay on the server). Same count, same order. */
     suspend fun translate(texts: List<String>, to: String): List<String> = withContext(Dispatchers.IO) {
-        val user = FirebaseAuth.getInstance().currentUser ?: throw IllegalStateException("Please log in first")
+        val user = FirebaseAuth.getInstance().currentUser ?: throw com.clipverse.app.feature.join.JoinDoor.needed()
         val body = JSONObject().put("texts", JSONArray(texts)).put("to", to).toString()
         fun call(token: String): Pair<Int, String> {
             val reqFor = { host: String -> Request.Builder().url("$host/api/translate").header("Authorization", "Bearer $token")
@@ -90,7 +90,7 @@ class ServerCaptionProvider(private val context: Context, private val exporter: 
 
     /** A sound file that is already made (Studio mixes its own timeline). Times are inside that file. */
     suspend fun transcribeFile(file: java.io.File, lang: CaptionLang): List<CaptionLine> = withContext(Dispatchers.IO) {
-        val user = FirebaseAuth.getInstance().currentUser ?: throw IllegalStateException("Please log in first")
+        val user = FirebaseAuth.getInstance().currentUser ?: throw com.clipverse.app.feature.join.JoinDoor.needed()
         var token = user.getIdToken(false).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")
         try { transcribeBytes(file.readBytes(), lang, token) } catch (e: AuthExpired) {
             token = user.getIdToken(true).await().token ?: throw IllegalStateException("Could not get a login token. Please try again.")

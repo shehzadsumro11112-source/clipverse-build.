@@ -82,7 +82,7 @@ object AiServer {
     }
 
     private suspend fun token(force: Boolean): String =
-        FirebaseAuth.getInstance().currentUser?.getIdToken(force)?.await()?.token ?: throw IllegalStateException("Please log in first")
+        FirebaseAuth.getInstance().currentUser?.getIdToken(force)?.await()?.token ?: throw com.clipverse.app.feature.join.JoinDoor.needed()
 
     private fun error(body: String, code: Int): String =
         runCatching { JSONObject(body).optString("error") }.getOrNull()?.takeIf { it.isNotBlank() } ?: when (code) {

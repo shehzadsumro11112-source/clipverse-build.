@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.clipverse.app.BuildConfig
+import com.clipverse.app.feature.join.Gift
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.FullScreenContentCallback
@@ -64,17 +65,17 @@ object ExportAd {
 
     /** Call on the main thread (the editor calls it when it opens). Loads both ads that are not ready or loading. */
     fun preload(ctx: Context) {
-        if (BuildConfig.ADMOB_INTERSTITIAL_ID.isBlank()) return
+        if (BuildConfig.ADMOB_INTERSTITIAL_ID.isBlank() || Gift.adFree()) return
         slots.forEach { it.load(ctx) }
     }
 
     /** Wish videos: only one ad is loaded ... */
-    fun preloadOne(ctx: Context) { if (BuildConfig.ADMOB_INTERSTITIAL_ID.isNotBlank()) slots[0].load(ctx) }
+    fun preloadOne(ctx: Context) { if (BuildConfig.ADMOB_INTERSTITIAL_ID.isNotBlank() && !Gift.adFree()) slots[0].load(ctx) }
 
     /** ... and shown while the video is being made. Nobody waits for it: when it is not ready there is no ad. */
     fun showOne(activity: Activity?, onDone: () -> Unit = {}) {
         val ad = slots.takeIf { BuildConfig.ADMOB_INTERSTITIAL_ID.isNotBlank() }?.get(0)?.ready
-        if (activity == null || ad == null || showing) { onDone(); return }
+        if (activity == null || ad == null || showing || Gift.adFree()) { onDone(); return }
         showing = true
         present(activity, slots[0], ad) { showing = false; onDone() }
     }
@@ -86,7 +87,7 @@ object ExportAd {
     fun showThen(activity: Activity?, onDone: () -> Unit) {
         val once = AtomicBoolean(false)
         val done = { if (once.compareAndSet(false, true)) { showing = false; onDone() } }
-        if (activity == null || BuildConfig.ADMOB_INTERSTITIAL_ID.isBlank()) { done(); return }   // no id yet: export at once
+        if (activity == null || BuildConfig.ADMOB_INTERSTITIAL_ID.isBlank() || Gift.adFree()) { done(); return }   // no id yet, or the welcome gift of a new member: export at once
         showing = true
         preload(activity)
         val budget = Budget(WAIT_BUDGET_MS)

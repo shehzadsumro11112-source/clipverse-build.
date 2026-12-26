@@ -26,9 +26,16 @@ adb install -r -g "$APK" || exit 1
 adb logcat -G 8M; adb logcat -c
 adb shell wm size 720x1560; adb shell wm density 320; sleep 4
 
-# 1) the first page with the new doors
-adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 25; shot 01_start
-seen 'text="Home"' && adb shell input tap $(mid 'text="Home"'); sleep 8; shot 02_home
+# 1) the first page, as somebody who has just installed the app and has no account
+adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'Watch everything without an account' 24 && say "guest: the first line is there" || say "guest: the first line was not seen"; shot 01_start; sleep 12
+swipe() { adb shell input swipe 360 1150 360 350 180; }
+tap 'content-desc="Like"'; await 'Continue with Google' 24 && say "guest: the heart asks to join" || { say "guest: the heart does NOT ask to join"; bad=1; }; sleep 2; shot 01b_join
+tap 'Is it safe'; await 'ClipVerse in plain words' 16 && say "guest: the plain words open" || { say "guest: NO plain words"; bad=1; }; shot 01c_words; adb shell input keyevent BACK; sleep 2
+tap 'text="Not now"'; sleep 2; shot 01d_feed
+n=0; while [ $n -lt 9 ]; do swipe; sleep 3; n=$((n + 1)); [ $n -ge 5 ] && seen 'Enjoying ClipVerse' && break; done; seen 'Enjoying ClipVerse' && say "guest: the invitation came after $n videos" || say "guest: no invitation after $n videos (fewer videos in the feed?)"; shot 01e_invite; seen 'text="Not now"' && adb shell input tap $(mid 'text="Not now"'); sleep 2
+tap 'text="My Verse"'; await 'Your place in ClipVerse' 20 && say "guest: My Verse shows the invitation" || { say "guest: My Verse is WRONG"; bad=1; }; shot 01f_verse
+tap 'text="Use e-mail"'; await 'Join ClipVerse' 20 && say "guest: the join page opens" || { say "guest: NO join page"; bad=1; }; shot 01g_page; adb shell input keyevent BACK; sleep 2
+tap 'text="Home"'; sleep 8; shot 02_home
 
 # 2) Catch It: throw, give the phone to the next one, the film of both
 link "https://v.clipverse.click/c"; await 'A friend threw' 30 && say "Catch It: the link opens the page" || { say "Catch It: the link does NOT open the page"; bad=1; }; shot 03_catch
@@ -44,6 +51,9 @@ adb logcat -d | grep -q "HandFinder" && { say "hand finder: PROBLEM"; bad=1; } |
 # 3) Living Shadow
 adb shell am force-stop $P; sleep 2; link "https://v.clipverse.click/shadow"; sleep 14; shot 11_shadow
 tap 'content-desc="Record"'; sleep 9; shot 12_shadow_rec; tap 'content-desc="Stop"'; await 'Send on WhatsApp' 60 && say "Living Shadow: MADE" || { say "Living Shadow: NOT made"; bad=1; }; shot 13_shadow_film
+# ... and post it without an account: the video is ready first, then the question comes
+tap 'text="Post"'; await 'New post' 60 && say "guest: the post page opens" || { say "guest: NO post page"; bad=1; }; sleep 2; shot 13b_post; swipe; sleep 1; swipe; sleep 2
+tap 'text="Post to ClipVerse"'; await 'Your video is ready' 24 && say "guest: Post asks to join, the video is kept" || { say "guest: Post does NOT ask"; bad=1; }; sleep 1; shot 13c_ready
 
 # 4) One Roof
 adb shell am force-stop $P; sleep 2; link "https://v.clipverse.click/r"; await 'Take my seat' 40 && say "One Roof: the link opens the page" || { say "One Roof: the link does NOT open the page"; bad=1; }; shot 14_roof

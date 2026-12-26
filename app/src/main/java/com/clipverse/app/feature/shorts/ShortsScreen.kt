@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,20 +47,23 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.feature.join.JoinDoor
+import com.clipverse.app.feature.join.JoinInvite
+import com.clipverse.app.feature.join.JoinWhy
 import com.clipverse.app.data.model.DuetRef
 import com.clipverse.app.data.model.ShortVideo
 import com.clipverse.app.data.model.SoundRef
 import com.clipverse.app.feature.sounds.SoundHub
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /**
  * Slice 1C: the native Shorts feed (full screen, swipe up/down, double tap = like).
- * [onLogin] opens the login screen when a logged-out person tries to like / follow.
+ * Everybody can watch and make videos; who wants to like, follow or write without an account is asked by [JoinDoor].
  */
 @Composable
 fun ShortsScreen(
     modifier: Modifier = Modifier,
-    onLogin: () -> Unit = {},
     onOpenUser: (String) -> Unit = {},
     onOpenUpload: () -> Unit = {},
     onWish: () -> Unit = {},
@@ -89,11 +93,7 @@ fun ShortsScreen(
                     loggedIn = me != null,
                     onOpenUser = onOpenUser,
                     onOpenUpload = onOpenUpload,
-                    adBelow = bannerShown,
-                    onLogin = {
-                        Toast.makeText(ctx, "Log in to continue", Toast.LENGTH_SHORT).show()
-                        onLogin()
-                    }
+                    adBelow = bannerShown
                 )
             }
 
@@ -109,14 +109,15 @@ fun ShortsScreen(
                 Text(
                     text = vm.error ?: when {
                         vm.tab != "following" -> "No Shorts yet."
-                        me == null -> "Log in and follow creators to see their Shorts here."
+                        me == null -> "Follow creators you like. Their new videos wait for you here."
                         else -> "No Shorts from the creators you follow yet."
                     },
                     color = CvColors.TextSecondary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { vm.load() }) { Text("Retry", color = CvColors.Pink) }
+                if (vm.tab == "following" && me == null && vm.error == null) TextButton(onClick = { JoinDoor.open(JoinWhy.SPACE) }) { Text("Join free", color = CvColors.Pink, fontWeight = FontWeight.Bold) }
+                else TextButton(onClick = { vm.load() }) { Text("Retry", color = CvColors.Pink) }
             }
         }
 
@@ -132,6 +133,7 @@ fun ShortsScreen(
             Text("|", color = Color.White.copy(alpha = 0.4f), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 14.dp))
             TopTab("For You", vm.tab == "foryou") { vm.selectTab("foryou") }
         }
+        if (me == null) com.clipverse.app.feature.join.Hello(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 98.dp))
         // on very low screens it would lie on the Follow button
         if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 680) com.clipverse.app.feature.wish.WishPill(onWish, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 50.dp, end = 10.dp))
     }
@@ -183,8 +185,7 @@ private fun FeedPager(
     loggedIn: Boolean,
     onOpenUser: (String) -> Unit,
     onOpenUpload: () -> Unit = {},
-    adBelow: Boolean = false,
-    onLogin: () -> Unit
+    adBelow: Boolean = false
 ) {
     val ctx = LocalContext.current
     val pool = remember { ShortsPlayerPool(ctx) }
@@ -217,6 +218,9 @@ private fun FeedPager(
     var deleteFor by remember { mutableStateOf<ShortVideo?>(null) }
     var privacyFor by remember { mutableStateOf<ShortVideo?>(null) }
     var soundFor by remember { mutableStateOf<ShortVideo?>(null) }
+    // somebody without an account is asked first; what was wanted is done right after joining, and the video waits so long
+    val asking = JoinDoor.ask != null || JoinDoor.welcoming
+    fun join(why: JoinWhy, v: ShortVideo, then: () -> Unit) = JoinDoor.member(why, v.user, v.uid, then)
 
     // feed interstitial: after every 5 videos, when the person moves on (never in the middle of a video)
     var adPause by remember { mutableStateOf(false) }
@@ -226,11 +230,12 @@ private fun FeedPager(
         vm.onPageSettled(current)
         if (current != lastPage) {
             lastPage = current
-            adPause = com.clipverse.app.core.ads.FeedAds.betweenVideos(com.clipverse.app.core.util.findActivity(ctx)) { adPause = false }
+            // now and then the invitation to join stands in the place of the ad
+            adPause = com.clipverse.app.core.ads.FeedAds.betweenVideos(com.clipverse.app.core.util.findActivity(ctx), instead = { !loggedIn && JoinInvite.take(ctx).also { if (it) JoinDoor.open(JoinWhy.BREAK) } }) { adPause = false }
         }
     }
-    LaunchedEffect(current, items.size, resumed, userPaused, adPause) {
-        pool.sync(current, items, resumed && !userPaused && !adPause)
+    LaunchedEffect(current, items.size, resumed, userPaused, adPause, asking) {
+        pool.sync(current, items, resumed && !userPaused && !adPause && !asking)
         // TikTok-like: the start of the next 3 videos is downloaded in the background, so a swipe plays at once
         com.clipverse.app.core.util.VideoPrefetch.ahead(ctx, items.drop(current + 1).take(3).map { it.url })
     }
@@ -238,6 +243,7 @@ private fun FeedPager(
     LaunchedEffect(pool.failed[current]) {
         if (pool.failed[current] == true) {
             delay(1500)
+            snapshotFlow { JoinDoor.ask == null && !JoinDoor.welcoming }.first { it }        // not behind the back of somebody who is joining
             if (current + 1 < items.size) pager.animateScrollToPage(current + 1)
         }
     }
@@ -272,9 +278,9 @@ private fun FeedPager(
             canFollow = vm.canFollow(video),
             isFollowing = video.uid in vm.following,
             onTogglePause = { userPaused = !userPaused },
-            onDoubleTapLike = { if (loggedIn) vm.like(video, toggle = false) else onLogin() },
-            onLikeButton = { if (loggedIn) vm.like(video, toggle = true) else onLogin() },
-            onFollow = { if (loggedIn) vm.toggleFollow(video) else onLogin() },
+            onDoubleTapLike = { join(JoinWhy.LIKE, video) { vm.like(video, toggle = false) } },
+            onLikeButton = { if (loggedIn) vm.like(video, toggle = true) else join(JoinWhy.LIKE, video) { vm.like(video, toggle = false) } },
+            onFollow = { if (loggedIn) vm.toggleFollow(video) else join(JoinWhy.FOLLOW, video) { if (video.uid !in vm.following) vm.toggleFollow(video) } },
             onComments = { commentsFor = video },
             onUserClick = { if (video.uid.isNotBlank()) onOpenUser(video.uid) },
             onMore = { menuFor = video },
@@ -310,39 +316,35 @@ private fun FeedPager(
                     }
                     if (fresh.isPublic && (!fresh.noDuet || vm.isMine(fresh))) MenuRow("🎭  Duet") {
                         menuFor = null
-                        if (loggedIn) {
-                            SoundHub.pending = null
-                            SoundHub.duet = DuetRef(fresh.id, fresh.url, fresh.user)
-                            Toast.makeText(ctx, "Record or choose your video for the Duet", Toast.LENGTH_LONG).show()
-                            onOpenUpload()
-                        } else onLogin()
+                        SoundHub.pending = null
+                        SoundHub.duet = DuetRef(fresh.id, fresh.url, fresh.user)
+                        Toast.makeText(ctx, "Record or choose your video for the Duet", Toast.LENGTH_LONG).show()
+                        onOpenUpload()
                     }
                     if (fresh.isPublic) MenuRow("♪  Use this sound") {
                         menuFor = null
-                        if (loggedIn) {
-                            SoundHub.duet = null
-                            SoundHub.pending = SoundRef.of(fresh)
-                            Toast.makeText(ctx, "Sound selected. Record or choose your video.", Toast.LENGTH_LONG).show()
-                            onOpenUpload()
-                        } else onLogin()
+                        SoundHub.duet = null
+                        SoundHub.pending = SoundRef.of(fresh)
+                        Toast.makeText(ctx, "Sound selected. Record or choose your video.", Toast.LENGTH_LONG).show()
+                        onOpenUpload()
                     }
                     if (fresh.isPublic) MenuRow(if (vm.isSoundSaved(fresh)) "♪  Remove saved sound" else "♪  Save sound") {
                         menuFor = null
-                        if (loggedIn) vm.toggleSaveSound(fresh) else onLogin()
+                        if (loggedIn) vm.toggleSaveSound(fresh) else join(JoinWhy.SOUND, fresh) { if (!vm.isSoundSaved(fresh)) vm.toggleSaveSound(fresh) }
                     }
                     if (fresh.isPublic) MenuRow(if (vm.isSaved(fresh)) "🔖  Remove from saved" else "🔖  Save") {
                         menuFor = null
-                        if (loggedIn) vm.toggleSave(fresh) else onLogin()
+                        if (loggedIn) vm.toggleSave(fresh) else join(JoinWhy.SAVE, fresh) { if (!vm.isSaved(fresh)) vm.toggleSave(fresh) }
                     }
                     if (!vm.isMine(fresh)) {
                         MenuRow("🚩  Report") {
                             menuFor = null
-                            if (loggedIn) reportFor = fresh else onLogin()
+                            join(JoinWhy.REPORT, fresh) { reportFor = fresh }
                         }
                         if (vm.canFollow(fresh)) {
                             MenuRow("🚫  Block @" + fresh.user) {
                                 menuFor = null
-                                if (loggedIn) vm.block(fresh) else onLogin()
+                                join(JoinWhy.BLOCK, fresh) { vm.block(fresh) }
                             }
                         }
                     } else {
@@ -367,16 +369,14 @@ private fun FeedPager(
                 Column {
                     MenuRow("♪  Use this sound") {
                         soundFor = null
-                        if (loggedIn) {
-                            SoundHub.duet = null
-                            SoundHub.pending = SoundRef.of(v)
-                            Toast.makeText(ctx, "Sound selected. Record or choose your video.", Toast.LENGTH_LONG).show()
-                            onOpenUpload()
-                        } else onLogin()
+                        SoundHub.duet = null
+                        SoundHub.pending = SoundRef.of(v)
+                        Toast.makeText(ctx, "Sound selected. Record or choose your video.", Toast.LENGTH_LONG).show()
+                        onOpenUpload()
                     }
                     MenuRow(if (vm.isSoundSaved(v)) "♪  Remove saved sound" else "♪  Save sound") {
                         soundFor = null
-                        if (loggedIn) vm.toggleSaveSound(v) else onLogin()
+                        if (loggedIn) vm.toggleSaveSound(v) else join(JoinWhy.SOUND, v) { if (!vm.isSoundSaved(v)) vm.toggleSaveSound(v) }
                     }
                 }
             }
@@ -428,7 +428,7 @@ private fun FeedPager(
             onLikeComment = { vm.likeComment(fresh, it) },
             onLogin = {
                 commentsFor = null
-                onLogin()
+                join(JoinWhy.COMMENT, fresh) { commentsFor = fresh }
             },
             onDismiss = { commentsFor = null },
             follower = fresh.uid in vm.following,

@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.feature.join.JoinDoor
+import com.clipverse.app.feature.join.JoinWhy
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.util.Fmt
 import com.clipverse.app.core.util.LocalLists
@@ -114,7 +116,6 @@ fun ListScreen(
     kind: String,
     onSelect: (String) -> Unit,
     onOpenWatch: (String) -> Unit,
-    onLogin: () -> Unit,
     onOpenUser: (String) -> Unit = {}
 ) {
     val ctx = LocalContext.current
@@ -147,8 +148,8 @@ fun ListScreen(
             val list = items
             when {
                 uid == null -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text("Log in to see this list.", color = CvColors.TextSecondary)
-                    TextButton(onClick = onLogin) { Text("Log in / Sign up", color = CvColors.Pink) }
+                    Text("This list belongs to your account.", color = CvColors.TextSecondary)
+                    TextButton(onClick = { JoinDoor.open(JoinWhy.SPACE) }) { Text("Join or log in", color = CvColors.Pink) }
                 }
                 list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = CvColors.Pink)
@@ -183,7 +184,7 @@ fun ListScreen(
                 Column {
                     MenuLine(if (onLater) "✖  Remove from Watch later" else "🕒  Watch later") {
                         menuFor = null
-                        if (uid == null) onLogin() else {
+                        if (uid == null) JoinDoor.open(JoinWhy.SAVE, v.user, v.uid) else {
                             val on = LocalLists.toggleLater(ctx, uid, v.id)
                             Toast.makeText(ctx, if (on) "Added to Watch later" else "Removed from Watch later", Toast.LENGTH_SHORT).show()
                             if (kind == RailKey.LATER && !on) items = items?.filter { it.id != v.id }
@@ -201,7 +202,7 @@ fun ListScreen(
             }
         )
     }
-    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onLogin = onLogin, onOpenUser = onOpenUser) }
+    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onOpenUser = onOpenUser) }
 }
 
 @Composable

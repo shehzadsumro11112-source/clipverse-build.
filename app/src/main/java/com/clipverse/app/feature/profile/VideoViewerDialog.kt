@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.feature.join.JoinDoor
+import com.clipverse.app.feature.join.JoinWhy
 import com.clipverse.app.data.model.CvComment
 import com.clipverse.app.data.model.ShortVideo
 import com.clipverse.app.feature.shorts.CommentOps
@@ -39,7 +41,7 @@ import kotlinx.coroutines.launch
 
 /** Plays one video full screen (opened from a profile grid) with the same player, like and comments as the Shorts feed. */
 @Composable
-fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> Unit, follower: Boolean = false, onMore: ((ShortVideo) -> Unit)? = null, onOpenUser: (String) -> Unit = {}) {
+fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, follower: Boolean = false, onMore: ((ShortVideo) -> Unit)? = null, onOpenUser: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val repo = ServiceLocator.videos
     val me by ServiceLocator.auth.user.collectAsState()
@@ -51,14 +53,11 @@ fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> U
 
     val pool = remember { ShortsPlayerPool(ctx) }
     DisposableEffect(Unit) { onDispose { pool.release() } }
-    LaunchedEffect(paused) { pool.sync(0, listOf(v), !paused) }
+    val asking = JoinDoor.ask != null || JoinDoor.welcoming        // the video waits while somebody joins
+    LaunchedEffect(paused, asking) { pool.sync(0, listOf(v), !paused && !asking) }
 
     fun like(toggle: Boolean) {
-        val u = me
-        if (u == null) {
-            onLogin()
-            return
-        }
+        val u = me ?: return
         val liked = u.uid in v.likedBy
         val want = if (toggle) !liked else true
         if (want == liked) return
@@ -112,8 +111,8 @@ fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> U
                 canFollow = false,
                 isFollowing = false,
                 onTogglePause = { paused = !paused },
-                onDoubleTapLike = { like(false) },
-                onLikeButton = { like(true) },
+                onDoubleTapLike = { JoinDoor.member(JoinWhy.LIKE, v.user, v.uid) { like(false) } },
+                onLikeButton = { if (me != null) like(true) else JoinDoor.open(JoinWhy.LIKE, v.user, v.uid) { like(false) } },
                 onFollow = {},
                 onComments = { showComments = true },
                 // on a profile this page closes and the person is there again, or somebody else's profile opens
@@ -145,7 +144,7 @@ fun VideoViewerDialog(video: ShortVideo, onDismiss: () -> Unit, onLogin: () -> U
             onLikeComment = { likeComment(it) },
             onLogin = {
                 showComments = false
-                onLogin()
+                JoinDoor.open(JoinWhy.COMMENT, v.user, v.uid) { showComments = true }
             },
             onDismiss = { showComments = false },
             follower = follower,

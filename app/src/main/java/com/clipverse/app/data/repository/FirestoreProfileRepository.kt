@@ -2,6 +2,7 @@ package com.clipverse.app.data.repository
 
 import com.clipverse.app.data.model.ProfileUser
 import com.clipverse.app.data.model.ShortVideo
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -64,11 +65,37 @@ class FirestoreProfileRepository(
         val ref = db.collection("users").document(uid)
         val d = ref.get(com.google.firebase.firestore.Source.SERVER).await()
         val data = missingFields(uid, d.exists(), d.data.orEmpty(), u.displayName.orEmpty().trim(), u.photoUrl?.toString().orEmpty())
+        // an account whose first step was a follow, or a very old one, has no date yet
+        val made = u.metadata?.creationTimestamp ?: 0L
+        if (d.exists() && d.get("joined") == null && made > 0L) data["joined"] = Timestamp(java.util.Date(made))
         if (data.isEmpty()) return false
         if (!d.exists()) { data["joined"] = FieldValue.serverTimestamp(); data["createdAt"] = FieldValue.serverTimestamp() }
         ref.set(data, SetOptions.merge()).await()
         return true
     }
+
+    override suspend fun member(uid: String, mine: Boolean): Pair<Long, Long>? {
+        val users = db.collection("users"); val d = users.document(uid).get().await()
+        val joined = d.get("joined") ?: return null
+        val at = (joined as? Timestamp)?.toDate()?.time ?: (joined as? Number)?.toLong() ?: return null
+        (d.get("founder") as? Number)?.toLong()?.takeIf { it > 0 }?.let { return it to at }
+        // everybody who did not come later stands before, also old accounts without a date; dates that are plain numbers are older than real ones
+        var later = count(users.whereGreaterThan("joined", joined)); if (joined is Number) later += count(users.whereGreaterThan("joined", Timestamp(0, 0)))
+        var n = (count(users) - later).coerceAtLeast(1)
+        if (mine) {
+            // when somebody has left, the number can be given already: then the next one after the last given number
+            if (users.whereEqualTo("founder", n).limit(2).get().await().documents.any { it.id != uid }) {
+                n = (users.whereLessThan("founder", n + 500).orderBy("founder", Query.Direction.DESCENDING).limit(1).get().await().documents.firstOrNull()?.get("founder") as? Number)?.toLong()?.plus(1) ?: (n + 1)
+            }
+            users.document(uid).set(mapOf("founder" to n), SetOptions.merge()).await()
+        }
+        return n to at
+    }
+
+    @Volatile private var members = 0L
+    override suspend fun membersSoFar(): Long? = members.takeIf { it > 0 } ?: try { count(db.collection("users")).also { members = it } } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+
+    private suspend fun count(q: Query): Long = q.count().get(AggregateSource.SERVER).await().count
 
     override suspend fun countFollowers(uid: String): Long = try {
         db.collection("users").whereArrayContains("following", uid)

@@ -45,6 +45,8 @@ class ShortsViewModel : ViewModel() {
         private set
     var following by mutableStateOf<Set<String>>(emptySet())
         private set
+    /** followed since the login: stays when the list from the server is a moment older */
+    private var justNow: Set<String> = emptySet()
 
     /** One-shot English message for a toast (screen shows it, then calls [consumeMessage]). */
     var message by mutableStateOf<String?>(null)
@@ -75,7 +77,8 @@ class ShortsViewModel : ViewModel() {
         }
         viewModelScope.launch {
             auth.user.collect { u ->
-                following = if (u == null) emptySet() else repo.loadFollowing(u.uid)
+                if (u == null) justNow = emptySet()
+                following = if (u == null) emptySet() else repo.loadFollowing(u.uid) + justNow
                 blocked = if (u == null) emptySet() else repo.loadBlocked(u.uid)
                 if (u != null) SoundHub.ensureLoaded(u.uid)
                 com.clipverse.app.core.safe.SafeMode.ensure(u?.uid.orEmpty())
@@ -217,6 +220,7 @@ class ShortsViewModel : ViewModel() {
         val u = user ?: return
         if (!canFollow(v)) return
         val want = v.uid !in following
+        justNow = if (want) justNow + v.uid else justNow - v.uid
         following = if (want) following + v.uid else following - v.uid
         viewModelScope.launch {
             repo.setFollow(u.uid, v.uid, want).onFailure {

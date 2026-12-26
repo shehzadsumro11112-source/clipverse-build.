@@ -384,7 +384,7 @@ fun TextToSpeechScreen(
                                                 if (!file.exists() || file.length() < 500L) {
                                                     val msg = when (val r = ElevenLabsApi.sample(v.elevenId, code, file)) {
                                                         is ElevenLabsApi.Result.Ok -> null
-                                                        ElevenLabsApi.Result.NoLogin -> "Log in to hear the AI voices."
+                                                        ElevenLabsApi.Result.NoLogin -> com.clipverse.app.feature.join.JoinDoor.needed().message
                                                         ElevenLabsApi.Result.Limit -> "Daily limit reached."
                                                         is ElevenLabsApi.Result.Fail -> r.message
                                                     }

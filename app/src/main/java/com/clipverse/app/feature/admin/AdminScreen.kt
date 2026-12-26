@@ -185,7 +185,8 @@ private fun Visitors(v: VisitStats?) {
         )
         Text(
             "A member counts once (all phones and re-installs). A guest counts once per phone." +
-                if (v.mineLeftOut > 0) " Your own ${v.mineLeftOut} visit days are left out." else "",
+                (if (v.mineLeftOut > 0) " Your own ${v.mineLeftOut} visit days are left out." else "") +
+                if (v.testsLeftOut > 0) " ${v.testsLeftOut} test phones (checks of new versions, no people) are left out too." else "",
             color = CvColors.TextSecondary, fontSize = 11.sp
         )
         Spacer(Modifier.height(10.dp))

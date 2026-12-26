@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.feature.join.JoinDoor
+import com.clipverse.app.feature.join.JoinWhy
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.ui.GradientButton
 import com.clipverse.app.feature.sounds.SoundHub
@@ -94,26 +97,27 @@ private class CaptureVideoContract : ActivityResultContract<Uri, Boolean>() {
     override fun parseResult(resultCode: Int, intent: Intent?): Boolean = resultCode == Activity.RESULT_OK
 }
 
-/** Slice 1H: Upload = Pick (or continue the draft) -> Editor -> Details (title, description, cover) -> Upload progress. */
+/**
+ * Slice 1H: Upload = Pick (or continue the draft) -> Editor -> Details (title, description, cover) -> Upload progress.
+ * Nobody needs an account to make a video; who posts one without an account is asked at the "Post" button.
+ */
 @Composable
 fun UploadScreen(
     editorMode: Boolean = false,          // true = Edit tab (the Pro editor); false = "+" quick upload (video -> post screen)
     onOpenEditor: () -> Unit = {},
-    onLogin: () -> Unit,
     onOpenShorts: () -> Unit,
     onOpenHome: () -> Unit = {},
     onStyle: () -> Unit = {},
     vm: EditorViewModel = viewModel()
 ) {
-    val me by ServiceLocator.auth.user.collectAsState()
     val state by UploadManager.state.collectAsState()
     vm.quick = !editorMode
 
     // a video shared into ClipVerse (VEXORA "Post to ClipVerse", or another app) goes to the post screen
     val shared by com.clipverse.app.vexora.SharedVideo.uri.collectAsState()
-    LaunchedEffect(shared, me, editorMode) {
+    LaunchedEffect(shared, editorMode) {
         val u = shared ?: return@LaunchedEffect
-        if (editorMode || me == null || vm.busy) return@LaunchedEffect
+        if (editorMode || vm.busy) return@LaunchedEffect
         com.clipverse.app.vexora.SharedVideo.uri.value = null
         com.clipverse.app.core.pro.PendingExtras.uris = emptyList()
         vm.pick(u)
@@ -131,9 +135,8 @@ fun UploadScreen(
     // The id is cleared only AFTER the project is open: clearing it first re-keyed this effect and cancelled the opening.
     val ctxU = androidx.compose.ui.platform.LocalContext.current
     val wantProject = if (editorMode) com.clipverse.app.feature.proeditor.OpenProject.id else null
-    LaunchedEffect(wantProject, me) {
+    LaunchedEffect(wantProject) {
         val id = wantProject ?: return@LaunchedEffect
-        if (me == null) return@LaunchedEffect
         com.clipverse.app.core.util.CrashReport.crumb("open project $id")
         val m = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.clipverse.app.feature.proeditor.ProjectStore.meta(ctxU, id) }
         val src = m?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.clipverse.app.feature.proeditor.ProjectStore.openableSource(ctxU, it) } }
@@ -142,7 +145,7 @@ fun UploadScreen(
         } else vm.openSaved(m.id, src, m.durationMs, m.width, m.height)
         com.clipverse.app.feature.proeditor.OpenProject.id = null
     }
-    if (wantProject != null && me != null) {
+    if (wantProject != null) {
         // while the project is being opened: no "Create" page flash
         androidx.compose.foundation.layout.Box(
             Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF111111)),
@@ -158,7 +161,7 @@ fun UploadScreen(
     }
 
     // the full-screen Editor hides the bottom bar
-    val full = me != null && state is UploadState.Idle && vm.stage == Stage.EDIT && vm.project != null
+    val full = state is UploadState.Idle && vm.stage == Stage.EDIT && vm.project != null
     LaunchedEffect(full) { EditorUi.fullScreen = full }
     DisposableEffect(Unit) { onDispose { EditorUi.fullScreen = false } }
 
@@ -187,7 +190,6 @@ fun UploadScreen(
             .statusBarsPadding()
     ) {
         when {
-            me == null -> LoginPrompt(onLogin)
             state !is UploadState.Idle -> ProgressView(
                 state = state,
                 isLong = vm.project?.type == "long",
@@ -206,25 +208,6 @@ fun UploadScreen(
             vm.stage == Stage.DETAILS && vm.project != null -> DetailsView(vm, editorMode)
             else -> PickView(vm, editorMode, onOpenEditor, onStyle)
         }
-    }
-}
-
-@Composable
-private fun LoginPrompt(onLogin: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text("Upload", color = CvColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Log in to upload your videos.",
-            color = CvColors.TextSecondary,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(20.dp))
-        GradientButton(text = "Log in", onClick = onLogin)
     }
 }
 
@@ -585,7 +568,8 @@ private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
                 if (req == null) {
                     Toast.makeText(ctx, vm.problem() ?: "Choose a video first.", Toast.LENGTH_SHORT).show()
                 } else {
-                    UploadManager.start(ctx, req.copy(audience = watch, comments = cm, noDuet = !duet))
+                    val go = { UploadManager.start(ctx, req.copy(audience = watch, comments = cm, noDuet = !duet)) }
+                    if (ServiceLocator.auth.user.value != null) go() else JoinDoor.open(JoinWhy.POST, picture = frame?.asAndroidBitmap(), then = go)
                 }
             }
         )

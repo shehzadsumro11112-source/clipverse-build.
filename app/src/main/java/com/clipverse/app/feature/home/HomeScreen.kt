@@ -60,6 +60,8 @@ import com.clipverse.app.core.util.UserCache
 import com.clipverse.app.core.util.VideoFrames
 import com.clipverse.app.core.util.VideoUrls
 import androidx.compose.ui.graphics.asImageBitmap
+import com.clipverse.app.feature.join.JoinDoor
+import com.clipverse.app.feature.join.JoinWhy
 import com.clipverse.app.data.model.ProfileUser
 import com.clipverse.app.data.model.ShortVideo
 
@@ -95,16 +97,13 @@ fun HomeScreen(
             vm.consumeMessage()
         }
     }
-    fun needLogin() {
-        Toast.makeText(ctx, "Log in to continue", Toast.LENGTH_SHORT).show()
-        onLogin()
-    }
+    fun join(why: JoinWhy, v: ShortVideo, then: () -> Unit) = JoinDoor.member(why, v.user, v.uid, then)
 
     Column(modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
         HomeHeader(
             unread = if (me != null) pvm.unread else 0,
             onSearch = onOpenSearch,
-            onBell = { if (me == null) needLogin() else showBell = true },
+            onBell = { JoinDoor.member(JoinWhy.SPACE) { showBell = true } },
             onMenu = { showMenu = true },
             onSettings = onOpenSettings
         )
@@ -113,8 +112,9 @@ fun HomeScreen(
             feed.isNotEmpty() -> LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 if (!vm.seeAll) {
                     item(key = "stories") {
-                        StoriesRow(vm.creators, onOpenUser = onOpenUser, onAdd = { if (me == null) needLogin() else onOpenUpload() })
+                        StoriesRow(vm.creators, onOpenUser = onOpenUser, onAdd = onOpenUpload)
                     }
+                    if (me == null) item(key = "join") { com.clipverse.app.feature.join.GuestStrip(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)) }
                     item(key = "create") { CreateRow(onWish, onStyle, onCamera, Modifier.padding(top = 12.dp)) }
                     item(key = "trendHead") { SectionHead("Trending Clips", "See All") { vm.seeAll = true } }
                     item(key = "trend") { TrendingRow(vm.trending, onOpenVideo) }
@@ -131,8 +131,8 @@ fun HomeScreen(
                         saved = vm.isSaved(v),
                         onOpen = { onOpenVideo(v.id) },
                         onChannel = { if (v.uid.isNotBlank()) onOpenUser(v.uid) },
-                        onFollow = { if (me == null) needLogin() else vm.toggleFollow(v) },
-                        onLike = { if (me == null) needLogin() else vm.like(v) },
+                        onFollow = { if (me != null) vm.toggleFollow(v) else join(JoinWhy.FOLLOW, v) { if (!vm.iFollow(v)) vm.toggleFollow(v) } },
+                        onLike = { if (me != null) vm.like(v) else join(JoinWhy.LIKE, v) { if (!vm.isLiked(v)) vm.like(v) } },
                         onShare = {
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -140,7 +140,7 @@ fun HomeScreen(
                             }
                             ctx.startActivity(Intent.createChooser(send, "Share"))
                         },
-                        onSave = { if (me == null) needLogin() else vm.save(v) },
+                        onSave = { if (me != null) vm.save(v) else join(JoinWhy.SAVE, v) { if (!vm.isSaved(v)) vm.save(v) } },
                         onMore = { menuFor = v }
                     )
                 }
@@ -177,16 +177,16 @@ fun HomeScreen(
                 Column {
                     HomeMenuRow(if (vm.isSaved(v)) "🔖  Remove from saved" else "🔖  Save") {
                         menuFor = null
-                        if (me == null) needLogin() else vm.save(v)
+                        if (me != null) vm.save(v) else join(JoinWhy.SAVE, v) { if (!vm.isSaved(v)) vm.save(v) }
                     }
                     if (!vm.isMine(v)) {
                         HomeMenuRow("🚩  Report") {
                             menuFor = null
-                            if (me == null) needLogin() else reportFor = v
+                            join(JoinWhy.REPORT, v) { reportFor = v }
                         }
                         if (v.uid.isNotBlank()) HomeMenuRow("🚫  Block @" + v.user) {
                             menuFor = null
-                            if (me == null) needLogin() else vm.block(v)
+                            join(JoinWhy.BLOCK, v) { vm.block(v) }
                         }
                     }
                 }
@@ -215,10 +215,10 @@ fun HomeScreen(
             confirmButton = { TextButton(onClick = { showMenu = false }) { Text("Close", color = CvColors.TextSecondary) } },
             text = {
                 Column {
-                    HomeMenuRow("👤  My profile") { showMenu = false; if (me == null) needLogin() else onOpenProfile() }
+                    HomeMenuRow("👤  My profile") { showMenu = false; onOpenProfile() }
                     HomeMenuRow("🌐  Open ClipVerse website") { showMenu = false; com.clipverse.app.core.util.WebLauncher.openWebApp(ctx) }
                     HomeMenuRow("⚙️  Settings") { showMenu = false; onOpenSettings() }
-                    if (me == null) HomeMenuRow("Log in") { showMenu = false; onLogin() }
+                    if (me == null) HomeMenuRow("🔑  Join or log in") { showMenu = false; onLogin() }
                 }
             }
         )

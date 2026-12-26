@@ -90,6 +90,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.feature.join.JoinDoor
+import com.clipverse.app.feature.join.JoinWhy
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.util.Fmt
 import com.clipverse.app.core.util.VideoUrls
@@ -116,7 +118,6 @@ fun WatchScreen(
     onBack: () -> Unit,
     onOpenVideo: (String) -> Unit,
     onOpenUser: (String) -> Unit,
-    onLogin: () -> Unit,
     vm: WatchViewModel = viewModel()
 ) {
     val ctx = LocalContext.current
@@ -153,7 +154,7 @@ fun WatchScreen(
             }
         }
     } else {
-        WatchContent(v, vm, onBack, onOpenVideo, onOpenUser, onLogin)
+        WatchContent(v, vm, onBack, onOpenVideo, onOpenUser)
     }
 }
 
@@ -163,13 +164,14 @@ private fun WatchContent(
     vm: WatchViewModel,
     onBack: () -> Unit,
     onOpenVideo: (String) -> Unit,
-    onOpenUser: (String) -> Unit,
-    onLogin: () -> Unit
+    onOpenUser: (String) -> Unit
 ) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val me by ServiceLocator.auth.user.collectAsState() // recompose when someone logs in / out
     val loggedIn = me != null
+    // somebody without an account is asked first; what was wanted is done right after joining
+    fun join(why: JoinWhy, then: () -> Unit) = JoinDoor.member(why, v.user, v.uid, then)
 
     // ---------------- player ----------------
     // the player can come from the mini player (then it keeps playing where it was)
@@ -233,6 +235,11 @@ private fun WatchContent(
         lifecycleOwner.lifecycle.addObserver(o)
         onDispose { lifecycleOwner.lifecycle.removeObserver(o) }
     }
+
+    // the video waits while somebody joins
+    val asking = JoinDoor.ask != null || JoinDoor.welcoming
+    var waits by remember(exo) { mutableStateOf(false) }
+    LaunchedEffect(asking, exo) { if (asking) { if (exo.playWhenReady) { waits = true; exo.pause() } } else if (waits) { waits = false; exo.play() } }
 
     // ---------------- full screen ----------------
     var fs by remember { mutableStateOf(false) }
@@ -471,7 +478,7 @@ private fun WatchContent(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
                                         .background(if (subscribed) CvColors.SurfaceHigh else CvColors.Pink)
-                                        .clickable { if (loggedIn) vm.toggleFollow() else onLogin() }
+                                        .clickable { if (loggedIn) vm.toggleFollow() else join(JoinWhy.FOLLOW) { if (!vm.isFollowing()) vm.toggleFollow() } }
                                         .padding(horizontal = 18.dp, vertical = 9.dp)
                                 )
                             }
@@ -485,7 +492,7 @@ private fun WatchContent(
                         ) {
                             ActionPill(
                                 label = Fmt.count(v.likedBy.size.toLong()),
-                                onClick = { if (loggedIn) vm.toggleLike() else onLogin() }
+                                onClick = { if (loggedIn) vm.toggleLike() else join(JoinWhy.LIKE) { if (!vm.isLiked()) vm.toggleLike() } }
                             ) {
                                 Icon(
                                     Icons.Filled.Favorite,
@@ -507,7 +514,7 @@ private fun WatchContent(
                             ) { Icon(Icons.Filled.Share, contentDescription = "Share", tint = Color.White, modifier = Modifier.size(20.dp)) }
                             if (v.isPublic) ActionPill(
                                 label = if (vm.isSaved()) "Saved" else "Save",
-                                onClick = { if (loggedIn) vm.toggleSave() else onLogin() }
+                                onClick = { if (loggedIn) vm.toggleSave() else join(JoinWhy.SAVE) { if (!vm.isSaved()) vm.toggleSave() } }
                             ) {
                                 Icon(
                                     Icons.Filled.Star,
@@ -567,7 +574,7 @@ private fun WatchContent(
             onLikeComment = { vm.likeComment(it) },
             onLogin = {
                 showComments = false
-                onLogin()
+                join(JoinWhy.COMMENT) { showComments = true }
             },
             onDismiss = { showComments = false },
             follower = vm.isFollowing(),
