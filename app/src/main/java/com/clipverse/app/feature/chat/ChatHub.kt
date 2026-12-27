@@ -63,7 +63,9 @@ object ChatHub {
     suspend fun send(other: String, text: String, video: String = "", chat: Chat? = now.value.let { b -> (b.chats + b.requests).firstOrNull { it.other == other } }): Result<Unit> {
         val me = ServiceLocator.auth.user.value?.uid ?: return Result.failure(ChatProblem("Log in first."))
         if (me == other) return Result.failure(ChatProblem("This is you."))
-        return ServiceLocator.chats.send(me, other, chat, text, video).map { id -> scope.launch { ChatPush.send(Chats.id(me, other), id) }; Unit }
+        val r = ServiceLocator.chats.send(me, other, chat, text, video).map { id -> scope.launch { ChatPush.send(Chats.id(me, other), id) }; Unit }
+        // the database does not know messages yet: then it is not the other person who says no
+        return if ((r.exceptionOrNull() as? ChatProblem)?.closed == true && now.value.problem == CLOSED) Result.failure(ChatProblem(CLOSED, closed = true)) else r
     }
 
     suspend fun name(uid: String): String = UserCache.get(uid)?.name.orEmpty().ifBlank { "ClipVerse user" }

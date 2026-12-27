@@ -109,7 +109,7 @@ fun SearchScreen(onBack: () -> Unit, onOpenUser: (String) -> Unit, onOpenWatch: 
         val r = vm.results
         if (r == null) Start(vm, ::tag) { v, l -> open(v, l) }
         else {
-            Row(Modifier.fillMaxWidth()) { listOf("Top", "Videos", "People", "Hashtags").forEach { t -> Tab(t, vm.tab == t, Modifier.weight(1f)) { vm.tab = t } } }
+            Row(Modifier.fillMaxWidth()) { listOf("Top" to .7f, "Videos" to 1f, "People" to 1f, "Hashtags" to 1.3f).forEach { (t, w) -> Tab(t, vm.tab == t, Modifier.weight(w)) { vm.tab = t } } }
             val grid = rememberLazyGridState(); StayOnTop(grid, r, r.query + vm.tab)
             LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 val people = when (vm.tab) { "Top" -> r.people.take(3); "People" -> r.people; else -> emptyList() }; val tags = when (vm.tab) { "Top" -> r.tags.take(8); "Hashtags" -> r.tags; else -> emptyList() }; val videos = if (vm.tab == "Top" || vm.tab == "Videos") r.videos else emptyList()
