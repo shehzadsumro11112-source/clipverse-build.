@@ -1,7 +1,7 @@
 {
   "run": 52080570314,
   "track": "production",
-  "status": "completed",
+  "status": "check",
   "store": true,
   "name": "5.7.0 - Search, Messages, Save video",
   "notes": "• NEW Search: find videos, people and #hashtags\n• NEW Messages: write to friends and send them videos. You choose who can write to you\n• NEW Save video: keep a video on your phone\n• For You learns what you like, only on your phone\n• See who follows you and follow back\n• Hold the edge of a video to watch it at 2x speed\n• Smoother pages and small fixes"
