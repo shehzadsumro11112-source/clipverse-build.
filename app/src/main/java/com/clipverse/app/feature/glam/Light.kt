@@ -13,7 +13,7 @@ import kotlin.math.pow
 object Light {
     /** the most that is given (almost three steps of a camera) */
     const val MOST = 7f
-    private const val FACE = .205f                                     // a well lit face, in linear light
+    private const val FACE = .205f; private const val BRIGHT = .28f     // a well lit face, in linear light, and a very well lit one
     private const val ROOM = .185f; private const val WHITE = .62f      // the whole picture, and its bright places
 
     /** screen value 0..1 -> linear light, and back */
@@ -32,9 +32,12 @@ object Light {
     fun wanted(s: Scene): Float {
         val room = minOf(need(s.room, ROOM), need(s.white, WHITE)).coerceIn(1f, MOST)
         if (s.face < 0f) return calm(minOf(room, 4.5f))
+        val own = need(s.face, FACE).coerceAtLeast(1f)
+        // a light face in a dark room: the room gets what it needs, as long as the face does not become too bright
+        if (own < room) return calm(minOf(room, need(s.face, BRIGHT)).coerceAtLeast(own))
         // a face that is much darker than its room (a window behind it) may get a little more than the room needs
         val behind = ((.34f - s.face / s.room.coerceAtLeast(.004f)) / .20f).coerceIn(0f, 1f)
-        return calm(minOf(need(s.face, FACE).coerceAtLeast(1f), room * (1.25f + .65f * behind)).coerceIn(1f, MOST))
+        return calm(minOf(own, room * (1.25f + .65f * behind)).coerceIn(1f, MOST))
     }
     private fun calm(k: Float) = if (k < 1.12f) 1f else k
 

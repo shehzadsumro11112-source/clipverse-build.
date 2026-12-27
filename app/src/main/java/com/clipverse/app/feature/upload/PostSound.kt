@@ -92,6 +92,7 @@ private fun Loud(name: String, v: Float, set: (Float) -> Unit) = Row(Modifier.fi
 /** The video as people will see and hear it, with the song. */
 @Composable
 internal fun PostPreview(p: EditProject, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    com.clipverse.app.core.ui.WholeScreen()
     val ctx = LocalContext.current; val pb = remember { EditorPlayback(ctx) }; val now = androidx.compose.runtime.rememberUpdatedState(p)
     DisposableEffect(Unit) { onDispose { pb.release() } }
     LaunchedEffect(p.videoPath, p.musicPath) {

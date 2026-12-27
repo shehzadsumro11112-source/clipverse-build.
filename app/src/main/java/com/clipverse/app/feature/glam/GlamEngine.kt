@@ -87,6 +87,8 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
     private var photo: Pair<Boolean, (Bitmap?) -> Unit>? = null
     /** a small upright picture as the camera sees it, without effects (for the pictures of the filter list) */
     @Volatile var peek: Bitmap? = null; private set
+    /** the small picture is a square around the face: the eyes are at [EYES] of its height, the face is [FACE] of its width */
+    @Volatile var peekFace = false; private set
     private var peekAt = 0L
     // ---- light for dark rooms (see Light)
     /** how much light the pictures get now (1 = none), and what the camera itself gives: the room and the face, in linear light */
@@ -194,12 +196,17 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
 
     private val camera = FloatArray(16); private val turned = FloatArray(16)
 
-    private fun picture(inp: Input) { val t = System.nanoTime(); work(inp); keepUp((System.nanoTime() - t) / 1e6f) }
+    private var cameAt = 0L; private var gap = 33f
+    private fun picture(inp: Input) {
+        val t = System.nanoTime(); if (cameAt != 0L) gap += (((t - cameAt) / 1e6f).coerceIn(10f, 120f) - gap) * .08f
+        cameAt = t; work(inp); keepUp((System.nanoTime() - t) / 1e6f)
+    }
 
-    /** a phone that cannot draw 30 pictures a second in full size gets a little smaller ones: the camera stays smooth, the video keeps its size */
+    /** a phone that cannot draw the pictures in full size as fast as they come gets a little smaller ones: the camera stays smooth, the video keeps its size */
     private fun keepUp(ms: Float) {
         cost = if (measured == 0) ms else cost + (ms - cost) * .08f
-        if (++measured < 45 || cost < 30f) return
+        // (in a dark room the camera itself takes only 15 a second: then there is more time for each)
+        if (++measured < 45 || cost < maxOf(30f, gap * .80f)) return
         maxSide = when { maxSide > 1600 -> 1600; maxSide > 1280 -> 1280; maxSide > 960 -> 960; else -> return }
         measured = 0
     }
@@ -378,7 +385,7 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
             for (y in 0 until ny) { b.getPixels(row, 0, b.width, 0, y * 8 + 4, b.width, 1); for (x in 0 until nx) grid[y * nx + x] = row[x * 8 + 4] }
             weigh(nx * ny, lit, seen, t) { grid[it] }
             seen?.let { Light.tone(it, lit, 1f) }?.let { raw -> tone = tone?.let { o -> FloatArray(3) { o[it] + (raw[it] - o[it]) * .15f } } ?: raw }
-            if (t - peekAt > 1_500_000_000L || t < peekAt) { peekAt = t; peek = b.copy(Bitmap.Config.ARGB_8888, false) }
+            if (t - peekAt > 1_500_000_000L || t < peekAt) { peekAt = t; val near = now.firstOrNull()?.let { portrait(b, it, sx, sy) }; peek = near ?: b.copy(Bitmap.Config.ARGB_8888, false); peekFace = near != null }
         }
         if (now.size < 2) smoothers[1].reset(); if (now.isEmpty()) smoothers[0].reset()
 
@@ -396,6 +403,15 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
         }
         last = Found(now, t, way)
         tell(now.size)
+    }
+
+    /** only the face, for the small round pictures of the filters */
+    private fun portrait(b: Bitmap, f: FloatArray, sx: Float, sy: Float): Bitmap? {
+        val side = (Pose(f).w / sx / FACE).toInt(); if (side < 40) return null
+        val ex = (f[3 * 33] + f[3 * 133] + f[3 * 263] + f[3 * 362]) / 4f / sx; val ey = (f[3 * 33 + 1] + f[3 * 133 + 1] + f[3 * 263 + 1] + f[3 * 362 + 1]) / 4f / sy
+        val o = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(o); val x = (ex - side / 2f).toInt(); val y = (ey - side * EYES).toInt()
+        // beside the edge of the picture its last colours go on
+        c.drawBitmap(b, android.graphics.Rect(0, 0, b.width, b.height), android.graphics.Rect(0, 0, side, side), null); c.drawBitmap(b, -x.toFloat(), -y.toFloat(), null); return o
     }
 
     private fun apart(a: Pose, b: Pose) = hypot(a.cx - b.cx, a.cy - b.cy)
@@ -417,6 +433,8 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
 
     companion object {
         private val NOTHING = FaceFrame(emptyList())
+        /** see [peekFace] */
+        internal const val EYES = .43f; internal const val FACE = .60f
         /** pictures that can wait at the same time */
         private const val LINE = 5
         /** short side of the picture in which faces are searched */

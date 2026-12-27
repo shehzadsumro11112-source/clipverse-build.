@@ -87,7 +87,7 @@ import kotlin.random.Random
 @Composable
 internal fun Welcome(me: CvUser, posting: Boolean, onClose: () -> Unit, onMake: () -> Unit) {
     val owner = rememberOwner(me)
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { WelcomePage(me.name.substringBefore(' '), owner, Gift.until(), posting, onClose, onMake) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { com.clipverse.app.core.ui.WholeScreen(); WelcomePage(me.name.substringBefore(' '), owner, Gift.until(), posting, onClose, onMake) }
 }
 
 /** the new member's number (the profile is made first, if the app has not done it yet) and photo */

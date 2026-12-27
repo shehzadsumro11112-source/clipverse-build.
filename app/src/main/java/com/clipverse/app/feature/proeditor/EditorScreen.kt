@@ -1354,7 +1354,7 @@ fun ProEditorScreen(
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { showPaywall = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-        ) { com.clipverse.app.feature.pro.PaywallScreen(onClose = { showPaywall = false }) }
+        ) { com.clipverse.app.core.ui.WholeScreen(); com.clipverse.app.feature.pro.PaywallScreen(onClose = { showPaywall = false }) }
     }
     if (showMediaPicker) {
         MediaPickerSheet(

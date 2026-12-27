@@ -133,6 +133,7 @@ private fun mmss(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 fun SoundSheet(onUse: (SoundRef, File) -> Unit, onClose: () -> Unit, first: SoundTab = SoundTab.YOU, phone: Boolean = true, startMood: String = "happy") = Dialog(
     onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
 ) {
+    com.clipverse.app.core.ui.WholeScreen()
     Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.BottomCenter) { SoundPage(onUse, onClose, first, phone, Modifier.fillMaxWidth().fillMaxHeight(if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 680) .92f else .82f), startMood) }
 }
 

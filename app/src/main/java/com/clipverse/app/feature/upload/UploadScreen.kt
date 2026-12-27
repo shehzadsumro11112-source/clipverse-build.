@@ -365,6 +365,7 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
             onDismissRequest = { showCamera = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
+            com.clipverse.app.core.ui.WholeScreen()
             CameraScreen(
                 onDone = { u -> showCamera = false; if (SoundHub.duet != null) vm.startDuet(u) else vm.pick(u) },
                 onClose = { showCamera = false },

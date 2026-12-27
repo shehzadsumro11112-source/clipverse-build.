@@ -216,6 +216,7 @@ fun AiSongDialog(onUse: (SafeMusicApi.Track) -> Unit, onClose: () -> Unit) {
         onDismissRequest = { if (phase != "making") { player.pause(); onClose() } },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
     ) {
+        com.clipverse.app.core.ui.WholeScreen()
         Column(
             Modifier.fillMaxSize().background(CvColors.Surface).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)

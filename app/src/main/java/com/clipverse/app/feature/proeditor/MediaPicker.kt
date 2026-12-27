@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.clipverse.app.core.ui.betweenBars
 import androidx.core.view.WindowInsetsControllerCompat
 import android.Manifest
 import android.content.ContentUris
@@ -180,7 +181,7 @@ fun MediaPickerSheet(
         }
         Column(
             Modifier.fillMaxSize().background(Color(0xFF0B0B0F))
-                .then(if (fullScreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)) else Modifier)
+                .then(if (fullScreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)) else Modifier.betweenBars())
         ) {
             // landscape: ONE slim bar (close, album, Videos / Photos, Add) so the grid gets almost the whole screen
             if (land) Row(
@@ -270,7 +271,7 @@ fun MediaPickerSheet(
             }
             // bottom: the picked clips as a small strip (the order = the order they are added in), then "n selected" + Add (n)
             // the Add button is the FIRST thing in this bar, so it can never be hidden behind the phone's navigation bar
-            if (!land || picked.isNotEmpty()) Column(Modifier.fillMaxWidth().background(Color(0xFF14141A)).navigationBarsPadding().padding(bottom = if (land) 0.dp else 44.dp)) {
+            if (!land || picked.isNotEmpty()) Column(Modifier.fillMaxWidth().background(Color(0xFF14141A)).navigationBarsPadding().padding(bottom = if (land) 0.dp else if (android.os.Build.VERSION.SDK_INT >= 35) 10.dp else 44.dp)) {
                 if (!land) Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (picked.isEmpty()) "Select videos and photos" else "${picked.size} selected",

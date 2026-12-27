@@ -151,7 +151,7 @@ class GlamLookTest {
         val back = Light.tone(up, 6f, 1f); for (i in 0..2) assertEquals(skin[i], back[i], .004f)
         fun k(room: Float, white: Float, face: Float) = Light.wanted(Light.Scene(room, white, face))
         assertEquals("a good picture stays", 1f, k(.20f, .75f, .22f), 0f); assertTrue("brown skin in good light stays brown", k(.20f, .75f, .07f) <= 1.26f); assertTrue("a dark room", k(.03f, .10f, .025f) in 4.5f..7f)
-        assertTrue("a window behind", k(.35f, .95f, .03f) in 1.5f..2f); assertEquals("a lamp on the face in a dark room", 1f, k(.03f, .20f, .24f), 0f); assertTrue("no face", k(.03f, .10f, -1f) in 3f..4.6f); assertEquals("black clothes, white wall", 1f, k(.05f, .70f, -1f), 0f)
+        assertTrue("a window behind", k(.35f, .95f, .03f) in 1.5f..2f); assertTrue("a lamp on the face in a dark room", k(.03f, .20f, .24f) in 1f..1.35f); assertTrue("no face", k(.03f, .10f, -1f) in 3f..4.6f); assertEquals("black clothes, white wall", 1f, k(.05f, .70f, -1f), 0f)
         fun r(vararg v: Pair<Int, Int>) = Light.range(v.map { android.util.Range(it.first, it.second) })
         assertEquals(android.util.Range(15, 30), r(30 to 30, 15 to 30, 5 to 30, 24 to 24, 15 to 15)); assertEquals(android.util.Range(14, 30), r(14 to 30, 30 to 30, 7 to 30)); assertEquals(android.util.Range(20, 30), r(20 to 30, 30 to 30)); assertEquals(null, r(30 to 30)); assertEquals(android.util.Range(15000, 30000), r(15000 to 30000, 30000 to 30000))
         assertEquals(android.util.Range(7, 30), Light.range(listOf(android.util.Range(15, 30), android.util.Range(7, 30), android.util.Range(30, 60)), 10))

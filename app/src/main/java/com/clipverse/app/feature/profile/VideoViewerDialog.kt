@@ -127,7 +127,7 @@ fun VideoViewerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        com.clipverse.app.core.safe.NoScreenshots(!now.isPublic)
+        com.clipverse.app.core.safe.NoScreenshots(!now.isPublic); com.clipverse.app.core.ui.WholeScreen()
         BackHandler { onDismiss() }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             VerticalPager(

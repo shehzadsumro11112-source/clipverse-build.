@@ -278,6 +278,7 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
 
     if (aiLab) {
         Dialog(onDismissRequest = { aiLab = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            com.clipverse.app.core.ui.WholeScreen()
             AiLabScreen(
                 isPro = pro,
                 onNeedPro = { paywall = true },
@@ -288,6 +289,7 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
     }
     if (templates) {
         Dialog(onDismissRequest = { templates = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            com.clipverse.app.core.ui.WholeScreen()
             TemplatesScreen(
                 isPro = pro,
                 onPick = { t -> com.clipverse.app.core.pro.PendingTemplate.template = t; templates = false; onNewVideo() },
@@ -300,11 +302,13 @@ fun ProHubScreen(onBack: () -> Unit, onNewVideo: () -> Unit, onMyWorld: () -> Un
     }
     studio?.let { m ->
         Dialog(onDismissRequest = { studio = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            com.clipverse.app.core.ui.WholeScreen()
             PhotoStudioScreen(m, pro, onNeedPro = { paywall = true }, onClose = { studio = null })
         }
     }
     if (paywall) {
         Dialog(onDismissRequest = { paywall = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            com.clipverse.app.core.ui.WholeScreen()
             PaywallScreen(onClose = { paywall = false })
         }
     }

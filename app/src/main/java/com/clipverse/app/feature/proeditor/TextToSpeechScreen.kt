@@ -294,6 +294,7 @@ fun TextToSpeechScreen(
         onDismissRequest = { if (!busy) onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)
     ) {
+        com.clipverse.app.core.ui.WholeScreen()
         Box(Modifier.fillMaxSize().background(TtsBg)) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 // ---- top bar: back, title, Next

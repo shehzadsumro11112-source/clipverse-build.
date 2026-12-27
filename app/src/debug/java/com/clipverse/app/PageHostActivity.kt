@@ -9,6 +9,6 @@ import com.clipverse.app.core.theme.ClipVerseTheme
 
 /** Debug builds only: shows one page alone, for the phone tests. */
 class PageHostActivity : ComponentActivity() {
-    companion object { @Volatile var page: (@Composable () -> Unit)? = null }
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); enableEdgeToEdge(); setContent { ClipVerseTheme { page?.invoke() } } }
+    companion object { @Volatile var page: (@Composable () -> Unit)? = null; @Volatile var now: PageHostActivity? = null }
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); now = this; enableEdgeToEdge(); setContent { ClipVerseTheme { page?.invoke() } } }
 }

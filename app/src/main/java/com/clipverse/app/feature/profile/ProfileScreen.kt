@@ -493,6 +493,7 @@ private fun ProfileBody(
         )
     }
     if (showSafe && isMe) androidx.compose.ui.window.Dialog(onDismissRequest = { showSafe = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        com.clipverse.app.core.ui.WholeScreen()
         com.clipverse.app.feature.safe.SafeModeScreen(vm.user?.uid.orEmpty().ifBlank { ServiceLocator.auth.user.value?.uid.orEmpty() }, u?.isPrivate, { vm.togglePrivate() }, { showBlocked = true }, { showSafe = false })
         if (showBlocked) BlockedDialog(vm = vm, onClose = { showBlocked = false })
     }

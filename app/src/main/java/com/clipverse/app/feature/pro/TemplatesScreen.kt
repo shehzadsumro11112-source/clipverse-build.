@@ -80,7 +80,7 @@ fun TemplatesScreen(isPro: Boolean, onPick: (EditorTemplate) -> Unit, onNeedPro:
     }
     if (sorted) list = list.sortedBy { it.name }
 
-    Column(Modifier.fillMaxSize().background(TBg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(TBg).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFF1EEFB))
