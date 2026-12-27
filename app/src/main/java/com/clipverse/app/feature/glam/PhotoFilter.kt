@@ -37,6 +37,9 @@ class PhotoFilter(ctx: Context, photo: Bitmap, max: Int = MAX) {
     private var display: EGLDisplay? = null; private var context: EGLContext? = null; private var idle: EGLSurface? = null
     private var renderer: GlamRenderer? = null; private var src: GlPicture? = null; private var out: GlPicture? = null
     private var closed = false
+    /** a dark photo gets light before a filter (see [Light]); 1 = it is light enough */
+    private var light = 0f; private var lit: GlPicture? = null
+    private var askedBody = false
 
     /** Looks for faces (up to four). Returns how many there are. */
     suspend fun findFaces(): Int {
@@ -52,7 +55,22 @@ class PhotoFilter(ctx: Context, photo: Bitmap, max: Int = MAX) {
     }
 
     /** for tests and for photos whose faces are known already */
-    fun useFaces(f: List<FloatArray>) { faces = f }
+    fun useFaces(f: List<FloatArray>) { faces = f; light = 0f }
+
+    private fun toneOf(f: FloatArray, k: Float) = FaceGeometry.tone(f) { x, y -> if (x in 0 until photo.width && y in 0 until photo.height) Light.colour(photo.getPixel(x, y), k) and 0xFFFFFF else -1 }
+    private fun howDark(): Float {
+        val step = maxOf(4, minOf(photo.width, photo.height) / 60); val nx = photo.width / step; val ny = photo.height / step
+        return Light.wanted(Light.look(nx * ny, 1f, faces.firstOrNull()?.let { toneOf(it, 1f) }) { i -> photo.getPixel(i % nx * step, i / nx * step) }).coerceAtMost(4.5f)
+    }
+    /** where is the person? Only asked for filters with a pattern behind him or her. */
+    private suspend fun findBody(r: GlamRenderer) {
+        askedBody = true; val k = minOf(1f, 640f / maxOf(photo.width, photo.height)); val small = Bitmap.createScaledBitmap(photo, maxOf(2, (photo.width * k).toInt()), maxOf(2, (photo.height * k).toInt()), true)
+        val c = com.google.mlkit.vision.segmentation.Segmentation.getClient(com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions.Builder().setDetectorMode(com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions.SINGLE_IMAGE_MODE).enableRawSizeMask().build())
+        try {
+            val m = suspendCancellableCoroutine { x -> c.process(InputImage.fromBitmap(small, 0)).addOnCompleteListener { t -> x.resume(if (t.isSuccessful) t.result else null) } }
+            GlamEngine.bytesOf(m, null)?.let { (b, w, h) -> r.body(b, w, h) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { } finally { runCatching { c.close() } }
+    }
 
     private fun ready(): GlamRenderer {
         renderer?.let { return it }
@@ -71,8 +89,12 @@ class PhotoFilter(ctx: Context, photo: Bitmap, max: Int = MAX) {
         check(!closed) { "closed" }
         val r = ready(); val p = src!!; val k = minOf(1f, size / maxOf(p.w, p.h).toFloat()); val w = maxOf(2, (p.w * k).toInt()); val h = maxOf(2, (p.h * k).toInt())
         val o = out?.takeIf { it.w == w && it.h == h } ?: GlPicture(w, h).also { out?.release(); out = it }
-        faces.firstOrNull()?.let { f -> FaceGeometry.tone(f) { x, y -> if (x in 0 until photo.width && y in 0 until photo.height) photo.getPixel(x, y) and 0xFFFFFF else -1 } }?.let { r.tone = it }
-        r.draw(p, 0, FaceFrame(faces), s, 1_000_000_000L, listOf({ o.into() }))
+        if (light == 0f) { light = howDark(); lit?.release(); lit = null }
+        val more = light > 1.05f && !s.plain
+        if (more && lit == null) lit = GlPicture(p.w, p.h).also { r.lit(p, it, light, Light.quiet(light)) }
+        if (s.filter.dots > 0 && !askedBody && faces.isNotEmpty()) findBody(r)
+        faces.firstOrNull()?.let { f -> toneOf(f, if (more) light else 1f) }?.let { r.tone = it }
+        r.draw(if (more) lit!! else p, 0, FaceFrame(faces), s, 1_000_000_000L, listOf({ o.into() }))
         r.upright(o, 0, false)
     }
 
@@ -81,7 +103,7 @@ class PhotoFilter(ctx: Context, photo: Bitmap, max: Int = MAX) {
             if (closed) return@execute; closed = true
             runCatching {
                 if (renderer != null) {
-                    src?.release(); out?.release(); renderer?.release()
+                    src?.release(); lit?.release(); out?.release(); renderer?.release()
                     EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT); EGL14.eglDestroySurface(display, idle); EGL14.eglDestroyContext(display, context); EGL14.eglReleaseThread()
                 }
             }

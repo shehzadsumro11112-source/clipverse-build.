@@ -66,7 +66,7 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
     private val outputs = LinkedHashMap<Any, Output>()
 
     /** [ready] = may be drawn; [checked] = faces were searched for this picture */
-    private class Shot(val pic: GlPicture) { var time = 0L; var turn = 0; var ready = false; var checked = false; var frame = NOTHING }
+    private class Shot(val pic: GlPicture) { var time = 0L; var turn = 0; var ready = false; var checked = false; var frame = NOTHING; var light = 1f; var known = false }
     private val free = ArrayDeque<Shot>(); private val line = ArrayDeque<Shot>()
     private var made = 0
 
@@ -82,12 +82,25 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
     private class Lost(val cover: FaceGeometry.Cover, val until: Long)
     private var lost: List<Lost> = emptyList()
     private var told = -2
-    /** the skin tone of the person, followed slowly so the picture never flickers */
+    /** the skin tone of the person as the camera gave it (without added light), followed slowly so the picture never flickers */
     private var tone: FloatArray? = null
     private var photo: Pair<Boolean, (Bitmap?) -> Unit>? = null
     /** a small upright picture as the camera sees it, without effects (for the pictures of the filter list) */
     @Volatile var peek: Bitmap? = null; private set
     private var peekAt = 0L
+    // ---- light for dark rooms (see Light)
+    /** how much light the pictures get now (1 = none), and what the camera itself gives: the room and the face, in linear light */
+    @Volatile var light = 1f; private set
+    @Volatile var scene: Light.Scene? = null; private set
+    /** 0..1: the camera says that it is dark (its own sensitivity is high), so its pictures are noisy */
+    @Volatile var noisy = 0f
+    private var lookedAt = 0L; private var faceAt = 0L; private var faceKnown = false; private var newest: GlPicture? = null; private var row = IntArray(0); private var grid = IntArray(0)
+    /** called once, when the first picture that has its right light is on its way to the screen */
+    @Volatile var onFirst: (() -> Unit)? = null
+    private var firstAt = 0L
+    // ---- the person, for patterns that belong behind (only when a filter has one)
+    private var cutter: com.google.mlkit.vision.segmentation.Segmenter? = null; private var cutting = false; private var cutAt = 0L; private var mask: ByteBuffer? = null
+
     /** counts for tests: pictures in, out, left out */
     @Volatile var seen = 0; @Volatile var drawn = 0; @Volatile var skipped = 0; @Volatile var searches = 0
     /** milliseconds one picture takes here, followed slowly */
@@ -130,7 +143,7 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
         handler.post {
             if (closed) return@post
             closed = true; photo?.second?.invoke(null); photo = null
-            runCatching { detector?.close() }; detector = null
+            runCatching { detector?.close() }; detector = null; runCatching { cutter?.close() }; cutter = null
             runCatching {
                 if (renderer != null) {
                     current(idle); for (s in free + line) s.pic.release(); renderer?.release()
@@ -158,7 +171,7 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
                 GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, k, v)
             val st = SurfaceTexture(t[0]); st.setDefaultBufferSize(size.width, size.height)
             val inp = Input(t[0], st, Surface(st)); input = inp
-            forgetFaces()
+            forgetFaces(); scene = null; faceKnown = false; newest = null; firstAt = 0L                       // another camera: its light is measured again
             st.setOnFrameAvailableListener({ guarded { picture(inp) } }, handler)
             r = inp.surface to {
                 st.setOnFrameAvailableListener(null); inp.surface.release(); st.release()
@@ -200,14 +213,30 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
         out.matrix(turned, camera)
         val s = settings
         val shot = shot(out.size, s) ?: run { skipped++; return }
-        shot.time = inp.st.timestamp; shot.turn = turn; shot.ready = false; shot.checked = false; shot.frame = NOTHING
-        r.fromCamera(inp.texture, turned, shot.pic)
+        shot.time = inp.st.timestamp; shot.turn = turn; shot.ready = false; shot.checked = false; shot.frame = NOTHING; shot.light = light; shot.known = scene != null
+        r.fromCamera(inp.texture, turned, shot.pic, light, Light.quiet(light, noisy), Light.keep(light, noisy), newest); newest = shot.pic
         photo?.let { (flip, done) -> photo = null; done(runCatching { r.upright(shot.pic, shot.turn, flip) }.getOrNull()); current(idle) }
         line.addLast(shot)
-        if (s.plain) { for (x in line) if (!x.ready) { x.ready = true; x.frame = NOTHING }; if (last != null) forgetFaces(); tell(-1) }
+        if (s.plain) {
+            for (x in line) if (!x.ready) { x.ready = true; x.frame = NOTHING }; if (last != null) forgetFaces(); tell(-1)
+            // nobody looks for a face now: the light is measured in a very small picture, three times a second
+            if (shot.time - lookedAt !in 0L..300_000_000L) { lookedAt = shot.time; val b = r.smallUpright(shot.pic, shot.turn, 54, 96); weigh(54 * 96, shot.light, null, shot.time) { i -> ((b.get(4 * i).toInt() and 255) shl 16) or ((b.get(4 * i + 1).toInt() and 255) shl 8) or (b.get(4 * i + 2).toInt() and 255) } }
+        }
         else if (!searching) search(shot)
         // one picture in, one picture out: the screen stays smooth; two when the line gets long
         draw(if (line.count { it.ready } > 2) 2 else 1)
+    }
+
+    /** the camera's light is measured, and the light that is added follows it: at once the first time, then slowly, so nothing flickers */
+    private fun weigh(n: Int, lit: Float, skin: FloatArray?, time: Long, at: (Int) -> Int) {
+        // a face that is lost for a moment changes nothing
+        if (skin == null && faceKnown && time - faceAt in 0L..1_500_000_000L) return
+        val now = Light.look(n, lit, skin, at); val want = Light.wanted(now); val leap = scene == null || (skin != null && !faceKnown)
+        if (skin != null) { faceKnown = true; faceAt = time }
+        // far away from it (a lamp goes on, the camera has just started and still looks for its own light): quickly
+        val far = maxOf(want / light, light / want) > 1.5f
+        scene = now; light = if (leap) want else light + (want - light) * (if (far) .42f else if (skin == null) .30f else .14f)
+        if (light < 1.02f) light = 1f
     }
 
     /** an empty picture for the next camera frame, or null = leave this frame out */
@@ -215,7 +244,9 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
         val k = minOf(1f, maxSide / maxOf(size.width, size.height).toFloat())
         val w = (size.width * k).toInt() and 1.inv(); val h = (size.height * k).toInt() and 1.inv()
         fun fits(x: Shot) = x.pic.w == w && x.pic.h == h
-        while (free.isNotEmpty()) { val x = free.removeFirst(); if (fits(x)) return x; x.pic.release(); made-- }
+        // noise goes away from picture to picture: the one before must still be there, so at least two pictures take turns
+        if (free.size == 1 && made < LINE && free.first().pic === newest && Light.keep(light, noisy) > .02f) { made++; return Shot(GlPicture(w, h)) }
+        while (free.isNotEmpty()) { val x = free.removeFirst(); if (fits(x)) return x; drop(x); made-- }
         if (made < LINE) { made++; return Shot(GlPicture(w, h)) }
         // the line is full: the phone is slower than the camera
         val head = line.firstOrNull() ?: return null
@@ -232,8 +263,9 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
         val x = free.removeFirstOrNull() ?: return null
         if (fits(x)) return x
         // the size was changed while this one was waiting
-        x.pic.release(); return Shot(GlPicture(w, h))
+        drop(x); return Shot(GlPicture(w, h))
     }
+    private fun drop(x: Shot) { if (newest === x.pic) newest = null; x.pic.release() }
 
     private fun draw(count: Int) {
         val r = renderer ?: return
@@ -250,7 +282,7 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
             }
             val dead = ArrayList<Any>()
             val list = outputs.entries.map { it.key to it.value }
-            tone?.let { r.tone = it }
+            tone?.let { r.tone = Light.tone(it, 1f, x.light) }
             current(idle)
             // everything is worked out once; then each target (the screen, the video) is a surface of its own: draw, then show
             r.draw(x.pic, x.turn, f, s, x.time, list.map { (key, o) -> {
@@ -272,7 +304,7 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
                 if (o.missed++ == 0) android.util.Log.w("ClipVerseGlam", "a target of ${o.size} could not be drawn: ${EGL14.eglGetError()}")
                 if (o.missed > 120) closeOutput(key) else if (o.egl != EGL14.EGL_NO_SURFACE) { EGL14.eglDestroySurface(display, o.egl); o.egl = EGL14.EGL_NO_SURFACE }
             }
-            drawn++; drawnAt = android.os.SystemClock.elapsedRealtime()
+            drawn++; drawnAt = android.os.SystemClock.elapsedRealtime(); if (dead.size < list.size && onFirst != null) { if (firstAt == 0L) firstAt = drawnAt; if (x.known || drawnAt - firstAt > 700) onFirst?.let { onFirst = null; it() } }
             free.addLast(x)
         }
     }
@@ -293,13 +325,14 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
         b.copyPixelsFromBuffer(bytes)
         val d = detector ?: FaceMeshDetection.getClient(FaceMeshDetectorOptions.Builder().setUseCase(FaceMeshDetectorOptions.FACE_MESH).build()).also { detector = it }
         // from here on the picture itself is not needed any more: it may be drawn and used again while the search is running
-        val time = shot.time; val way = shot.turn
+        val time = shot.time; val way = shot.turn; val lit = shot.light
+        if (settings.filter.dots > 0) cut(b, time)
         searching = true; searches++
         d.process(InputImage.fromBitmap(b, 0)).addOnCompleteListener(quiet) { t ->
             guarded {
                 searching = false
                 current(idle)
-                found(time, way, if (t.isSuccessful) t.result ?: emptyList() else emptyList(), uw / w.toFloat(), uh / h.toFloat())
+                found(time, way, if (t.isSuccessful) t.result ?: emptyList() else emptyList(), uw / w.toFloat(), uh / h.toFloat(), lit)
                 // the newest picture that still waits is next
                 line.lastOrNull { !it.ready }?.let { search(it) }
                 if (line.size >= LINE - 1) draw(1)
@@ -314,7 +347,18 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
         return f
     }
 
-    private fun found(t: Long, way: Int, meshes: List<FaceMesh>, sx: Float, sy: Float) {
+    /** where is the person? (a moment later than the picture; the patterns behind have soft borders) */
+    private fun cut(b: Bitmap, time: Long) {
+        if (cutting || time - cutAt in 0L..60_000_000L) return
+        cutting = true; cutAt = time
+        val c = cutter ?: com.google.mlkit.vision.segmentation.Segmentation.getClient(com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions.Builder()
+            .setDetectorMode(com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions.STREAM_MODE).enableRawSizeMask().build()).also { cutter = it }
+        c.process(InputImage.fromBitmap(b.copy(Bitmap.Config.ARGB_8888, false), 0)).addOnCompleteListener(quiet) { t ->
+            guarded { cutting = false; current(idle); bytesOf(if (t.isSuccessful) t.result else null, mask)?.let { (m, w, h) -> mask = m; renderer?.body(m, w, h) } ?: renderer?.body(null, 0, 0) }
+        }
+    }
+
+    private fun found(t: Long, way: Int, meshes: List<FaceMesh>, sx: Float, sy: Float, lit: Float) {
         val before = last?.takeIf { it.turn == way && t > it.time }
         if (before == null) smoothers.forEach { it.reset() }
         var now = meshes.mapNotNull { points(it, sx, sy) }.take(2)
@@ -328,7 +372,11 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
         now = now.mapIndexed { i, f -> smoothers[i].next(f) }
         small?.let { b ->
             val seen = now.firstOrNull()?.let { f -> FaceGeometry.tone(f) { x, y -> val a = (x / sx).toInt(); val c = (y / sy).toInt(); if (a in 0 until b.width && c in 0 until b.height) b.getPixel(a, c) and 0xFFFFFF else -1 } }
-            if (seen != null) tone = tone?.let { o -> FloatArray(3) { o[it] + (seen[it] - o[it]) * .15f } } ?: seen
+            // every 8th place of every 8th row says how light the picture is
+            val nx = b.width / 8; val ny = b.height / 8; if (row.size < b.width) row = IntArray(b.width); if (grid.size < nx * ny) grid = IntArray(nx * ny)
+            for (y in 0 until ny) { b.getPixels(row, 0, b.width, 0, y * 8 + 4, b.width, 1); for (x in 0 until nx) grid[y * nx + x] = row[x * 8 + 4] }
+            weigh(nx * ny, lit, seen, t) { grid[it] }
+            seen?.let { Light.tone(it, lit, 1f) }?.let { raw -> tone = tone?.let { o -> FloatArray(3) { o[it] + (raw[it] - o[it]) * .15f } } ?: raw }
             if (t - peekAt > 1_500_000_000L || t < peekAt) { peekAt = t; peek = b.copy(Bitmap.Config.ARGB_8888, false) }
         }
         if (now.size < 2) smoothers[1].reset(); if (now.isEmpty()) smoothers[0].reset()
@@ -373,6 +421,13 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
         /** short side of the picture in which faces are searched */
         private const val SEARCH = 360
         private const val VEIL_NS = 260_000_000L
+
+        /** the answer of the person search as bytes (0 = room, 255 = person), with its width and height */
+        internal fun bytesOf(m: com.google.mlkit.vision.segmentation.SegmentationMask?, old: ByteBuffer?): Triple<ByteBuffer, Int, Int>? {
+            if (m == null || m.width <= 0 || m.height <= 0) return null
+            val n = m.width * m.height; val o = old?.takeIf { it.capacity() == n } ?: ByteBuffer.allocateDirect(n); val f = m.buffer; f.rewind(); val v = f.asFloatBuffer(); if (v.remaining() < n) return null
+            o.clear(); for (i in 0 until n) o.put((v.get(i) * 255f).toInt().coerceIn(0, 255).toByte()); o.position(0); return Triple(o, m.width, m.height)
+        }
     }
 }
 

@@ -96,6 +96,67 @@ class GlamLookTest {
         println("STYLE filters: ${ms / maxOf(1, n)} ms each"); r.release()
     }
 
+    /**
+     * A dark room (seen on a real phone): the camera's picture is six times darker and full of noise. The filters must look like they do in good light:
+     * the face is light enough, brown skin does not turn red or black, and the noise is not louder than before.
+     */
+    @Test fun darkRoom() {
+        assumeTrue(faces != null && System.getenv("GLAM_OUT") != null && RealGl.start())
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication(); val r = GlamRenderer { FilterArt.bitmap(ctx, it) }; val rnd = java.util.Random(5)
+        fun dark(b: Bitmap, by: Float, dx: Int = 0): Bitmap {
+            val w = b.width; val h = b.height; val px = IntArray(w * h); b.getPixels(px, 0, w, 0, 0, w, h); val o = IntArray(w * h)
+            val g = FloatArray(3 * w * h) { rnd.nextGaussian().toFloat() }
+            for (y in 0 until h) for (x in 0 until w) {
+                val c = px[y * w + (x + dx).coerceIn(0, w - 1)]; val i = 3 * (y * w + x); val j = 3 * (y * w + (x + 1) % w)
+                fun one(sh: Int, n: Int): Int { val l = Light.linear(((c shr sh) and 255) / 255f) / by; val s = (g[i + n] + .7f * g[j + n]) * .8f; return (Light.screen((l + s * (.0012f + .0042f * kotlin.math.sqrt(l))).coerceIn(0f, 1f)) * 255f).toInt() }
+                o[y * w + x] = (255 shl 24) or (one(16, 0) shl 16) or (one(8, 1) shl 8) or one(0, 2)
+            }
+            return Bitmap.createBitmap(o, w, h, Bitmap.Config.ARGB_8888)
+        }
+        fun toneOf(b: Bitmap, f: FloatArray) = FaceGeometry.tone(f) { x, y -> if (x in 0 until b.width && y in 0 until b.height) b.getPixel(x, y) and 0xFFFFFF else -1 }
+        fun grey(t: FloatArray) = .299f * t[0] + .587f * t[1] + .114f * t[2]
+        for (name in (System.getenv("GLAM_NAMES") ?: "a,c").split(',')) {
+            val b = picture(name); val f = points(name); val real = name.startsWith("dark"); val shots = List(6) { if (real) b else dark(b, 6.5f) }
+            fun sceneOf(x: Bitmap) = Light.look(x.width * x.height / 64, 1f, toneOf(x, f)) { i -> x.getPixel(i % (x.width / 8) * 8, i / (x.width / 8) * 8) }
+            val seen = sceneOf(shots[0]); val k = Light.wanted(seen); println("STYLE dark $name: room ${seen.room} white ${seen.white} face ${seen.face} -> light $k; the good picture needs ${if (real) "?" else Light.wanted(sceneOf(b))}")
+            if (!real) { assertTrue("light $k", k in 3.5f..7f); assertTrue("good light stays: ${Light.wanted(sceneOf(b))}", Light.wanted(sceneOf(b)) < 1.7f) }
+            // six pictures one after the other, like the camera gives them
+            val up = shots.map { upload(it) }; var now = GlPicture(b.width, b.height); var old: GlPicture? = null
+            for (p in up) { val to = GlPicture(b.width, b.height); r.lit(p, to, k, Light.quiet(k), Light.keep(k), old); old?.release(); old = to }
+            now.release(); now = old!!; val lit = read(now); save(shots[0], "dark_${name}_0camera"); save(lit, "dark_${name}_1light"); val t = toneOf(lit, f)!!
+            val one = GlPicture(b.width, b.height); r.lit(up[0], one, k, Light.quiet(k)); save(read(one), "dark_${name}_1one"); one.release()
+            // the head moves 9 places from picture to picture: nothing of the picture before may be seen beside it
+            if (!real) {
+                val m = List(6) { upload(dark(b, 6.5f, -9 * it)) }; var o: GlPicture? = null; for (p in m) { val to = GlPicture(b.width, b.height); r.lit(p, to, k, Light.quiet(k), Light.keep(k), o); o?.release(); o = to }
+                val moved = read(o!!); o.release(); val alone = GlPicture(b.width, b.height); r.lit(m[5], alone, k, Light.quiet(k)); val sharp = read(alone); alone.release(); m.forEach { it.release() }
+                save(moved, "dark_${name}_2moved"); save(sharp, "dark_${name}_2alone"); println("STYLE dark $name moving: ${far(moved, sharp)} away from the picture alone"); assertTrue("no shadow of the picture before: ${far(moved, sharp)}", far(moved, sharp) < 2.4f)
+            }
+            println("STYLE dark $name: face ${grey(toneOf(shots[0], f)!!)} -> ${grey(t)}"); if (!real) assertTrue("the face is light: ${grey(t)}", grey(t) in .36f..(.62f))
+            for (id in System.getenv("GLAM_LOOKS")?.split(',') ?: listOf("clear", "porcelain", "studio", "fresh", "lavender", "golden", "cocoa", "noir", "rose", "lovely")) {
+                val a = render(r, lit, listOf(f), GlamSettings(filterId = id, smooth = .62f)); save(a, "dark_${name}_$id"); val g = render(r, b, listOf(f), GlamSettings(filterId = id, smooth = .62f))
+                val x = toneOf(a, f)!!; val y = toneOf(g, f)!!; println("STYLE dark $name $id: face ${"%.2f %.2f %.2f".format(x[0], x[1], x[2])}, in good light ${"%.2f %.2f %.2f".format(y[0], y[1], y[2])}")
+                if (!real) assertTrue("$id is not dark: ${grey(x)} (good light ${grey(y)})", grey(x) > grey(y) - .21f)
+            }
+            save(render(r, lit, listOf(f), GlamSettings(lookId = "bridal")), "dark_${name}_BRIDAL"); up.forEach { it.release() }; now.release()
+        }
+        r.release()
+    }
+
+    /** light without a computer picture: only the sums */
+    @Test fun lightSums() {
+        for (k in listOf(1f, 2f, 6.5f)) for (x in listOf(.002f, .03f, .2f, .7f, 1f)) assertEquals(x, Light.undo(Light.lift(x, k), k), 1e-3f)
+        assertEquals(.5f, Light.screen(Light.linear(.5f)), 1e-3f)
+        val skin = floatArrayOf(.30f, .21f, .17f); val up = Light.tone(skin, 1f, 6f); val c = Light.colour((77 shl 16) or (54 shl 8) or 43, 6f)
+        assertEquals("the tone gets light like the picture", ((c shr 16) and 255) / 255f, up[0], .012f); assertEquals(((c shr 8) and 255) / 255f, up[1], .012f); assertEquals((c and 255) / 255f, up[2], .012f)
+        val back = Light.tone(up, 6f, 1f); for (i in 0..2) assertEquals(skin[i], back[i], .004f)
+        fun k(room: Float, white: Float, face: Float) = Light.wanted(Light.Scene(room, white, face))
+        assertEquals("a good picture stays", 1f, k(.20f, .75f, .22f), 0f); assertTrue("brown skin in good light stays brown", k(.20f, .75f, .07f) <= 1.26f); assertTrue("a dark room", k(.03f, .10f, .025f) in 4.5f..7f)
+        assertTrue("a window behind", k(.35f, .95f, .03f) in 1.5f..2f); assertEquals("a lamp on the face in a dark room", 1f, k(.03f, .20f, .24f), 0f); assertTrue("no face", k(.03f, .10f, -1f) in 3f..4.6f); assertEquals("black clothes, white wall", 1f, k(.05f, .70f, -1f), 0f)
+        fun r(vararg v: Pair<Int, Int>) = Light.range(v.map { android.util.Range(it.first, it.second) })
+        assertEquals(android.util.Range(15, 30), r(30 to 30, 15 to 30, 5 to 30, 24 to 24, 15 to 15)); assertEquals(android.util.Range(14, 30), r(14 to 30, 30 to 30, 7 to 30)); assertEquals(android.util.Range(20, 30), r(20 to 30, 30 to 30)); assertEquals(null, r(30 to 30)); assertEquals(android.util.Range(15000, 30000), r(15000 to 30000, 30000 to 30000))
+        assertEquals(android.util.Range(7, 30), Light.range(listOf(android.util.Range(15, 30), android.util.Range(7, 30), android.util.Range(30, 60)), 10))
+    }
+
     /** the page for photos has a context of its own and gives the same picture as the camera's code, the right way up */
     @Test @Config(shadows = [RealGl.Gles::class, RealGl.Utils::class, RealGl.Egl::class], sdk = [34]) fun photosLookLikeTheCamera() {
         assumeTrue(faces != null && System.getenv("GLAM_OUT") != null && RealGl.start())

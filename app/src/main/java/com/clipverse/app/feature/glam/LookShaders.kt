@@ -79,8 +79,8 @@ void main() { gl_Position = vec4(aPos, 0.0, 1.0); vT = aTex; vU = (uUp * vec3(aT
 
 /** The colours of the look and everything that lies over the whole picture. vU = place in the upright picture, 0..1 (y down). */
 internal const val FINISH_FS = HEAD + """
-uniform sampler2D uS; uniform sampler2D uG; uniform sampler2D uK; uniform sampler2D uC; uniform sampler2D uE;
-uniform float uMix; uniform float uSat; uniform vec4 uSkin; uniform float uSkinSat; uniform float uShape; uniform vec4 uGlow; uniform vec4 uFilm; uniform vec4 uLeak; uniform vec4 uDots;
+uniform sampler2D uS; uniform sampler2D uG; uniform sampler2D uK; uniform sampler2D uC; uniform sampler2D uE; uniform sampler2D uB; uniform float uBody;
+uniform float uMix; uniform float uSat; uniform vec4 uSkin; uniform float uSkinSat; uniform float uShape; uniform float uMid; uniform vec4 uGlow; uniform vec4 uFilm; uniform vec4 uLeak; uniform vec4 uDots;
 uniform vec2 uSize; uniform float uTime; varying vec2 vT; varying vec2 vU;
 const vec3 L = vec3(0.299, 0.587, 0.114);
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -97,7 +97,10 @@ void main() {
   vec3 g = grade(c); vec3 gs = grade(soft);
   // light on the skin
   float k = texture2D(uK, vT).a;
-  vec3 l = 1.0 - pow(1.0 - g, vec3(1.0 + uSkin.x)); float ly = dot(l, L); l = clamp((ly + (l - ly) * uSkinSat) * uSkin.yzw + (ly - 0.64) * uShape, 0.0, 1.0);
+  vec3 l = 1.0 - pow(1.0 - g, vec3(1.0 + uSkin.x)); float ly = dot(l, L); 
+  // the shape of the face: what is lighter than THIS skin gets a little more light, what is darker a little less. Always measured from the person's own tone and in
+  // proportion: with a fixed middle (light skin) brown skin became darker, and in a dark room red
+  l = clamp((ly + (l - ly) * uSkinSat) * uSkin.yzw * (1.0 + clamp(ly - uMid, -0.22, 0.22) * uShape), 0.0, 1.0);
   // a soft shoulder: bright skin never burns out to flat white
   l = mix(l, 0.74 + 0.24 * (1.0 - exp(-(l - 0.74) / 0.24)), step(0.74, l));
   g = mix(g, l, k);
@@ -129,7 +132,9 @@ void main() {
   if (uDots.w > 0.0) {
     vec2 q = vU * vec2(uSize.x / uSize.y, 1.0) / 0.050; float row = floor(q.y); q.x += mod(row, 2.0) * 0.5; vec2 f = fract(q) - 0.5;
     float d = uDots.w > 1.5 ? smoothstep(0.30, 0.22, length(vec2(f.x * 1.25, (f.y + 0.05) * 1.25 + 0.42 * sqrt(abs(f.x) * 1.25) - 0.10))) : smoothstep(0.115, 0.075, length(f));
-    g = mix(g, uDots.rgb, d * (1.0 - smoothstep(0.02, 0.25, texture2D(uG, vT).a)) * 0.72);
+    // it belongs to the wall: behind the whole person, and as bright as the wall is
+    float body = max(smoothstep(0.02, 0.25, texture2D(uG, vT).a), uBody * smoothstep(0.30, 0.62, texture2D(uB, vU).r));
+    g = mix(g, uDots.rgb * (0.42 + 0.72 * dot(gs, L)), d * (1.0 - body) * 0.78);
   }
   g *= 1.0 - uFilm.z * smoothstep(0.42, 0.98, length((vU - 0.5) * vec2(0.92, 1.0) * 1.35));
   g = mix(g, vec3(dot(g, L)) * 0.10 + g * 0.80 + 0.075, uFilm.w);

@@ -161,6 +161,26 @@ class GlamPhoneTest {
         }
     }
 
+    /** a dark room: the pictures come six times darker out of the camera; with a filter and without one they must get light, and quickly */
+    @Test fun darkRoomGetsLight() {
+        val day = page(0, 80f, 330f); val px = IntArray(w * h); val rnd = java.util.Random(3)
+        val less = FloatArray(256) { com.clipverse.app.feature.glam.Light.screen(com.clipverse.app.feature.glam.Light.linear(it / 255f) / 6.5f) * 255f }
+        fun one(v: Int): Int = (less[v and 255] + rnd.nextGaussian() * 2.0).toInt().coerceIn(0, 255)
+        fun dark(i: Int): Bitmap {
+            page(i, 80f, 330f).getPixels(px, 0, w, 0, 0, w, h)
+            for (k in px.indices) { val c = px[k]; px[k] = (255 shl 24) or (one(c shr 16) shl 16) or (one(c shr 8) shl 8) or one(c) }
+            return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        }
+        val pages = (0 until 24).map { lying(dark(it), 90) }
+        fun at(b: Bitmap, x: Int, y: Int): Int { var s = 0; var n = 0; for (dy in -12..12 step 4) for (dx in -12..12 step 4) { s += lum(b.getPixel(x + dx, y + dy)); n++ }; return s / n }
+        for ((id, smooth) in listOf("none" to 0f, "clear" to .62f, "rose" to .62f)) {
+            val (got, e) = run(GlamSettings(filterId = id, smooth = smooth), 90, pages, 60); val b = got.last().b; save(b, "phone_dark_$id"); if (id == "none") save(lying(pages.last(), 270), "phone_dark_camera")
+            val wall = at(b, 40, 900); val was = at(lying(pages.last(), 270), 40, 900); val good = at(day, 40, 900)
+            say("dark room, $id: light ${e.light}, room ${e.scene?.room} face ${e.scene?.face}, wall $was -> $wall (in good light $good), ${e.cost} ms, in ${e.seen}, out ${e.drawn}, received ${got.size}")
+            assertTrue("the room gets light ($was -> $wall)", wall > was + 45); assertTrue("not too much ($wall, $good)", wall < good + 60); assertTrue("pictures come out (${got.size})", got.size >= 5)
+        }
+    }
+
     // ---------------------------------------------------------------- voice
 
     private fun tone(f: File, hz: Double, sec: Int) {
@@ -243,6 +263,19 @@ class GlamPhoneTest {
         record(3000); val s = facts(); say("with effects and a deep voice: $s"); assertTrue(s, s.contains("sound yes"))
         // the same without effects: the old way still works
         if (plainWorks()) { openCamera(); record(2500); say("plain camera: ${facts()}") }
+    }
+
+    private fun line(): String = runCatching { dev.findObject(By.textContains("fps, intent"))?.text }.getOrNull() ?: "-"
+    /** with a filter the camera may look longer than for a video (it was asked for exactly 30 pictures a second: too dark in a room) */
+    @Test fun withAFilterTheCameraMayLookLonger() {
+        val cm = ctx.getSystemService(android.hardware.camera2.CameraManager::class.java)
+        for (id in cm.cameraIdList) { val c = cm.getCameraCharacteristics(id); say("camera $id facing ${c.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING)}: ${c.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.joinToString(" ")}") }
+        com.clipverse.app.feature.upload.CameraInfo.line = true
+        try {
+            openCamera(); val a = line(); say("no filter: $a"); tap("Glam"); Thread.sleep(400); shot("dark_1_change"); Thread.sleep(3500); val b = line(); say("glam: $b"); shot("dark_2_glam")
+            assertTrue("the line is there: $b", b.contains("intent")); assertTrue("asked like for the screen: $b", b.contains("intent 1"))
+            dev.findObject(By.desc("Close list")).click(); Thread.sleep(600); record(2500); say("recorded: ${facts()}")
+        } finally { com.clipverse.app.feature.upload.CameraInfo.line = false }
     }
 
     @Test fun wideVideoWithEffectsLiesTheRightWay() {

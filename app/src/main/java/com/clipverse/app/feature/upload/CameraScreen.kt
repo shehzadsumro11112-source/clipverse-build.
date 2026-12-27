@@ -71,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -172,9 +173,12 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     val file = remember { File(File(ctx.cacheDir, "camera").apply { mkdirs() }, "rec_${System.currentTimeMillis()}.mp4") }
     val previewView = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
     var camera by remember { mutableStateOf<Camera?>(null) }
-    val capture = remember {
-        VideoCapture.withOutput(Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.FHD, androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build())
+    var engine by remember { mutableStateOf<GlamEngine?>(null) }
+    // with a filter the camera is asked like for the screen: it may look longer when it is dark (see CameraLight)
+    val capture = remember(engine != null) {
+        CameraLight.video(Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.FHD, androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build(), engine != null)
     }
+    val info = remember { CameraInfo() }
 
     // Photo mode: the phone takes a real photo in full size, the effects are drawn on it afterwards
     var photo by remember { mutableStateOf(photoFirst) }
@@ -188,7 +192,6 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     // ---- Glam Camera and Hide My Face. The engine starts only when one of them is chosen; without it the camera works as always.
     val scope = rememberCoroutineScope()
     val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
-    var engine by remember { mutableStateOf<GlamEngine?>(null) }
     var glam by remember { mutableStateOf(GlamSettings(smooth = 0f)) }
     var sheet by remember { mutableStateOf<GlamSheet?>(null) }
     var voice by remember { mutableStateOf(VoiceStyle.ORIGINAL) }
@@ -209,6 +212,10 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     DisposableEffect(Unit) { onDispose { tape?.release() } }
     DisposableEffect(owner) { val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) tape?.let { s -> songComes = false; if (recording == null) s.back() else { if (!paused) { recording?.pause(); paused = true }; s.pause() } } }; owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) } }
 
+    // the camera starts anew when the first filter is chosen: until its first picture is there, the last one stays on the screen (it was black for almost a second)
+    var hold by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(hold) { if (hold != null) { delay(2500); hold = null } }
+
     fun change(s: GlamSettings) { glam = s; engine?.settings = s }
     /** the effects do not work on this phone: back to the normal camera, and never with a face that should be hidden */
     fun effectsFailed(e: GlamEngine, why: Throwable) {
@@ -216,7 +223,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         com.clipverse.app.core.util.CrashReport.crumb("glam camera failed: ${why.javaClass.simpleName} ${why.message}")
         if (recording != null) { discard = true; recording?.stop() }
         val hid = glam.hiding
-        engine = null; glam = GlamSettings(smooth = 0f); sheet = null; faces = -1
+        engine = null; glam = GlamSettings(smooth = 0f); sheet = null; faces = -1; hold = null
         android.widget.Toast.makeText(ctx, if (hid) "Hide My Face does not work on this phone." else "Camera effects do not work on this phone.", android.widget.Toast.LENGTH_LONG).show()
     }
     fun startEngine(first: GlamSettings) {
@@ -226,6 +233,10 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         val mem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         if (am.isLowRamDevice || mem.totalMem < 3_400_000_000L || Runtime.getRuntime().availableProcessors() < 8) e.maxSide = 1280
         e.onFaces = { n -> main.post { faces = n } }
+        // (a face that is about to be hidden is not held: it must not be seen any more)
+        if (!first.hiding) hold = runCatching { previewView.bitmap }.getOrNull()?.asImageBitmap()
+        // the camera looks for its own light for a moment after the start, that is not shown either
+        e.onFirst = { scope.launch { var n = 0; while (!info.settled && n++ < 14) delay(70); delay(90); hold = null } }
         glam = first; e.settings = first; engine = e
     }
     /** another filter; the first one also makes the skin smooth */
@@ -260,13 +271,14 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
             if (gone) return@addListener
             try {
                 provider = future.get()
-                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val preview = CameraLight.listen(Preview.Builder(), info).build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 provider?.unbindAll()
                 val which = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 val out: androidx.camera.core.UseCase = if (photo) still else capture
                 camera = if (e == null) provider?.bindToLifecycle(owner, which, preview, out)
                 else provider?.bindToLifecycle(owner, which, androidx.camera.core.UseCaseGroup.Builder().addUseCase(preview).addUseCase(out)
                     .addEffect(GlamEffect.of(e, photo) { why -> main.post { effectsFailed(e, why) } }).build())
+                camera?.let { if (e == null || photo) CameraLight.usual(it) else CameraLight.longer(it, 15) }
                 camera?.cameraControl?.enableTorch(torch && !front)
             } catch (x: Exception) {
                 com.clipverse.app.core.util.CrashReport.crumb("camera bind failed: ${x.message}")
@@ -279,6 +291,14 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     // In Photo mode the effect gets the pictures of the screen, those stand upright already; for a video it gets them as the sensor sees them.
     LaunchedEffect(engine, camera, deviceRot, photo) { val c = camera; val e = engine; if (c != null && e != null) e.turn = if (photo) (360 - 90 * deviceRot) % 360 else c.cameraInfo.getSensorRotationDegrees(deviceRot) }
     LaunchedEffect(torch, camera) { runCatching { camera?.cameraControl?.enableTorch(torch && !front) } }
+    // the filters know how noisy the pictures are; and when it is still very dark, the camera may look a little longer
+    LaunchedEffect(engine, camera, photo) {
+        val e = engine ?: return@LaunchedEffect; val c = camera ?: return@LaunchedEffect; var dark = 0; var more = photo
+        while (true) {
+            delay(500); e.noisy = com.clipverse.app.feature.glam.Light.noisy(info.iso)
+            if (more || recording != null || e.light < 4.5f) dark = 0 else if (++dark >= 4) { more = true; CameraLight.longer(c, 10) }
+        }
+    }
 
     /** hands the video on, with the chosen voice. If that fails the user decides; the real voice is never used by itself. */
     fun deliver(v: VoiceStyle) {
@@ -387,6 +407,10 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
 
     Box(Modifier.fillMaxSize()) {
         AndroidView({ previewView }, Modifier.fillMaxSize())
+        val last = remember { arrayOfNulls<androidx.compose.ui.graphics.ImageBitmap>(1) }; if (hold != null) last[0] = hold
+        androidx.compose.animation.AnimatedVisibility(hold != null, enter = androidx.compose.animation.EnterTransition.None, exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(240))) {
+            last[0]?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+        }
         // a swipe over the picture = the next or the last filter
         if (wheel) Box(Modifier.fillMaxSize().pointerInput(Unit) {
             var way = 0f
@@ -428,6 +452,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
             }
             hint?.let { Pill(it, Color(0x99000000)) }
         }
+        if (CameraInfo.line) CameraLine(info, engine, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 118.dp))
         if (sheet == null) FilterName(glam.filterId, Modifier.align(Alignment.Center).padding(bottom = 60.dp))
         // right side tools (hidden while recording and while a list is open)
         if ((recording == null || paused) && sheet == null) {
@@ -555,3 +580,10 @@ private fun CamTool(icon: ImageVector, label: String, high: Dp, on: Boolean = fa
 }
 
 private fun fmt(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
+
+/** Only in the test app: what the camera does, in one small line. A screen recording then shows why a picture is dark. */
+@Composable private fun CameraLine(info: CameraInfo, e: GlamEngine?, m: Modifier) {
+    var t by remember { mutableStateOf("") }
+    LaunchedEffect(e) { var n = info.pictures; while (true) { delay(1000); val k = info.pictures; val s = e?.scene; t = "$info, ${k - n}/s" + (if (e == null) "\nno filter" else "\nlight %.1f room %.3f white %.2f face %.3f\n%.0f ms max %d".format(java.util.Locale.US, e.light, s?.room ?: 0f, s?.white ?: 0f, s?.face ?: 0f, e.cost, e.maxSide)); n = k } }
+    Text(t, color = Color(0xCCFFFFFF), fontSize = 10.sp, lineHeight = 13.sp, style = shade, modifier = m)
+}
