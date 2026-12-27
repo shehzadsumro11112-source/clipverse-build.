@@ -3,6 +3,7 @@
 // and Google answers with a pass that is valid for one hour (Workload Identity Federation).
 //   release.json: { "run": 123, "track": "production" | "internal" | ..., "status": "check" | "draft" | "completed", "name": "5.2.0", "notes": "..." }
 //     check = only look (login, permission, what is on Play now), changes nothing;  draft = waits in Play Console;  completed = goes to Google's review
+//     "store": true = the words of the store page (store.txt: line 1 the short text, after --- the long one) go with this release
 //   google.json:  { "projectNumber": "...", "serviceAccount": "...@....iam.gserviceaccount.com" }
 import fs from 'node:fs';
 import path from 'node:path';
@@ -68,6 +69,32 @@ export async function look({ token, log = console.log }) {
   } finally { await ask('Close the edit', base, { method: 'DELETE', headers: auth }).catch(() => {}); }
 }
 
+/** store.txt -> { shortDescription, fullDescription }, with Google's limits */
+export function storeWords(text) {
+  const [short, ...rest] = text.replace(/\r/g, '').split('\n---\n'); const full = rest.join('\n---\n').trim();
+  if (!short.trim() || short.trim().length > 80) throw new Stop(`Short description: 1 to 80 letters, this is ${short.trim().length}`);
+  if (!full || full.length > 4000) throw new Stop(`Full description: 1 to 4000 letters, this is ${full.length}`);
+  return { shortDescription: short.trim(), fullDescription: full };
+}
+
+/**
+ * Only looks: what does the store page say now, and may this project change its words? The same words are written into an edit that is
+ * thrown away afterwards, so nothing on Google Play changes.
+ */
+export async function storePage({ token, log = console.log }) {
+  const auth = { authorization: `Bearer ${token}` };
+  const edit = await openEdit(auth);
+  const base = `${apiOf()}/edits/${edit.id}`;
+  try {
+    const { listings = [] } = await ask('Store texts', `${base}/listings`, { headers: auth });
+    for (const l of listings) log(`store page ${l.language}: "${l.title}" | ${l.shortDescription} | ${String(l.fullDescription || '').replace(/\s*\n+\s*/g, ' / ').slice(0, 700)}`);
+    const l = listings[0]; if (!l) return { listings, may: false };
+    try { await ask('Try the store texts', `${base}/listings/${l.language}`, { method: 'PUT', headers: auth, json: l }); log('store texts: this project MAY change them'); return { listings, may: true }; } catch (e) {
+      log(`store texts: may NOT be changed from here (${e.message}). Play Console: Users and permissions > the helper > "Manage store presence"`); return { listings, may: false };
+    }
+  } finally { await ask('Close the edit', base, { method: 'DELETE', headers: auth }).catch(() => {}); }
+}
+
 /**
  * Only looks: takes one small part of the app exactly as Google Play gives it to phones. It shows with which key Google signs ClipVerse
  * ("Continue with Google" works only when this key is known in Firebase). Nothing is changed.
@@ -118,12 +145,20 @@ export async function publish({ token, aab, release, log = console.log }) {
     const max = Math.max(0, ...(before.releases || []).flatMap(r => r.status === 'draft' ? [] : (r.versionCodes || []).map(Number)));
     if (code <= max) throw new Stop(`Version ${code} is not newer than ${max}, which is on ${track} already.`);
     await ask('Put it on the track', `${base}/tracks/${track}`, { method: 'PUT', headers: auth, json: { track, releases: [{ name, versionCodes: [String(code)], status, releaseNotes: [{ language: lang, text: notes }] }] } });
+    // the words of the store page go with the release; without the permission for it the release goes out alone
+    let store = false;
+    if (release.words) {
+      try {
+        const now = await ask('Store text', `${base}/listings/${lang}`, { headers: auth });
+        await ask('New store text', `${base}/listings/${lang}`, { method: 'PUT', headers: auth, json: { language: lang, title: now.title, ...(now.video ? { video: now.video } : {}), ...release.words } }); store = true;
+      } catch (e) { log(`the store text stays as it was (${e.message})`); }
+    }
     let review = true;
     try { await ask('Send', `${base}:commit`, { method: 'POST', headers: auth }); } catch (e) {
       if (!/changesNotSentForReview/i.test(e.msg || '')) throw e;
       await ask('Send', `${base}:commit?changesNotSentForReview=true`, { method: 'POST', headers: auth }); review = false;
     }
-    return { code, track, status, lang, review };
+    return { code, track, status, lang, review, store };
   } catch (e) {
     // nothing half-done stays behind
     await ask('Close the edit', base, { method: 'DELETE', headers: auth }).catch(() => {});
@@ -143,11 +178,13 @@ async function main() {
   console.log('LOGIN: Google knows this project');
   if (only) {
     const { tracks } = await look({ token }); console.log('PLAY CHECK: allowed to release ClipVerse');
+    await storePage({ token }).catch(e => console.log(`(${e.message})`));
     const live = Math.max(0, ...tracks.filter(t => t.track === 'production').flatMap(t => t.releases || []).flatMap(r => (r.versionCodes || []).map(Number)));
     if (live && process.argv[2]) await fromPlay({ token, version: live, file: process.argv[2] }).catch(e => console.log(`(${e.message})`));
     return;
   }
-  const r = await publish({ token, aab, release });
+  const r = await publish({ token, aab, release: { ...release, words: release.store === true ? storeWords(fs.readFileSync(path.join(dir, 'store.txt'), 'utf8')) : null } });
+  if (release.store === true) console.log(`STORE TEXT: ${r.store ? 'the new words go with this release' : 'NOT changed'}`);
   console.log(`PLAY UPLOAD: version ${r.code} "${release.name}" is on ${r.track} as ${r.status}${r.status === 'completed' ? (r.review ? ' and was sent to Google for review' : '. In Play Console: Publishing overview > Send for review') : '. In Play Console: open the draft and roll it out'}`);
 }
 

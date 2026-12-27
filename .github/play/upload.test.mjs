@@ -21,6 +21,9 @@ const srv = http.createServer((q, s) => {
     if (q.method === 'GET' && u.endsWith('/tracks')) return send(200, { tracks: [{ track: 'production', releases: [{ name: '5.1.5', versionCodes: ['82'], status: 'completed' }] }, { track: 'internal' }] });
     if (q.method === 'GET' && u.includes('/tracks/')) return send(200, { releases: play.releases || [{ name: '5.1.5', versionCodes: ['82'], status: 'completed' }] });
     if (q.method === 'GET' && u.endsWith('/details')) return send(200, { defaultLanguage: 'en-US' });
+    if (q.method === 'GET' && u.endsWith('/listings')) return send(200, { listings: [{ language: 'en-US', title: 'ClipVerse', shortDescription: 'old', fullDescription: 'old\n\nwords' }] });
+    if (q.method === 'GET' && u.includes('/listings/')) return send(200, { language: 'en-US', title: 'ClipVerse', shortDescription: 'old', fullDescription: 'old' });
+    if (q.method === 'PUT' && u.includes('/listings/')) { if (play.noStore) return send(403, { error: { message: 'The caller does not have permission' } }); play.words = JSON.parse(body); return send(200, play.words); }
     if (q.method === 'PUT') { play.put = JSON.parse(body); return send(200, play.put); }
     if (u.includes(':commit')) return play.manual && !u.includes('changesNotSentForReview=true') ? send(400, { error: { message: 'Changes cannot be sent for review automatically. Please set the query parameter changesNotSentForReview to true.' } }) : send(200, { id: 'e1' });
     if (q.method === 'DELETE') return send(204, {});
@@ -30,7 +33,7 @@ const srv = http.createServer((q, s) => {
 await new Promise(r => srv.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 process.env.PLAY_TEST_BASE = base; process.env.ACTIONS_ID_TOKEN_REQUEST_URL = `${base}/gh?x=1`; process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN = 'ghtok';
-const { login, look, publish } = await import('./upload.mjs');
+const { login, look, publish, storePage, storeWords } = await import('./upload.mjs');
 const google = { projectNumber: '42', serviceAccount: 'play-upload@x.iam.gserviceaccount.com' };
 const aab = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aab-')), 'a.aab'); fs.writeFileSync(aab, Buffer.alloc(3_000_000, 7));
 const release = { track: 'production', status: 'draft', name: '5.2.0', notes: 'New' }; const log = () => {};
@@ -40,7 +43,7 @@ test.after(() => srv.close());
 test('login without any stored secret, then the AAB goes on the track as a draft', async () => {
   fresh({}); const token = await login(google); assert.equal(token, 'pass');
   const r = await publish({ token, aab, release, log });
-  assert.equal(play.got, 3_000_000); assert.deepEqual(r, { code: 83, track: 'production', status: 'draft', lang: 'en-US', review: true });
+  assert.equal(play.got, 3_000_000); assert.deepEqual(r, { code: 83, track: 'production', status: 'draft', lang: 'en-US', review: true, store: false }); assert.equal(play.words, undefined, 'the store text is only touched when asked');
   assert.deepEqual(play.put, { track: 'production', releases: [{ name: '5.2.0', versionCodes: ['83'], status: 'draft', releaseNotes: [{ language: 'en-US', text: 'New' }] }] });
   assert.ok(calls.at(-1).endsWith(':commit'));
 });
@@ -62,4 +65,15 @@ test('check only looks: nothing is uploaded, changed or sent', async () => {
   assert.equal(r.newest, 83); assert.ok(lines.includes('production: 5.1.5 [82] completed'));
   assert.ok(!calls.some(c => c.startsWith('PUT') || c.includes(':commit') || c.includes('/upload/'))); assert.ok(calls.at(-1).startsWith('DELETE'));
   fresh({ forbidden: true }); await assert.rejects(look({ token: 'pass', log }), /Users and permissions/);
+});
+
+test('the words of the store page: they fit, they go with the release, and without the permission the release goes alone', async () => {
+  const words = storeWords(fs.readFileSync(new URL('./store.txt', import.meta.url), 'utf8')); assert.ok(words.shortDescription.length <= 80 && words.fullDescription.length <= 4000);
+  assert.match(words.fullDescription, /made in Pakistan by independent developer Shehzad Sumro/); assert.ok(!/tiktok|capcut|instagram|youtube|whatsapp|#1|best /i.test(words.fullDescription), 'no other brands and no big words: Google refuses them');
+  assert.throws(() => storeWords(`${'x'.repeat(81)}\n---\nlong`), /80/); assert.throws(() => storeWords('short only'), /4000/);
+  fresh({}); let r = await publish({ token: 'pass', aab, release: { ...release, words }, log }); assert.equal(r.store, true); assert.deepEqual(play.words, { language: 'en-US', title: 'ClipVerse', ...words });
+  fresh({ noStore: true }); r = await publish({ token: 'pass', aab, release: { ...release, words }, log }); assert.equal(r.store, false); assert.ok(calls.at(-1).endsWith(':commit'));
+});
+test('looking at the store page changes nothing', async () => {
+  for (const noStore of [false, true]) { fresh({ noStore }); const r = await storePage({ token: 'pass', log }); assert.equal(r.may, !noStore); assert.ok(!calls.some(c => c.includes(':commit'))); assert.ok(calls.at(-1).startsWith('DELETE')); }
 });
