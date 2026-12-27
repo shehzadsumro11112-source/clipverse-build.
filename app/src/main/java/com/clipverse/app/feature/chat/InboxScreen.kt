@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,6 +54,7 @@ import com.clipverse.app.core.find.Find
 import com.clipverse.app.core.find.PeoplePool
 import com.clipverse.app.core.find.Person
 import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.core.ui.StayOnTop
 import com.clipverse.app.core.util.UserCache
 import com.clipverse.app.data.model.Chat
 import com.clipverse.app.feature.home.ChannelAvatar
@@ -90,7 +92,7 @@ fun InboxScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
                 Note("No messages yet.\nOpen a video, tap Share and send it to a friend, or write to somebody.")
                 Text("New message", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(50)).background(CvColors.Gradient).clickable { new = true }.padding(horizontal = 26.dp, vertical = 12.dp))
             }
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> LazyColumn(Modifier.fillMaxSize(), rememberLazyListState().also { StayOnTop(it, list, asked) }) {
                 if (asked) item(key = "why") { Text("You do not follow these people. They do not see that you read their message until you say yes.", color = CvColors.TextSecondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
                 items(list, key = { it.id }) { c -> ChatRow(c, me?.uid.orEmpty(), Modifier.combinedClickable(onLongClick = { menu = c }) { onOpenChat(c.other) }, asked) }
                 item { Spacer(Modifier.height(24.dp)) }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clipverse.app.core.find.Tags
 import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.core.ui.StayOnTop
 import com.clipverse.app.core.util.Fmt
 import com.clipverse.app.data.model.ShortVideo
 import com.clipverse.app.feature.home.VideoThumb
@@ -108,7 +110,8 @@ fun SearchScreen(onBack: () -> Unit, onOpenUser: (String) -> Unit, onOpenWatch: 
         if (r == null) Start(vm, ::tag) { v, l -> open(v, l) }
         else {
             Row(Modifier.fillMaxWidth()) { listOf("Top", "Videos", "People", "Hashtags").forEach { t -> Tab(t, vm.tab == t, Modifier.weight(1f)) { vm.tab = t } } }
-            LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            val grid = rememberLazyGridState(); StayOnTop(grid, r, r.query + vm.tab)
+            LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 val people = when (vm.tab) { "Top" -> r.people.take(3); "People" -> r.people; else -> emptyList() }; val tags = when (vm.tab) { "Top" -> r.tags.take(8); "Hashtags" -> r.tags; else -> emptyList() }; val videos = if (vm.tab == "Top" || vm.tab == "Videos") r.videos else emptyList()
                 if (people.isNotEmpty()) {
                     if (vm.tab == "Top") wide("p") { Head("People", if (r.people.size > 3) "See all" else null) { vm.tab = "People" } }
@@ -133,7 +136,12 @@ fun SearchScreen(onBack: () -> Unit, onOpenUser: (String) -> Unit, onOpenWatch: 
 private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
 @Composable
-private fun Start(vm: SearchViewModel, onTag: (String) -> Unit, onOpen: (ShortVideo, List<ShortVideo>) -> Unit) = LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+private fun Start(vm: SearchViewModel, onTag: (String) -> Unit, onOpen: (ShortVideo, List<ShortVideo>) -> Unit) {
+    val grid = rememberLazyGridState(); StayOnTop(grid, listOf(vm.recent.size, vm.trending.size, vm.popular.size))
+    LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) { start(vm, onTag, onOpen) }
+}
+
+private fun LazyGridScope.start(vm: SearchViewModel, onTag: (String) -> Unit, onOpen: (ShortVideo, List<ShortVideo>) -> Unit) {
     if (vm.recent.isNotEmpty()) {
         wide("r") { Head("Recent", "Clear all") { vm.forgetAll() } }
         items(vm.recent, key = { "r$it" }, span = { GridItemSpan(3) }) { q ->

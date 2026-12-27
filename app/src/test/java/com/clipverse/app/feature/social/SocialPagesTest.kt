@@ -202,7 +202,7 @@ class SocialPagesTest {
         var tag = ""; var who = ""; val a = open { SearchScreen({}, { who = it }, {}, { tag = it }, {}) }; live(600); shot("search_1_start", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Hashtags people use now", "eid", "Popular videos")
         type(a.window, "eid"); shot("search_2_eid", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "#eid", "Videos", "Top")
         type(a.window, "khan"); live(600); shot("search_3_people", a.window); assertTrue("a blocked person is not found ${texts(a.window)}", texts(a.window).none { it == "Khansa" })
-        type(a.window, "hina"); has(a.window, "People", "Hina Malik"); tap(a.window, "Follow"); assertTrue("$done", "follow user0 true" in done && "notify user0 follow" in done); tap(a.window, "Hina Malik"); assertEquals("user0", who)
+        type(a.window, "eid"); type(a.window, "hina"); assertTrue("people are the first thing on the page", find(a.window, "Hina Malik").top in 1 until find(a.window, "@Hina Malik").top); has(a.window, "People", "Hina Malik"); tap(a.window, "Follow"); assertTrue("$done", "follow user0 true" in done && "notify user0 follow" in done); tap(a.window, "Hina Malik"); assertEquals("user0", who)
         tap(a.window, "Videos"); shot("search_4_videos", a.window); type(a.window, "biriani"); live(300); tap(a.window, "Top"); shot("search_5_typo", a.window); has(a.window, "Chicken biryani")
         type(a.window, "zzzz qqq"); live(900); shot("search_6_nothing", a.window); has(a.window, "Nothing found")
         type(a.window, "kara"); tap(a.window, "Hashtags"); shot("search_7_tags", a.window); tap(a.window, "karachi"); assertEquals("karachi", tag)
@@ -234,6 +234,11 @@ class SocialPagesTest {
         tap(a.window, "Requests"); shot("inbox_2_requests", a.window); has(a.window, "Wants to send you a message"); assertTrue("not the words", texts(a.window).none { "Hello dear" in it }); tap(a.window, "Noor"); assertEquals("user6", chat)
         tap(a.window, "Chats"); live(300); println("SHOT rects ${nodes(a.window).map { it.text to it.r }}"); hold(a.window, "Ali Raza"); shot("inbox_3_menu", top(a)); has(top(a), "Delete chat", "Block Ali Raza", "Report Ali Raza"); tap(top(a), "Delete chat"); has(top(a), "Delete this chat?"); tap(top(a), "Delete", true); live(400); assertTrue("$done", "clear me_user1" in done); assertTrue("${texts(a.window)}", texts(a.window).none { it == "Ali Raza" })
         tap(a.window, "New message"); live(700); shot("inbox_4_new", a.window); has(a.window, "People you follow", "Bilal Ahmed"); type(a.window, "fatima"); live(300); shot("inbox_5_find", a.window); tap(a.window, "Fatima Noor"); assertEquals("user7", chat)
+    }
+    /** a new message comes in while the list stands at its beginning: the chat is the first one on the screen, not hidden above it */
+    @Test fun inboxNewOnTop() {
+        chats.value = (0..9).filter { it != 9 }.map { chat(it, "Old words $it", 100L + it) }; val a = open(SMALL) { InboxScreen({}, {}) }; live(500); draw(a.window); assertTrue(find(a.window, "Old words 0").top < find(a.window, "Old words 1").top)
+        chats.value = chats.value.map { if (it.other == uid(8)) it.copy(lastText = "I am new", lastAt = System.currentTimeMillis(), unread = 1) else it }; live(500); shot("inbox_8_new_on_top", a.window); val r = find(a.window, "I am new"); assertTrue("$r above ${find(a.window, "Old words 0")}", r.top in 1 until find(a.window, "Old words 0").top)
     }
     @Test fun inboxEmpty() { chats.value = emptyList(); val a = open { InboxScreen({}, {}) }; live(300); shot("inbox_6_empty", a.window); has(a.window, "No messages yet"); user.value = null; live(300); shot("inbox_7_guest", a.window); has(a.window, "Join or log in") }
 
