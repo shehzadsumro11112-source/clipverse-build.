@@ -68,7 +68,7 @@ class SoundPhoneTest {
         for (n in listOf("ticks.m4a", "ticks.mp3")) {
             val src = asset(n); val f = SoundFiles.get(ctx, SoundRef("", Uri.fromFile(src).toString(), "", name = "T")); val t0 = System.currentTimeMillis(); val out = SoundFiles.part(ctx, f, 3500, 5000, File(ctx.cacheDir, "p_$n.m4a")); val took = System.currentTimeMillis() - t0
             val p = decode(out); val l = ticks(p); say("$n from 3.5 s, 5 s long: ${p.ms} ms, heard $l, took $took ms, ${out.length() / 1024} KB"); assertEquals(listOf(4, 5, 6, 7, 8), l.map { it.first }); assertTrue("$l", l.all { (k, at) -> abs(at - (k * 1000 - 3500)) < 90 }); assertTrue("${p.ms}", p.ms in 4850..5150)
-            val t1 = System.currentTimeMillis(); val w = SoundFiles.peaks(f, 72); assertNotNull(w); val loud = (0 until 72).filter { w!![it] > .4f }; say("$n wave in ${System.currentTimeMillis() - t1} ms: loud at $loud"); assertTrue("$loud", loud.count { it % 6 == 0 } >= 10 && loud.count { it % 6 in 2..4 } == 0); assertTrue(SoundFiles.lengthMs(f) in 11_800..12_300)
+            val t1 = System.currentTimeMillis(); val w = SoundFiles.peaks(f, 72); assertNotNull(w); val loud = (0 until 72).filter { w!![it] > .4f }; say("$n wave in ${System.currentTimeMillis() - t1} ms: loud at $loud"); assertTrue("$loud", loud.count { it % 6 in setOf(0, 1, 5) } >= 10 && loud.count { it % 6 in 2..4 } == 0); assertTrue(SoundFiles.lengthMs(f) in 11_800..12_300)
         }
         // the sound of a video, without its picture
         val v = SoundFiles.part(ctx, asset("hum.mp4"), 1000, 60_000, File(ctx.cacheDir, "p_hum.m4a")); val p = decode(v); val ex = MediaExtractor().apply { setDataSource(v.path) }; say("the sound of a video from 1 s: ${p.ms} ms, ${ex.trackCount} track, tone ${"%.2f".format(tone(p, 500, 3000.0))}"); assertEquals(1, ex.trackCount); assertTrue("${p.ms}", p.ms in 3850..4150); assertTrue(tone(p, 500, 3000.0) > .03); ex.release()
@@ -84,7 +84,7 @@ class SoundPhoneTest {
         File(dir, "with_song.mp4").let { a.copyTo(it, true) }
     }
 
-    private fun shot(n: String) { dev.waitForIdle(1500); Thread.sleep(700); dev.takeScreenshot(File(dir, "$n.png")) }
+    private fun shot(n: String) { dev.waitForIdle(1500); Thread.sleep(700); val f = File(dir, "$n.png"); if (!dev.takeScreenshot(f) || f.length() < 100) android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand("screencap -p")).use { i -> f.outputStream().use { o -> i.copyTo(o) } } }
     private fun tap(text: String) { val o = dev.wait(Until.findObject(By.text(text)), 6000) ?: dev.wait(Until.findObject(By.desc(text)), 4000); assertNotNull("\"$text\" is on the page: ${texts()}", o); o.click(); Thread.sleep(600) }
     private fun texts() = runCatching { dev.findObjects(By.text(java.util.regex.Pattern.compile(".+"))).map { it.text } }.getOrDefault(emptyList())
     private fun show(page: @Composable () -> Unit) { PageHostActivity.page = page; ctx.startActivity(Intent(ctx, PageHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); Thread.sleep(2500) }
@@ -113,9 +113,9 @@ class SoundPhoneTest {
     @Test fun theSoundPage() {
         val base = "https://raw.githubusercontent.com/shehzadsumro11112-source/clipverse-build./soundtest/server-add/account-server/public/desi/"
         val beats = runBlocking { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SoundApi.parseBeats(URL(base + "list.json").readText(), base) } }; SoundApi::class.java.getDeclaredField("beats").apply { isAccessible = true }.set(null, beats); say("${beats.items.size} beats")
-        var got: Pair<SoundRef, File>? = null; show { SoundSheet({ s, f -> got = s to f }, {}) }; assertTrue(dev.wait(Until.hasObject(By.text("Desi")), 10_000)); Thread.sleep(3500); shot("sound_page_1"); say("for you: ${texts()}")
-        tap("Desi"); tap("Bhangra Fire"); Thread.sleep(3500); shot("sound_page_2"); tap("Choose part"); Thread.sleep(4500); shot("sound_page_3"); say("chosen: ${texts()}")
-        val w = dev.findObject(By.descStartsWith("Begins at"))!!.visibleBounds; dev.click(w.left + w.width() / 2, w.centerY()); Thread.sleep(1500); shot("sound_page_4"); assertTrue("${texts()}", dev.hasObject(By.textContains("begins at 0:2")))
+        var got: Pair<SoundRef, File>? = null; show { SoundSheet({ s, f -> got = s to f }, {}) }; assertTrue(dev.wait(Until.hasObject(By.text("Desi")), 10_000)); Thread.sleep(3500); dev.findObject(By.textStartsWith("Tap to Google"))?.click(); shot("sound_page_1"); say("for you: ${texts()}")
+        tap("Desi"); shot("sound_page_1b"); tap("Bhangra Fire"); Thread.sleep(3500); shot("sound_page_2"); tap("Choose part"); Thread.sleep(4500); shot("sound_page_3"); say("chosen: ${texts()}")
+        val w = dev.findObject(By.descStartsWith("Begins at"))!!.visibleBounds; dev.click(w.left + w.width() / 2, w.centerY()); Thread.sleep(1500); shot("sound_page_4"); assertTrue("${texts()}", dev.wait(Until.hasObject(By.textContains("begins at 0:2")), 6000))
         tap("Use"); val end = System.currentTimeMillis() + 15_000; while (got == null && System.currentTimeMillis() < end) Thread.sleep(200); val (s, f) = got!!; say("used: ${s.name} from ${s.startMs}, ${f.length() / 1024} KB"); assertEquals("cv:bhangra_fire", s.id); assertTrue(s.startMs in 19_000..24_000 && f.length() > 300_000)
         val part = runBlocking { SoundFiles.part(ctx, f, s.startMs, 10_000, File(ctx.cacheDir, "beat.m4a")) }; assertTrue(decode(part).ms in 9800..10_200)
         for ((n, t) in listOf("Hot" to 4000L, "Moods" to 9000L, "Recent" to 1500L)) { tap(n); Thread.sleep(t); shot("sound_page_$n"); say("$n: ${texts().takeLast(12)}") }

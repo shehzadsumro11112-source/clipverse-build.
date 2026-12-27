@@ -115,13 +115,16 @@ object SoundFiles {
         }
     }
 
-    /** how loud the sound is along its way, 0..1 for every bar: only a short look at each place, so a long song is quick too */
+    /**
+     * How loud the sound is along its way, 0..1 for every bar: only a short look at each place, so a long song is quick too.
+     * What comes out is counted, not timed: after a jump some decoders go on with their own clock.
+     */
     fun peaks(f: File, bars: Int = 72): FloatArray? = runCatching {
         val ex = MediaExtractor(); var codec: MediaCodec? = null
         try {
             ex.setDataSource(f.path); val (i, fmt) = audio(ex) ?: return null; ex.selectTrack(i); val dur = fmt.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(1)
             val c = MediaCodec.createDecoderByType(checkNotNull(fmt.getString(MediaFormat.KEY_MIME))); codec = c; c.configure(fmt, null, null, 0); c.start()
-            val sum = DoubleArray(bars); val n = IntArray(bars); val info = MediaCodec.BufferInfo(); var bar = 0; var got = 0; var fed = false; val end = SystemClock.elapsedRealtime() + 7000
+            val power = ArrayList<Double>(); var sum = 0.0; var n = 0; val info = MediaCodec.BufferInfo(); var bar = 0; var got = 0; var fed = false; val end = SystemClock.elapsedRealtime() + 7000
             while (SystemClock.elapsedRealtime() < end) {
                 if (!fed) { val q = c.dequeueInputBuffer(4000); if (q >= 0) {
                     val size = if (bar >= bars) -1 else ex.readSampleData(checkNotNull(c.getInputBuffer(q)), 0)
@@ -129,10 +132,12 @@ object SoundFiles {
                     else { c.queueInputBuffer(q, 0, size, ex.sampleTime.coerceAtLeast(0), 0); if (++got >= 4) { got = 0; bar++; ex.seekTo(dur * bar / bars, MediaExtractor.SEEK_TO_CLOSEST_SYNC) } else ex.advance() }
                 } }
                 val o = c.dequeueOutputBuffer(info, 4000); if (o < 0) continue
-                if (info.size > 0) { val s = checkNotNull(c.getOutputBuffer(o)).apply { position(info.offset); limit(info.offset + info.size) }.order(ByteOrder.nativeOrder()).asShortBuffer(); val k = (info.presentationTimeUs * bars / dur).toInt().coerceIn(0, bars - 1); var j = 0; val all = s.remaining(); while (j < all) { val v = s.get(j).toDouble(); sum[k] += v * v; n[k]++; j += 5 } }
+                if (info.size > 0) { val s = checkNotNull(c.getOutputBuffer(o)).apply { position(info.offset); limit(info.offset + info.size) }.order(ByteOrder.nativeOrder()).asShortBuffer(); while (s.hasRemaining()) { val v = s.get().toDouble(); sum += v * v; if (++n == 256) { power += sum; sum = 0.0; n = 0 } } }
                 c.releaseOutputBuffer(o, false); if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             }
-            val r = FloatArray(bars) { if (n[it] == 0) 0f else sqrt(sum[it] / n[it]).toFloat() }; val top = r.max(); if (top <= 0f) null else FloatArray(bars) { (r[it] / top).coerceIn(0f, 1f) }
+            if (power.size < bars) return null
+            val r = FloatArray(bars) { k -> val a = k * power.size / bars; val b = ((k + 1) * power.size / bars).coerceAtLeast(a + 1); var s = 0.0; for (j in a until b) s += power[j]; sqrt(s / (b - a)).toFloat() }
+            val top = r.max(); if (top <= 0f) null else FloatArray(bars) { (r[it] / top).coerceIn(0f, 1f) }
         } finally { ex.release(); runCatching { codec?.stop() }; runCatching { codec?.release() } }
     }.getOrNull()
 

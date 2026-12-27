@@ -239,7 +239,7 @@ internal fun SoundPage(onUse: (SoundRef, File) -> Unit, onClose: () -> Unit, fir
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
                 SoundTab.entries.forEach { t ->
                     val now = t == tab
-                    Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable { tab = t }.semantics { selected = now }.padding(horizontal = 10.dp, vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable { tab = t }.semantics { selected = now }.padding(horizontal = 9.dp, vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(t.label, color = if (now) CvColors.TextPrimary else CvColors.TextSecondary, fontSize = 15.sp, fontWeight = if (now) FontWeight.Bold else FontWeight.Medium)
                         Box(Modifier.padding(top = 4.dp).size(26.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(if (now) CvColors.Gradient else SolidColor(Color.Transparent)))
                     }

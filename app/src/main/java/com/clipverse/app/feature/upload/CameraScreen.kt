@@ -323,7 +323,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     /** with a song: it starts first, the film a moment later */
     fun startRecording() { val s = tape; if (soundComes) android.widget.Toast.makeText(ctx, "The sound is still loading. One moment.", android.widget.Toast.LENGTH_SHORT).show() else if (s == null) roll() else if (!songComes) { songComes = true; s.start { songComes = false; if (recording == null) roll() } } }
     fun goOn() { tape?.play(); recording?.resume(); paused = false }
-    fun finish() { if (recording != null) { finishing = true; recording?.stop() } }
+    fun finish() { if (recording != null) { finishing = true; tape?.pause(); recording?.stop() } }
     /** X or back: an open list closes first; something that is already recorded is never lost without a question */
     fun leave() {
         when {
