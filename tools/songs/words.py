@@ -34,7 +34,7 @@ S = [
 तू नहीं तो कुछ भी नहीं
 मैं हूँ मगर मैं मैं ही नहीं''',
   ['Khaali hai kamra, chup hai ghari', 'Yaad teri dehleez pe khari', 'Aaina pooche roz mujhe', 'Kaun chura le gaya hansi', '', '*Tu nahi to kuch bhi nahi', '*Meri subah mein dhoop nahi', '*Tu nahi to kuch bhi nahi', '*Main hoon magar main main hi nahi']),
- ('shor-macha', 'Shor Macha', 'hi', 122, 'G minor', 42, '#7A2BE0', '#FF3D81', 'Party', '🪩',
+ ('shor-macha', 'Shor Macha', 'hi', 122, 'G minor', 42, '#7A2BE0', '#FF3D81', 'Party', '🔊',
   'Hindi dance party anthem, energetic male and female lead vocals, big club kick, dhol fills, claps, bright brass stabs, bouncing synth bass, crowd shouts, explosive catchy chorus, loud polished modern dance mix',
   '''[Intro - club beat and dhol]
 
@@ -98,7 +98,7 @@ S = [
 यार मेरे, तू साथ रहे
 हाथ में तेरा हाथ रहे''',
   ['Chaar thay cup aur ek thi chai', 'Tooti si bike pe ghoom ke aaye', 'Jeb thi khaali, dil tha ameer', 'Yaari hamari haath ki lakeer', '', '*Yaar mere, tu saath rahe', '*Dhoop ho ya barsaat rahe', '*Yaar mere, tu saath rahe', '*Haath mein tera haath rahe']),
- ('maa', 'Maa', 'hi', 80, 'C major', 52, '#E8A0A8', '#8E5BD8', 'Family', '🤍',
+ ('maa', 'Maa', 'hi', 80, 'C major', 52, '#E8A0A8', '#8E5BD8', 'Family', '🌸',
   'Gentle Hindi song for a mother, tender warm male lead vocal, soft piano, acoustic guitar, bansuri flute, light strings, slow heartfelt melody, emotional comforting chorus, natural clean studio production',
   '''[Intro - piano and bansuri]
 

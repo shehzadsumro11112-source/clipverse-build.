@@ -242,7 +242,7 @@ class SocialPagesTest {
     @Test fun sounds() {
         someSounds("wedding_dhol"); user.value = null; var got: com.clipverse.app.data.model.SoundRef? = null; var closed = 0
         val a = open(hubToo = false) { com.clipverse.app.feature.sounds.SoundSheet({ s, _ -> got = s }, { closed++ }) }; live(2500); val d = top(a); shot("sound_1_you", d); println("SHOT ${texts(d)}"); has(d, "Add sound", "For you", "Desi", "Hot", "Moods", "Saved", "Recent", "My phone", "Search sounds")
-        tap(d, "Desi"); live(500); shot("sound_2_desi", d); println("SHOT ${texts(d)}"); has(d, "All", "Dhol", "Wedding", "Romantic", "Wedding Dhol", "ClipVerse Beats · 0:39"); tap(d, "Sad"); live(300); has(d, "Monsoon Flute", "Broken Promise", "Lonely Road"); assertTrue("${texts(d)}", texts(d).none { it == "Wedding Dhol" }); tap(d, "All"); live(300)
+        tap(d, "Desi"); live(500); shot("sound_2_desi", d); println("SHOT ${texts(d)}"); has(d, "All", "Hindi songs", "Punjabi songs", "Dhol", "Wedding", "O Re Sanam", "ClipVerse AI Songs · 0:42", "Dhol Bulave"); tap(d, "Punjabi songs"); live(300); shot("sound_2_punjabi", d); has(d, "Dhol Bulave", "Hauli Hauli", "Pair Na Rukde", "Ishq Da Rang"); assertTrue("${texts(d)}", texts(d).none { it == "O Re Sanam" }); tap(d, "Dhol"); live(300); has(d, "Wedding Dhol", "ClipVerse Beats · 0:39"); assertTrue("${texts(d)}", texts(d).none { it == "Dhol Bulave" })
         tap(d, "Wedding Dhol"); live(400); has(d, "Choose part", "Save", "Use"); tap(d, "Choose part"); live(700); shot("sound_3_part", d); has(d, "In your video it begins at 0:09"); val r = find(d, "Begins at 0:09"); press(d, r.left + r.width() * .5f, r.exactCenterY()); live(300); shot("sound_4_part2", d); has(d, "begins at 0:19")
         tap(d, "Save", last = true); live(300); has(d, "Saved"); tap(d, "Use"); live(700); val g = got!!; assertEquals("cv:wedding_dhol", g.id); assertEquals("Wedding Dhol", g.name); assertEquals("Wedding Dhol · ClipVerse Beats", g.by); assertTrue("${g.startMs}", g.startMs in 18500..20500); assertFalse(g.sung)
         tap(d, "Recent"); live(400); shot("sound_5_recent", d); has(d, "Wedding Dhol"); tap(d, "Saved"); live(400); has(d, "Wedding Dhol"); tap(d, "Hot"); live(500); shot("sound_6_hot", d); println("SHOT ${texts(d)}"); has(d, "Original sound", "Bilal Ahmed · 128 videos · 0:14", "Bhangra Fire", "ClipVerse Beats · 41 videos · 0:42", "Noor · 0:21")
@@ -250,7 +250,7 @@ class SocialPagesTest {
     }
     /** low, narrow and with big letters: nothing is cut off */
     @Test fun soundsSmall() {
-        someSounds(); val a = open(SMALL, 1.3f, hubToo = false) { com.clipverse.app.feature.sounds.SoundSheet({ _, _ -> }, {}, com.clipverse.app.feature.sounds.SoundTab.DESI) }; live(1200); val d = top(a); tap(d, "Bhangra Fire"); live(300); tap(d, "Choose part"); live(500); shot("sound_s1", d); has(d, "Use", "Choose part"); assertTrue(find(d, "Use").width() > 40)
+        someSounds(); val a = open(SMALL, 1.3f, hubToo = false) { com.clipverse.app.feature.sounds.SoundSheet({ _, _ -> }, {}, com.clipverse.app.feature.sounds.SoundTab.DESI) }; live(1200); val d = top(a); tap(d, "Dhol Bulave"); live(300); tap(d, "Choose part"); live(500); shot("sound_s1", d); has(d, "Use", "Choose part"); assertTrue(find(d, "Use").width() > 40)
     }
     @Test fun forYouMix() {
         fun s(k: String, n: Int) = (1..n).map { com.clipverse.app.feature.sounds.Sound("$k$it", "https://x/$k$it", "$k$it", "", "") }
@@ -266,7 +266,7 @@ class SocialPagesTest {
     /** the post page: a sound is chosen, what is said when it does not come, and the two sliders when it is there */
     @Test fun postSound() {
         someSounds("wedding_dhol"); val (a, vm) = post { it }; shot("post_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Add sound", "Preview", "Post to ClipVerse")
-        tap(a.window, "Add sound"); live(1500); val d = top(a); assertTrue(d !== a.window); tap(d, "Desi"); live(400); tap(d, "Wedding Dhol"); live(300); tap(d, "Use"); live(2500); shot("post_2", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Wedding Dhol", "Song"); assertEquals("cv:wedding_dhol", vm.request()!!.project.soundId); assertEquals(1f, vm.project!!.videoVolume)
+        tap(a.window, "Add sound"); live(1500); val d = top(a); assertTrue(d !== a.window); tap(d, "Desi"); live(400); tap(d, "Dhol"); live(300); tap(d, "Wedding Dhol"); live(300); tap(d, "Use"); live(2500); shot("post_2", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Wedding Dhol", "Song"); assertEquals("cv:wedding_dhol", vm.request()!!.project.soundId); assertEquals(1f, vm.project!!.videoVolume)
         vm.useSound(com.clipverse.app.data.model.SoundRef("x", "https://v.invalid/none.mp4", "Bilal")); live(2500); shot("post_2_failed", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "could not be downloaded", "Try again", "Post without it"); assertTrue(vm.request() == null)
         tap(a.window, "Post without it"); live(300); assertTrue(texts(a.window).none { "could not be" in it }); assertTrue(vm.request() != null); a.finish(); live(200)
         val app = RuntimeEnvironment.getApplication(); val m = File(com.clipverse.app.feature.editor.EditorFiles.dir(app), "music_1.m4a").path
