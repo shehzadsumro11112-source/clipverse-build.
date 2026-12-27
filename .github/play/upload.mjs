@@ -3,7 +3,7 @@
 // and Google answers with a pass that is valid for one hour (Workload Identity Federation).
 //   release.json: { "run": 123, "track": "production" | "internal" | ..., "status": "check" | "draft" | "completed", "name": "5.2.0", "notes": "..." }
 //     check = only look (login, permission, what is on Play now), changes nothing;  draft = waits in Play Console;  completed = goes to Google's review
-//     "store": true = the words of the store page (store.txt: line 1 the short text, after --- the long one) go with this release
+//     "store": true = the words of the store page (store.txt: line 1 the name, line 2 the short text, after --- the long one) go with this release
 //   google.json:  { "projectNumber": "...", "serviceAccount": "...@....iam.gserviceaccount.com" }
 import fs from 'node:fs';
 import path from 'node:path';
@@ -69,12 +69,13 @@ export async function look({ token, log = console.log }) {
   } finally { await ask('Close the edit', base, { method: 'DELETE', headers: auth }).catch(() => {}); }
 }
 
-/** store.txt -> { shortDescription, fullDescription }, with Google's limits */
+/** store.txt -> { title, shortDescription, fullDescription }, with Google's limits */
 export function storeWords(text) {
-  const [short, ...rest] = text.replace(/\r/g, '').split('\n---\n'); const full = rest.join('\n---\n').trim();
-  if (!short.trim() || short.trim().length > 80) throw new Stop(`Short description: 1 to 80 letters, this is ${short.trim().length}`);
+  const [head, ...rest] = text.replace(/\r/g, '').split('\n---\n'); const full = rest.join('\n---\n').trim(); const [title = '', short = ''] = head.trim().split('\n').map(x => x.trim());
+  if (!title || title.length > 30) throw new Stop(`Name on the store page: 1 to 30 letters, this is ${title.length}`);
+  if (!short || short.length > 80) throw new Stop(`Short description: 1 to 80 letters, this is ${short.length}`);
   if (!full || full.length > 4000) throw new Stop(`Full description: 1 to 4000 letters, this is ${full.length}`);
-  return { shortDescription: short.trim(), fullDescription: full };
+  return { title, shortDescription: short, fullDescription: full };
 }
 
 /**

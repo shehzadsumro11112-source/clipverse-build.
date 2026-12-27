@@ -1,3 +1,4 @@
+ClipVerse: Short Video App
 Watch short videos, film with filters, edit and share with friends
 ---
 ClipVerse is a free short-video app made in Pakistan by independent developer Shehzad Sumro. Watch short videos, make your own and share them with friends and family.

@@ -70,8 +70,9 @@ test('check only looks: nothing is uploaded, changed or sent', async () => {
 test('the words of the store page: they fit, they go with the release, and without the permission the release goes alone', async () => {
   const words = storeWords(fs.readFileSync(new URL('./store.txt', import.meta.url), 'utf8')); assert.ok(words.shortDescription.length <= 80 && words.fullDescription.length <= 4000);
   assert.match(words.fullDescription, /made in Pakistan by independent developer Shehzad Sumro/); assert.ok(!/tiktok|capcut|instagram|youtube|whatsapp|#1|best /i.test(words.fullDescription), 'no other brands and no big words: Google refuses them');
-  assert.throws(() => storeWords(`${'x'.repeat(81)}\n---\nlong`), /80/); assert.throws(() => storeWords('short only'), /4000/);
-  fresh({}); let r = await publish({ token: 'pass', aab, release: { ...release, words }, log }); assert.equal(r.store, true); assert.deepEqual(play.words, { language: 'en-US', title: 'ClipVerse', ...words });
+  assert.ok(words.title.startsWith('ClipVerse') && words.title.length <= 30, words.title); assert.ok(!/free|best|top|new\b|#/i.test(words.title), 'Google refuses such words in a name');
+  assert.throws(() => storeWords(`${'x'.repeat(31)}\nshort\n---\nlong`), /30/); assert.throws(() => storeWords(`Name\n${'x'.repeat(81)}\n---\nlong`), /80/); assert.throws(() => storeWords('Name\nshort only'), /4000/);
+  fresh({}); let r = await publish({ token: 'pass', aab, release: { ...release, words }, log }); assert.equal(r.store, true); assert.deepEqual(play.words, { language: 'en-US', ...words });
   fresh({ noStore: true }); r = await publish({ token: 'pass', aab, release: { ...release, words }, log }); assert.equal(r.store, false); assert.ok(calls.at(-1).endsWith(':commit'));
 });
 test('looking at the store page changes nothing', async () => {
