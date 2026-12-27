@@ -5,7 +5,7 @@
 
 adb install -r -g "$APK" || exit 1
 adb logcat -G 8M; adb logcat -c
-adb shell settings put global clipverse_try_notes 1; adb shell wm size 720x1560; adb shell wm density 320; sleep 4
+karachi; adb shell wm size 720x1560; adb shell wm density 320; sleep 4
 
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60 && say "the feed is there" || { say "NO feed"; bad=1; }; sleep 14; shot 01_feed
 # the ad under the feed: it stays when the page changes, nothing is asked again, and quick taps to and fro do not lose it

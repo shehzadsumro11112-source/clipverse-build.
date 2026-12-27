@@ -21,3 +21,5 @@ tap() { i=0; while [ $i -lt "${2:-20}" ]; do if seen "$1"; then X=$(mid "$1"); [
 await() { i=0; while [ $i -lt "$2" ]; do seen "$1" && return 0; i=$((i + 3)); sleep 2; done; return 1; }
 link() { adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -p $P -d "$1" >/dev/null; }
 
+# Karachi, before the first start: the app plans its note of the next day for the evening there
+karachi() { adb root >/dev/null 2>&1; sleep 5; adb wait-for-device; adb shell settings put global auto_time_zone 0; adb shell service call alarm 3 s16 Asia/Karachi >/dev/null; adb shell settings put global clipverse_try_notes 1; }

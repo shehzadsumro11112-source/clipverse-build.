@@ -2,7 +2,7 @@
 # Only the notifications, in the finished, shrunk app (see notes-part.sh).
 . .github/walk-lib.sh
 adb install -r -g "$APK" || exit 1
-adb logcat -G 8M; adb logcat -c; adb shell settings put global clipverse_try_notes 1; adb shell wm size 720x1560; adb shell wm density 320; sleep 4
+adb logcat -G 8M; adb logcat -c; karachi; adb shell wm size 720x1560; adb shell wm density 320; sleep 4
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60 && say "the feed is there" || { say "NO feed"; bad=1; }; sleep 6
 . .github/notes-part.sh
 adb logcat -d > all.log
