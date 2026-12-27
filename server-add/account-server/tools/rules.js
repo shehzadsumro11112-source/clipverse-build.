@@ -21,7 +21,7 @@ export async function putRules({ rules, wanted, known, keep, force = false }) {
   return print(now) === print(wanted) ? { state: 'done', text: `Database rules: NEW ones are on. The old ones are kept in ${file}` } : { state: 'closed', text: 'Database rules: Firebase still shows the old ones.' };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+async function main() {
   const { default: admin } = await import('firebase-admin'); const at = p => new URL(p, import.meta.url).pathname;
   const sa = process.env.FIREBASE_SERVICE_ACCOUNT_FILE || at('../service-account.json');
   admin.initializeApp({ credential: admin.credential.cert(JSON.parse(fs.readFileSync(sa, 'utf8'))) }); const r = admin.securityRules();
@@ -30,6 +30,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     wanted: fs.readFileSync(at('../rules/firestore.rules'), 'utf8'), known: JSON.parse(fs.readFileSync(at('../rules/known.json'), 'utf8')), force: process.argv.includes('--force'),
     keep: old => { const f = at(`../data/rules-before-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`); fs.mkdirSync(at('../data'), { recursive: true }); fs.writeFileSync(f, old); return f; }
   });
-  console.log(out.text); if (out.state === 'closed' || out.state === 'unknown') console.log('Messages in the app stay closed until the rules are in Firebase (console.firebase.google.com > Firestore > Rules). Send this line to Claude.');
-  process.exit(out.state === 'done' || out.state === 'same' ? 0 : 2);
+  console.log(out.text); if (out.state === 'closed' || out.state === 'unknown') console.log('Messages in the app stay closed until the new rules are in Firebase. Send these lines to Claude.');
+  return out.state === 'done' || out.state === 'same' ? 0 : 2;
 }
+if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch(e => { console.log(`Database rules: could not be checked (${e.message}). Send this line to Claude.`); return 2; }).then(c => process.exit(c));
