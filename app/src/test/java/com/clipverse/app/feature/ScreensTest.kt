@@ -129,11 +129,11 @@ class ScreensTest {
     @Test fun safePages() {
         assumeTrue(out != null)
         safe(SafePrefs()); shot("safe_1_off", "w393dp-h1300dp-420dpi", 1200) { SafeModeScreen("me", false, {}, {}, {}) }
-        safe(SafePrefs(true, Audience.FOLLOWERS, CommentRule.FOLLOWERS, false, true, listOf("moti", "kaali", "ugly dress"))); shot("safe_2_on", "w393dp-h1300dp-420dpi", 1200) { SafeModeScreen("me", true, {}, {}, {}) }
+        safe(SafePrefs(true, Audience.FOLLOWERS, CommentRule.FOLLOWERS, false, hideContact = true, words = listOf("moti", "kaali", "ugly dress"))); shot("safe_2_on", "w393dp-h1300dp-420dpi", 1200) { SafeModeScreen("me", true, {}, {}, {}) }
         safe(SafePrefs())
         shot("safe_3_post", "w393dp-h620dp-420dpi", 1200) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PostPrivacy(Audience.EVERYONE, {}, CommentRule.EVERYONE, {}, true, {}); PostPrivacy(Audience.FOLLOWERS, {}, CommentRule.OFF, {}, true, {}); PostPrivacy(Audience.ONLY_ME, {}, CommentRule.OFF, {}, true, {})
-            SafetyChooser(Audience.FOLLOWERS, {}, CommentRule.OFF, {}, true, {}); AudienceBadge(Audience.FOLLOWERS); AudienceBadge(Audience.ONLY_ME) } }
+            PostPrivacy(Audience.EVERYONE, {}, CommentRule.EVERYONE, {}, true, {}, true, {}); PostPrivacy(Audience.FOLLOWERS, {}, CommentRule.OFF, {}, true, {}, true, {}); PostPrivacy(Audience.ONLY_ME, {}, CommentRule.OFF, {}, true, {}, true, {})
+            SafetyChooser(Audience.FOLLOWERS, {}, CommentRule.OFF, {}, true, {}, true, {}); AudienceBadge(Audience.FOLLOWERS); AudienceBadge(Audience.ONLY_ME) } }
     }
 
     @Test fun wishPages() {

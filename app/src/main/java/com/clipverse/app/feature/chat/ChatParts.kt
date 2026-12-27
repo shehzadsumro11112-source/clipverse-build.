@@ -1,12 +1,12 @@
 package com.clipverse.app.feature.chat
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material3.Icon
@@ -34,10 +34,13 @@ import java.util.Locale
 @Composable
 fun InboxButton(onOpen: () -> Unit, modifier: Modifier = Modifier, size: Dp = 46.dp, back: Color = Color.Transparent) {
     val box by ChatHub.box.collectAsState()
-    Box(modifier.size(size).clip(CircleShape).background(back).clickable(onClickLabel = "Open messages") { JoinDoor.member(JoinWhy.CHAT, then = onOpen) }, contentAlignment = Alignment.Center) {
-        Icon(Icons.AutoMirrored.Filled.Chat, "Messages", tint = Color.White, modifier = Modifier.size(size * .54f))
-        if (box.unread > 0) Text(if (box.unread > 9) "9+" else box.unread.toString(), color = Color.White, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 1.dp).border(1.5.dp, Color.Black, CircleShape).clip(CircleShape).background(CvColors.Pink).padding(horizontal = 5.dp, vertical = 1.dp))
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        // the number lies over the edge of the round button, so only the button itself is cut round
+        Box(Modifier.size(size).clip(CircleShape).background(back).clickable(onClickLabel = "Open messages") { JoinDoor.member(JoinWhy.CHAT, then = onOpen) }, contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Filled.Chat, "Messages", tint = Color.White, modifier = Modifier.size(size * .54f))
+        }
+        if (box.unread > 0) Text(if (box.unread > 9) "9+" else box.unread.toString(), color = Color.White, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = size * .06f, end = size * .02f).clip(RoundedCornerShape(50)).background(Color.Black).padding(1.5.dp).clip(RoundedCornerShape(50)).background(CvColors.Pink).padding(horizontal = 4.5.dp))
         else if (box.news) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(9.dp).clip(CircleShape).background(CvColors.Pink))
     }
 }

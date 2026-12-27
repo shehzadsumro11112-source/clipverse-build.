@@ -1,0 +1,296 @@
+package com.clipverse.app.feature.social
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.PixelCopy
+import android.view.View
+import android.view.Window
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
+import coil.ImageLoader
+import coil.decode.DataSource
+import coil.fetch.DrawableResult
+import coil.fetch.Fetcher
+import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.core.find.PeoplePool
+import com.clipverse.app.core.find.Person
+import com.clipverse.app.core.find.VideoPool
+import com.clipverse.app.core.navigation.AppNavigation
+import com.clipverse.app.core.theme.ClipVerseTheme
+import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.data.model.Audience
+import com.clipverse.app.data.model.Chat
+import com.clipverse.app.data.model.Chats
+import com.clipverse.app.data.model.CvNotification
+import com.clipverse.app.data.model.CvUser
+import com.clipverse.app.data.model.Msg
+import com.clipverse.app.data.model.ProfileUser
+import com.clipverse.app.data.model.SafePrefs
+import com.clipverse.app.data.model.SafePublic
+import com.clipverse.app.data.model.ShortVideo
+import com.clipverse.app.data.repository.AuthRepository
+import com.clipverse.app.data.repository.ChatRepository
+import com.clipverse.app.data.repository.ProfileRepository
+import com.clipverse.app.data.repository.ShortsPage
+import com.clipverse.app.data.repository.VideoRepository
+import com.clipverse.app.feature.chat.ChatHub
+import com.clipverse.app.feature.chat.ChatScreen
+import com.clipverse.app.feature.chat.ChatTime
+import com.clipverse.app.feature.chat.InboxScreen
+import com.clipverse.app.feature.chat.onlyEmoji
+import com.clipverse.app.feature.chat.videoLink
+import com.clipverse.app.feature.people.PeopleScreen
+import com.clipverse.app.feature.search.SearchScreen
+import com.clipverse.app.feature.search.TagScreen
+import com.clipverse.app.feature.shorts.VideoActs
+import com.clipverse.app.feature.shorts.VideoSaver
+import com.clipverse.app.feature.shorts.VideoSheet
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+import java.lang.reflect.Proxy
+import java.util.concurrent.TimeUnit
+
+/**
+ * Search, hashtags, messages, followers and the sheet of a video, with pretended services.
+ * Only with UI_TEST=1 and one test per run (Compose keeps its clock for the whole process). SHOTS_OUT = a folder for pictures.
+ */
+@RunWith(RobolectricTestRunner::class)
+class SocialPagesTest {
+    private val out = System.getenv("SHOTS_OUT")?.let { File(it).apply { mkdirs() } }
+    private val done = ArrayList<String>(); private val now = System.currentTimeMillis(); private val user = MutableStateFlow<CvUser?>(CvUser("me", "Sara Khan", "sara@example.invalid", null))
+    private val names = listOf("Hina Malik", "Ali Raza", "Ayesha", "Bilal Ahmed", "Zoya", "Usman Tariq", "Noor", "Fatima Noor", "Hamza", "Khansa")
+    private fun uid(i: Int) = "user$i"
+    private val words = listOf("Mehndi night 🌿 #mehndi #eid", "Chicken biryani in 20 minutes #recipe #cooking", "Six off the last ball! #cricket", "My Eid look #eid #fashion", "Rainy day in Karachi #karachi", "Cat vs cucumber 😂 #funny #cat", "Chai and a good book", "Easy eye makeup #makeup #eid", "Sunset at Clifton beach #karachi #sunset", "New trick with the ball #football")
+    private val videos = (1..24).map { i ->
+        val w = words[(i - 1) % 10]; ShortVideo("clip$i", "https://video.clipverse.click/${"%08d".format(i)}-0000-0000-0000-000000000000/play_720p.mp4", w, if (i % 3 == 0) w.substringBefore(" #") else "", names[i % 10], uid(i % 10), (i * 791L) % 9000, List(i * 3 % 40) { "l$it" }, emptyList(), "", now - i * 5 * 3600_000L, type = if (i % 8 == 0) "long" else "short", duration = if (i % 8 == 0) 184 else 22)
+    }
+
+    @Suppress("UNCHECKED_CAST") private fun <T> nothing(c: Class<T>): T = Proxy.newProxyInstance(c.classLoader, arrayOf(c)) { _, m, _ -> throw UnsupportedOperationException("not in this test: ${m.name}") } as T
+    private inner class Videos : VideoRepository by nothing(VideoRepository::class.java) {
+        override suspend fun loadShorts(cursor: Any?, pageSize: Int) = ShortsPage(videos.filter { it.type == "short" }, null, true); override suspend fun loadLongs(cursor: Any?, pageSize: Int) = ShortsPage(videos.filter { it.type == "long" }, null, true)
+        override suspend fun loadNewest(cursor: Any?, pageSize: Int) = ShortsPage(videos, null, true); override suspend fun loadTop(limit: Int) = videos.sortedByDescending { it.views }.take(limit); override suspend fun videosWithTag(tag: String, limit: Int) = emptyList<ShortVideo>()
+        override suspend fun loadTrending(limit: Int) = videos.filter { it.type == "long" }; override suspend fun getVideo(id: String) = videos.firstOrNull { it.id == id }; override suspend fun loadProfileName(uid: String) = "Sara Khan"
+        override suspend fun loadFollowing(myUid: String) = setOf(uid(1), uid(2), uid(3), uid(4)); override suspend fun loadBlocked(myUid: String) = setOf(uid(9)); override suspend fun videosNotPublic(owner: String, audience: Audience) = emptyList<ShortVideo>()
+        override suspend fun setLike(videoId: String, uid: String, like: Boolean) = ok("like $videoId $like"); override suspend fun setFollow(myUid: String, targetUid: String, follow: Boolean) = ok("follow $targetUid $follow"); override suspend fun setSave(videoId: String, uid: String, save: Boolean) = ok("save $videoId $save")
+        override suspend fun setBlocked(myUid: String, target: String, block: Boolean) = ok("block $target $block"); override suspend fun reportVideo(videoId: String, owner: String, by: String, reason: String) = ok("report $videoId $reason"); override suspend fun countView(videoId: String) {}
+        override suspend fun notify(to: String, from: String, fromName: String, type: String, videoId: String, text: String) { done += "notify $to $type" }
+        override suspend fun loadSavedSounds(myUid: String) = emptyList<com.clipverse.app.data.model.SoundRef>(); override suspend fun loadSafe(myUid: String) = SafePrefs(); override suspend fun safeOf(uid: String) = SafePublic(); override suspend fun saveSafe(myUid: String, p: SafePrefs) = ok("safe ${p.chat} ${p.save}")
+        private fun ok(t: String): Result<Unit> { done += t; return Result.success(Unit) }
+    }
+    private fun person(i: Int) = Person(uid(i), names[i], "https://face.invalid/$i", i % 4 == 0, listOf("Mehndi artist from Lahore", "", "Cricket is life 🏏", "Food and travel")[i % 4])
+    private inner class Profiles : ProfileRepository by nothing(ProfileRepository::class.java) {
+        override suspend fun loadUser(uid: String): ProfileUser { val i = uid.removePrefix("user").toIntOrNull(); return ProfileUser(uid, if (i != null) names[i] else "Sara Khan", if (i != null) "https://face.invalid/$i" else "", "", if (i != null) person(i).bio else "", i == 4, false, if (i == 1) listOf("me") else emptyList(), true) }
+        override suspend fun countFollowers(uid: String) = 1284L; override suspend fun videosBy(uid: String) = videos.filter { it.uid == uid }; override suspend fun likedBy(uid: String) = emptyList<ShortVideo>(); override suspend fun savedBy(uid: String) = emptyList<ShortVideo>()
+        override suspend fun loadRecentUsers(limit: Int) = (0..9).map { loadUser(uid(it)) }; override suspend fun loadNotifications(uid: String) = emptyList<CvNotification>(); override suspend fun peopleNamed(start: String) = emptyList<Person>()
+        override suspend fun followersOf(uid: String) = (0..9).map(::person); override suspend fun followedBy(uid: String) = (1..4).map(::person)
+        override suspend fun ensureProfile(uid: String) = false; override suspend fun membersSoFar() = 33L; override suspend fun member(uid: String, mine: Boolean) = 34L to 1_798_286_400_000L
+    }
+    private inner class Auth : AuthRepository by nothing(AuthRepository::class.java) { override val user = this@SocialPagesTest.user; override val forcedOut = MutableStateFlow(false); override suspend fun getIdToken(): String? = null }
+
+    // ---- a small pretended database of messages
+    private fun chat(i: Int, last: String, min: Long, unread: Int = 0, ok: Boolean = true, by: String = uid(i), kind: String = "t", notSeen: Int = 0, wait: Int = 1) = Chat(Chats.id("me", uid(i)), uid(i), if (ok) uid(i) else by, if (ok) setOf("me", uid(i)) else setOf(by), unread, notSeen, "last$i", by, last, kind, now - min * 60_000, wait)
+    private val chats = MutableStateFlow(listOf(chat(1, "Haha yes! See you tomorrow 😂", 2, 2), chat(2, "", 48, kind = "v"), chat(3, "Thank you so much", 60 * 26, by = "me"), chat(4, "Message deleted", 60 * 24 * 4, kind = "x"), chat(6, "Hello dear", 12, 1, ok = false), chat(9, "I am blocked", 3, 4), chat(7, "Hi", 60 * 30, by = "me", ok = false, notSeen = 3, wait = 3)))
+    private val msgs = MutableStateFlow(listOf(
+        Msg("m1", uid(1), "Salam! Your mehndi video is so pretty 😍", "", now - 26 * 3600_000L), Msg("m2", "me", "Walaikum salam, thank you!", "", now - 26 * 3600_000L + 60_000, setOf(uid(1))), Msg("m3", "me", "", "clip1", now - 26 * 3600_000L + 90_000),
+        Msg("m4", uid(1), "Can you teach me the pattern on the back of the hand? I tried it three times and it never looks like yours. Which cone do you use?", "", now - 40 * 60_000), Msg("m5", "me", "Of course! Come on Sunday 🌿", "", now - 38 * 60_000), Msg("m6", uid(1), "❤️", "", now - 3 * 60_000), Msg("m7", uid(1), "", "gone", now - 150_000), Msg("m8", uid(1), "Haha yes! See you tomorrow 😂", "", now - 120_000)))
+    private inner class Talk : ChatRepository by nothing(ChatRepository::class.java) {
+        override fun chats(me: String): Flow<List<Chat>> = chats; override fun chat(me: String, other: String): Flow<Chat?> = chats.map { l -> l.firstOrNull { it.other == other } }
+        override fun messages(id: String, count: Int): Flow<List<Msg>> = msgs.map { l -> if (id == Chats.id("me", uid(1))) l else if (id == Chats.id("me", uid(6))) listOf(Msg("r1", uid(6), "Hello dear, send me money", "", now - 13 * 60_000), Msg("r2", uid(6), "you bitch", "", now - 12 * 60_000)) else if (id == Chats.id("me", uid(7))) (1..3).map { Msg("w$it", "me", "Hi $it", "", now - 60 * 60_000L * (4 - it)) } else emptyList() }
+        override suspend fun send(me: String, other: String, chat: Chat?, text: String, video: String): Result<String> {
+            done += "send $other [$text] [$video]"; val id = "n${done.size}"; if (other == uid(1)) msgs.value = msgs.value + Msg(id, me, text, video, System.currentTimeMillis())
+            val c = Chat(Chats.id(me, other), other, me, chat?.ok ?: setOf(me), 0, 1, id, me, text, if (video.isEmpty()) "t" else "v", System.currentTimeMillis(), 1); chats.value = chats.value.filter { it.other != other } + c; return Result.success(id)
+        }
+        override suspend fun accept(me: String, id: String): Result<Unit> { done += "accept $id"; chats.value = chats.value.map { if (it.id == id) it.copy(ok = it.ok + me) else it }; return Result.success(Unit) }
+        override suspend fun read(me: String, id: String) { done += "read $id"; chats.value = chats.value.map { if (it.id == id) it.copy(unread = 0) else it } }
+        override suspend fun heart(me: String, id: String, msg: String, on: Boolean): Result<Unit> { done += "heart $msg $on"; msgs.value = msgs.value.map { if (it.id == msg) it.copy(hearts = if (on) it.hearts + me else it.hearts - me) else it }; return Result.success(Unit) }
+        override suspend fun takeBack(me: String, chat: Chat, msg: Msg): Result<Unit> { done += "back ${msg.id}"; msgs.value = msgs.value.filter { it.id != msg.id }; return Result.success(Unit) }
+        override suspend fun clear(me: String, id: String): Result<Unit> { done += "clear $id"; chats.value = chats.value.map { if (it.id == id) it.copy(goneAt = System.currentTimeMillis() + 1000) else it }; return Result.success(Unit) }
+        override suspend fun report(me: String, other: String, id: String, reason: String, words: String): Result<Unit> { done += "report $other $reason ($words)"; return Result.success(Unit) }
+    }
+    private fun pretend(name: String, value: Any) { val f = ServiceLocator::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }; val lazy = f.get(ServiceLocator)!!; lazy.javaClass.getDeclaredField("_value").apply { isAccessible = true }.set(lazy, value) }
+
+    /** drawn pictures instead of the internet: a colourful scene for a video, a simple face for a person */
+    private fun paint(url: String): Bitmap {
+        val n = url.filter { it.isDigit() }.take(8).trimStart('0').toIntOrNull() ?: 0; val face = "face" in url; val w = if (face) 160 else 300; val h = if (face) 160 else 420; val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b); val hue = n * 47f % 360
+        fun col(d: Float, s: Float, v: Float) = android.graphics.Color.HSVToColor(floatArrayOf((hue + d) % 360, s, v))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = LinearGradient(0f, 0f, w * .6f, h.toFloat(), col(0f, .55f, .95f), col(60f, .7f, .35f), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p); p.shader = null
+        p.color = col(180f, .25f, 1f); if (face) { c.drawOval(RectF(48f, 34f, 112f, 112f), p); c.drawOval(RectF(24f, 112f, 136f, 220f), p) } else { c.drawCircle(w * .72f, h * .22f, 34f, p); p.color = col(200f, .6f, .3f); c.drawOval(RectF(-60f, h * .62f, w * .8f, h * 1.3f), p); p.color = col(230f, .5f, .5f); c.drawOval(RectF(w * .4f, h * .7f, w * 1.5f, h * 1.4f), p) }
+        return b
+    }
+    private fun live(ms: Long) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { Snapshot.sendApplyNotifications(); ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS); Thread.sleep(12) } }
+    @org.junit.Before fun alone() = assumeTrue(System.getenv("UI_TEST") != null)
+    private var hub: Job? = null
+    private fun open(size: String = NORMAL, font: Float = 1f, hubToo: Boolean = true, content: @Composable () -> Unit): ComponentActivity {
+        System.setProperty("robolectric.pixelCopyRenderMode", "hardware"); ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16)); RuntimeEnvironment.setQualifiers("+$size"); RuntimeEnvironment.setFontScale(font)
+        val app = RuntimeEnvironment.getApplication(); ServiceLocator.init(app); runCatching { com.google.firebase.FirebaseApp.initializeApp(app) }
+        coil.Coil.setImageLoader(ImageLoader.Builder(app).components { add(com.clipverse.app.core.util.DataUrlMapper()); add(Fetcher.Factory<android.net.Uri> { data, options, _ -> Fetcher { DrawableResult(BitmapDrawable(options.context.resources, paint(data.toString())), false, DataSource.MEMORY) } }) }.allowHardware(false).crossfade(false).build())
+        pretend("auth", Auth()); pretend("videos", Videos()); pretend("profiles", Profiles()); pretend("chats", Talk()); VideoPool.clear(); PeoplePool.clear()
+        if (hubToo) { hub?.cancel(); hub = CoroutineScope(Dispatchers.Main.immediate).launch { ChatHub.watch(user.value?.uid) } }
+        val a = Robolectric.buildActivity(ComponentActivity::class.java).setup().get(); a.setContent { ClipVerseTheme { Box(Modifier.fillMaxSize().background(CvColors.Background)) { content() } } }; live(1600); return a
+    }
+    private fun shot(name: String, w: Window) { val v = w.decorView; if (v.width == 0 || out == null) return; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); PixelCopy.request(w, b, {}, Handler(Looper.getMainLooper())); ShadowLooper.idleMainLooper(64, TimeUnit.MILLISECONDS); File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
+    private fun top(a: ComponentActivity): Window = ShadowDialog.getShownDialogs().lastOrNull { it.isShowing }?.window ?: a.window
+    private class Node(val text: String, val r: android.graphics.Rect, val n: SemanticsNode)
+    private fun nodes(w: Window): List<Node> {
+        val found = ArrayList<Node>()
+        fun walk(v: View) {
+            if (v is androidx.compose.ui.node.RootForTest) {
+                fun sem(n: SemanticsNode) {
+                    val r = n.boundsInWindow; val t = (n.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty() + " " + n.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty() + " " + n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ").orEmpty()).trim()
+                    if (t.isNotEmpty() || n.config.getOrNull(SemanticsActions.SetText) != null) found += Node(t, android.graphics.Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()), n); n.children.forEach(::sem)
+                }
+                sem(v.semanticsOwner.unmergedRootSemanticsNode)
+            }
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(w.decorView); return found
+    }
+    private fun texts(w: Window) = nodes(w).map { it.text }.filter { it.isNotEmpty() }
+    private fun find(w: Window, text: String, last: Boolean = false): android.graphics.Rect { draw(w); live(150); if (nodes(w).none { text in it.text && !it.r.isEmpty }) { live(500); draw(w); live(200) }; val seen = nodes(w).filter { !it.r.isEmpty }; val all = seen.filter { it.text == text }.ifEmpty { seen.filter { text in it.text } }; assertTrue("\"$text\" is on the page: ${texts(w)}", all.isNotEmpty()); return (if (last) all.last() else all.first()).r }
+    private fun press(w: Window, x: Float, y: Float, hold: Long = 0) {
+        val t = android.os.SystemClock.uptimeMillis(); w.decorView.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)); if (hold > 0) live(hold) else ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS)
+        w.decorView.dispatchTouchEvent(MotionEvent.obtain(t, android.os.SystemClock.uptimeMillis() + 40, MotionEvent.ACTION_UP, x, y, 0)); live(450)
+    }
+    private fun tap(w: Window, text: String, last: Boolean = false) { val r = find(w, text, last); press(w, r.exactCenterX(), r.exactCenterY()) }
+    private fun hold(w: Window, text: String) { val r = find(w, text); press(w, r.exactCenterX(), r.exactCenterY(), 900) }
+    private fun type(w: Window, text: String) { val n = nodes(w).first { it.n.config.getOrNull(SemanticsActions.SetText) != null }; n.n.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text)); live(700); draw(w); live(300) }
+    /** lists are laid out only when somebody looks at the page */
+    private fun draw(w: Window) { val b = Bitmap.createBitmap(w.decorView.width, w.decorView.height, Bitmap.Config.ARGB_8888); PixelCopy.request(w, b, {}, Handler(Looper.getMainLooper())); ShadowLooper.idleMainLooper(64, TimeUnit.MILLISECONDS) }
+    private fun has(w: Window, vararg t: String) { draw(w); live(100); val all = texts(w); for (x in t) assertTrue("\"$x\" in $all", all.any { x in it }) }
+
+    // ---------------------------------------------------------------- Search
+
+    @Test fun search() {
+        var tag = ""; var who = ""; val a = open { SearchScreen({}, { who = it }, {}, { tag = it }, {}) }; live(600); shot("search_1_start", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Hashtags people use now", "eid", "Popular videos")
+        type(a.window, "eid"); shot("search_2_eid", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "#eid", "Videos", "Top")
+        type(a.window, "khan"); live(600); shot("search_3_people", a.window); assertTrue("a blocked person is not found ${texts(a.window)}", texts(a.window).none { it == "Khansa" })
+        type(a.window, "hina"); has(a.window, "People", "Hina Malik"); tap(a.window, "Follow"); assertTrue("$done", "follow user0 true" in done && "notify user0 follow" in done); tap(a.window, "Hina Malik"); assertEquals("user0", who)
+        tap(a.window, "Videos"); shot("search_4_videos", a.window); type(a.window, "biriani"); live(300); tap(a.window, "Top"); shot("search_5_typo", a.window); has(a.window, "Chicken biryani")
+        type(a.window, "zzzz qqq"); live(900); shot("search_6_nothing", a.window); has(a.window, "Nothing found")
+        type(a.window, "kara"); tap(a.window, "Hashtags"); shot("search_7_tags", a.window); tap(a.window, "karachi"); assertEquals("karachi", tag)
+        type(a.window, ""); live(500); shot("search_8_recent", a.window); has(a.window, "Recent", "hina", "kara"); tap(a.window, "Remove kara"); assertTrue(texts(a.window).none { it == "kara" }); tap(a.window, "Clear all"); assertTrue(texts(a.window).none { it == "Recent" })
+        // a video out of the results; the next ones of the list are one swipe away
+        type(a.window, "eid"); val r = find(a.window, "Mehndi night"); press(a.window, r.exactCenterX(), r.exactCenterY() - 60); live(900); shot("search_9_viewer", top(a)); println("SHOT ${texts(top(a))}"); has(top(a), "Back", "Like", "Share")
+    }
+    @Test fun searchSmall() { val a = open(SMALL, 1.3f) { SearchScreen({}, {}, {}, {}, {}) }; live(600); shot("search_s1", a.window); type(a.window, "eid"); shot("search_s2", a.window) }
+
+    @Test fun hashtag() {
+        var up = 0; var tag = ""; val a = open { TagScreen("eid", {}, {}, {}, { tag = it }, { up++ }) }; live(600); shot("tag_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "#eid", "Make a video with #eid", "Popular", "New")
+        tap(a.window, "New"); shot("tag_2_new", a.window); tap(a.window, "Make a video with #eid"); assertEquals(1, up); assertEquals("eid", com.clipverse.app.feature.search.NextPost.tag)
+    }
+    @Test fun hashtagEmpty() { val a = open { TagScreen("nothinghere", {}, {}, {}, {}, {}) }; live(600); shot("tag_3_empty", a.window); has(a.window, "No video with #nothinghere yet") }
+
+    // ---------------------------------------------------------------- Followers
+
+    @Test fun people() {
+        var who = ""; val a = open { PeopleScreen("me", "followers", {}, { who = it }) }; live(600); shot("people_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Followers", "Following", "Hina Malik", "Follow back")
+        type(a.window, "noor"); assertTrue("${texts(a.window)}", texts(a.window).none { it == "Hina Malik" }); has(a.window, "Fatima Noor"); type(a.window, ""); tap(a.window, "Follow back"); assertTrue("$done", done.any { it.startsWith("follow user") }); tap(a.window, "Following"); live(400); shot("people_2_following", a.window)
+        tap(a.window, "Ali Raza"); assertEquals("user1", who)
+    }
+
+    // ---------------------------------------------------------------- Messages
+
+    @Test fun inbox() {
+        var chat = ""; val a = open { InboxScreen({}, { chat = it }) }; live(500); shot("inbox_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Ali Raza", "Haha yes!", "Sent you a video", "You: Thank you so much", "Message deleted")
+        assertTrue("blocked people are not there", texts(a.window).none { "Khansa" in it || "I am blocked" in it }); assertTrue("a stranger is under Requests", texts(a.window).none { it == "Noor" })
+        tap(a.window, "Requests"); shot("inbox_2_requests", a.window); has(a.window, "Wants to send you a message"); assertTrue("not the words", texts(a.window).none { "Hello dear" in it }); tap(a.window, "Noor"); assertEquals("user6", chat)
+        tap(a.window, "Chats"); live(300); println("SHOT rects ${nodes(a.window).map { it.text to it.r }}"); hold(a.window, "Ali Raza"); shot("inbox_3_menu", top(a)); has(top(a), "Delete chat", "Block Ali Raza", "Report Ali Raza"); tap(top(a), "Delete chat"); has(top(a), "Delete this chat?"); tap(top(a), "Delete", true); live(400); assertTrue("$done", "clear me_user1" in done); assertTrue("${texts(a.window)}", texts(a.window).none { it == "Ali Raza" })
+        tap(a.window, "New message"); live(700); shot("inbox_4_new", a.window); has(a.window, "People you follow", "Bilal Ahmed"); type(a.window, "fatima"); live(300); shot("inbox_5_find", a.window); tap(a.window, "Fatima Noor"); assertEquals("user7", chat)
+    }
+    @Test fun inboxEmpty() { chats.value = emptyList(); val a = open { InboxScreen({}, {}) }; live(300); shot("inbox_6_empty", a.window); has(a.window, "No messages yet"); user.value = null; live(300); shot("inbox_7_guest", a.window); has(a.window, "Join or log in") }
+
+    @Test fun chat() {
+        val a = open { ChatScreen("user1", {}, {}, {}) }; live(900); shot("chat_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Ali Raza", "Can you teach me", "Today", "Of course! Come on Sunday", "This video is not there any more"); assertTrue("read at once: $done", "read me_user1" in done)
+        type(a.window, "Bring your cone 🌿"); shot("chat_2_typing", a.window); tap(a.window, "Send"); live(700); assertTrue("$done", "send user1 [Bring your cone 🌿] []" in done); shot("chat_3_sent", a.window); has(a.window, "Bring your cone")
+        tap(a.window, "Send", false).also { }; assertEquals("an empty text is not sent", 1, done.count { it.startsWith("send") })
+        type(a.window, "https://v.clipverse.click/s/clip5"); tap(a.window, "Send"); live(700); assertTrue("a link becomes the video: $done", "send user1 [] [clip5]" in done); shot("chat_4_video", a.window)
+        hold(a.window, "Bring your cone"); shot("chat_5_menu", top(a)); has(top(a), "Copy", "Delete for both"); tap(top(a), "Delete for both"); live(300); assertTrue("$done", done.any { it.startsWith("back n") })
+        hold(a.window, "Haha yes!"); tap(top(a), "❤️  Like"); live(300); assertTrue("$done", "heart m8 true" in done); shot("chat_6_heart", a.window)
+        tap(a.window, "More"); tap(top(a), "Report Ali Raza"); live(300); shot("chat_7_report", top(a)); tap(top(a), "Threats or insults"); live(400); assertTrue("$done", done.any { it.startsWith("report user1 Threats or insults (") && "See you tomorrow" in it }); has(top(a), "Thank you"); tap(top(a), "Block"); live(400); assertTrue("$done", "block user1 true" in done)
+    }
+    @Test fun chatRequest() {
+        val a = open { ChatScreen("user6", {}, {}, {}) }; live(900); shot("chat_8_request", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "wants to write to you", "Never send money", "This message may be rude"); assertTrue("not told that I read it: $done", done.none { it.startsWith("read") })
+        assertTrue("${texts(a.window)}", texts(a.window).none { "bitch" in it }); tap(a.window, "This message may be rude"); assertTrue(texts(a.window).any { "bitch" in it }); tap(a.window, "Yes"); live(600); assertTrue("$done", "accept me_user6" in done); shot("chat_9_accepted", a.window); has(a.window, "Write a message"); assertTrue("$done", "read me_user6" in done)
+    }
+    @Test fun chatWaiting() { val a = open { ChatScreen("user7", {}, {}, {}) }; live(900); shot("chat_10_waiting", a.window); has(a.window, "You can write again when Fatima Noor answers"); assertTrue(texts(a.window).none { "Write a message" in it }) }
+    @Test fun chatNew() { val a = open { ChatScreen("user8", {}, {}, {}) }; live(900); shot("chat_11_new", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Hamza does not follow you", "Write a message"); tap(a.window, "🔥"); live(300); assertTrue("$done", "send user8 [🔥] []" in done) }
+    @Test fun chatSmall() { val a = open(SMALL, 1.3f) { ChatScreen("user1", {}, {}, {}) }; live(900); shot("chat_s1", a.window) }
+
+    // ---------------------------------------------------------------- the sheet of a video, the feed, Home, a profile
+
+    @Test fun sheet() {
+        val did = ArrayList<String>()
+        fun acts() = VideoActs(onBookmark = { did += "bookmark" }, onSaveSound = { did += "sound" }, onSpeed = { did += "speed $it" }, onNotInterested = { did += "no" }, onDuet = { did += "duet" }, onUseSound = { did += "use" }, onReport = { did += "report $it" }, onBlock = { did += "block" }, onPrivacy = { did += "privacy" }, onDelete = { did += "delete" }, onShared = { did += "shared" })
+        val a = open { VideoSheet(videos[0], acts(), {}) }; live(900); shot("sheet_1", top(a)); println("SHOT ${texts(top(a))}"); has(top(a), "Send to", "Ali Raza", "Copy link", "Speed", "Save video", "Not interested", "Duet", "Report", "Block"); assertTrue(texts(top(a)).none { "Delete" in it || "Privacy" in it })
+        tap(top(a), "Ali Raza"); live(500); assertTrue("$done", "send user1 [] [clip1]" in done); shot("sheet_2_sent", top(a)); has(top(a), "Sent"); tap(top(a), "1.5x"); assertTrue("$did", "speed 1.5" in did); tap(top(a), "Report"); live(300); shot("sheet_3_reasons", top(a)); tap(top(a), "Copyright"); assertTrue("$did", "report Copyright" in did)
+    }
+    @Test fun sheetMine() { val mine = videos[0].copy(uid = "me", user = "Sara Khan"); val a = open { VideoSheet(mine, VideoActs(onBookmark = {}, onSpeed = {}, onReport = {}, onBlock = {}, onPrivacy = {}, onDelete = {}), {}) }; live(900); shot("sheet_4_mine", top(a)); has(top(a), "Save without logo", "Privacy: Everyone", "Delete video"); assertTrue(texts(top(a)).none { "Report" in it || "Block" in it || "Not interested" in it }) }
+    @Test fun sheetNoSave() { val a = open { VideoSheet(videos[0].copy(noSave = true), VideoActs(onReport = {}, onBlock = {}), {}) }; live(700); assertTrue("${texts(top(a))}", texts(top(a)).none { "Save video" in it }); assertFalse(VideoSaver.allowed(videos[0].copy(noSave = true), "me")); assertTrue(VideoSaver.allowed(videos[0].copy(noSave = true, uid = "me"), "me")); assertFalse(VideoSaver.allowed(videos[0].copy(id = "followers~user1~x"), "me")) }
+
+    @Test fun feed() {
+        val a = open(hubToo = false) { AppNavigation() }; live(1500); shot("feed_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Search", "Messages", "For You")
+        // a finger that stays in the middle opens the sheet, on the edge it plays twice as fast
+        val w = a.window.decorView.width.toFloat(); val h = a.window.decorView.height.toFloat(); press(a.window, w / 2, h * .45f, 900); live(500); shot("feed_2_sheet", top(a)); has(top(a), "Save video"); tap(top(a), "Not interested"); live(700); shot("feed_3_next", a.window)
+        val t = android.os.SystemClock.uptimeMillis(); a.window.decorView.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, w * .06f, h * .4f, 0)); live(900); shot("feed_4_fast", a.window); has(a.window, "2x"); a.window.decorView.dispatchTouchEvent(MotionEvent.obtain(t, t + 900, MotionEvent.ACTION_UP, w * .06f, h * .4f, 0)); live(400); assertTrue("${texts(a.window)}", texts(a.window).none { "2x" in it })
+        tap(a.window, "Messages"); live(700); shot("feed_5_inbox", a.window); has(a.window, "Chats", "Requests"); tap(a.window, "Ali Raza"); live(900); shot("feed_6_chat", a.window); has(a.window, "Haha yes!"); tap(a.window, "Back"); live(500); tap(a.window, "Back"); live(500); tap(a.window, "Search"); live(700); shot("feed_7_search", a.window); has(a.window, "Popular videos")
+    }
+    @Test fun home() {
+        val a = open(hubToo = false) { AppNavigation() }; tap(a.window, "Home"); live(1500); shot("home_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Search videos, people, #hashtags", "Messages"); tap(a.window, "Search videos, people"); live(600); has(a.window, "Popular videos")
+    }
+    @Test fun homeSmall() { val a = open(SMALL, 1.3f, hubToo = false) { AppNavigation() }; tap(a.window, "Home"); live(1500); shot("home_s1", a.window) }
+    @Test fun profile() {
+        val asked = ArrayList<String>(); val a = open { com.clipverse.app.feature.profile.ProfileScreen(uid = "user1", onBack = {}, onChat = { asked += "chat $it" }, onPeople = { u, t -> asked += "$u $t" }) }; live(900); shot("profile_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Message", "Following", "Share")
+        tap(a.window, "Message"); tap(a.window, "Followers"); assertEquals(listOf("chat user1", "user1 followers"), asked)
+    }
+    @Test fun profileMine() { val asked = ArrayList<String>(); val a = open { com.clipverse.app.feature.profile.ProfileScreen(onInbox = { asked += "inbox" }, onPeople = { u, t -> asked += "$u $t" }) }; live(900); shot("profile_2_mine", a.window); tap(a.window, "Messages"); tap(a.window, "Followers"); assertEquals(listOf("inbox", "me followers"), asked) }
+    @Test fun safe() { val a = open { com.clipverse.app.feature.safe.SafeModeScreen("me", false, {}, {}, {}) }; live(500); shot("safe_1", a.window); has(a.window, "Allow saving"); tap(a.window, "Turn on Safe Mode"); assertTrue("$done", "safe FOLLOWED false" in done) }
+
+    // ---------------------------------------------------------------- small things
+
+    @Test fun words() {
+        assertEquals("abc_12-X", videoLink(" https://v.clipverse.click/s/abc_12-X ")); assertEquals("abcd", videoLink("clipverse.click/watch/abcd/")); assertEquals(null, videoLink("look https://v.clipverse.click/s/abcd")); assertEquals(null, videoLink("https://evil.click/s/abcd"))
+        for (t in listOf("❤️", "😂😂", "👍🏽", "👨‍👩‍👧", "🇵🇰", "🔥 🔥")) assertTrue(t, onlyEmoji(t)); for (t in listOf("", "hi 😂", "123", "!!", "😂😂😂😂😂😂")) assertFalse(t, onlyEmoji(t))
+        assertEquals("now", ChatTime.short(now - 5000, now)); assertEquals("5m", ChatTime.short(now - 5 * 60_000, now)); assertEquals("Today", ChatTime.dayName(now)); assertEquals("Yesterday", ChatTime.dayName(now - 86_400_000)); assertEquals("Yesterday", ChatTime.short(now - 86_400_000, now))
+        assertEquals("a_b", Chats.id("b", "a")); assertEquals("a", Chats.other("a_b", "b")); assertEquals(720 to 1280, VideoSaver.size(1080, 1920)); assertEquals(540 to 960, VideoSaver.size(360, 640)); assertEquals(960 to 720, VideoSaver.size(1440, 1080)); assertEquals("@Hina Malik", VideoSaver.cleanName(" @Hina   Malik "))
+        val b = ChatHub.sort(chats.value, "me", setOf("user6"), setOf("user9")); assertEquals(listOf("user1", "user6", "user2", "user3", "user7", "user4"), b.chats.map { it.other }); assertTrue(b.requests.isEmpty()); assertEquals(3, b.unread)
+    }
+    private companion object { const val NORMAL = "w393dp-h852dp-420dpi"; const val SMALL = "w320dp-h568dp-320dpi" }
+}

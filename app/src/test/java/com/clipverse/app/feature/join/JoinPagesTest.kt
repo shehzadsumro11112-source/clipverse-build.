@@ -68,6 +68,7 @@ class JoinPagesTest {
         override suspend fun setFollow(myUid: String, targetUid: String, follow: Boolean) = Result.success(Unit).also { done += "follow $targetUid $myUid $follow" }
         override suspend fun setSave(videoId: String, uid: String, save: Boolean) = Result.success(Unit).also { done += "save $videoId $uid $save" }
         override suspend fun countView(videoId: String) {}
+        override suspend fun notify(to: String, from: String, fromName: String, type: String, videoId: String, text: String) { done += "notify $to $type" }
         override suspend fun loadSavedSounds(myUid: String) = emptyList<com.clipverse.app.data.model.SoundRef>(); override suspend fun loadSafe(myUid: String) = com.clipverse.app.data.model.SafePrefs(); override suspend fun safeOf(uid: String) = com.clipverse.app.data.model.SafePublic(false, emptySet())
     }
     private inner class Profiles : ProfileRepository by nothing(ProfileRepository::class.java) {
@@ -125,7 +126,7 @@ class JoinPagesTest {
         val a = open { com.clipverse.app.core.navigation.AppNavigation() }; shot("f_1_feed", a.window); println("SHOT feed ${texts(a.window)}")
         tap(a.window, "Like"); assertEquals(JoinWhy.LIKE, JoinDoor.ask?.why); live(900); shot("f_2_sheet", top(a)); println("SHOT sheet ${texts(top(a))}")
         assertTrue(texts(top(a)).any { "Continue with Google" in it }); assertTrue("nothing was sent", done.isEmpty())
-        user.value = CvUser("me", "Emily Carter", "emily@example.invalid", null); live(2500); assertEquals(null, JoinDoor.ask); assertTrue("$done", "like v1 me true" in done); shot("f_3_after", top(a))
+        user.value = CvUser("me", "Emily Carter", "emily@example.invalid", null); live(2500); assertEquals(null, JoinDoor.ask); assertTrue("$done", done.count { Regex("like v\\d+ me true").matches(it) } == 1); shot("f_3_after", top(a))
         // logged out again: the plus on the photo
         user.value = null; live(900); done.clear(); tap(a.window, "Follow"); assertEquals(JoinWhy.FOLLOW, JoinDoor.ask?.why); live(700); shot("f_4_follow", top(a)); tap(top(a), "Not now"); live(700); assertEquals(null, JoinDoor.ask)
         user.value = CvUser("me", "Emily Carter", "emily@example.invalid", null); live(2000); assertTrue("\"Not now\" means not later either: $done", done.isEmpty())
@@ -135,7 +136,7 @@ class JoinPagesTest {
         val a = open { com.clipverse.app.core.navigation.AppNavigation() }; val old = Gift.justJoined; val gift = Gift.madeAt; Gift.justJoined = { true }; Gift.madeAt = { System.currentTimeMillis() }
         try {
             tap(a.window, "Like"); user.value = CvUser("me", "Emily Carter", "emily@example.invalid", null); live(1200); shot("w_1_making", top(a)); assertTrue("${texts(top(a))}", texts(top(a)).any { "Welcome, Emily!" in it }); assertTrue("the video waits", JoinDoor.welcoming)
-            live(6000); assertTrue("$done", "like v1 me true" in done); shot("w_2_welcome", top(a)); println("SHOT ${texts(top(a))}"); assertTrue("${texts(top(a))}", texts(top(a)).any { "founding member No. 34" in it } && texts(top(a)).any { it.startsWith("No ads until") })
+            live(6000); assertTrue("$done", done.count { Regex("like v\\d+ me true").matches(it) } == 1); shot("w_2_welcome", top(a)); println("SHOT ${texts(top(a))}"); assertTrue("${texts(top(a))}", texts(top(a)).any { "founding member No. 34" in it } && texts(top(a)).any { it.startsWith("No ads until") })
             tap(top(a), "Keep watching"); live(500); assertTrue("the video goes on", !JoinDoor.welcoming); assertEquals(a.window, top(a))
             // the bubble: joined, welcomed, then the comments are open
             user.value = null; live(900); val r = nodes(a.window).filter { !it.second.isEmpty && it.first == "0" }[1].second; val t = android.os.SystemClock.uptimeMillis(); for (k in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) { a.window.decorView.dispatchTouchEvent(MotionEvent.obtain(t, t + 40, k, r.exactCenterX(), r.exactCenterY(), 0)); ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS) }; live(900)

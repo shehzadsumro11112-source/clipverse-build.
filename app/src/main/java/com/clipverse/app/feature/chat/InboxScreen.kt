@@ -91,7 +91,7 @@ fun InboxScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
                 Text("New message", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(50)).background(CvColors.Gradient).clickable { new = true }.padding(horizontal = 26.dp, vertical = 12.dp))
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                if (asked) item(key = "why") { Text("These people are not followed by you. They do not see that you read their message until you say yes.", color = CvColors.TextSecondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
+                if (asked) item(key = "why") { Text("You do not follow these people. They do not see that you read their message until you say yes.", color = CvColors.TextSecondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
                 items(list, key = { it.id }) { c -> ChatRow(c, me?.uid.orEmpty(), Modifier.combinedClickable(onLongClick = { menu = c }) { onOpenChat(c.other) }, asked) }
                 item { Spacer(Modifier.height(24.dp)) }
             }

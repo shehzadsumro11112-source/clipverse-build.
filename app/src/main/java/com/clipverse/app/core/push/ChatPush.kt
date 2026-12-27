@@ -2,6 +2,7 @@ package com.clipverse.app.core.push
 
 import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.util.ShareLinks
+import com.clipverse.app.core.util.TestPhone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,6 +18,7 @@ object ChatPush {
     private val client by lazy { OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build() }
 
     suspend fun send(chat: String, message: String) {
+        if (TestPhone.here(ServiceLocator.appContext)) return
         try {
             val token = ServiceLocator.auth.getIdToken() ?: return
             val body = JSONObject().put("chat", chat).put("msg", message).toString().toRequestBody("application/json".toMediaType())

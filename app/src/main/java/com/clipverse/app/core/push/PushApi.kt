@@ -20,6 +20,7 @@ object PushApi {
         .build()
 
     suspend fun send(notifId: String) {
+        if (com.clipverse.app.core.util.TestPhone.here(ServiceLocator.appContext)) return        // the computers that try a new version tell nobody
         try {
             val token = ServiceLocator.auth.getIdToken() ?: return
             val body = JSONObject().put("idToken", token).put("notifId", notifId).toString()

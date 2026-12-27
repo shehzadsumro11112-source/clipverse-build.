@@ -68,7 +68,7 @@ class SearchViewModel : ViewModel() {
 
     fun type(text: String) {
         val new = text.take(60); val same = new.trim() == typed.trim(); typed = new; if (same && results != null) return
-        job?.cancel(); looking = false; val q = new.trim(); if (q.isEmpty()) { results = null; return }
+        job?.cancel(); looking = false; val q = new.trim(); if (q.isEmpty()) { results = null; tab = "Top"; return }
         job = viewModelScope.launch {
             delay(180); show(q)
             coroutineScope {

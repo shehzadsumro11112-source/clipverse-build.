@@ -65,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -143,12 +144,12 @@ fun VideoSheet(v: ShortVideo, acts: VideoActs, onDismiss: () -> Unit) {
                 }
             }
             val all = ArrayList<@Composable (Modifier) -> Unit>()
-            fun add(icon: ImageVector, label: String, back: Brush = SolidColor(CvColors.SurfaceHigh), tint: Color = Color.White, go: () -> Unit) { all += { m -> Act(icon, label, m, back, tint, go) } }
+            fun add(icon: ImageVector, label: String, back: Brush = SolidColor(CvColors.SurfaceHigh), tint: Color = Color.White, turn: Float = 0f, go: () -> Unit) { all += { m -> Act(icon, label, m, back, tint, turn, go) } }
             if (VideoSaver.allowed(v, me?.uid)) add(Icons.Filled.Download, "Save video", CvColors.Gradient) { saveIt(true) }
             if (mine) add(Icons.Filled.Download, "Save without logo") { saveIt(false) }
             if (!mine) acts.onNotInterested?.let { go -> add(Icons.Filled.HeartBroken, "Not interested") { onDismiss(); go() } }
             if (v.isPublic) acts.onBookmark?.let { go -> add(if (acts.saved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, if (acts.saved) "Remove from saved" else "Add to saved") { onDismiss(); go() } }
-            if (v.isPublic && (!v.noDuet || mine)) acts.onDuet?.let { go -> add(Icons.Filled.Splitscreen, "Duet") { onDismiss(); go() } }
+            if (v.isPublic && (!v.noDuet || mine)) acts.onDuet?.let { go -> add(Icons.Filled.Splitscreen, "Duet", turn = 90f) { onDismiss(); go() } }
             if (v.isPublic) acts.onUseSound?.let { go -> add(Icons.Filled.MusicNote, "Use this sound") { onDismiss(); go() } }
             if (v.isPublic) acts.onSaveSound?.let { go -> add(Icons.Filled.LibraryMusic, if (acts.soundSaved) "Remove sound" else "Save sound") { onDismiss(); go() } }
             if (mine) acts.onPrivacy?.let { go -> add(Icons.Filled.Lock, "Privacy: " + v.audience.label) { onDismiss(); go() } }
@@ -168,8 +169,8 @@ fun Reasons(onPick: (String) -> Unit, onDismiss: () -> Unit, title: String = "Re
 )
 
 @Composable
-private fun Act(icon: ImageVector, label: String, modifier: Modifier, back: Brush, tint: Color, onClick: () -> Unit) = Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-    Box(Modifier.size(54.dp).clip(CircleShape).background(back), contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(25.dp)) }
+private fun Act(icon: ImageVector, label: String, modifier: Modifier, back: Brush, tint: Color, turn: Float, onClick: () -> Unit) = Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.size(54.dp).clip(CircleShape).background(back), contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(25.dp).rotate(turn)) }
     Text(label, color = CvColors.TextPrimary, fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 3.dp, end = 3.dp, top = 6.dp))
 }
 

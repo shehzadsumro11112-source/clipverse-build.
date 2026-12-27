@@ -25,6 +25,7 @@ object ShareLinks {
 
     /** Asks the server to make the preview picture now, so it is ready when WhatsApp looks for it a moment later. */
     private fun warm(id: String) {
+        if (runCatching { TestPhone.here(com.clipverse.app.core.di.ServiceLocator.appContext) }.getOrDefault(false)) return
         scope.launch {
             runCatching {
                 val c = URL("$BASE/t/$id.jpg").openConnection() as HttpURLConnection
