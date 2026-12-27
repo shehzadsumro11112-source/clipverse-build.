@@ -97,7 +97,9 @@ void main() {
   c += (texture2D(uS, vT + 2.0 * uStep) + texture2D(uS, vT - 2.0 * uStep)) * 0.1210;
   c += (texture2D(uS, vT + 3.0 * uStep) + texture2D(uS, vT - 3.0 * uStep)) * 0.0676;
   c += (texture2D(uS, vT + 4.0 * uStep) + texture2D(uS, vT - 4.0 * uStep)) * 0.0386;
-  gl_FragColor = c;
+  // a picture has only 256 steps: rounded the same way in every line, soft skin got a pattern like cloth. So the rounding is left to chance.
+  vec3 q = fract(vec3(gl_FragCoord.xyx) * 0.1031); q += dot(q, q.yzx + 33.33);
+  gl_FragColor = c + (fract((q.x + q.y) * q.z) - 0.5) / 255.0;
 }"""
 
 /** how much detail is there? (little = skin, much = an edge that must stay) */
@@ -442,8 +444,10 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         blend(false)
         if (s.hiding || frame.veil > 0f) { plain(src); hidden(src, map, frame, s); return }
         if (frame.faces.isEmpty() || (s.smooth <= 0f && s.filter.none)) plain(src) else {
-            beauty.use(); beauty.tex("uS", 0, src.tex); beauty.tex("uM", 1, mean!!.tex); beauty.tex("uD", 2, det!!.tex); beauty.tex("uW", 3, wide!!.tex); beauty.tex("uK", 4, mask!!.tex); beauty.tex("uF", 5, whole!!.tex); beauty.f("uLevel", (s.smooth * 1.30f).coerceAtMost(.90f))
-            beauty.f("uSmooth", s.smooth); beauty.f("uEven", s.smooth * .30f); beauty.f("uCrisp", if (s.filter.none) 0f else s.filter.crisp); quad(beauty)
+            beauty.use(); beauty.tex("uS", 0, src.tex); beauty.tex("uM", 1, mean!!.tex); beauty.tex("uD", 2, det!!.tex); beauty.tex("uW", 3, wide!!.tex); beauty.tex("uK", 4, mask!!.tex); beauty.tex("uF", 5, whole!!.tex); beauty.f2("uSoft", .70f / mean!!.w, .70f / mean!!.h); beauty.f("uLevel", (s.smooth * 1.30f).coerceAtMost(.90f))
+            beauty.f("uSmooth", s.smooth); beauty.f("uEven", s.smooth * .30f); beauty.f("uCrisp", if (s.filter.none) 0f else s.filter.crisp * (1f - dim))
+            // in a dark room the finest lines on the skin are only noise
+            beauty.f("uPores", .55f * (1f - .80f * dim)); quad(beauty)
         }
         for ((i, f) in frame.faces.withIndex()) { natural(src, map, f, s); glam(src, map, f, s, timeNs, i == 0); worn(map, f, s, timeNs, ears[i.coerceAtMost(3)]) }
     }

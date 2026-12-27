@@ -82,18 +82,18 @@ internal fun PlayCamera(engine: PlayEngine<*>, front: Boolean, modifier: Modifie
     val view = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE; scaleType = PreviewView.ScaleType.FIT_CENTER; setBackgroundColor(android.graphics.Color.BLACK) } }
     val main = remember { Handler(Looper.getMainLooper()) }; val fail by rememberUpdatedState(onFail)
     DisposableEffect(engine, front) {
-        val future = ProcessCameraProvider.getInstance(ctx); var provider: ProcessCameraProvider? = null; var gone = false
+        val future = ProcessCameraProvider.getInstance(ctx); var provider: ProcessCameraProvider? = null; var gone = false; var mine: Preview? = null
         future.addListener({
             if (!gone) try {
                 val p = future.get(); provider = p
                 val preview = Preview.Builder().setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
                     .setResolutionStrategy(ResolutionStrategy(Size(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()).build().also { it.setSurfaceProvider(view.surfaceProvider) }
-                p.unbindAll()
+                p.unbindAll(); mine = preview
                 val want = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA; val other = if (front) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
                 p.bindToLifecycle(owner, if (p.hasCamera(want)) want else other, UseCaseGroup.Builder().addUseCase(preview).addEffect(PlayEffect.of(engine) { why -> main.post { if (!gone) fail(why) } }).build())
             } catch (x: Exception) { CrashReport.crumb("play camera: ${x.message}"); fail(x) }
         }, ContextCompat.getMainExecutor(ctx))
-        onDispose { gone = true; runCatching { provider?.unbindAll() } }
+        onDispose { gone = true; runCatching { mine?.let { provider?.unbind(it) } } }
     }
     AndroidView({ view }, modifier)
 }

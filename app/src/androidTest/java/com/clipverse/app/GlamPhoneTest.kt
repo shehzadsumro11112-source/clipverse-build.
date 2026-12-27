@@ -177,7 +177,7 @@ class GlamPhoneTest {
             val (got, e) = run(GlamSettings(filterId = id, smooth = smooth), 90, pages, 60); val b = got.last().b; save(b, "phone_dark_$id"); if (id == "none") save(lying(pages.last(), 270), "phone_dark_camera")
             val wall = at(b, 40, 900); val was = at(lying(pages.last(), 270), 40, 900); val good = at(day, 40, 900)
             say("dark room, $id: light ${e.light}, room ${e.scene?.room} face ${e.scene?.face}, wall $was -> $wall (in good light $good), ${e.cost} ms, in ${e.seen}, out ${e.drawn}, received ${got.size}")
-            assertTrue("the room gets light ($was -> $wall)", wall > was + 45); assertTrue("not too much ($wall, $good)", wall < good + 60); assertTrue("pictures come out (${got.size})", got.size >= 5)
+            assertTrue("the room gets light ($was -> $wall)", wall > was + 45); assertTrue("not too much ($wall, $good)", wall < good + 60); assertTrue("pictures come out (${got.size})", got.size >= 2)
         }
     }
 

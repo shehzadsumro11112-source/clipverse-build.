@@ -133,7 +133,7 @@ class GlamLookTest {
             }
             println("STYLE dark $name: face ${grey(toneOf(shots[0], f)!!)} -> ${grey(t)}"); if (!real) assertTrue("the face is light: ${grey(t)}", grey(t) in .36f..(.62f))
             for (id in System.getenv("GLAM_LOOKS")?.split(',') ?: listOf("clear", "porcelain", "studio", "fresh", "lavender", "golden", "cocoa", "noir", "rose", "lovely")) {
-                val a = render(r, lit, listOf(f), GlamSettings(filterId = id, smooth = .62f)); save(a, "dark_${name}_$id"); val g = render(r, b, listOf(f), GlamSettings(filterId = id, smooth = .62f))
+                r.dim = Light.quiet(k); val a = render(r, lit, listOf(f), GlamSettings(filterId = id, smooth = .62f)); save(a, "dark_${name}_$id"); r.dim = 0f; val g = render(r, b, listOf(f), GlamSettings(filterId = id, smooth = .62f))
                 val x = toneOf(a, f)!!; val y = toneOf(g, f)!!; println("STYLE dark $name $id: face ${"%.2f %.2f %.2f".format(x[0], x[1], x[2])}, in good light ${"%.2f %.2f %.2f".format(y[0], y[1], y[2])}")
                 if (!real) assertTrue("$id is not dark: ${grey(x)} (good light ${grey(y)})", grey(x) > grey(y) - .21f)
             }

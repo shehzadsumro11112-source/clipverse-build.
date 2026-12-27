@@ -14,16 +14,21 @@ void main() {
   vec4 c = texture2D(uS, vT); float y = dot(c.rgb, L); float ty = max(dot(uTone, L), 0.05);
   float r = y / ty; vec3 d = abs(c.rgb / max(y, 0.03) - uTone / ty);
   float w = smoothstep(0.42, 0.70, r) * (1.0 - smoothstep(0.45, 1.0, max(d.r, max(d.g, d.b)))) * c.a;
+  // a grey or white wall beside the ear is no skin: skin is redder than blue, as this person's is (not asked when the light itself has a colour)
+  float own = (uTone.r - uTone.b) / ty; float red = (c.r - c.b) / max(y, 0.03);
+  w *= mix(1.0, smoothstep(0.02, 0.34, red / max(own, 0.05)), smoothstep(0.07, 0.16, own));
   gl_FragColor = vec4(c.rgb * w, w);
 }"""
 
 /** the skin: small spots, shine and tired shadows go towards the tone of the skin around them; fine pores stay */
 internal const val BEAUTY_FS = HEAD + """
 uniform sampler2D uS; uniform sampler2D uM; uniform sampler2D uD; uniform sampler2D uW; uniform sampler2D uK; uniform sampler2D uF;
-uniform float uSmooth; uniform float uEven; uniform float uCrisp; uniform float uLevel; varying vec2 vT;
+uniform float uSmooth; uniform float uEven; uniform float uCrisp; uniform float uLevel; uniform float uPores; uniform vec2 uSoft; varying vec2 vT;
 const vec3 L = vec3(0.299, 0.587, 0.114);
 void main() {
-  vec3 c = texture2D(uS, vT).rgb; vec4 m = texture2D(uM, vT); vec3 v = texture2D(uD, vT).rgb; vec4 w = texture2D(uW, vT);
+  vec3 c = texture2D(uS, vT).rgb; vec3 v = texture2D(uD, vT).rgb;
+  // (four places of the small picture: its squares are not seen)
+  vec4 m = (texture2D(uM, vT + uSoft) + texture2D(uM, vT - uSoft) + texture2D(uM, vT + vec2(uSoft.x, -uSoft.y)) + texture2D(uM, vT + vec2(-uSoft.x, uSoft.y))) * 0.25; vec4 w = texture2D(uW, vT);
   float skin = texture2D(uK, vT).a;
   vec3 wide = w.rgb / max(w.a, 0.004); float sure = smoothstep(0.03, 0.14, w.a);
   float e = (v.r + v.g + v.b) / 3.0; e = e / (e + 0.12);
@@ -33,7 +38,7 @@ void main() {
   vec3 hi = c - m.rgb;
   float fine = exp(-dot(hi, hi) * 260.0);
   // skin gets quiet, everything else (hair, beard, eyes, clothes) a little clearer
-  vec3 base = m.rgb + hi * mix(1.0 + uCrisp * (1.0 - skin), 0.55 * fine, clamp(k, 0.0, 1.0));
+  vec3 base = m.rgb + hi * mix(1.0 + uCrisp * (1.0 - skin), uPores * fine, clamp(k, 0.0, 1.0));
   float dark = 1.0 - smoothstep(0.90, 1.0, r); float bright = smoothstep(1.03, 1.22, r);
   float even = sure * skin * uEven * (dark * smoothstep(0.55, 0.78, r) * 0.62 + bright * 0.40);
   base += (wide - m.rgb) * even;
@@ -42,6 +47,8 @@ void main() {
   float on = sure * skin * smoothstep(0.004, 0.03, f.a);
   base *= mix(1.0, clamp(pow(lf / max(dot(wide, L), 0.03), uLevel), 0.76, 1.55), on);
   base = mix(base, face * (dot(base, L) / lf), on * uLevel * 0.62);
+  // rounding by chance, not in lines (see BLUR_FS)
+  vec3 q = fract(vec3(gl_FragCoord.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); base += (fract((q.x + q.y) * q.z) - 0.5) / 255.0;
   gl_FragColor = vec4(clamp(base, 0.0, 1.0), 1.0);
 }"""
 
@@ -102,7 +109,7 @@ void main() {
   // clear, fine lines (hair, beard, eyes, cloth), little on the skin; the smallest differences are noise and stay as they are
   if (uSharp.x > 0.0) {
     vec3 a = (texture2D(uS, vT + vec2(uSharp.y, 0.0)).rgb + texture2D(uS, vT - vec2(uSharp.y, 0.0)).rgb + texture2D(uS, vT + vec2(0.0, uSharp.z)).rgb + texture2D(uS, vT - vec2(0.0, uSharp.z)).rgb) * 0.25;
-    float d = dot(c - a, L); float e = abs(d); c = clamp(c + d * smoothstep(0.002, 0.014, e) / (1.0 + e * 8.0) * uSharp.x * (1.0 - 0.70 * k), 0.0, 1.0);
+    float d = dot(c - a, L); float e = abs(d); c = clamp(c + d * smoothstep(0.002, 0.014, e) / (1.0 + e * 8.0) * uSharp.x * (1.0 - 0.92 * k), 0.0, 1.0);
   }
   vec3 g = grade(c); vec3 gs = grade(soft);
   // light on the skin

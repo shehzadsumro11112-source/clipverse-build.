@@ -28,7 +28,7 @@ class CameraInfo {
     @Volatile var ns = 0L; @Volatile var iso = 0; @Volatile var range: Range<Int>? = null; /** what was asked for */ @Volatile var asked: Range<Int>? = null; @Volatile var intent = -1; @Volatile var pictures = 0
     /** the camera has found its own light (it looks for it for a moment after every start) */
     @Volatile var settled = false
-    companion object { /** the small line on the camera page: only in the test app */ @Volatile var line = com.clipverse.app.BuildConfig.APPLICATION_ID.endsWith(".test") }
+    companion object { /** the small line on the camera page: only in the test app */ @Volatile var line = com.clipverse.app.BuildConfig.APPLICATION_ID.endsWith(".test"); /** all pictures of all cameras, for tests */ @Volatile var seen = 0 }
     override fun toString() = (if (ns > 0) "1/${(1e9 / ns).toInt()}s " else "") + "ISO $iso ${range?.let { "${it.lower}-${it.upper}" } ?: "?"} fps, intent $intent" + (if (asked != range) " (asked ${asked?.lower}-${asked?.upper})" else "")
 }
 
@@ -47,7 +47,7 @@ object CameraLight {
                 if (info.start != mine) return
                 info.ns = r.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 0L
                 info.iso = ((r.get(CaptureResult.SENSOR_SENSITIVITY) ?: 0) * (r.get(CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST) ?: 100)) / 100
-                info.range = r.get(CaptureResult.CONTROL_AE_TARGET_FPS_RANGE); info.asked = request.get(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE); info.intent = r.get(CaptureResult.CONTROL_CAPTURE_INTENT) ?: -1; info.pictures++
+                info.range = r.get(CaptureResult.CONTROL_AE_TARGET_FPS_RANGE); info.asked = request.get(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE); info.intent = r.get(CaptureResult.CONTROL_CAPTURE_INTENT) ?: -1; info.pictures++; CameraInfo.seen++
                 val ae = r.get(CaptureResult.CONTROL_AE_STATE); info.settled = ae == null || ae == CaptureResult.CONTROL_AE_STATE_CONVERGED || ae == CaptureResult.CONTROL_AE_STATE_LOCKED || ae == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED || ae == CaptureResult.CONTROL_AE_STATE_INACTIVE
             }
         })

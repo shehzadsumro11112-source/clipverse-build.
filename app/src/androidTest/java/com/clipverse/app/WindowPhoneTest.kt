@@ -51,7 +51,10 @@ class WindowPhoneTest {
             Thread.sleep(2500); val (top, bottom) = free(); val low = bounds("Tap to record"); val x = bounds("Close"); shot("camera_${Build.VERSION.SDK_INT}_$fixed")
             say("camera page, whole screen $fixed: free from $top to $bottom, Tap to record at $low, Close at $x")
             if (fixed) { assertNotNull("Tap to record can be seen", low); assertTrue("above the buttons of the phone: $low, $bottom", low!!.bottom <= bottom + 2); assertTrue("not high above them: $low, $bottom", low.bottom > bottom - 160 * ctx.resources.displayMetrics.density) }
-            dev.pressBack(); Thread.sleep(500)
+            // the page before is closed only now and then: it must not take the camera away from this one
+            val t = System.currentTimeMillis(); while (com.clipverse.app.feature.upload.CameraInfo.seen < 5 && System.currentTimeMillis() - t < 15_000) Thread.sleep(200)
+            Thread.sleep(1500); com.clipverse.app.feature.upload.CameraInfo.seen = 0; Thread.sleep(1200); say("pictures of the camera in 1.2 s: ${com.clipverse.app.feature.upload.CameraInfo.seen}"); shot("camera_${Build.VERSION.SDK_INT}_${fixed}_later")
+            assertTrue("the camera works", com.clipverse.app.feature.upload.CameraInfo.seen > 5); dev.pressBack(); Thread.sleep(500)
         }
     }
 

@@ -267,6 +267,8 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         val future = ProcessCameraProvider.getInstance(ctx)
         var provider: ProcessCameraProvider? = null
         var gone = false
+        // only what belongs to this page is taken off at the end: a page that closes late must not take the camera away from the next one
+        var mine: Array<androidx.camera.core.UseCase> = emptyArray()
         future.addListener({
             if (gone) return@addListener
             try {
@@ -274,7 +276,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
                 val preview = CameraLight.listen(Preview.Builder(), info).build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 provider?.unbindAll()
                 val which = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                val out: androidx.camera.core.UseCase = if (photo) still else capture
+                val out: androidx.camera.core.UseCase = if (photo) still else capture; mine = arrayOf(preview, out)
                 camera = if (e == null) provider?.bindToLifecycle(owner, which, preview, out)
                 else provider?.bindToLifecycle(owner, which, androidx.camera.core.UseCaseGroup.Builder().addUseCase(preview).addUseCase(out)
                     .addEffect(GlamEffect.of(e, photo) { why -> main.post { effectsFailed(e, why) } }).build())
@@ -285,7 +287,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
                 if (e != null) effectsFailed(e, x) else onFallback()
             }
         }, ContextCompat.getMainExecutor(ctx))
-        onDispose { gone = true; runCatching { provider?.unbindAll() }; if (e != null && engine !== e) e.close() }
+        onDispose { gone = true; runCatching { provider?.unbind(*mine) }; if (e != null && engine !== e) e.close() }
     }
     // the way the phone is held: a face can only be found when it stands upright
     // In Photo mode the effect gets the pictures of the screen, those stand upright already; for a video it gets them as the sensor sees them.
