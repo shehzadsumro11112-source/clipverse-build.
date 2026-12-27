@@ -59,8 +59,8 @@ object SoundApi {
         val o = JSONObject(text); val artist = o.optString("artist", "ClipVerse Beats"); val l = o.getJSONArray("items"); val g = o.getJSONArray("groups")
         fun color(s: String) = 0xFF000000L or s.removePrefix("#").toLong(16)
         return Beats((0 until g.length()).map { g.getString(it) }, (0 until l.length()).map { i ->
-            val x = l.getJSONObject(i); val title = x.getString("title")
-            Sound(x.getString("id"), base + x.getString("file"), title, artist, "$title · $artist", x.optLong("ms"), group = x.optString("group"), emoji = x.optString("emoji"), c1 = color(x.optString("c1", "#D13FC8")), c2 = color(x.optString("c2", "#8B3DF0")), best = x.optLong("best"))
+            val x = l.getJSONObject(i); val title = x.getString("title"); val by = x.optString("artist").ifBlank { artist }      // a sung song has its own line ("ClipVerse AI Songs")
+            Sound(x.getString("id"), base + x.getString("file"), title, by, "$title · $by", x.optLong("ms"), group = x.optString("group"), emoji = x.optString("emoji"), c1 = color(x.optString("c1", "#D13FC8")), c2 = color(x.optString("c2", "#8B3DF0")), best = x.optLong("best"))
         })
     }
 
