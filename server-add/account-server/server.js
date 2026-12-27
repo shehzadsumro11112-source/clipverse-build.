@@ -10,6 +10,7 @@ import { createShare } from './share.js';
 import { createWish } from './wish.js';
 import { createTogether } from './together.js';
 import { createChat } from './chat.js';
+import { createNews } from './news.js';
 import { createRequire } from 'node:module';
 import { createScanner, firestoreStore, geminiCheck, createMusicScanner, firestoreMusicStore, geminiMusicCheck } from './copyright.js';
 
@@ -28,7 +29,10 @@ const wish = createWish({ dir: new URL('./data', import.meta.url).pathname, img:
 const push = ({ token, title, body, data, tag }) => admin.messaging().send({ token, notification: { title, body }, data, android: { priority: 'high', ...(tag ? { notification: { tag } } : {}) } });
 const together = createTogether({ dir: new URL('./data', import.meta.url).pathname, img: new URL('./public/together', import.meta.url).pathname, push });
 // messages: phones that do not exist any more are forgotten
-const chat = createChat({ db, auth: admin.auth(), push, remove: (uid, l) => db.collection('users_private').doc(uid).update({ fcm: admin.firestore.FieldValue.arrayRemove(...l) }) });
+const forget = (uid, l) => db.collection('users_private').doc(uid).update({ fcm: admin.firestore.FieldValue.arrayRemove(...l) });
+const chat = createChat({ db, auth: admin.auth(), push, remove: forget });
+// a new video that passed the copyright check: the followers hear about it
+const news = createNews({ db, send: l => admin.messaging().sendEach(l), dir: new URL('./data', import.meta.url).pathname, warm: id => share.makeThumb(id), remove: forget });
 const voice = createVoice({ auth: admin.auth(), dir: new URL('./voice', import.meta.url).pathname, ffmpeg: ffmpegPath });
 
 // Copyright check: on when a Gemini key is set (CR_ENABLED=0 turns it off). One round per minute.
@@ -37,7 +41,7 @@ let music = null;
 if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
   const dataDir = new URL('./data', import.meta.url).pathname;
   const { FieldValue, Timestamp } = admin.firestore;
-  scanner = createScanner({ store: firestoreStore(db, FieldValue, Timestamp), dataDir, check: geminiCheck(process.env) });
+  scanner = createScanner({ store: firestoreStore(db, FieldValue, Timestamp), dataDir, check: geminiCheck(process.env), onGood: v => news.tell(v) });
   if (process.env.MU_ENABLED !== '0') {
     const base = geminiMusicCheck(process.env);
     // a video that uses a ClipVerse "Safe music" track is never muted
@@ -69,7 +73,7 @@ if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
   };
   setTimeout(round, 10_000);
   setInterval(round, 60_000);
-  console.log(`copyright check: on (pictures${music ? ' + music' : ''})`);
+  console.log(`copyright check: on (pictures${music ? ' + music' : ''}); followers hear about new videos`);
 } else {
   console.log('copyright check: off (no GEMINI_API_KEY)');
 }

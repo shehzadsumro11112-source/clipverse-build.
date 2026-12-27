@@ -288,6 +288,29 @@ class SocialPagesTest {
     @Test fun profileMine() { val asked = ArrayList<String>(); val a = open { com.clipverse.app.feature.profile.ProfileScreen(onInbox = { asked += "inbox" }, onPeople = { u, t -> asked += "$u $t" }) }; live(900); shot("profile_2_mine", a.window); tap(a.window, "Messages"); tap(a.window, "Followers"); assertEquals(listOf("inbox", "me followers"), asked) }
     @Test fun safe() { val a = open { com.clipverse.app.feature.safe.SafeModeScreen("me", false, {}, {}, {}) }; live(500); shot("safe_1", a.window); has(a.window, "Allow saving"); tap(a.window, "Turn on Safe Mode"); assertTrue("$done", "safe FOLLOWED false" in done) }
 
+    // ---------------------------------------------------------------- notifications
+
+    private fun allowed(on: Boolean) { val app = org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()); if (on) app.grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS) else app.denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS); com.clipverse.app.core.push.DailyNote.pictures = { null } }
+    @Test fun notes() {
+        allowed(true); val c = RuntimeEnvironment.getApplication(); com.clipverse.app.core.push.PushChannel.ensure(c)
+        val a = open { com.clipverse.app.feature.settings.SettingsScreen({}) }; live(500); shot("notes_1_settings", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Messages, likes, comments, followers, new videos, videos for you")
+        tap(a.window, "Notifications"); live(700); shot("notes_2_sheet", top(a)); println("SHOT ${texts(top(a))}"); has(top(a), "New videos from people you follow", "Views of my videos", "Videos for you", "See an example")
+        tap(top(a), "See an example"); live(600); val nm = org.robolectric.Shadows.shadowOf(c.getSystemService(android.app.NotificationManager::class.java)); println("SHOT ${nm.allNotifications.map { it.extras.getCharSequence("android.title").toString() + " | " + it.extras.getCharSequence("android.text") }}"); assertEquals(1, nm.allNotifications.size)
+        tap(top(a), "At most one a day"); live(400); repeat(6) { draw(top(a)); live(300) }; shot("notes_3_off", top(a)); assertFalse(com.clipverse.app.core.push.Notes.on(c, com.clipverse.app.core.push.Note.PICKS)); assertTrue(texts(top(a)).none { "See an example" in it })
+        tap(top(a), "Messages, likes, comments and followers", last = true); live(300); val i = org.robolectric.Shadows.shadowOf(c).nextStartedActivity; assertEquals(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, i.action)
+    }
+    @Test fun notesGuest() {
+        allowed(false); user.value = null; val a = open(SMALL, 1.3f, hubToo = false) { com.clipverse.app.feature.settings.SettingsScreen({}) }; live(500); has(a.window, "Off on this phone"); shot("notes_4_guest_settings", a.window)
+        tap(a.window, "Notifications"); live(700); shot("notes_5_guest_sheet", top(a)); println("SHOT ${texts(top(a))}"); has(top(a), "Notifications are off on this phone", "Turn on", "Join ClipVerse to hear about"); assertTrue(texts(top(a)).none { "Views of my videos" in it || "See an example" in it })
+    }
+    /** a guest who came back after watching a few videos is asked once, and not again after "Not now" */
+    @Test fun askGuest() {
+        allowed(false); user.value = null; val c = RuntimeEnvironment.getApplication(); ServiceLocator.init(c); val t = com.clipverse.app.core.taste.TasteStore.of(c, null); t.seen.clear(); (1..9).forEach { t.seen["s$it"] = now }
+        var a = open(hubToo = false) { com.clipverse.app.core.push.AskGuest(guest = true, free = true) }; live(3600); assertTrue("too early: ${texts(top(a))}", texts(top(a)).none { "something new" in it }); a.finish(); live(200)
+        t.seen["s10"] = now; a = open(hubToo = false) { com.clipverse.app.core.push.AskGuest(guest = true, free = true) }; live(3600); shot("notes_6_ask", top(a)); println("SHOT ${texts(top(a))}"); has(top(a), "Want to know when there is something new?", "At most one note a day, never at night"); tap(top(a), "Not now"); live(300); a.finish(); live(200)
+        a = open(hubToo = false) { com.clipverse.app.core.push.AskGuest(guest = true, free = true) }; live(3600); assertTrue("asked again at once", texts(top(a)).none { "something new" in it })
+    }
+
     /** a long text with hashtags after the cut: two lines, "more" opens it, a hashtag can be tapped */
     @Test fun longCaption() {
         val tags = ArrayList<String>(); var paused = 0; val long = "I tried this pattern three times before it worked, so please be patient with yourselves and start with a thin cone #mehndi because the lines dry slowly in winter. Then lemon and sugar, wait four hours and scrape it off gently.\nTell me in the comments which one you like most! #eid #design #handmade #karachi"

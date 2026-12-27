@@ -53,8 +53,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // Play Console already has 12 and 13 (used by a draft), so this build is 14. Every new upload needs a HIGHER number.
-        versionCode = 90
-        versionName = "5.7.0"
+        versionCode = 91
+        versionName = "5.8.0"
 
         // AdMob. By default the Google TEST ids are used (safe: never counts as a real ad click).
         // For the real ads set ADMOB_APP_ID and ADMOB_INTERSTITIAL_ID in gradle.properties (or as environment variables / GitHub secrets).
@@ -245,6 +245,8 @@ dependencies {
     implementation("com.google.ai.edge.litert:litert:1.4.1")
     // a friend's link (Catch It, One Roof) still works after the app had to be installed first
     implementation("com.android.installreferrer:installreferrer:2.2")
+    // one note a day for who was not in the app (the ads library brings the same version along)
+    implementation("androidx.work:work-runtime:2.7.0")
 
     // Hybrid: the web app (other pages) opens full screen through this (Trusted Web Activity).
     implementation(libs.google.androidbrowserhelper)

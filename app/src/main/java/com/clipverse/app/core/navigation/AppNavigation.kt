@@ -92,6 +92,9 @@ fun AppNavigation() {
     val goAuth = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
     JoinHost(onEmail = { new -> JoinDoor.signUp = new; goAuth() }, onMake = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } })
     AskNotificationPermission(loggedIn = me != null && !JoinDoor.welcoming)
+    // Who is in the app needs no note today; somebody without an account is asked once in a while, in ClipVerse's own words
+    LaunchedEffect(owner) { owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { com.clipverse.app.core.push.DailyNote.opened(owner as? android.content.Context ?: ServiceLocator.appContext) } }
+    com.clipverse.app.core.push.AskGuest(guest = me == null, free = JoinDoor.ask == null && (route == Routes.SHORTS || route == Routes.HOME))
 
     // Logged out by Firebase itself (not by the user): say why, and offer to log in again.
     val forcedOut by ServiceLocator.auth.forcedOut.collectAsState()

@@ -78,6 +78,7 @@ fun AppSettingsCards(onOpenProfile: () -> Unit, onLogin: () -> Unit, onBack: () 
     var askLogout by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     var fresh by remember { mutableStateOf(false) }
+    var notes by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CvColors.Surface)
@@ -88,6 +89,7 @@ fun AppSettingsCards(onOpenProfile: () -> Unit, onLogin: () -> Unit, onBack: () 
         }
         if (me != null) Line("🚪", "Log out", me?.email.orEmpty()) { askLogout = true }
         else Line("🔑", "Join or log in", "With Google or with your e-mail") { onLogin() }
+        Line("🔔", "Notifications", remember(notes, me) { notesLine(ctx, me != null) }) { notes = true }
         Line("🧹", "Clear cache", "Videos and files kept on the phone: " + mb(cache)) {
             AppPrefs.clearCache(ctx)
             cache = AppPrefs.cacheBytes(ctx)
@@ -127,6 +129,7 @@ fun AppSettingsCards(onOpenProfile: () -> Unit, onLogin: () -> Unit, onBack: () 
         }
     }
 
+    if (notes) NotesSheet { notes = false }
     if (fresh) AlertDialog(
         onDismissRequest = { fresh = false },
         containerColor = CvColors.Surface,

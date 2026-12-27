@@ -20,6 +20,8 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Push notifications (Android 13+ asks the person once after login). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- "Videos for you": the one note a day still comes after the phone was switched off and on -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- the VEXORA button: opens the VEXORA editor app when it is installed -->
     <queries>
@@ -99,6 +101,8 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- "Turn these off" on a note -->
+        <receiver android:name=".core.push.NoteOff" android:exported="false" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="clipverse_general" />

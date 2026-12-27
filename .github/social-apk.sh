@@ -79,6 +79,23 @@ for n in re.findall(r'<node [^>]*>', s):
 PY
 ); [ -n "$X" ] && adb shell input tap $X; await 'Make a video with' 20 && say "a hashtag opens its page" || { say "NO hashtag page"; bad=1; }; sleep 5; shot 10_hashtag; adb shell input keyevent BACK; sleep 2; }
 adb shell am force-stop $P; sleep 2; adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Messages"' 60; tap 'content-desc="Messages"'; await 'Write to your friends' 20 && say "guest: Messages asks to join" || { say "guest: Messages does NOT ask"; bad=1; }; shot 11_join
+# ---- notifications: the page in Settings, an example, the button on it, and the real job of the next day
+notes() { adb shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' | grep -A60 "NotificationRecord.*pkg=$P" ; }
+adb shell am force-stop $P; adb shell settings put global clipverse_try_notes 1; adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60; sleep 3
+tap 'text="My Verse"'; sleep 3; shot 11b_guest; tap 'content-desc="Settings"'; await 'text="Notifications"' 20; shot 12_settings; tap 'text="Notifications"'; await 'See an example' 20 && say "the page Notifications is there" || { say "NO page Notifications"; bad=1; }; sleep 1; shot 13_notes
+tap 'See an example'; i=0; while [ $i -lt 20 ]; do notes | grep -q "clipverse_picks" && break; i=$((i + 1)); sleep 2; done
+[ $i -lt 20 ] && say "the example came after about $((i * 2)) seconds: $(notes | grep -m2 -E 'android.title=|android.text=' | tr -s ' ' | tr '\n' ' ')" || { say "NO example"; bad=1; }
+adb shell cmd statusbar expand-notifications; sleep 3; shot 14_shade; tap 'android:id/expand_button' 4 >/dev/null 2>&1 || true; sleep 2; shot 15_shade_open
+seen 'Turn these off' && say "the button to turn them off is there" || say "the button is not on the screen (the note is small)"
+tap 'videos on ClipVerse\|A video you may like' 10; sleep 6; shot 16_opened; front | grep -q "$P" && say "a tap opens the app" || { say "a tap does NOT open the app"; bad=1; }
+adb shell input keyevent HOME; sleep 2; J=$(adb shell dumpsys jobscheduler | tr -d '\r' | grep -E "JOB #.*$P/androidx.work" | head -1); say "the job waits: $(echo "$J" | tr -s ' ' | cut -c1-120)"; ID=$(echo "$J" | sed -n 's/.*JOB #[^/]*\/\([0-9]*\).*/\1/p')
+adb shell dumpsys jobscheduler | tr -d '\r' | grep -A40 -E "JOB #.*$P/androidx.work" | grep -E "Minimum latency|earliest|Earliest" | head -2
+# the next evening
+adb root >/dev/null 2>&1; sleep 4; adb wait-for-device; adb shell settings put global auto_time 0; adb shell setprop persist.sys.timezone Asia/Karachi; sleep 1; adb shell date "$(date -u -d '+1 day' +%m%d)1920$(date -u -d '+1 day' +%Y)" ; sleep 2
+[ -n "$ID" ] && adb shell cmd jobscheduler run -f $P "$ID"; i=0; while [ $i -lt 25 ]; do notes | grep -q "clipverse_picks" && break; i=$((i + 1)); sleep 2; done
+[ $i -lt 25 ] && say "the note of the next day came by itself: $(notes | grep -m2 -E 'android.title=|android.text=' | tr -s ' ' | tr '\n' ' ')" || { say "NO note of the next day"; adb logcat -d | grep -E "WM-|DailyNote" | tail -20 | cut -c1-220; bad=1; }
+adb shell cmd statusbar expand-notifications; sleep 3; shot 17_next_day; adb shell cmd statusbar collapse
+adb shell dumpsys jobscheduler | tr -d '\r' | grep -cE "JOB #.*$P/androidx.work" | sed 's/^/CHECK jobs waiting for the day after: /'
 adb logcat -d > all.log
 if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi
 grep -E "ANR in $P" all.log | head -3; grep -E " W VideoSaver" all.log | cut -c1-260 | head

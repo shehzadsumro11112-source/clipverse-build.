@@ -35,6 +35,16 @@ object PushRegistrar {
         }
     }
 
+    /** "New videos from people you follow" on or off, for all phones of this person: the server does not even send it then. */
+    suspend fun wantNew(uid: String, on: Boolean): Boolean = try {
+        db.collection("users_private").document(uid).set(mapOf("push" to mapOf("new" to on)), SetOptions.merge()).await(); true
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+
+    /** what was chosen on another phone; null = nothing or no internet */
+    suspend fun wantsNew(uid: String): Boolean? = try {
+        (db.collection("users_private").document(uid).get().await().get("push") as? Map<*, *>)?.get("new") as? Boolean
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+
     suspend fun unregister(uid: String) {
         try {
             val token = FirebaseMessaging.getInstance().token.await()

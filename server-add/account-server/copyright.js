@@ -193,8 +193,9 @@ export function firestoreStore(db, FieldValue, Timestamp) {
 /**
  * The scanner. `tick()` does one round: new uploads first, then a slice of the old ones.
  * State (where it got to) is a small JSON file, so a restart goes on from the same place.
+ * [onGood] hears about every new upload that stays public.
  */
-export function createScanner({ store, env = process.env, dataDir, check, now = () => Date.now(), log = console.log }) {
+export function createScanner({ store, env = process.env, dataDir, check, onGood = null, now = () => Date.now(), log = console.log }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const stateFile = path.join(dataDir, 'cr-state.json');
   const logFile = path.join(dataDir, 'cr-log.jsonl');
@@ -234,6 +235,7 @@ export function createScanner({ store, env = process.env, dataDir, check, now = 
     }
     fs.appendFileSync(logFile, JSON.stringify({ at: new Date(now()).toISOString(), id: v.id, uid: v.uid, user: v.user, title: v.title || v.caption, action, ...res }) + '\n');
     if (action !== 'ok') log(`[copyright] ${action}: ${v.id} (${v.user || v.uid}) - ${res.reason}`);
+    else if (!isOld && onGood) await Promise.resolve().then(() => onGood(v)).catch(e => log(`[copyright] ${v.id} is fine, but telling failed: ${e.message}`));
     return true;
   }
 
