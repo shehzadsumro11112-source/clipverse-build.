@@ -26,8 +26,9 @@ object Gallery {
         if (Build.VERSION.SDK_INT < 29) {
             @Suppress("DEPRECATION") val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "ClipVerse")
             if (!dir.exists() && !dir.mkdirs()) throw IOException("no folder"); val to = File(dir, name); file.copyTo(to, overwrite = true)
-            MediaScannerConnection.scanFile(ctx, arrayOf(to.path), arrayOf("video/mp4"), null)
-            return@withContext runCatching { FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file) }.getOrDefault(Uri.fromFile(to))
+            // the gallery looks at the new file now; its answer is the address for sharing
+            val seen = kotlinx.coroutines.withTimeoutOrNull(12_000) { kotlinx.coroutines.suspendCancellableCoroutine<Uri?> { c -> MediaScannerConnection.scanFile(ctx, arrayOf(to.path), arrayOf("video/mp4")) { _, u -> if (c.isActive) c.resumeWith(Result.success(u)) } } }
+            return@withContext seen ?: runCatching { FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file) }.getOrDefault(Uri.fromFile(to))
         }
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")

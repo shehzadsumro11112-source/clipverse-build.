@@ -209,7 +209,7 @@ object VideoSaver {
         val s = 190 * u; val top = my - 330 * u
         icon(ctx, mx - s / 2, top, s)?.let { c.drawRoundRect(mx - s / 2, top, mx + s / 2, top + s, 44 * u, 44 * u, it) }
         fun line(t: String, y: Float, p: TextPaint) { p.textAlign = Paint.Align.CENTER; c.drawText(TextUtils.ellipsize(t, p, w * .86f, TextUtils.TruncateAt.END).toString(), mx, y, p) }
-        line("ClipVerse", my - 60 * u, ink(72 * u, C.WHITE, true)); line(cleanName(name), my + 14 * u, ink(44 * u, 0xFFF3C9F0.toInt(), true)); line("More videos and your own ones", my + 84 * u, ink(32 * u, 0xFFD5C9EA.toInt(), false))
+        line("ClipVerse", my - 60 * u, ink(72 * u, C.WHITE, true)); line(cleanName(name), my + 14 * u, ink(44 * u, 0xFFF3C9F0.toInt(), true)); line("Watch more and make your own", my + 84 * u, ink(32 * u, 0xFFD5C9EA.toInt(), false))
         val t = ink(38 * u, C.WHITE, true); val say = "Free on Google Play"; val tw = t.measureText(say); val pw = tw + 150 * u; val y = my + 150 * u; val x = mx - pw / 2
         c.drawRoundRect(x, y, x + pw, y + 96 * u, 48 * u, 48 * u, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(x, 0f, x + pw, 0f, 0xFFD13FC8.toInt(), 0xFF8B3DF0.toInt(), Shader.TileMode.CLAMP) })
         c.drawPath(Path().apply { moveTo(x + 46 * u, y + 30 * u); lineTo(x + 46 * u, y + 66 * u); lineTo(x + 77 * u, y + 48 * u); close() }, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.WHITE; style = Paint.Style.FILL_AND_STROKE; strokeWidth = 6 * u; strokeJoin = Paint.Join.ROUND })

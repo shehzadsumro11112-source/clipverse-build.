@@ -41,7 +41,6 @@ object Chats {
     const val LONGEST = 1000
     fun id(a: String, b: String) = if (a < b) "${a}_$b" else "${b}_$a"
     fun other(id: String, me: String) = id.split('_').firstOrNull { it != me }.orEmpty()
-    fun chat(id: String): Boolean = Regex("^[A-Za-z0-9]{4,128}_[A-Za-z0-9]{4,128}$").matches(id)
 }
 
 /** Safe Mode: who may start to write to me. People I already talk with are not touched by it. */

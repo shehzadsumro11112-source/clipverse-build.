@@ -283,6 +283,19 @@ class SocialPagesTest {
     @Test fun profileMine() { val asked = ArrayList<String>(); val a = open { com.clipverse.app.feature.profile.ProfileScreen(onInbox = { asked += "inbox" }, onPeople = { u, t -> asked += "$u $t" }) }; live(900); shot("profile_2_mine", a.window); tap(a.window, "Messages"); tap(a.window, "Followers"); assertEquals(listOf("inbox", "me followers"), asked) }
     @Test fun safe() { val a = open { com.clipverse.app.feature.safe.SafeModeScreen("me", false, {}, {}, {}) }; live(500); shot("safe_1", a.window); has(a.window, "Allow saving"); tap(a.window, "Turn on Safe Mode"); assertTrue("$done", "safe FOLLOWED false" in done) }
 
+    /** a long text with hashtags after the cut: two lines, "more" opens it, a hashtag can be tapped */
+    @Test fun longCaption() {
+        val tags = ArrayList<String>(); var paused = 0; val long = "I tried this pattern three times before it worked, so please be patient with yourselves and start with a thin cone #mehndi because the lines dry slowly in winter. Then lemon and sugar, wait four hours and scrape it off gently.\nTell me in the comments which one you like most! #eid #design #handmade #karachi"
+        for (size in listOf(NORMAL, SMALL)) {
+            tags.clear(); val a = open(size) { com.clipverse.app.feature.shorts.ShortPage(video = videos[0].copy(title = "My new mehndi", caption = long), player = null, isCurrent = true, portrait = true, buffering = false, failed = false, paused = false, liked = false, likeCount = 3, commentCount = 2, canFollow = true, isFollowing = false, onTogglePause = { paused++ }, onDoubleTapLike = {}, onLikeButton = {}, onFollow = {}, onComments = {}, onShare = {}, onTag = { tags += it }) }
+            live(400); shot("long_${size.length}_1", a.window); has(a.window, "more"); tap(a.window, "more"); live(400); shot("long_${size.length}_2", a.window); has(a.window, "less")
+            // the third hashtag, tapped where it stands in the text
+            val n = nodes(a.window).first { "handmade" in it.text }; val got = ArrayList<androidx.compose.ui.text.TextLayoutResult>(); n.n.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(got); val at = got[0].layoutInput.text.text.indexOf("#handmade") + 3; val b = got[0].getBoundingBox(at)
+            val p = n.n.positionInWindow; if (p.y + b.center.y < n.r.bottom) { press(a.window, p.x + b.center.x, p.y + b.center.y); assertEquals(listOf("handmade"), tags) } else println("SHOT the tag is below the fold on $size")
+            tap(a.window, "less"); live(300); has(a.window, "more"); assertEquals("the video did not stop", 0, paused); a.finish(); live(200)
+        }
+    }
+
     // ---------------------------------------------------------------- small things
 
     @Test fun words() {

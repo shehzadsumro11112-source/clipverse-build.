@@ -1,6 +1,5 @@
 package com.clipverse.app.feature.home
 
-import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -63,6 +62,8 @@ import com.clipverse.app.core.util.VideoUrls
 import androidx.compose.ui.graphics.asImageBitmap
 import com.clipverse.app.feature.join.JoinDoor
 import com.clipverse.app.feature.join.JoinWhy
+import com.clipverse.app.feature.shorts.VideoActs
+import com.clipverse.app.feature.shorts.VideoSheet
 import com.clipverse.app.data.model.ProfileUser
 import com.clipverse.app.data.model.ShortVideo
 
@@ -89,7 +90,6 @@ fun HomeScreen(
     LaunchedEffect(me?.uid) { me?.uid?.let { pvm.load(it) } }
 
     var menuFor by remember { mutableStateOf<ShortVideo?>(null) }
-    var reportFor by remember { mutableStateOf<ShortVideo?>(null) }
     var showBell by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
 
@@ -136,13 +136,7 @@ fun HomeScreen(
                         onChannel = { if (v.uid.isNotBlank()) onOpenUser(v.uid) },
                         onFollow = { if (me != null) vm.toggleFollow(v) else join(JoinWhy.FOLLOW, v) { if (!vm.iFollow(v)) vm.toggleFollow(v) } },
                         onLike = { if (me != null) vm.like(v) else join(JoinWhy.LIKE, v) { if (!vm.isLiked(v)) vm.like(v) } },
-                        onShare = {
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, com.clipverse.app.core.util.ShareLinks.video(v.id))
-                            }
-                            ctx.startActivity(Intent.createChooser(send, "Share"))
-                        },
+                        onShare = { menuFor = v },
                         onSave = { if (me != null) vm.save(v) else join(JoinWhy.SAVE, v) { if (!vm.isSaved(v)) vm.save(v) } },
                         onMore = { menuFor = v }
                     )
@@ -171,44 +165,13 @@ fun HomeScreen(
         if (feed.isNotEmpty()) com.clipverse.app.core.ads.FeedBanner()
     }
 
-    menuFor?.let { v ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { menuFor = null },
-            containerColor = CvColors.Surface,
-            confirmButton = { TextButton(onClick = { menuFor = null }) { Text("Close", color = CvColors.TextSecondary) } },
-            text = {
-                Column {
-                    HomeMenuRow(if (vm.isSaved(v)) "🔖  Remove from saved" else "🔖  Save") {
-                        menuFor = null
-                        if (me != null) vm.save(v) else join(JoinWhy.SAVE, v) { if (!vm.isSaved(v)) vm.save(v) }
-                    }
-                    if (!vm.isMine(v)) {
-                        HomeMenuRow("🚩  Report") {
-                            menuFor = null
-                            join(JoinWhy.REPORT, v) { reportFor = v }
-                        }
-                        if (v.uid.isNotBlank()) HomeMenuRow("🚫  Block @" + v.user) {
-                            menuFor = null
-                            join(JoinWhy.BLOCK, v) { vm.block(v) }
-                        }
-                    }
-                }
-            }
-        )
-    }
-    reportFor?.let { v ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { reportFor = null },
-            containerColor = CvColors.Surface,
-            confirmButton = { TextButton(onClick = { reportFor = null }) { Text("Cancel", color = CvColors.TextSecondary) } },
-            title = { Text("Report this video", color = CvColors.TextPrimary) },
-            text = {
-                Column {
-                    listOf("Spam or scam", "Nudity or sexual content", "Violence or dangerous acts", "Hate or harassment", "Copyright", "Other")
-                        .forEach { r -> HomeMenuRow(r) { reportFor = null; vm.report(v, r) } }
-                }
-            }
-        )
+    // Share and the three dots: one sheet, the same as in My World
+    menuFor?.let { m ->
+        val v = vm.feed.firstOrNull { it.id == m.id } ?: m
+        VideoSheet(v, VideoActs(
+            saved = vm.isSaved(v), onBookmark = { if (me != null) vm.save(v) else join(JoinWhy.SAVE, v) { if (!vm.isSaved(v)) vm.save(v) } },
+            onReport = { r -> vm.report(v, r) }, beforeReport = { go -> join(JoinWhy.REPORT, v, go) }, onBlock = { join(JoinWhy.BLOCK, v) { vm.block(v) } }
+        ), onDismiss = { menuFor = null })
     }
     if (showBell) com.clipverse.app.feature.profile.NotificationsDialog(vm = pvm, onOpenVideo = onOpenVideo, onClose = { showBell = false })
     if (showMenu) {

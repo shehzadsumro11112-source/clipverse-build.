@@ -31,17 +31,19 @@ object ChatHub {
     /** the person whose chat is on the screen: no notification for that one */
     @Volatile var openWith: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var who = ""; private var asked = 0L
 
     /** Runs while the app is in front; [me] = null: logged out. */
     suspend fun watch(me: String?) {
-        if (me == null) { now.value = Box(loading = false); follow.value = emptySet(); block.value = emptySet(); return }
-        people(me)
-        var bad = 0
+        if (me == null) { who = ""; now.value = Box(loading = false); follow.value = emptySet(); block.value = emptySet(); return }
+        // asked again only after a while: the app comes to the front many times a day
+        if (me != who || System.currentTimeMillis() - asked > 10 * 60_000L) { who = me; asked = System.currentTimeMillis(); people(me) }
+        var bad = 0; var closed = false
         while (true) {
             try {
                 combine(ServiceLocator.chats.chats(me), follow, block) { l, f, b -> sort(l, me, f, b) }.collect { now.value = it; bad = 0 }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { now.value = now.value.copy(loading = false, problem = if ((e as? ChatProblem)?.closed == true) CLOSED else e.message) }
-            bad++; delay(4000L * bad.coerceAtMost(15))
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { closed = (e as? ChatProblem)?.closed == true; now.value = now.value.copy(loading = false, problem = if (closed) CLOSED else e.message) }
+            bad++; delay(if (closed) 600_000L else 4000L * bad.coerceAtMost(15))
         }
     }
 
@@ -50,7 +52,7 @@ object ChatHub {
         val (yes, ask) = seen.partition { me in it.ok || it.other in following }; return Box(yes, ask, false)
     }
 
-    private fun people(me: String) { scope.launch { follow.value = ServiceLocator.videos.loadFollowing(me); block.value = ServiceLocator.videos.loadBlocked(me) } }
+    private fun people(me: String) { scope.launch { val f = ServiceLocator.videos.loadFollowing(me); val b = ServiceLocator.videos.loadBlocked(me); if (who == me) { follow.value = f; block.value = b } } }
     fun followed(uid: String, on: Boolean) { follow.value = if (on) follow.value + uid else follow.value - uid }
     fun blocked(uid: String, on: Boolean = true) { block.value = if (on) block.value + uid else block.value - uid }
 

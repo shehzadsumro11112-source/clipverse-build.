@@ -70,6 +70,8 @@ class SocialPhoneTest {
         store.collection("users").document(u.uid).set(mapOf("name" to name, "displayName" to name, "following" to emptyList<String>(), "bio" to "$name is here for the test", "joined" to com.google.firebase.Timestamp.now())).await(); Other(u.uid, store, FirestoreChatRepository(store))
     }
     private fun Other.chat(me: String): Chat? = runBlocking { withTimeout(15_000) { chats.chat(uid, me).first() } }
+    /** straight from the database (what a phone still remembers may be older) */
+    private fun unread(a: String, b: String, who: String): Int = db("GET", "chats/${Chats.id(a, b)}").getJSONObject("fields").getJSONObject("n").getJSONObject("mapValue").getJSONObject("fields").getJSONObject(who).getString("integerValue").toInt()
     private fun Other.words(me: String, enough: (List<Msg>) -> Boolean): List<Msg> = runBlocking { withTimeout(25_000) { chats.messages(Chats.id(uid, me), 50).first { enough(it) } } }
     private fun Other.send(me: String, t: String, video: String = ""): Boolean = runBlocking { chats.send(uid, me, chat(me), t, video).onFailure { say("refused: ${it.message}") }.isSuccess }
 
@@ -91,7 +93,7 @@ class SocialPhoneTest {
         Thread.sleep(6500); see(By.desc("Share")).click(); text("Send to"); text("Hina").click(); text("Sent"); shot("5_sent"); val got = hina.words(me) { it.isNotEmpty() }; say("Hina has: $got"); assertEquals(1, got.size); assertTrue(got[0].video.startsWith("clip") && got[0].from == me); back()
         // Hina answers: the number stands on the bubble, the words come live
         assertTrue(hina.send(me, "Wah, so pretty! 😍")); see(By.desc("Messages")); Thread.sleep(2500); shot("6_badge"); text("1"); see(By.desc("Messages")).click(); text("Wah, so pretty!"); shot("7_inbox"); text("Hina Malik").click(); text("Wah, so pretty!"); Thread.sleep(3500); shot("8_chat")
-        assertEquals("it is marked as read", 0, hina.chat(me)!!.notSeen); type("Thank you! Come on Sunday"); see(By.desc("Send")).click(); Thread.sleep(1500); hina.words(me) { l -> l.any { it.text == "Thank you! Come on Sunday" } }; shot("9_answer"); text("Sent")
+        assertEquals("it is marked as read", 0, unread(me, hina.uid, me)); type("Thank you! Come on Sunday"); see(By.desc("Send")).click(); Thread.sleep(1500); hina.words(me) { l -> l.any { it.text == "Thank you! Come on Sunday" } }; shot("9_answer"); text("Sent")
         runBlocking { hina.chats.read(hina.uid, Chats.id(me, hina.uid)) }; text("Seen", 15); assertTrue(hina.send(me, "I will! 🌿")); text("I will!", 15); assertTrue("five more, both said yes", (1..5).all { hina.send(me, "Message $it") }); text("Message 5", 15); Thread.sleep(1500); shot("10_live")
         assertEquals("a video of mine with a link", true, runBlocking { hina.chats.send(hina.uid, me, hina.chat(me), "", "clip3").isSuccess }); Thread.sleep(3000); shot("11_video")
         val mine = hina.words(me) { true }.first { it.text.startsWith("Thank you!") }; runBlocking { assertTrue(hina.chats.heart(hina.uid, Chats.id(me, hina.uid), mine.id, true).isSuccess); assertFalse("nobody takes back the words of somebody else", hina.chats.takeBack(hina.uid, hina.chat(me)!!, mine).isSuccess) }
@@ -99,7 +101,7 @@ class SocialPhoneTest {
 
         // ---- a stranger: at most three messages, no words outside, then yes
         assertTrue(ali.send(me, "Hello dear")); assertTrue(ali.send(me, "Are you there?")); assertTrue(ali.send(me, "Please answer")); assertFalse("the fourth one is refused", ali.send(me, "Hello???")); text("Requests").click(); text("Wants to send you a message"); assertFalse(ui.hasObject(By.textContains("Hello dear"))); shot("12_request")
-        text("Ali Raza").click(); text("wants to write to you"); text("Never send money"); shot("13_careful"); assertTrue("he does not see that it was read", ali.chat(me)!!.notSeen == 3); see(By.text("Yes")).click(); see(By.clazz("android.widget.EditText")); Thread.sleep(1500); assertEquals(0, ali.chat(me)!!.notSeen); assertTrue("now he can go on", ali.send(me, "Thank you!")); text("Thank you!")
+        text("Ali Raza").click(); text("wants to write to you"); text("Never send money"); shot("13_careful"); assertEquals("he does not see that it was read", 3, unread(me, ali.uid, me)); see(By.text("Yes")).click(); see(By.clazz("android.widget.EditText")); Thread.sleep(2500); assertEquals(0, unread(me, ali.uid, me)); assertTrue("now he can go on", ali.send(me, "Thank you!")); text("Thank you!")
         // ... and blocked
         see(By.desc("More")).click(); text("Block Ali").click(); see(By.text("Block")).click(); Thread.sleep(3000); assertFalse("a blocked person cannot write", ali.send(me, "Why?")); text("Chats"); shot("14_blocked"); assertFalse(ui.hasObject(By.text("Ali Raza"))); back()
 
