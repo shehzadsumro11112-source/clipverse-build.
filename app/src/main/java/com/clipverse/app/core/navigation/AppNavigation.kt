@@ -190,7 +190,7 @@ fun AppNavigation() {
         }
     ) { inner: PaddingValues ->
         // On Shorts the video goes under the bar; everywhere else the content sits above the bar.
-        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.CHAT || route == Routes.SEARCH || route == Routes.PEOPLE || route == Routes.INBOX || route == Routes.TAG || route == Routes.WISH || route == Routes.STYLE || route == Routes.PHOTO || route == Routes.PHOTOFX) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else if (playing) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(inner)
+        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.HOME || route == Routes.COMMUNITY || route == Routes.CHAT || route == Routes.SEARCH || route == Routes.PEOPLE || route == Routes.INBOX || route == Routes.TAG || route == Routes.WISH || route == Routes.STYLE || route == Routes.PHOTO || route == Routes.PHOTOFX) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else if (playing) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(inner)
         Box(modifier = contentModifier) {
             NavHost(navController = nav, startDestination = Routes.SHORTS) {
                 composable(Routes.HOME) {
