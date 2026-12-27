@@ -28,7 +28,8 @@ object PushRegistrar {
     suspend fun save(uid: String, token: String) {
         try {
             db.collection("users_private").document(uid)
-                .set(mapOf("fcm" to FieldValue.arrayUnion(token)), SetOptions.merge()).await()
+                // push.app: this version can switch every kind off and is quiet at night, so the server may send it news about new videos
+                .set(mapOf("fcm" to FieldValue.arrayUnion(token), "push" to mapOf("app" to com.clipverse.app.BuildConfig.VERSION_CODE)), SetOptions.merge()).await()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

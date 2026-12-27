@@ -1,10 +1,12 @@
 // New videos: when the copyright check let a new public video through, the phones of the people who follow its maker hear about it.
 // Nobody is told too often: one video of the same person in three hours, four a day in all. Who switched it off (Settings > Notifications
-// in the app) or blocked the maker hears nothing. The phone itself decides about the sound (none at night).
+// in the app) or blocked the maker hears nothing. The phone itself decides about the sound (none at night); an app before 5.8.0 cannot do
+// that and has no switch, so it is not told.
 import fs from 'node:fs';
 import path from 'node:path';
 
 const HOUR = 3_600_000;
+const SINCE = 91;                                                         // the number of version 5.8.0
 export const LIMITS = { age: 6 * HOUR, same: 3 * HOUR, day: 4, followers: 3000 };
 const GONE = new Set(['messaging/registration-token-not-registered', 'messaging/invalid-registration-token', 'messaging/invalid-argument']);
 const line = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -37,7 +39,7 @@ export function createNews({ db, send, dir, warm = null, remove = null, now = ()
     for (const some of parts(ids, 200)) {
       for (const p of await db.getAll(...some.map(id => priv.doc(id)))) {
         const d = p.exists ? p.data() : null; if (!d) continue;
-        if ((d.blocked || []).includes(v.uid) || (d.push && d.push.new === false)) continue;
+        if ((d.blocked || []).includes(v.uid) || !(Number(d.push?.app) >= SINCE) || d.push.new === false) continue;
         const heard = st.told[p.id] || [];
         if (heard.length >= LIMITS.day || heard.some(x => x[0] === v.uid && t - x[1] < LIMITS.same)) continue;
         const tokens = (Array.isArray(d.fcm) ? d.fcm : []).filter(x => typeof x === 'string' && x).slice(-10);

@@ -6,11 +6,11 @@ import path from 'node:path';
 import { createNews } from './news.js';
 import { createScanner } from './copyright.js';
 
-const NOW = 1_800_000_000_000; const HOUR = 3_600_000;
+const NOW = 1_800_000_000_000; const HOUR = 3_600_000; const push = { app: 91 };
 function setup(more = {}, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'news-'))) {
   const data = {
     'users/hina1': { following: ['ali1'] }, 'users/omar1': { following: ['ali1', 'sara1'] }, 'users/zoya1': { following: ['sara1'] }, 'users/ali1': { following: ['ali1'] },
-    'users_private/ali1': { blocked: [], fcm: ['own'] }, 'users_private/hina1': { fcm: ['h1', 'h2'] }, 'users_private/omar1': { fcm: ['o1'] }, 'users_private/zoya1': { fcm: ['z1'] }, ...more
+    'users_private/ali1': { blocked: [], fcm: ['own'] }, 'users_private/hina1': { fcm: ['h1', 'h2'], push }, 'users_private/omar1': { fcm: ['o1'], push: { app: 95, new: true } }, 'users_private/zoya1': { fcm: ['z1'], push }, ...more
   };
   const snap = (c, id) => ({ id, exists: `${c}/${id}` in data, data: () => data[`${c}/${id}`] });
   const db = {
@@ -36,10 +36,13 @@ test('a restart does not tell it again', async () => {
   const s = setup(); await s.news.tell(s.v('vid1')); const t = setup({}, s.dir); assert.equal((await t.news.tell(t.v('vid1'))).why, 'already');
 });
 test('switched off, blocked by one of the two, no phone, old', async () => {
-  const s = setup({ 'users_private/hina1': { fcm: ['h1'], push: { new: false } }, 'users_private/omar1': { fcm: ['o1'], blocked: ['ali1'] } });
+  const s = setup({ 'users_private/hina1': { fcm: ['h1'], push: { app: 91, new: false } }, 'users_private/omar1': { fcm: ['o1'], push, blocked: ['ali1'] } });
   assert.equal((await s.news.tell(s.v('a'))).why, 'nobody to tell');
   const b = setup({ 'users_private/ali1': { blocked: ['hina1'] }, 'users_private/omar1': {} }); assert.equal((await b.news.tell(b.v('b'))).why, 'nobody to tell');
   assert.equal((await b.news.tell(b.v('c', { createdMs: NOW - 7 * HOUR }))).why, 'old'); assert.equal((await b.news.tell(b.v('d', { uid: 'nobody1' }))).why, 'no followers');
+});
+test('an app without the switch is not told', async () => {
+  const s = setup({ 'users_private/hina1': { fcm: ['h1'] }, 'users_private/omar1': { fcm: ['o1'], push: { app: 90 } } }); assert.equal((await s.news.tell(s.v('a'))).why, 'nobody to tell');
 });
 test('nobody is told too often', async () => {
   const s = setup({ 'users_private/omar1': {} }); s.data['users/hina1'].following = ['ali1', 'p1', 'p2', 'p3', 'p4'];
@@ -49,7 +52,7 @@ test('nobody is told too often', async () => {
   assert.equal((await s.news.tell(s.v('f', { uid: 'p3' }))).sent, 0, 'the fifth of a day'); s.later(25 * HOUR); assert.equal((await s.news.tell(s.v('g', { uid: 'p4' }))).people, 1, 'the next day');
 });
 test('phones that do not exist any more are forgotten; no name, no words', async () => {
-  const s = setup({ 'users_private/hina1': { fcm: ['dead1', 'h2'] }, 'users_private/omar1': { fcm: ['dead2'] } });
+  const s = setup({ 'users_private/hina1': { fcm: ['dead1', 'h2'], push }, 'users_private/omar1': { fcm: ['dead2'], push } });
   assert.deepEqual(await s.news.tell(s.v('a', { user: '', caption: ' ' })), { sent: 1, people: 1 }); assert.deepEqual(s.removed, [['hina1', ['dead1']], ['omar1', ['dead2']]]);
   assert.equal(s.sent[0].data.title, 'Somebody you follow posted a new video'); assert.equal(s.sent[0].data.body, 'Tap to watch it.');
 });
