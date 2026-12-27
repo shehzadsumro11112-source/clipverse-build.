@@ -94,6 +94,7 @@ class PhotoFilter(ctx: Context, photo: Bitmap, max: Int = MAX) {
         if (more && lit == null) lit = GlPicture(p.w, p.h).also { r.lit(p, it, light, Light.quiet(light)) }
         if (s.filter.dots > 0 && !askedBody && faces.isNotEmpty()) findBody(r)
         faces.firstOrNull()?.let { f -> toneOf(f, if (more) light else 1f) }?.let { r.tone = it }
+        r.dim = if (more) Light.quiet(light) else 0f
         r.draw(if (more) lit!! else p, 0, FaceFrame(faces), s, 1_000_000_000L, listOf({ o.into() }))
         r.upright(o, 0, false)
     }

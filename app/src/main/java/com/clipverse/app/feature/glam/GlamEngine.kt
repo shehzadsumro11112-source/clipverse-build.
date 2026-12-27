@@ -283,6 +283,7 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
             val dead = ArrayList<Any>()
             val list = outputs.entries.map { it.key to it.value }
             tone?.let { r.tone = Light.tone(it, 1f, x.light) }
+            r.dim = Light.quiet(x.light, noisy)
             current(idle)
             // everything is worked out once; then each target (the screen, the video) is a surface of its own: draw, then show
             r.draw(x.pic, x.turn, f, s, x.time, list.map { (key, o) -> {

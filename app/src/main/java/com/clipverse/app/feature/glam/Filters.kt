@@ -22,7 +22,9 @@ class LookFilter(
     val haze: Float = 0f, val bloom: Float = 0f, val radius: Float = 1f, val pearl: Float = 0f, val trail: Float = 0f, val crisp: Float = .25f,
     val grain: Float = 0f, val gsize: Float = 1.5f, val vig: Float = 0f, val fade: Float = 0f,
     val leak: Float = 0f, val leakKind: Int = 0, val dots: Int = 0, val dotRgb: Int = 0,
-    val flower: String? = null, val glasses: String? = null
+    val flower: String? = null, val glasses: String? = null,
+    /** how clear fine lines are; how strong and how yellow the colour of skin may get (0 = pink, 1 = yellow) */
+    val sharp: Float = 1.1f, val full: Float = .37f, val warm: Float = .20f
 ) {
     val none: Boolean get() = id == "none"
 

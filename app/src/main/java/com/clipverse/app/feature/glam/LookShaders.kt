@@ -19,8 +19,8 @@ void main() {
 
 /** the skin: small spots, shine and tired shadows go towards the tone of the skin around them; fine pores stay */
 internal const val BEAUTY_FS = HEAD + """
-uniform sampler2D uS; uniform sampler2D uM; uniform sampler2D uD; uniform sampler2D uW; uniform sampler2D uK;
-uniform float uSmooth; uniform float uEven; uniform float uCrisp; varying vec2 vT;
+uniform sampler2D uS; uniform sampler2D uM; uniform sampler2D uD; uniform sampler2D uW; uniform sampler2D uK; uniform sampler2D uF;
+uniform float uSmooth; uniform float uEven; uniform float uCrisp; uniform float uLevel; varying vec2 vT;
 const vec3 L = vec3(0.299, 0.587, 0.114);
 void main() {
   vec3 c = texture2D(uS, vT).rgb; vec4 m = texture2D(uM, vT); vec3 v = texture2D(uD, vT).rgb; vec4 w = texture2D(uW, vT);
@@ -37,6 +37,11 @@ void main() {
   float dark = 1.0 - smoothstep(0.90, 1.0, r); float bright = smoothstep(1.03, 1.22, r);
   float even = sure * skin * uEven * (dark * smoothstep(0.55, 0.78, r) * 0.62 + bright * 0.40);
   base += (wide - m.rgb) * even;
+  // the light on the face, like from a soft lamp in front: shadows get light, shine gets quiet, and the skin has one colour. The measure is the middle of THIS face.
+  vec4 f = texture2D(uF, vT); vec3 face = f.rgb / max(f.a, 0.004); float lf = max(dot(face, L), 0.03);
+  float on = sure * skin * smoothstep(0.004, 0.03, f.a);
+  base *= mix(1.0, clamp(pow(lf / max(dot(wide, L), 0.03), uLevel), 0.76, 1.55), on);
+  base = mix(base, face * (dot(base, L) / lf), on * uLevel * 0.62);
   gl_FragColor = vec4(clamp(base, 0.0, 1.0), 1.0);
 }"""
 
@@ -81,7 +86,7 @@ void main() { gl_Position = vec4(aPos, 0.0, 1.0); vT = aTex; vU = (uUp * vec3(aT
 internal const val FINISH_FS = HEAD + """
 uniform sampler2D uS; uniform sampler2D uG; uniform sampler2D uK; uniform sampler2D uC; uniform sampler2D uE; uniform sampler2D uB; uniform float uBody;
 uniform float uMix; uniform float uSat; uniform vec4 uSkin; uniform float uSkinSat; uniform float uShape; uniform float uMid; uniform vec4 uGlow; uniform vec4 uFilm; uniform vec4 uLeak; uniform vec4 uDots;
-uniform vec2 uSize; uniform float uTime; varying vec2 vT; varying vec2 vU;
+uniform vec2 uSize; uniform float uTime; uniform vec3 uSharp; varying vec2 vT; varying vec2 vU;
 const vec3 L = vec3(0.299, 0.587, 0.114);
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(float x) { float i = floor(x); float f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(vec2(i, 3.7)), hash(vec2(i + 1.0, 3.7)), f); }
@@ -93,10 +98,14 @@ vec3 grade(vec3 c) {
 vec3 band(vec3 t) { return exp(-t * t); }
 vec3 rainbow(float t) { return band((vec3(0.22, 0.50, 0.78) - t) / vec3(0.17, 0.15, 0.16)) + vec3(0.35, 0.0, 0.35) * exp(-pow((t - 0.95) / 0.10, 2.0)); }
 void main() {
-  vec3 c = texture2D(uS, vT).rgb; vec3 soft = texture2D(uG, vT).rgb;
+  vec3 c = texture2D(uS, vT).rgb; vec3 soft = texture2D(uG, vT).rgb; float k = texture2D(uK, vT).a;
+  // clear, fine lines (hair, beard, eyes, cloth), little on the skin; the smallest differences are noise and stay as they are
+  if (uSharp.x > 0.0) {
+    vec3 a = (texture2D(uS, vT + vec2(uSharp.y, 0.0)).rgb + texture2D(uS, vT - vec2(uSharp.y, 0.0)).rgb + texture2D(uS, vT + vec2(0.0, uSharp.z)).rgb + texture2D(uS, vT - vec2(0.0, uSharp.z)).rgb) * 0.25;
+    float d = dot(c - a, L); float e = abs(d); c = clamp(c + d * smoothstep(0.002, 0.014, e) / (1.0 + e * 8.0) * uSharp.x * (1.0 - 0.70 * k), 0.0, 1.0);
+  }
   vec3 g = grade(c); vec3 gs = grade(soft);
   // light on the skin
-  float k = texture2D(uK, vT).a;
   vec3 l = 1.0 - pow(1.0 - g, vec3(1.0 + uSkin.x)); float ly = dot(l, L); 
   // the shape of the face: what is lighter than THIS skin gets a little more light, what is darker a little less. Always measured from the person's own tone and in
   // proportion: with a fixed middle (light skin) brown skin became darker, and in a dark room red

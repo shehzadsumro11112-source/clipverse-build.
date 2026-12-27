@@ -395,11 +395,11 @@ object FaceGeometry {
     /** A flower over one ear ([left] = on the left side of the PICTURE). [size] 0..1 while it grows. */
     fun flower(f: FloatArray, aspect: Float, left: Boolean, size: Float = 1f): Quad {
         val p = Pose(f); val s = if (left) -1f else 1f; val a1 = if (left) 127 else 356; val a2 = if (left) 162 else 389
-        val x = f.px(a1) * .5f + f.px(a2) * .5f; val y = f.py(a1) * .5f + f.py(a2) * .5f; val h = p.w * .44f * size.coerceAtLeast(.001f); val a = .20f * s
+        val x = f.px(a1) * .5f + f.px(a2) * .5f; val y = f.py(a1) * .5f + f.py(a2) * .5f; val h = p.w * .43f * size.coerceAtLeast(.001f); val a = .20f * s
         val rx = p.rux * cos(a) - p.uux * sin(a); val ry = p.ruy * cos(a) - p.uuy * sin(a); val dx = -p.uux * cos(a) - p.rux * sin(a); val dy = -p.uuy * cos(a) - p.ruy * sin(a)
-        val away = if (left) -p.rz else p.rz; val turned = 1f - .30f * smooth01((away - .10f) / .50f); val out = p.w * (.055f + .10f * smooth01(away / .20f))
+        val away = if (left) -p.rz else p.rz; val turned = 1f - .30f * smooth01((away - .10f) / .50f); val out = p.w * (.125f + .06f * smooth01(away / .20f))
         // the right one is the same flower seen in a mirror
-        return quad(x + s * p.rux * out + p.uux * p.w * .07f, y + s * p.ruy * out + p.uuy * p.w * .07f, -s * rx * turned, -s * ry * turned, dx, dy, h * aspect, h, .5f, .5f, 1f)
+        return quad(x + s * p.rux * out + p.uux * p.w * .09f, y + s * p.ruy * out + p.uuy * p.w * .09f, -s * rx * turned, -s * ry * turned, dx, dy, h * aspect, h, .5f, .5f, 1f)
     }
 
     /** Glasses as a curved strip in front of the eyes, so they turn with the head. Corners of a strip: x, y, u, v. */

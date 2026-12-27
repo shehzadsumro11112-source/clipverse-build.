@@ -251,7 +251,7 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
     private var quarter: GlPicture? = null; private var mean: GlPicture? = null; private var tmp: GlPicture? = null
     private var det: GlPicture? = null; private var tiny: GlPicture? = null; private var look: GlPicture? = null
     // skin mask (1/4), wide skin tone and soft copy (1/8), the picture before the colours (full size), trails (1/2)
-    private var mask: GlPicture? = null; private var wide: GlPicture? = null; private var eighth: GlPicture? = null; private var soft: GlPicture? = null; private var stage: GlPicture? = null
+    private var mask: GlPicture? = null; private var wide: GlPicture? = null; private var eighth: GlPicture? = null; private var soft: GlPicture? = null; private var whole: GlPicture? = null; private var stage: GlPicture? = null
     private var now: GlPicture? = null; private var echo: GlPicture? = null; private var echoOld: GlPicture? = null; private var echoAt = 0L
     private var curveOf: LookFilter? = null; private var curve = 0; private var curveCalm = 0f
     /** at which ear the flower is, for each face, and since when */
@@ -351,7 +351,7 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         releasePictures()
         quarter = GlPicture(qw, qh); mean = GlPicture(qw, qh); tmp = GlPicture(qw, qh); det = GlPicture(qw, qh); mask = GlPicture(qw, qh)
         val ew = maxOf(2, qw / 2); val eh = maxOf(2, qh / 2)
-        wide = GlPicture(ew, eh); eighth = GlPicture(ew, eh); soft = GlPicture(ew, eh)
+        wide = GlPicture(ew, eh); eighth = GlPicture(ew, eh); soft = GlPicture(ew, eh); whole = GlPicture(ew, eh)
         tiny = GlPicture(maxOf(2, qw / 4), maxOf(2, qh / 4))
     }
 
@@ -395,6 +395,8 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
             // the tone of the skin in a wide circle, only from real skin
             val e = eighth!!; val w = wide!!; val far = (size / part / 2f * .030f).coerceIn(.6f, 3.5f)
             e.into(); weight.use(); weight.tex("uS", 0, q.tex); weight.f3("uTone", tone); quad(weight); blur(e, soft!!, w, far); blur(w, e, w, far)
+            // and the middle of the whole face
+            blur(w, e, whole!!, far * 2.6f); blur(whole!!, e, whole!!, far * 3.4f)
             t.into(); weight.use(); weight.tex("uS", 0, q.tex); weight.f3("uTone", tone); quad(weight); blur(t, q, k, step * .8f)
         } else if (colours) clear(k)
         if (!colours) { targets.forEachIndexed { i, target -> target(); people(src, map, frame, s, timeNs); after(i) }; blend(false); return }
@@ -440,7 +442,7 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         blend(false)
         if (s.hiding || frame.veil > 0f) { plain(src); hidden(src, map, frame, s); return }
         if (frame.faces.isEmpty() || (s.smooth <= 0f && s.filter.none)) plain(src) else {
-            beauty.use(); beauty.tex("uS", 0, src.tex); beauty.tex("uM", 1, mean!!.tex); beauty.tex("uD", 2, det!!.tex); beauty.tex("uW", 3, wide!!.tex); beauty.tex("uK", 4, mask!!.tex)
+            beauty.use(); beauty.tex("uS", 0, src.tex); beauty.tex("uM", 1, mean!!.tex); beauty.tex("uD", 2, det!!.tex); beauty.tex("uW", 3, wide!!.tex); beauty.tex("uK", 4, mask!!.tex); beauty.tex("uF", 5, whole!!.tex); beauty.f("uLevel", (s.smooth * 1.30f).coerceAtMost(.90f))
             beauty.f("uSmooth", s.smooth); beauty.f("uEven", s.smooth * .30f); beauty.f("uCrisp", if (s.filter.none) 0f else s.filter.crisp); quad(beauty)
         }
         for ((i, f) in frame.faces.withIndex()) { natural(src, map, f, s); glam(src, map, f, s, timeNs, i == 0); worn(map, f, s, timeNs, ears[i.coerceAtMost(3)]) }
@@ -477,6 +479,9 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         }
     }
 
+    /** 0..1: the picture is noisy (a dark room) */
+    var dim = 0f
+
     /** colours, light on the skin, glow, leaks, grain: [st] -> the target that is bound now */
     private fun finish(st: GlPicture, turn: Int, s: GlamSettings, time: Float, old: Int, trails: Float) {
         val x = s.filter; val sideways = turn % 180 != 0; val p = finish
@@ -484,9 +489,11 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         val calm = smooth01((.299f * tone[0] + .587f * tone[1] + .114f * tone[2] - .60f) / .22f)
         blend(false); p.use()
         p.tex("uS", 0, st.tex); p.tex("uG", 1, soft!!.tex); p.tex("uK", 2, mask!!.tex); p.tex("uC", 3, curves(x, calm)); p.tex("uE", 4, old)
+        // a picture of a dark room has noise: it is not made sharp
+        val fine = (minOf(st.w, st.h) / 1080f).coerceIn(.72f, 2.4f) * 1.25f; p.f3("uSharp", floatArrayOf(if (x.none) 0f else x.sharp * s.filterMix * (1f - .75f * dim), fine / st.w, fine / st.h))
         GLES20.glUniformMatrix3fv(p.loc("uUp"), 1, false, glToUpright(turn), 0)
-        p.f("uMix", if (x.none) 1f else s.filterMix); p.f("uSat", x.saturation); p.f4("uSkin", (x.skin[0] * (1f - calm) - .06f * calm + (s.bright - .5f) * .9f).coerceIn(-.6f, 1.4f), x.skin[1], x.skin[2], x.skin[3]); p.f("uSkinSat", x.skin[4])
-        p.f("uShape", if (x.none) 0f else .40f); p.f("uMid", middle(x, calm, (x.skin[0] * (1f - calm) - .06f * calm + (s.bright - .5f) * .9f).coerceIn(-.6f, 1.4f)))
+        p.f("uMix", if (x.none) 1f else s.filterMix); p.f("uSat", x.saturation); val up = (x.skin[0] * (1f - calm) + (if (x.none) 0f else .15f) * calm + (s.bright - .5f) * .9f).coerceIn(-.6f, 1.4f); val own = skinOf(x, calm, up)
+        p.f4("uSkin", up, own[1], own[2], own[3]); p.f("uSkinSat", own[4]); p.f("uShape", if (x.none) 0f else .22f); p.f("uMid", own[0])
         p.f4("uGlow", x.haze, x.bloom, x.pearl, trails); p.f4("uFilm", x.grain, x.gsize * (minOf(st.w, st.h) / 1080f).coerceAtLeast(.7f), x.vig, x.fade); p.f4("uLeak", x.leak, x.leakKind.toFloat(), 0f, 0f)
         p.color("uDots", x.dotRgb, x.dots.toFloat()); val who = x.dots > 0 && bodyKnown && bodyTex != 0; p.f("uBody", if (who) 1f else 0f); p.tex("uB", 5, if (who) bodyTex else soft!!.tex); p.f2("uSize", (if (sideways) st.h else st.w).toFloat(), (if (sideways) st.w else st.h).toFloat()); p.f("uTime", time)
         quad(p)
@@ -505,12 +512,26 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
         GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, w, h, 0, GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, mask); GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
     }
 
-    /** how light this person's skin is in the colours of the filter */
-    private fun middle(x: LookFilter, calm: Float, up: Float): Float {
-        val c = x.curves(calm); val r = ((c[(tone[0] * 255f).toInt().coerceIn(0, 255)] shr 16) and 255) / 255f; val g = ((c[(tone[1] * 255f).toInt().coerceIn(0, 255)] shr 8) and 255) / 255f; val b = (c[(tone[2] * 255f).toInt().coerceIn(0, 255)] and 255) / 255f
-        val y = .299f * r + .587f * g + .114f * b
+    /**
+     * This person's skin in the colours of the filter: how light it is, and what must be done so that it stays his or her skin. The colours of a look are made for a mean
+     * skin and light; on brown skin under a warm lamp they become orange. So its colour is only as strong ([LookFilter.full]) and as yellow ([LookFilter.warm]) as the
+     * look allows, or as it really is: brown skin stays brown and never turns pink.
+     * Answer: light, tone r g b, saturation.
+     */
+    private fun skinOf(x: LookFilter, calm: Float, up: Float): FloatArray {
+        val c = x.curves(calm); fun at(v: Float, sh: Int) = ((c[(v * 255f).toInt().coerceIn(0, 255)] shr sh) and 255) / 255f
+        val r = at(tone[0], 16); val g = at(tone[1], 8); val b = at(tone[2], 0); val y = .299f * r + .587f * g + .114f * b
         fun lit(v: Float) = 1f - Math.pow((1f - (y + (v - y) * x.saturation).coerceIn(0f, 1f)).toDouble(), 1.0 + up).toFloat()
-        return (.299f * lit(r) + .587f * lit(g) + .114f * lit(b)).coerceIn(.12f, .82f)
+        val lr = lit(r); val lg = lit(g); val lb = lit(b); val ly = .299f * lr + .587f * lg + .114f * lb; val mid = ly.coerceIn(.12f, .82f)
+        var sat = x.skin[4]; val t = floatArrayOf(x.skin[1], x.skin[2], x.skin[3]); if (x.none) return floatArrayOf(mid, t[0], t[1], t[2], sat)
+        fun now() = floatArrayOf((ly + (lr - ly) * sat) * t[0], (ly + (lg - ly) * sat) * t[1], (ly + (lb - ly) * sat) * t[2])
+        var s = now(); val big = s[0] - s[2]; val own = tone[0] - tone[2]; val real = own > .02f && tone[0] > tone[1]
+        if (s[0] > s[1] && big > .02f) {
+            val yellow = (s[1] - s[2]) / big; val warm = maxOf(x.warm, if (real) ((tone[1] - tone[2]) / own * .92f).coerceIn(0f, .5f) else 0f)
+            if (yellow > warm) { val y0 = .299f * s[0] + .587f * s[1] + .114f * s[2]; val g1 = s[2] + warm * big; t[1] *= g1 / s[1]; val k = y0 / (y0 + .587f * (g1 - s[1])); for (i in 0..2) t[i] *= k; s = now() }
+            val full = (s[0] - s[2]) / s[0].coerceAtLeast(.05f); val most = maxOf(x.full, if (real) (own / tone[0] * .92f).coerceIn(0f, .56f) else 0f); if (full > most) sat *= most / full
+        }
+        return floatArrayOf(mid, t[0], t[1], t[2], sat)
     }
 
     private fun curves(x: LookFilter, calm: Float): Int {
@@ -654,8 +675,8 @@ class GlamRenderer(private val art: (String) -> Bitmap) {
     }
 
     private fun releasePictures() {
-        listOf(quarter, mean, tmp, det, tiny, mask, wide, eighth, soft, stage, now, echo, echoOld, before).forEach { it?.release() }
-        quarter = null; mean = null; tmp = null; det = null; tiny = null; mask = null; wide = null; eighth = null; soft = null; stage = null; now = null; echo = null; echoOld = null; before = null; echoAt = 0L
+        listOf(quarter, mean, tmp, det, tiny, mask, wide, eighth, soft, whole, stage, now, echo, echoOld, before).forEach { it?.release() }
+        quarter = null; mean = null; tmp = null; det = null; tiny = null; mask = null; wide = null; eighth = null; soft = null; whole = null; stage = null; now = null; echo = null; echoOld = null; before = null; echoAt = 0L
     }
 
     fun release() {
