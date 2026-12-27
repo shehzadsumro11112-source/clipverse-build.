@@ -16,6 +16,10 @@
 | First release | 2026 |
 | Contact | shehzadsumro11112@gmail.com |
 
+| Catch It | Wish videos | Style videos |
+|:--:|:--:|:--:|
+| <img src="docs/pictures/catch-it.jpg" width="240" alt="The Catch It page of the ClipVerse app with a blue and white slipper to throw"> | <img src="docs/pictures/wish-video.jpg" width="240" alt="A Mother's Day wish video in the ClipVerse app with a heart of flowers and the name Ammi"> | <img src="docs/pictures/style-video.jpg" width="240" alt="Style videos in the ClipVerse app: Mehndi Designs and My Outfits"> |
+
 ## What you can do with ClipVerse
 
 - **Watch:** swipe through short videos. You do not need an account to watch.
