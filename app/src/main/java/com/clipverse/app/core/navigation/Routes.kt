@@ -30,11 +30,18 @@ object Routes {
     const val CATCH = "catch?code={code}"    // Catch It: throw a thing out of one video, catch it in the next
     const val ROOF = "roof?code={code}"      // One Roof: the whole family in one room, everybody recorded somewhere else
     const val SHADOW = "shadow"              // Living Shadow: the shadow moves by itself
+    const val TAG = "tag/{tag}"               // everything with one hashtag
+    const val PEOPLE = "people/{uid}?tab={tab}" // followers and following
+    const val INBOX = "inbox"                // all messages
+    const val CHAT = "chat/{uid}"            // the messages with one person
     const val EDITOR = "editor"      // the Pro editor on its own (Edit tab); "+" = quick upload
 
     fun user(uid: String) = "user/$uid"
     fun watch(id: String) = "watch/$id"
     fun list(kind: String) = "list/$kind"
+    fun tag(tag: String) = "tag/" + android.net.Uri.encode(tag)
+    fun people(uid: String, tab: String = "followers") = "people/$uid?tab=$tab"
+    fun chat(uid: String) = "chat/$uid"
     fun wish(design: String = "") = "wish?design=$design"
     fun style(kind: String = "") = "style?kind=$kind"
     fun catchIt(code: String = "") = "catch?code=$code"

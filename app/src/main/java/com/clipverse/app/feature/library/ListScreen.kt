@@ -116,7 +116,9 @@ fun ListScreen(
     kind: String,
     onSelect: (String) -> Unit,
     onOpenWatch: (String) -> Unit,
-    onOpenUser: (String) -> Unit = {}
+    onOpenUser: (String) -> Unit = {},
+    onTag: (String) -> Unit = {},
+    onOpenUpload: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val me by ServiceLocator.auth.user.collectAsState()
@@ -202,7 +204,7 @@ fun ListScreen(
             }
         )
     }
-    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onOpenUser = onOpenUser) }
+    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, onOpenUser = onOpenUser, list = items.orEmpty(), onTag = onTag, onOpenUpload = onOpenUpload) }
 }
 
 @Composable

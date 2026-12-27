@@ -25,6 +25,8 @@ class ClipFcmService : FirebaseMessagingService() {
         val n = message.notification
         val title = n?.title ?: message.data["title"] ?: "ClipVerse"
         val body = n?.body ?: message.data["body"] ?: return
-        PushChannel.show(applicationContext, title, body, message.data[PendingOpen.EXTRA_VID].orEmpty(), message.data.filterKeys { it == "catch" || it == "roof" })
+        // the chat with this person is on the screen: the message is already there
+        if (message.data["chat"].let { it != null && it == com.clipverse.app.feature.chat.ChatHub.openWith }) return
+        PushChannel.show(applicationContext, title, body, message.data[PendingOpen.EXTRA_VID].orEmpty(), message.data.filterKeys { it == "catch" || it == "roof" || it == "chat" })
     }
 }

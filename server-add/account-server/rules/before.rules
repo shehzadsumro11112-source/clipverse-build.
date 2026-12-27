@@ -1,0 +1,127 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.admin == true; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function onlyChanges(keys) { return changed().hasOnly(keys); }
+    function isApproved(uid) { return exists(/databases/$(database)/documents/creator_applications/$(uid)) && get(/databases/$(database)/documents/creator_applications/$(uid)).data.status == 'approved'; }
+    // Likes and saves: everyone can only add or remove themselves
+    function onlyMyself(field) {
+      let before = resource.data.get(field, []).toSet();
+      let after = request.resource.data.get(field, []).toSet();
+      return before.difference(after).union(after.difference(before)).hasOnly([request.auth.uid]);
+    }
+    function startsEmpty() { return request.resource.data.get('likedBy', []).size() == 0 && request.resource.data.get('comments', []).size() == 0; }
+    // Safe Mode: is the person who asks a follower of this owner? did the owner block that person? may that person comment?
+    function follows(owner) { return signedIn() && owner in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('following', []); }
+    function blockedBy(owner) { return exists(/databases/$(database)/documents/users_private/$(owner)) && request.auth.uid in get(/databases/$(database)/documents/users_private/$(owner)).data.get('blocked', []); }
+    function mayComment(owner, rule) { return rule != 'off' && !blockedBy(owner) && (rule != 'followers' || follows(owner)); }
+    // Set only by the ClipVerse server (copyright check)
+    function serverMarks() { return ['cr', 'crAt', 'crOk', 'crMuted', 'crMusic', 'crMusicOk']; }
+
+    // Creator Applications
+    match /creator_applications/{uid} {
+      allow create: if isOwner(uid) && request.resource.data.status == 'pending';
+      allow read: if isOwner(uid) || isAdmin();
+      allow update: if isAdmin();
+    }
+
+    // Videos
+    match /videos/{id} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.get('monetized', false) == false
+        && request.resource.data.get('views', 0) == 0
+        && request.resource.data.get('savedBy', []).size() == 0
+        && startsEmpty()
+        && !request.resource.data.keys().hasAny(serverMarks());
+      allow update: if (isOwner(resource.data.uid)
+          && !changed().hasAny(['uid', 'views', 'likedBy', 'savedBy'])
+          && !changed().hasAny(serverMarks())
+          && (!changed().hasAny(['monetized']) || request.resource.data.monetized == false || isApproved(request.auth.uid)))
+        || (onlyChanges(['views']) && request.resource.data.views == resource.data.views + 1)
+        || (signedIn() && onlyChanges(['likedBy', 'comments', 'savedBy']) && onlyMyself('likedBy') && onlyMyself('savedBy')
+          && (!changed().hasAny(['comments']) || mayComment(resource.data.uid, resource.data.get('cmt', 'all'))));
+      allow delete: if isOwner(resource.data.uid) || isAdmin();
+    }
+
+    // Users
+    match /users/{uid} {
+      allow read: if true;
+      allow create: if isOwner(uid) && !request.resource.data.keys().hasAny(['admin', 'verified', 'pro']);
+      allow update: if isOwner(uid) && !changed().hasAny(['admin', 'verified', 'pro']);
+      allow delete: if isAdmin();
+
+      // Safe Mode: videos only for followers (blocked people are left out)
+      match /followers_videos/{id} {
+        allow read: if isOwner(uid) || isAdmin() || (follows(uid) && !blockedBy(uid));
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+        allow update: if (isOwner(uid) && !changed().hasAny(['uid']))
+          || (follows(uid) && !blockedBy(uid) && ((onlyChanges(['views']) && request.resource.data.views == resource.data.views + 1)
+            || (onlyChanges(['likedBy', 'comments']) && onlyMyself('likedBy') && (!changed().hasAny(['comments']) || resource.data.get('cmt', 'all') != 'off'))));
+        allow delete: if isOwner(uid) || isAdmin();
+      }
+      // Safe Mode: videos only for me (nobody else, not even an admin)
+      match /only_me_videos/{id} {
+        allow read, update, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && request.resource.data.uid == uid;
+      }
+    }
+
+    // Private User Information
+    match /users_private/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create, update: if isOwner(uid);
+    }
+
+    // Reports
+    match /reports/{id} {
+      allow create: if signedIn() && request.resource.data.by == request.auth.uid;
+      allow read, delete: if isAdmin();
+    }
+
+    // Notifications
+    match /notifications/{id} {
+      allow create: if signedIn() && request.resource.data.from == request.auth.uid
+        && !(request.resource.data.get('type', '') in ['copyright', 'copyright_removed', 'music_muted', 'admin', 'system']);
+      allow read: if signedIn() && resource.data.to == request.auth.uid;
+      allow update: if signedIn() && resource.data.to == request.auth.uid && onlyChanges(['read']);
+      allow delete: if signedIn() && resource.data.to == request.auth.uid;
+    }
+
+    // Playlists
+    match /playlists/{id} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow read, update, delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // Verse Book Community Posts
+    match /community_posts/{id} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.text is string && request.resource.data.text.size() <= 1000 && startsEmpty();
+      allow update: if (isOwner(resource.data.uid) && !changed().hasAny(['uid', 'likedBy']))
+        || (signedIn() && onlyChanges(['likedBy', 'comments']) && onlyMyself('likedBy'));
+      allow delete: if isOwner(resource.data.uid) || isAdmin();
+    }
+
+    // App Visits
+    match /visits/{id} {
+      allow create, update: if request.resource.data.keys().hasOnly(['device', 'uid', 'guest', 'country', 'model', 'app', 'day', 'last']) && request.resource.data.device is string && request.resource.data.device.size() >= 8 && request.resource.data.device.size() <= 64 && request.resource.data.day is string && request.resource.data.day.size() == 8 && id == request.resource.data.device + '_' + request.resource.data.day && request.resource.data.country is string && request.resource.data.country.size() <= 2 && request.resource.data.model is string && request.resource.data.model.size() <= 40 && request.resource.data.app is string && request.resource.data.app.size() <= 12 && request.resource.data.uid is string && request.resource.data.uid.size() <= 128;
+      allow read: if isAdmin();
+    }
+
+    // ClipVerse Live
+    match /lives/{id} {
+      allow read: if true;
+      allow create: if isOwner(id);
+      allow update: if signedIn();
+      allow delete: if isOwner(id);
+      match /viewers/{d} { allow read: if true; allow write: if signedIn(); }
+      match /chat/{d} { allow read: if true; allow write: if signedIn(); }
+      match /gifts/{d} { allow read: if true; allow write: if signedIn(); }
+      match /rtc/{d} { allow read, write: if signedIn(); }
+    }
+  }
+}

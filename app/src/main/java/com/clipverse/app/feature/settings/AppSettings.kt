@@ -77,6 +77,7 @@ fun AppSettingsCards(onOpenProfile: () -> Unit, onLogin: () -> Unit, onBack: () 
     var cache by remember { mutableStateOf(AppPrefs.cacheBytes(ctx)) }
     var askLogout by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var fresh by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CvColors.Surface)
@@ -113,6 +114,7 @@ fun AppSettingsCards(onOpenProfile: () -> Unit, onLogin: () -> Unit, onBack: () 
                 }
             }
         }
+        Line("✨", "Start \"For You\" again", "My World learns what you like, only on this phone. Forget it and begin fresh.") { fresh = true }
         Line("ℹ️", "About", "ClipVerse " + BuildConfig.VERSION_NAME) { about = true }
         Line("🔒", "Privacy Policy", "How ClipVerse uses your data") {
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppPrefs.PRIVACY_URL))) }
@@ -124,6 +126,15 @@ fun AppSettingsCards(onOpenProfile: () -> Unit, onLogin: () -> Unit, onBack: () 
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppPrefs.DELETE_ACCOUNT_URL))) }
         }
     }
+
+    if (fresh) AlertDialog(
+        onDismissRequest = { fresh = false },
+        containerColor = CvColors.Surface,
+        title = { Text("Start \"For You\" again?", color = CvColors.TextPrimary) },
+        text = { Text("ClipVerse forgets which videos you watched and what you liked to see. Your likes, saved videos and the people you follow stay.", color = CvColors.TextSecondary) },
+        confirmButton = { TextButton(onClick = { fresh = false; com.clipverse.app.core.taste.TasteStore.forget(ctx); com.clipverse.app.feature.upload.UploadManager.bump(); Toast.makeText(ctx, "Done. My World begins fresh.", Toast.LENGTH_SHORT).show() }) { Text("Start again", color = CvColors.Pink) } },
+        dismissButton = { TextButton(onClick = { fresh = false }) { Text("Cancel", color = CvColors.TextSecondary) } }
+    )
 
     if (askLogout) AlertDialog(
         onDismissRequest = { askLogout = false },

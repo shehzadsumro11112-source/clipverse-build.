@@ -37,6 +37,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -103,8 +106,15 @@ fun ShortPage(
     onSound: () -> Unit = {},
     onUserClick: () -> Unit = {},
     /** true = an ad and the menu are below this page; else the menu lies over its lower end */
-    adBelow: Boolean = false
+    adBelow: Boolean = false,
+    onTag: ((String) -> Unit)? = null,
+    /** the finger stays on the middle of the video: the menu; on the left or right edge: twice as fast until it is lifted */
+    onHold: () -> Unit = {},
+    onFast: (Boolean) -> Unit = {},
+    speed: Float = 1f
 ) {
+    val tapNow by rememberUpdatedState(onTogglePause); val likeNow by rememberUpdatedState(onDoubleTapLike); val holdNow by rememberUpdatedState(onHold); val fastNow by rememberUpdatedState(onFast)
+    val touch = androidx.compose.ui.platform.LocalHapticFeedback.current
     val bottomInset = if (adBelow) 0.dp else BottomBarHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // big heart that pops up on double tap
@@ -123,11 +133,17 @@ fun ShortPage(
             .fillMaxSize()
             .background(Color.Black)
             .pointerInput(video.id) {
+                var fast = false
                 detectTapGestures(
-                    onTap = { onTogglePause() },
+                    onPress = { tryAwaitRelease(); if (fast) { fast = false; fastNow(false) } },
+                    onLongPress = { p ->
+                        touch.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        if (p.x < size.width * .2f || p.x > size.width * .8f) { fast = true; fastNow(true) } else holdNow()
+                    },
+                    onTap = { tapNow() },
                     onDoubleTap = {
                         heartTick++
-                        onDoubleTapLike()
+                        likeNow()
                     }
                 )
             }
@@ -264,16 +280,7 @@ fun ShortPage(
                     fontSize = 11.sp
                 )
             }
-            if (video.headline.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = video.headline,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            if (video.headline.isNotBlank()) VideoWords(video, onTag, Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "\uD83D\uDC97 " + com.clipverse.app.core.util.Fmt.count(video.likedBy.size.toLong()) + " Likes \u2022 \uD83D\uDC41 " +
@@ -295,6 +302,12 @@ fun ShortPage(
                 modifier = Modifier.clickable(onClick = onSound)
             )
         }
+
+        // ---- not the normal speed ----
+        if (isCurrent && speed != 1f) Text(
+            "▶▶ " + speedLabel(speed), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp)
+        )
 
         // ---- thin progress bar just above the bottom bar ----
         if (isCurrent && player != null) {
@@ -416,6 +429,9 @@ internal fun CommentIcon() {
         drawPath(tail, Color.White, style = stroke)
     }
 }
+
+/** 1.5 -> "1.5x", 2.0 -> "2x" */
+internal fun speedLabel(x: Float) = (if (x == x.toInt().toFloat()) x.toInt().toString() else x.toString()) + "x"
 
 private fun formatCount(n: Int): String = when {
     n >= 1_000_000 -> String.format("%.1fM", n / 1_000_000f)

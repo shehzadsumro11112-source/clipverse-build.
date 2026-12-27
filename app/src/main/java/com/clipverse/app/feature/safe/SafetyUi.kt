@@ -66,6 +66,7 @@ import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.safe.SafeMode
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.data.model.Audience
+import com.clipverse.app.data.model.ChatRule
 import com.clipverse.app.data.model.CommentRule
 import com.clipverse.app.data.model.SafePrefs
 import com.clipverse.app.data.model.ShortVideo
@@ -84,7 +85,7 @@ fun AudienceBadge(a: Audience, small: Boolean = false) {
 
 /** The privacy of a new post: one line that opens. */
 @Composable
-fun PostPrivacy(watch: Audience, onWatch: (Audience) -> Unit, comments: CommentRule, onComments: (CommentRule) -> Unit, duet: Boolean, onDuet: (Boolean) -> Unit) {
+fun PostPrivacy(watch: Audience, onWatch: (Audience) -> Unit, comments: CommentRule, onComments: (CommentRule) -> Unit, duet: Boolean, onDuet: (Boolean) -> Unit, save: Boolean, onSave: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CvColors.Surface).border(1.dp, CvColors.Outline, RoundedCornerShape(16.dp))) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -101,14 +102,15 @@ fun PostPrivacy(watch: Audience, onWatch: (Audience) -> Unit, comments: CommentR
             }
             Text(if (open) "Done" else "Change", color = CvColors.Pink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
-        if (open) SafetyChooser(watch, onWatch, comments, onComments, duet, onDuet, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp))
+        if (open) SafetyChooser(watch, onWatch, comments, onComments, duet, onDuet, save, onSave, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp))
     }
 }
 
-/** The three questions of Safe Mode: who can watch, who can comment, may others make a Duet. Used for a new post, a posted video and the page. */
+/** The questions of Safe Mode: who can watch, who can comment, may others make a Duet or save it. Used for a new post, a posted video and the page. */
 @Composable
 fun SafetyChooser(
-    watch: Audience, onWatch: (Audience) -> Unit, comments: CommentRule, onComments: (CommentRule) -> Unit, duet: Boolean, onDuet: (Boolean) -> Unit, modifier: Modifier = Modifier
+    watch: Audience, onWatch: (Audience) -> Unit, comments: CommentRule, onComments: (CommentRule) -> Unit, duet: Boolean, onDuet: (Boolean) -> Unit,
+    save: Boolean, onSave: (Boolean) -> Unit, modifier: Modifier = Modifier
 ) {
     Column(modifier) {
         Title("Who can watch")
@@ -133,7 +135,10 @@ fun SafetyChooser(
                 }
             }
         }
-        if (watch == Audience.EVERYONE) Toggle("Allow Duet", "Others can put their video next to yours", duet, onDuet)
+        if (watch == Audience.EVERYONE) {
+            Toggle("Allow Duet", "Others can put their video next to yours", duet, onDuet)
+            Toggle("Allow saving", "Others can save it to their phone. It carries your name and the ClipVerse logo.", save, onSave)
+        }
     }
 }
 
@@ -154,11 +159,11 @@ internal fun Toggle(title: String, sub: String, on: Boolean, onChange: (Boolean)
 @Composable
 fun VideoPrivacySheet(video: ShortVideo, onChanged: (ShortVideo) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
-    var watch by remember { mutableStateOf(video.audience) }; var cm by remember { mutableStateOf(video.commentRule) }; var duet by remember { mutableStateOf(!video.noDuet) }; var busy by remember { mutableStateOf(false) }
+    var watch by remember { mutableStateOf(video.audience) }; var cm by remember { mutableStateOf(video.commentRule) }; var duet by remember { mutableStateOf(!video.noDuet) }; var save by remember { mutableStateOf(!video.noSave) }; var busy by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = CvColors.Surface) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
             Text("Privacy", color = CvColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            SafetyChooser(watch, { watch = it }, cm, { cm = it }, duet, { duet = it })
+            SafetyChooser(watch, { watch = it }, cm, { cm = it }, duet, { duet = it }, save, { save = it })
             val note = when {
                 watch == video.audience -> null
                 watch == Audience.EVERYONE -> "It will be posted as a new video: likes, comments and views start at 0."
@@ -170,8 +175,8 @@ fun VideoPrivacySheet(video: ShortVideo, onChanged: (ShortVideo) -> Unit, onDism
             BigButton(if (busy) "Saving..." else "Save", !busy) {
                 busy = true
                 scope.launch {
-                    ServiceLocator.videos.setSafety(video, watch, cm, !duet)
-                        .onSuccess { id -> Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show(); onChanged(video.copy(id = id, commentRule = cm, noDuet = !duet, likedBy = if (id != video.id && watch == Audience.EVERYONE) emptyList() else video.likedBy, comments = if (id != video.id && watch == Audience.EVERYONE) emptyList() else video.comments, views = if (id != video.id && watch == Audience.EVERYONE) 0 else video.views)) }
+                    ServiceLocator.videos.setSafety(video, watch, cm, !duet, !save)
+                        .onSuccess { id -> Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show(); onChanged(video.copy(id = id, commentRule = cm, noDuet = !duet, noSave = !save, likedBy = if (id != video.id && watch == Audience.EVERYONE) emptyList() else video.likedBy, comments = if (id != video.id && watch == Audience.EVERYONE) emptyList() else video.comments, views = if (id != video.id && watch == Audience.EVERYONE) 0 else video.views)) }
                         .onFailure { busy = false; Toast.makeText(ctx, "Could not save. Check your internet and try again.", Toast.LENGTH_LONG).show() }
                 }
             }
@@ -201,13 +206,13 @@ fun SafeModeScreen(uid: String, profilePrivate: Boolean?, onTogglePrivate: () ->
                 Icon(Icons.Filled.Shield, null, tint = Color.White, modifier = Modifier.size(38.dp)); Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(if (p.on) "Safe Mode is on" else "Turn on Safe Mode", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(if (p.on) "New videos are only for your followers." else "One tap: only followers watch and comment, no Duets, phone numbers hidden.", color = Color(0xE6FFFFFF), fontSize = 13.sp, lineHeight = 17.sp)
+                    Text(if (p.on) "New videos are only for your followers." else "One tap: only followers watch and comment, no Duets, no saving, no messages from strangers, phone numbers hidden.", color = Color(0xE6FFFFFF), fontSize = 13.sp, lineHeight = 17.sp)
                 }
                 Switch(p.on, { save(flipped(p)) }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0x66000000), checkedThumbColor = Color.White, uncheckedTrackColor = CvColors.Surface, uncheckedThumbColor = CvColors.TextSecondary, uncheckedBorderColor = CvColors.Outline))
             }
             Box2 {
                 Text("My new videos", color = CvColors.Pink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                SafetyChooser(p.watch, { save(p.copy(watch = it)) }, p.comments, { save(p.copy(comments = it)) }, p.duet, { save(p.copy(duet = it)) })
+                SafetyChooser(p.watch, { save(p.copy(watch = it)) }, p.comments, { save(p.copy(comments = it)) }, p.duet, { save(p.copy(duet = it)) }, p.save, { save(p.copy(save = it)) })
                 Text("You can change this for every video, before and after you post it.", color = CvColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
             }
             Box2 {
@@ -234,10 +239,25 @@ fun SafeModeScreen(uid: String, profilePrivate: Boolean?, onTogglePrivate: () ->
                 }
             }
             Box2 {
+                Text("Messages", color = CvColors.Pink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Title("Who can start to write to you")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChatRule.entries.forEach { r ->
+                        val on = r == p.chat
+                        Text(r.label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1,
+                            modifier = Modifier.weight(if (r == ChatRule.FOLLOWED) 1.45f else 1f).clip(RoundedCornerShape(50)).background(if (on) CvColors.Gradient else SolidColor(CvColors.SurfaceHigh)).clickable { save(p.copy(chat = r)) }.semantics { selected = on }.padding(vertical = 10.dp))
+                    }
+                }
+                Text(
+                    when (p.chat) { ChatRule.EVERYONE -> "Messages from people you do not follow wait under \"Requests\" until you say yes."; ChatRule.FOLLOWED -> "Others cannot start to write to you."; ChatRule.OFF -> "Nobody new can write to you. Chats that you already have stay open." },
+                    color = CvColors.TextSecondary, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+            Box2 {
                 Text("People", color = CvColors.Pink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 if (profilePrivate != null) Toggle("Private profile", "Others do not see the videos on your profile page", profilePrivate) { onTogglePrivate() }
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onBlocked).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Blocked users", color = CvColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold); Text("They cannot watch your follower videos and cannot comment", color = CvColors.TextSecondary, fontSize = 12.sp) }
+                    Column(Modifier.weight(1f)) { Text("Blocked users", color = CvColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold); Text("They cannot watch your follower videos, comment or write to you", color = CvColors.TextSecondary, fontSize = 12.sp) }
                     Text("›", color = CvColors.TextSecondary, fontSize = 22.sp)
                 }
             }
@@ -248,7 +268,7 @@ fun SafeModeScreen(uid: String, profilePrivate: Boolean?, onTogglePrivate: () ->
 
 /** the big switch: everything to the safe side, or back to open; my own words stay */
 internal fun flipped(p: SafePrefs): SafePrefs = if (p.on) SafePrefs(words = p.words)
-    else SafePrefs(on = true, watch = Audience.FOLLOWERS, comments = CommentRule.FOLLOWERS, duet = false, hideContact = true, words = p.words)
+    else SafePrefs(on = true, watch = Audience.FOLLOWERS, comments = CommentRule.FOLLOWERS, duet = false, save = false, chat = ChatRule.FOLLOWED, hideContact = true, words = p.words)
 
 @Composable
 private fun Box2(content: @Composable () -> Unit) = Column(Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(20.dp)).background(CvColors.Surface).border(1.dp, CvColors.Outline, RoundedCornerShape(20.dp)).padding(16.dp)) { content() }

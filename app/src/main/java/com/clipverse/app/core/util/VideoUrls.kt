@@ -58,6 +58,16 @@ object VideoUrls {
 
     fun isBunny(url: String): Boolean = bunny.containsMatchIn(url)
 
+    /** The links for "Save video": a good picture first (720p), then whatever there is. */
+    fun forSaving(url: String): List<String> {
+        mux.find(url)?.let { m ->
+            val own = listOf("720p.mp4", "high.mp4", "capped-1080p.mp4", "highest.mp4").map { "https://stream.mux.com/${m.groupValues[1]}/$it" }
+            return (own + url + listOf("medium.mp4", "480p.mp4", "low.mp4").map { "https://stream.mux.com/${m.groupValues[1]}/$it" }).distinct()
+        }
+        bunny.find(url)?.let { b -> return (listOf(720, 480, 360, 240).map { "$BUNNY_HOST/${b.groupValues[1]}/play_${it}p.mp4" } + url).distinct() }
+        return candidates(url)
+    }
+
     fun candidates(url: String): List<String> {
         val m = mux.find(url)
         if (m != null) {

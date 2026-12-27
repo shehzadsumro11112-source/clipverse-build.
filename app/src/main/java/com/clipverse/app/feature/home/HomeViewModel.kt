@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.feature.chat.ChatHub
 import com.clipverse.app.data.model.ShortVideo
 import com.clipverse.app.feature.upload.UploadManager
 import kotlinx.coroutines.CancellationException
@@ -74,7 +75,7 @@ class HomeViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 val list = ServiceLocator.profiles.loadRecentUsers(1000)
-                if (list.isNotEmpty()) storyUsers = list.map { Story(it.uid, it.name, it.photo) }
+                if (list.isNotEmpty()) { storyUsers = list.map { Story(it.uid, it.name, it.photo) }; com.clipverse.app.core.find.PeoplePool.putUsers(list) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -123,9 +124,11 @@ class HomeViewModel : ViewModel() {
         val want = v.uid !in following
         justNow = if (want) justNow + v.uid else justNow - v.uid
         following = if (want) following + v.uid else following - v.uid
+        ChatHub.followed(v.uid, want)
         viewModelScope.launch {
             repo.setFollow(u.uid, v.uid, want).onFailure {
                 following = if (want) following - v.uid else following + v.uid
+                ChatHub.followed(v.uid, !want)
             }.onSuccess {
                 if (want) repo.notify(v.uid, u.uid, u.name.ifBlank { "User" }, "follow", "", "")
             }
@@ -143,8 +146,9 @@ class HomeViewModel : ViewModel() {
         val u = me ?: return
         if (v.uid.isBlank() || v.uid == u.uid) return
         blocked = blocked + v.uid
-        message = "@" + v.user + " blocked. You can undo it on the ClipVerse website: Menu > Blocked users."
-        viewModelScope.launch { repo.setBlocked(u.uid, v.uid, true).onFailure { blocked = blocked - v.uid } }
+        ChatHub.blocked(v.uid)
+        message = "@" + v.user + " is blocked. You can undo it in your profile: Safe Mode > Blocked users."
+        viewModelScope.launch { repo.setBlocked(u.uid, v.uid, true).onFailure { blocked = blocked - v.uid; ChatHub.blocked(v.uid, false) } }
     }
 
     private fun loadMine() {
@@ -219,7 +223,7 @@ class HomeViewModel : ViewModel() {
         var tries = 0
         while (acc.size < wanted && !endReached && tries < 6) {
             val page = repo.loadLongs(cursor, 20)
-            page.items.forEach { acc[it.id] = it }
+            page.items.forEach { acc[it.id] = it }; com.clipverse.app.core.find.VideoPool.put(page.items)
             cursor = page.cursor
             endReached = page.endReached
             tries++

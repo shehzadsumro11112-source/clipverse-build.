@@ -18,6 +18,11 @@ service cloud.firestore {
     function follows(owner) { return signedIn() && owner in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('following', []); }
     function blockedBy(owner) { return exists(/databases/$(database)/documents/users_private/$(owner)) && request.auth.uid in get(/databases/$(database)/documents/users_private/$(owner)).data.get('blocked', []); }
     function mayComment(owner, rule) { return rule != 'off' && !blockedBy(owner) && (rule != 'followers' || follows(owner)); }
+    // Messages: the other person of a chat; who may start to write to somebody (Safe Mode: everybody, only people that person follows, no one)
+    function otherOf(u) { return u[0] == request.auth.uid ? u[1] : u[0]; }
+    function followsMe(uid) { return request.auth.uid in get(/databases/$(database)/documents/users/$(uid)).data.get('following', []); }
+    function chatRule(uid) { return exists(/databases/$(database)/documents/users_private/$(uid)) ? get(/databases/$(database)/documents/users_private/$(uid)).data.get('safe', {}).get('dm', 'all') : 'all'; }
+    function mayWriteFirst(uid) { return !blockedBy(uid) && (chatRule(uid) == 'all' || (chatRule(uid) == 'followed' && followsMe(uid))); }
     // Set only by the ClipVerse server (copyright check)
     function serverMarks() { return ['cr', 'crAt', 'crOk', 'crMuted', 'crMusic', 'crMusicOk']; }
 
@@ -89,6 +94,55 @@ service cloud.firestore {
       allow read: if signedIn() && resource.data.to == request.auth.uid;
       allow update: if signedIn() && resource.data.to == request.auth.uid && onlyChanges(['read']);
       allow delete: if signedIn() && resource.data.to == request.auth.uid;
+    }
+
+    // Messages between two people. Only these two can read them. A stranger can write three messages, then the other person must say yes.
+    match /chats/{cid} {
+      allow get: if signedIn() && (resource == null ? cid.split('_').hasAny([request.auth.uid]) : request.auth.uid in resource.data.u);
+      allow list: if signedIn() && request.auth.uid in resource.data.u;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['u', 'by', 'ok', 'n', 'last', 'wait', 'made'])
+        && request.resource.data.u.size() == 2 && request.resource.data.u[0] < request.resource.data.u[1]
+        && cid == request.resource.data.u[0] + '_' + request.resource.data.u[1]
+        && request.auth.uid in request.resource.data.u && request.resource.data.by == request.auth.uid
+        && request.resource.data.ok == [request.auth.uid] && request.resource.data.wait == 1
+        && request.resource.data.last.by == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/chats/$(cid)/msgs/$(request.resource.data.last.id))
+        && exists(/databases/$(database)/documents/users/$(otherOf(request.resource.data.u)))
+        && mayWriteFirst(otherOf(request.resource.data.u));
+      allow update: if signedIn() && request.auth.uid in resource.data.u && onlyChanges(['ok', 'n', 'last', 'wait', 'gone'])
+        // I say yes only for myself, and I delete the chat only for myself
+        && request.resource.data.ok.toSet().difference(resource.data.ok.toSet()).hasOnly([request.auth.uid]) && resource.data.ok.toSet().difference(request.resource.data.ok.toSet()).size() == 0
+        && request.resource.data.get('gone', {}).diff(resource.data.get('gone', {})).affectedKeys().hasOnly([request.auth.uid])
+        // my own new messages: read. The other one's: one more with every message
+        && (request.resource.data.n[request.auth.uid] == 0 || request.resource.data.n[request.auth.uid] == resource.data.n[request.auth.uid])
+        && request.resource.data.n[otherOf(resource.data.u)] - resource.data.n[otherOf(resource.data.u)] == (request.resource.data.last.id == resource.data.last.id ? 0 : 1)
+        && (!changed().hasAny(['wait']) || (request.resource.data.wait == resource.data.wait + 1 && request.resource.data.last.id != resource.data.last.id))
+        && (!changed().hasAny(['last']) || (request.resource.data.last.by == request.auth.uid && (takenBack() || newMessage(otherOf(resource.data.u)))));
+
+      // my last message was taken back: the same one, only its words are gone
+      function takenBack() { return request.resource.data.last.id == resource.data.last.id && request.resource.data.last.at == resource.data.last.at; }
+      // both said yes; or it is one of the first three; or the other person follows me
+      function newMessage(other) {
+        return existsAfter(/databases/$(database)/documents/chats/$(cid)/msgs/$(request.resource.data.last.id))
+          && ((request.resource.data.ok.size() == 2 && !blockedBy(other))
+            || (request.resource.data.ok.size() < 2 && request.resource.data.wait == resource.data.wait + 1 && mayWriteFirst(other)
+              && (request.resource.data.wait <= 3 || followsMe(other))));
+      }
+
+      match /msgs/{mid} {
+        function chat() { return get(/databases/$(database)/documents/chats/$(cid)).data; }
+        function after() { return getAfter(/databases/$(database)/documents/chats/$(cid)).data; }
+        allow read: if signedIn() && request.auth.uid in chat().u;
+        allow create: if signedIn() && request.resource.data.from == request.auth.uid
+          && request.auth.uid in after().u && after().last.id == mid && after().last.by == request.auth.uid
+          && request.resource.data.keys().hasOnly(['from', 't', 'k', 'v', 'at']) && request.resource.data.k in ['t', 'v']
+          && request.resource.data.t is string && request.resource.data.t.size() <= 1000
+          && (request.resource.data.k == 't' ? request.resource.data.t.size() > 0 : (request.resource.data.v is string && request.resource.data.v.size() <= 200))
+          && request.resource.data.at == request.time;
+        allow update: if signedIn() && request.auth.uid in chat().u && onlyChanges(['lk']) && onlyMyself('lk');
+        allow delete: if signedIn() && resource.data.from == request.auth.uid;
+      }
     }
 
     // Playlists

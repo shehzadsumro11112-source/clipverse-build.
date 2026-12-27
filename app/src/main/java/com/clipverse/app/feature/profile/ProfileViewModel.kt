@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.feature.chat.ChatHub
 import com.clipverse.app.core.util.ImageUtil
 import com.clipverse.app.data.model.CvNotification
 import com.clipverse.app.data.model.ProfileUser
@@ -178,7 +179,7 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
         val me = auth.user.value ?: return
         blockedNames = blockedNames?.filter { it.first != target }
         viewModelScope.launch {
-            videosRepo.setBlocked(me.uid, target, false).onSuccess { message = "Unblocked" }
+            videosRepo.setBlocked(me.uid, target, false).onSuccess { message = "Unblocked"; ChatHub.blocked(target, false) }
         }
     }
 
@@ -203,10 +204,12 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
         if (target.isBlank() || target == me.uid) return
         val want = !iFollow
         iFollow = want
+        ChatHub.followed(target, want)
         followers = (followers + if (want) 1 else -1).coerceAtLeast(0)
         viewModelScope.launch {
             videosRepo.setFollow(me.uid, target, want).onFailure {
                 iFollow = !want
+                ChatHub.followed(target, !want)
                 followers = (followers + if (want) -1 else 1).coerceAtLeast(0)
                 message = "Could not update follow. Try again."
             }.onSuccess {

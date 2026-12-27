@@ -1,6 +1,5 @@
 package com.clipverse.app.feature.shorts
 
-import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +26,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -67,6 +71,9 @@ fun ShortsScreen(
     onOpenUser: (String) -> Unit = {},
     onOpenUpload: () -> Unit = {},
     onWish: () -> Unit = {},
+    onSearch: () -> Unit = {},
+    onInbox: () -> Unit = {},
+    onTag: (String) -> Unit = {},
     vm: ShortsViewModel = viewModel()
 ) {
     val ctx = LocalContext.current
@@ -93,6 +100,7 @@ fun ShortsScreen(
                     loggedIn = me != null,
                     onOpenUser = onOpenUser,
                     onOpenUpload = onOpenUpload,
+                    onTag = onTag,
                     adBelow = bannerShown
                 )
             }
@@ -132,6 +140,10 @@ fun ShortsScreen(
             TopTab("Following", vm.tab == "following") { vm.selectTab("following") }
             Text("|", color = Color.White.copy(alpha = 0.4f), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 14.dp))
             TopTab("For You", vm.tab == "foryou") { vm.selectTab("foryou") }
+        }
+        com.clipverse.app.feature.chat.InboxButton(onInbox, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 6.dp, top = 2.dp))
+        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 6.dp, top = 2.dp).size(46.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClick = onSearch), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Search, "Search", tint = Color.White, modifier = Modifier.size(28.dp))
         }
         if (me == null) com.clipverse.app.feature.join.Hello(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 98.dp))
         // on very low screens it would lie on the Follow button
@@ -185,6 +197,7 @@ private fun FeedPager(
     loggedIn: Boolean,
     onOpenUser: (String) -> Unit,
     onOpenUpload: () -> Unit = {},
+    onTag: (String) -> Unit = {},
     adBelow: Boolean = false
 ) {
     val ctx = LocalContext.current
@@ -214,8 +227,6 @@ private fun FeedPager(
     var userPaused by remember { mutableStateOf(false) }
     var commentsFor by remember { mutableStateOf<ShortVideo?>(null) }
     var menuFor by remember { mutableStateOf<ShortVideo?>(null) }
-    var reportFor by remember { mutableStateOf<ShortVideo?>(null) }
-    var deleteFor by remember { mutableStateOf<ShortVideo?>(null) }
     var privacyFor by remember { mutableStateOf<ShortVideo?>(null) }
     var soundFor by remember { mutableStateOf<ShortVideo?>(null) }
     // somebody without an account is asked first; what was wanted is done right after joining, and the video waits so long
@@ -234,7 +245,14 @@ private fun FeedPager(
             adPause = com.clipverse.app.core.ads.FeedAds.betweenVideos(com.clipverse.app.core.util.findActivity(ctx), instead = { !loggedIn && JoinInvite.take(ctx).also { if (it) JoinDoor.open(JoinWhy.BREAK) } }) { adPause = false }
         }
     }
-    LaunchedEffect(current, items.size, resumed, userPaused, adPause, asking) {
+    // speed: from the menu for this one video, or 2x as long as a finger stays on the edge
+    var chosen by remember(current) { mutableStateOf(1f) }; var fast by remember(current) { mutableStateOf(false) }; val speed = if (fast) 2f else chosen
+    LaunchedEffect(current, speed) { pool.players.forEachIndexed { i, p -> p.setPlaybackSpeed(if (i == current % pool.size) speed else 1f) } }
+    // how long the video really plays: "For You" learns from it, only on this phone
+    val now = items.getOrNull(current); val meter = remember(current, now?.id) { LongArray(2) }
+    LaunchedEffect(meter) { while (true) { delay(250); val p = pool.playerFor(current); if (p.isPlaying && pool.boundPage[current % pool.size] == current) { meter[0] += (250 * p.playbackParameters.speed).toLong(); if (p.duration > 0) meter[1] = p.duration } } }
+    DisposableEffect(meter) { onDispose { if (now != null && meter[0] > 0) vm.watched(now, meter[0], meter[1]) } }
+    LaunchedEffect(current, items.size, now?.id, resumed, userPaused, adPause, asking) {
         pool.sync(current, items, resumed && !userPaused && !adPause && !asking)
         // TikTok-like: the start of the next 3 videos is downloaded in the background, so a swipe plays at once
         com.clipverse.app.core.util.VideoPrefetch.ahead(ctx, items.drop(current + 1).take(3).map { it.url })
@@ -285,77 +303,33 @@ private fun FeedPager(
             onUserClick = { if (video.uid.isNotBlank()) onOpenUser(video.uid) },
             onMore = { menuFor = video },
             onSound = { soundFor = video },
-            onShare = {
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, com.clipverse.app.core.util.ShareLinks.video(video.id))
-                }
-                ctx.startActivity(Intent.createChooser(send, "Share"))
-            }
+            onShare = { menuFor = video },
+            onTag = onTag,
+            onHold = { menuFor = video },
+            onFast = { fast = it },
+            speed = if (page == current) speed else 1f
         )
     }
 
-    // ---- three-dots menu ----
+    // ---- Share, the three dots, or a finger that stays on the video: one sheet ----
     menuFor?.let { v ->
         val fresh = items.firstOrNull { it.id == v.id } ?: v
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { menuFor = null },
-            confirmButton = { TextButton(onClick = { menuFor = null }) { Text("Close", color = CvColors.TextSecondary) } },
-            containerColor = CvColors.Surface,
-            text = {
-                Column {
-                    // a video that is not public cannot be shared, saved or used by others
-                    if (vm.isMine(fresh)) MenuRow("🔒  Privacy: " + fresh.audience.label) { menuFor = null; privacyFor = fresh }
-                    if (fresh.isPublic) MenuRow("↗  Share") {
-                        menuFor = null
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, com.clipverse.app.core.util.ShareLinks.video(fresh.id))
-                        }
-                        ctx.startActivity(Intent.createChooser(send, "Share"))
-                    }
-                    if (fresh.isPublic && (!fresh.noDuet || vm.isMine(fresh))) MenuRow("🎭  Duet") {
-                        menuFor = null
-                        SoundHub.pending = null
-                        SoundHub.duet = DuetRef(fresh.id, fresh.url, fresh.user)
-                        Toast.makeText(ctx, "Record or choose your video for the Duet", Toast.LENGTH_LONG).show()
-                        onOpenUpload()
-                    }
-                    if (fresh.isPublic) MenuRow("♪  Use this sound") {
-                        menuFor = null
-                        SoundHub.duet = null
-                        SoundHub.pending = SoundRef.of(fresh)
-                        Toast.makeText(ctx, "Sound selected. Record or choose your video.", Toast.LENGTH_LONG).show()
-                        onOpenUpload()
-                    }
-                    if (fresh.isPublic) MenuRow(if (vm.isSoundSaved(fresh)) "♪  Remove saved sound" else "♪  Save sound") {
-                        menuFor = null
-                        if (loggedIn) vm.toggleSaveSound(fresh) else join(JoinWhy.SOUND, fresh) { if (!vm.isSoundSaved(fresh)) vm.toggleSaveSound(fresh) }
-                    }
-                    if (fresh.isPublic) MenuRow(if (vm.isSaved(fresh)) "🔖  Remove from saved" else "🔖  Save") {
-                        menuFor = null
-                        if (loggedIn) vm.toggleSave(fresh) else join(JoinWhy.SAVE, fresh) { if (!vm.isSaved(fresh)) vm.toggleSave(fresh) }
-                    }
-                    if (!vm.isMine(fresh)) {
-                        MenuRow("🚩  Report") {
-                            menuFor = null
-                            join(JoinWhy.REPORT, fresh) { reportFor = fresh }
-                        }
-                        if (vm.canFollow(fresh)) {
-                            MenuRow("🚫  Block @" + fresh.user) {
-                                menuFor = null
-                                join(JoinWhy.BLOCK, fresh) { vm.block(fresh) }
-                            }
-                        }
-                    } else {
-                        MenuRow("🗑  Delete video", danger = true) {
-                            menuFor = null
-                            deleteFor = fresh
-                        }
-                    }
-                }
-            }
-        )
+        VideoSheet(fresh, VideoActs(
+            saved = vm.isSaved(fresh),
+            onBookmark = { if (loggedIn) vm.toggleSave(fresh) else join(JoinWhy.SAVE, fresh) { if (!vm.isSaved(fresh)) vm.toggleSave(fresh) } },
+            soundSaved = vm.isSoundSaved(fresh),
+            onSaveSound = { if (loggedIn) vm.toggleSaveSound(fresh) else join(JoinWhy.SOUND, fresh) { if (!vm.isSoundSaved(fresh)) vm.toggleSaveSound(fresh) } },
+            speed = chosen, onSpeed = { chosen = it },
+            onNotInterested = { vm.notInterested(fresh) },
+            onDuet = { UseVideo.duet(ctx, fresh); onOpenUpload() },
+            onUseSound = { UseVideo.sound(ctx, fresh); onOpenUpload() },
+            onReport = { r -> vm.report(fresh, r) },
+            beforeReport = { go -> join(JoinWhy.REPORT, fresh, go) },
+            onBlock = { join(JoinWhy.BLOCK, fresh) { vm.block(fresh) } },
+            onPrivacy = { privacyFor = fresh },
+            onDelete = { vm.delete(fresh) },
+            onShared = { vm.shared(fresh) }
+        ), onDismiss = { menuFor = null })
     }
     privacyFor?.let { v -> com.clipverse.app.feature.safe.VideoPrivacySheet(v, onChanged = { now -> privacyFor = null; vm.privacyChanged(v, now) }, onDismiss = { privacyFor = null }) }
     com.clipverse.app.core.safe.NoScreenshots(items.getOrNull(current)?.isPublic == false)
@@ -369,10 +343,7 @@ private fun FeedPager(
                 Column {
                     MenuRow("♪  Use this sound") {
                         soundFor = null
-                        SoundHub.duet = null
-                        SoundHub.pending = SoundRef.of(v)
-                        Toast.makeText(ctx, "Sound selected. Record or choose your video.", Toast.LENGTH_LONG).show()
-                        onOpenUpload()
+                        UseVideo.sound(ctx, v); onOpenUpload()
                     }
                     MenuRow(if (vm.isSoundSaved(v)) "♪  Remove saved sound" else "♪  Save sound") {
                         soundFor = null
@@ -382,41 +353,6 @@ private fun FeedPager(
             }
         )
     }
-    reportFor?.let { v ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { reportFor = null },
-            confirmButton = { TextButton(onClick = { reportFor = null }) { Text("Cancel", color = CvColors.TextSecondary) } },
-            containerColor = CvColors.Surface,
-            title = { Text("Report this video", color = CvColors.TextPrimary) },
-            text = {
-                Column {
-                    listOf("Spam or scam", "Nudity or sexual content", "Violence or dangerous acts", "Hate or harassment", "Copyright", "Other")
-                        .forEach { reason ->
-                            MenuRow(reason) {
-                                reportFor = null
-                                vm.report(v, reason)
-                            }
-                        }
-                }
-            }
-        )
-    }
-    deleteFor?.let { v ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { deleteFor = null },
-            containerColor = CvColors.Surface,
-            title = { Text("Delete this video?", color = CvColors.TextPrimary) },
-            text = { Text("This cannot be undone. The video will also disappear from the website.", color = CvColors.TextSecondary) },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleteFor = null
-                    vm.delete(v)
-                }) { Text("Delete", color = CvColors.Error) }
-            },
-            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text("Cancel", color = CvColors.TextSecondary) } }
-        )
-    }
-
     commentsFor?.let { v ->
         // always show the freshest copy of this video
         val fresh = items.firstOrNull { it.id == v.id } ?: v
@@ -436,4 +372,10 @@ private fun FeedPager(
             onBlock = { vm.blockedPerson(it.uid) }
         )
     }
+}
+
+/** "Duet" and "Use this sound": the next video that is made uses this one. */
+internal object UseVideo {
+    fun duet(ctx: android.content.Context, v: ShortVideo) { SoundHub.pending = null; SoundHub.duet = DuetRef(v.id, v.url, v.user); Toast.makeText(ctx, "Record or choose your video for the Duet", Toast.LENGTH_LONG).show() }
+    fun sound(ctx: android.content.Context, v: ShortVideo) { SoundHub.duet = null; SoundHub.pending = SoundRef.of(v); Toast.makeText(ctx, "Sound selected. Record or choose your video.", Toast.LENGTH_LONG).show() }
 }

@@ -43,7 +43,9 @@ data class ShortVideo(
     val crMuted: Boolean = false,
     /** Safe Mode: who may comment, and whether others may make a Duet with it. */
     val commentRule: CommentRule = CommentRule.EVERYONE,
-    val noDuet: Boolean = false
+    val noDuet: Boolean = false,
+    /** The person who made it does not want that others save it to their phones. */
+    val noSave: Boolean = false
 ) {
     /** Who can watch it (Safe Mode). Only a public video can be shared, saved or used for a Duet by others. */
     val audience: Audience get() = VideoPlace.audience(id)

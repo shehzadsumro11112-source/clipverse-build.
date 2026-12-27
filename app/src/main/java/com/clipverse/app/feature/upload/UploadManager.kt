@@ -24,7 +24,8 @@ data class UploadRequest(
     val project: EditProject,
     val audience: com.clipverse.app.data.model.Audience = com.clipverse.app.data.model.Audience.EVERYONE,
     val comments: com.clipverse.app.data.model.CommentRule = com.clipverse.app.data.model.CommentRule.EVERYONE,
-    val noDuet: Boolean = false
+    val noDuet: Boolean = false,
+    val noSave: Boolean = false
 )
 
 sealed interface UploadState {
@@ -133,7 +134,8 @@ object UploadManager {
                     pro = com.clipverse.app.core.pro.ProAccess.isPaidPro,
                     audience = req.audience,
                     comments = req.comments,
-                    noDuet = req.noDuet
+                    noDuet = req.noDuet,
+                    noSave = req.noSave
                 ).getOrElse { e ->
                     // the database does not know the private folders yet (its rules are older than this app): never post it publicly instead
                     val shut = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED

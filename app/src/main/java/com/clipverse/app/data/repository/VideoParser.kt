@@ -38,7 +38,8 @@ internal fun parseVideo(d: DocumentSnapshot, onlyShort: Boolean): ShortVideo? {
             monetized = d.getBoolean("monetized") == true,
             crMuted = d.getBoolean("crMuted") == true,
             commentRule = com.clipverse.app.data.model.CommentRule.of(d.getString("cmt")),
-            noDuet = d.getBoolean("noDuet") == true
+            noDuet = d.getBoolean("noDuet") == true,
+            noSave = d.getBoolean("noSave") == true
         )
     } catch (e: Exception) {
         null // one broken document must never break a list

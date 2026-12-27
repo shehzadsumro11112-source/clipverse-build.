@@ -29,7 +29,22 @@ class FirestoreVideoRepository(
 
     override suspend fun loadLongs(cursor: Any?, pageSize: Int): ShortsPage = loadFeed(cursor, pageSize, "long")
 
-    private suspend fun loadFeed(cursor: Any?, pageSize: Int, type: String): ShortsPage {
+    override suspend fun loadNewest(cursor: Any?, pageSize: Int): ShortsPage = loadFeed(cursor, pageSize, null)
+
+    /** The list changes slowly: it is asked for every six hours, between that the copy on the phone is used. */
+    override suspend fun loadTop(limit: Int): List<ShortVideo> = try {
+        val q = db.collection("videos").orderBy("views", Query.Direction.DESCENDING).limit(limit.toLong())
+        val p = com.clipverse.app.core.di.ServiceLocator.appContext.getSharedPreferences("cv_lists", android.content.Context.MODE_PRIVATE); val now = System.currentTimeMillis()
+        val here = if (now - p.getLong("top_at", 0L) in 0..6 * 3600_000L) runCatching { q.get(com.google.firebase.firestore.Source.CACHE).await() }.getOrNull()?.takeIf { it.size() >= limit / 2 } else null
+        val snap = here ?: q.get().await().also { p.edit().putLong("top_at", now).apply() }
+        snap.documents.mapNotNull { parseVideo(it, onlyShort = false) }
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+
+    override suspend fun videosWithTag(tag: String, limit: Int): List<ShortVideo> = try {
+        db.collection("videos").whereArrayContains("tags", tag).limit(limit.toLong()).get().await().documents.mapNotNull { parseVideo(it, onlyShort = false) }
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+
+    private suspend fun loadFeed(cursor: Any?, pageSize: Int, type: String?): ShortsPage {
         // Newest first. The type is filtered here (no extra Firestore index needed).
         var q: Query = db.collection("videos")
             .orderBy("createdAt", Query.Direction.DESCENDING)
@@ -41,7 +56,7 @@ class FirestoreVideoRepository(
         val now = System.currentTimeMillis()
         val items = snap.documents.mapNotNull { parseVideo(it, onlyShort = false) }.filter { v ->
             val fresh = v.createdAt > 0 && now - v.createdAt < 15 * 60_000L
-            v.type == type && (!fresh || !VideoUrls.isBunny(v.url) || isReady(v.url))
+            (type == null || v.type == type) && (!fresh || !VideoUrls.isBunny(v.url) || isReady(v.url))
         }
         return ShortsPage(items = items, cursor = snap.documents.lastOrNull(), endReached = snap.size() < pageSize)
     }
@@ -273,7 +288,8 @@ class FirestoreVideoRepository(
         pro: Boolean,
         audience: Audience,
         comments: CommentRule,
-        noDuet: Boolean
+        noDuet: Boolean,
+        noSave: Boolean
     ): Result<String> = try {
         val data = hashMapOf<String, Any>(
             "url" to url,
@@ -293,6 +309,8 @@ class FirestoreVideoRepository(
         if (soundUrl.isNotBlank()) data["sound"] = hashMapOf("url" to soundUrl, "by" to soundBy, "id" to soundId)
         if (comments != CommentRule.EVERYONE) data["cmt"] = comments.key
         if (noDuet) data["noDuet"] = true
+        if (noSave) data["noSave"] = true
+        com.clipverse.app.core.find.Tags.of("$title $caption").take(20).let { if (it.isNotEmpty()) data["tags"] = it }
         val ref = place(audience, uid).add(data).await()
         Result.success(VideoPlace.id(audience, uid, ref.id))
     } catch (e: CancellationException) {
@@ -317,11 +335,12 @@ class FirestoreVideoRepository(
         emptyList() // not a follower, blocked, or no internet
     }
 
-    override suspend fun setSafety(v: ShortVideo, audience: Audience, comments: CommentRule, noDuet: Boolean): Result<String> = try {
+    override suspend fun setSafety(v: ShortVideo, audience: Audience, comments: CommentRule, noDuet: Boolean, noSave: Boolean): Result<String> = try {
         val old = ref(v.id)
         val set = hashMapOf<String, Any>(
             "cmt" to if (comments == CommentRule.EVERYONE) FieldValue.delete() else comments.key,
-            "noDuet" to if (noDuet) true else FieldValue.delete()
+            "noDuet" to if (noDuet) true else FieldValue.delete(),
+            "noSave" to if (noSave) true else FieldValue.delete()
         )
         if (audience == v.audience) {
             old.update(set).await()
@@ -329,9 +348,10 @@ class FirestoreVideoRepository(
         } else {
             val snap = old.get().await()
             val data = HashMap<String, Any>(snap.data ?: throw IllegalStateException("The video was not found."))
-            data.remove("cmt"); data.remove("noDuet")
+            data.remove("cmt"); data.remove("noDuet"); data.remove("noSave")
             if (comments != CommentRule.EVERYONE) data["cmt"] = comments.key
             if (noDuet) data["noDuet"] = true
+            if (noSave) data["noSave"] = true
             // the copyright marks belong to the server, it checks every public video itself
             data["monetized"] = false; for (k in listOf("cr", "crAt", "crOk", "crMuted", "crMusic", "crMusicOk")) data.remove(k)
             if (audience == Audience.EVERYONE) {
@@ -376,7 +396,7 @@ class FirestoreVideoRepository(
         val m = db.collection("users_private").document(myUid).get().await().get("safe") as? Map<*, *>
         if (m == null) SafePrefs() else SafePrefs(
             on = m["on"] == true, watch = Audience.of(m["watch"] as? String), comments = CommentRule.of(m["cmt"] as? String),
-            duet = m["duet"] != false, hideContact = m["num"] == true, words = (m["words"] as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+            duet = m["duet"] != false, save = m["save"] != false, chat = com.clipverse.app.data.model.ChatRule.of(m["dm"] as? String), hideContact = m["num"] == true, words = (m["words"] as? List<*>)?.filterIsInstance<String>() ?: emptyList()
         )
     } catch (e: CancellationException) {
         throw e
@@ -385,7 +405,7 @@ class FirestoreVideoRepository(
     }
 
     override suspend fun saveSafe(myUid: String, p: SafePrefs): Result<Unit> = safe {
-        val mine = mapOf("on" to p.on, "watch" to p.watch.key, "cmt" to p.comments.key, "duet" to p.duet, "num" to p.hideContact, "words" to p.words)
+        val mine = mapOf("on" to p.on, "watch" to p.watch.key, "cmt" to p.comments.key, "duet" to p.duet, "save" to p.save, "dm" to p.chat.key, "num" to p.hideContact, "words" to p.words)
         db.collection("users_private").document(myUid).set(mapOf("safe" to mine), SetOptions.mergeFields("safe")).await()
         // for everybody's app: only the fingerprints of my words
         val open = mapOf("num" to p.hideContact, "hw" to p.words.map { com.clipverse.app.core.safe.SafeText.ownPrint(it) }.distinct())

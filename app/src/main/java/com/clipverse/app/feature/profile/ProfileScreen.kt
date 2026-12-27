@@ -94,6 +94,11 @@ fun ProfileScreen(
     onRail: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenUser: (String) -> Unit = {},
+    onInbox: () -> Unit = {},
+    onChat: (String) -> Unit = {},
+    onPeople: (String, String) -> Unit = { _, _ -> },
+    onTag: (String) -> Unit = {},
+    onOpenUpload: () -> Unit = {},
     vm: ProfileViewModel = viewModel(key = "profile_${uid ?: "me"}")
 ) {
     val ctx = LocalContext.current
@@ -111,7 +116,7 @@ fun ProfileScreen(
                     vm.consumeMessage()
                 }
             }
-            ProfileBody(vm = vm, target = target, onBack = onBack, onOpenWatch = onOpenWatch, onOpenAdmin = onOpenAdmin, onRail = onRail, onOpenSettings = onOpenSettings, onOpenUser = onOpenUser)
+            ProfileBody(vm = vm, target = target, onBack = onBack, onOpenWatch = onOpenWatch, onOpenAdmin = onOpenAdmin, onRail = onRail, onOpenSettings = onOpenSettings, onOpenUser = onOpenUser, onInbox = onInbox, onChat = onChat, onPeople = onPeople, onTag = onTag, onOpenUpload = onOpenUpload)
         }
     }
 }
@@ -135,7 +140,12 @@ private fun ProfileBody(
     onOpenAdmin: () -> Unit,
     onRail: (String) -> Unit,
     onOpenSettings: () -> Unit = {},
-    onOpenUser: (String) -> Unit = {}
+    onOpenUser: (String) -> Unit = {},
+    onInbox: () -> Unit = {},
+    onChat: (String) -> Unit = {},
+    onPeople: (String, String) -> Unit = { _, _ -> },
+    onTag: (String) -> Unit = {},
+    onOpenUpload: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val me by ServiceLocator.auth.user.collectAsState()
@@ -207,6 +217,7 @@ private fun ProfileBody(
                             unread = vm.unread,
                             onBell = { showBell = true },
                             onMore = { showMore = true },
+                            onInbox = onInbox,
                             modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(10.dp)
                         )
                     }
@@ -278,8 +289,9 @@ private fun ProfileBody(
                     Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Stat(count(vm.videos.size.toLong()), "Videos", Modifier.weight(1f))
-                        Stat(count(vm.followers), "Followers", Modifier.weight(1f))
-                        Stat(count((u?.following?.size ?: 0).toLong()), "Following", Modifier.weight(1f))
+                        // the lists of a private profile are only for its owner
+                        Stat(count(vm.followers), "Followers", Modifier.weight(1f), if (hidden) null else ({ onPeople(target, "followers") }))
+                        Stat(count((u?.following?.size ?: 0).toLong()), "Following", Modifier.weight(1f), if (hidden) null else ({ onPeople(target, "following") }))
                     }
 
                     Spacer(Modifier.height(14.dp))
@@ -292,8 +304,9 @@ private fun ProfileBody(
                                 filled = !vm.iFollow,
                                 modifier = Modifier.weight(1f)
                             ) { if (me != null) vm.toggleFollow() else JoinDoor.open(JoinWhy.FOLLOW, name, target) { if (!vm.iFollow) vm.toggleFollow() } }
+                            ActionPill("Message", filled = vm.iFollow, modifier = Modifier.weight(1f)) { JoinDoor.member(JoinWhy.CHAT, name, target) { onChat(target) } }
                         }
-                        ActionPill("Share Profile", filled = false, modifier = Modifier.weight(1f)) {
+                        ActionPill(if (isMe) "Share Profile" else "Share", filled = false, modifier = Modifier.weight(if (isMe) 1f else .7f)) {
                             val slug = name.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "user" }
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -449,7 +462,12 @@ private fun ProfileBody(
     if (showBlocked && isMe && !showSafe) BlockedDialog(vm = vm, onClose = { showBlocked = false })
     if (showDash && isMe) DashboardDialog(vm = vm, onClose = { showDash = false })
 
-    viewing?.let { VideoViewerDialog(video = it, onDismiss = { viewing = null }, follower = vm.iFollow, onMore = if (isMe) ({ x -> menuFor = x }) else null, onOpenUser = { if (it != target) onOpenUser(it) }) }
+    viewing?.let {
+        VideoViewerDialog(
+            video = it, onDismiss = { viewing = null }, follower = vm.iFollow, onOpenUser = { x -> if (x != target) onOpenUser(x) }, list = list.orEmpty(), onTag = onTag, onOpenUpload = onOpenUpload,
+            onPrivacy = { v -> viewing = null; privacyFor = v }, onDelete = { v -> viewing = null; vm.deleteVideo(v) }
+        )
+    }
 
     // ---- menu of my own video: Privacy, Delete ----
     menuFor?.let { v ->
@@ -492,13 +510,14 @@ private fun ProfileBody(
 }
 
 @Composable
-private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
+private fun Stat(value: String, label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(CvColors.Surface)
             .border(1.dp, CvColors.Outline, RoundedCornerShape(12.dp))
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Show $label", onClick = onClick) else Modifier)
             .padding(vertical = 10.dp)
     ) {
         Text(value, color = CvColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)

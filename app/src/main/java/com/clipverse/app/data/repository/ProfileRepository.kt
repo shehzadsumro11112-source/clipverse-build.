@@ -9,6 +9,13 @@ interface ProfileRepository {
     suspend fun loadUser(uid: String): ProfileUser?
     suspend fun countFollowers(uid: String): Long
 
+    /** The people who follow [uid] (at most 300), and the ones [uid] follows (the newest first, at most 300). They throw without internet. */
+    suspend fun followersOf(uid: String): List<com.clipverse.app.core.find.Person>
+    suspend fun followedBy(uid: String): List<com.clipverse.app.core.find.Person>
+
+    /** People whose name begins with these letters (the way they are written, with a capital, or all small or large). */
+    suspend fun peopleNamed(start: String): List<com.clipverse.app.core.find.Person>
+
     /** The newest people who joined (Home stories row, like the website). Cover pictures are not filled in here. */
     suspend fun loadRecentUsers(limit: Int): List<ProfileUser>
     suspend fun videosBy(uid: String): List<ShortVideo>

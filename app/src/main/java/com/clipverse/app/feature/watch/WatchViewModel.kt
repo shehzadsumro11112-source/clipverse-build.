@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.feature.chat.ChatHub
 import com.clipverse.app.core.util.UserCache
 import com.clipverse.app.core.util.ViewTracker
 import com.clipverse.app.data.model.CvComment
@@ -133,13 +134,29 @@ class WatchViewModel : ViewModel() {
         if (!canFollow()) return
         val want = v.uid !in following
         following = if (want) following + v.uid else following - v.uid
+        ChatHub.followed(v.uid, want)
         viewModelScope.launch {
             repo.setFollow(u.uid, v.uid, want).onFailure {
                 following = if (want) following - v.uid else following + v.uid
+                ChatHub.followed(v.uid, !want)
                 message = "Could not update subscribe. Try again."
             }.onSuccess {
                 if (want) repo.notify(v.uid, u.uid, u.name.ifBlank { "User" }, "follow", "", "")
             }
+        }
+    }
+
+    fun report(reason: String) {
+        val v = video ?: return; val u = me ?: return
+        message = "Thanks. We will review this video."
+        viewModelScope.launch { repo.reportVideo(v.id, v.uid, u.uid, reason) }
+    }
+
+    fun block(then: () -> Unit) {
+        val v = video ?: return; val u = me ?: return; if (v.uid.isBlank() || v.uid == u.uid) return; ChatHub.blocked(v.uid)
+        viewModelScope.launch {
+            repo.setBlocked(u.uid, v.uid, true).onSuccess { message = "@" + v.user + " is blocked. You can undo it in your profile: Safe Mode > Blocked users."; kotlinx.coroutines.delay(600); then() }
+                .onFailure { ChatHub.blocked(v.uid, false); message = "Could not block this creator. Try again." }
         }
     }
 

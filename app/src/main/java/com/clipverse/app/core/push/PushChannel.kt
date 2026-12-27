@@ -23,12 +23,17 @@ object PushChannel {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Likes, comments, followers and friends", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Tells you when someone likes, comments or follows you, or catches what you threw."
+                NotificationChannel(CHANNEL_ID, "Messages, likes, comments, followers and friends", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Tells you when someone writes to you, likes, comments or follows you, or catches what you threw."
                 }
             )
         }
     }
+
+    /** the server uses the same tag */
+    private fun chatTag(uid: String) = "chat_$uid"
+    /** the chat with this person is open: its notification goes away */
+    fun clearChat(ctx: Context, uid: String) { runCatching { NotificationManagerCompat.from(ctx).cancel(chatTag(uid), 0) } }
 
     fun show(ctx: Context, title: String, body: String, videoId: String, more: Map<String, String> = emptyMap()) {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -54,7 +59,10 @@ object PushChannel {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         try {
-            NotificationManagerCompat.from(ctx).notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), n)
+            val from = more["chat"]
+            // the messages of one person: the newest takes the place of the last one
+            if (from != null) NotificationManagerCompat.from(ctx).notify(chatTag(from), 0, n)
+            else NotificationManagerCompat.from(ctx).notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), n)
         } catch (e: SecurityException) {
             // permission was removed in the meantime: nothing to show
         }

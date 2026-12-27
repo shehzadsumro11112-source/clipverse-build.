@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -79,6 +80,7 @@ fun HomeScreen(
     onWish: () -> Unit = {},
     onStyle: () -> Unit = {},
     onCamera: (com.clipverse.app.feature.glam.GlamSheet) -> Unit = {},
+    onInbox: () -> Unit = {},
     vm: HomeViewModel = viewModel()
 ) {
     val ctx = LocalContext.current
@@ -102,7 +104,7 @@ fun HomeScreen(
     Column(modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
         HomeHeader(
             unread = if (me != null) pvm.unread else 0,
-            onSearch = onOpenSearch,
+            onInbox = onInbox,
             onBell = { JoinDoor.member(JoinWhy.SPACE) { showBell = true } },
             onMenu = { showMenu = true },
             onSettings = onOpenSettings
@@ -110,6 +112,7 @@ fun HomeScreen(
         val feed = vm.feed
         when {
             feed.isNotEmpty() -> LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                item(key = "search") { SearchDoor(onOpenSearch) }
                 if (!vm.seeAll) {
                     item(key = "stories") {
                         StoriesRow(vm.creators, onOpenUser = onOpenUser, onAdd = onOpenUpload)
@@ -236,7 +239,7 @@ private fun HomeMenuRow(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HomeHeader(unread: Int, onSearch: () -> Unit, onBell: () -> Unit, onMenu: () -> Unit, onSettings: () -> Unit) {
+private fun HomeHeader(unread: Int, onInbox: () -> Unit, onBell: () -> Unit, onMenu: () -> Unit, onSettings: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -247,16 +250,7 @@ private fun HomeHeader(unread: Int, onSearch: () -> Unit, onBell: () -> Unit, on
         Spacer(Modifier.width(8.dp))
         Text("ClipVerse", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Spacer(Modifier.weight(1f))
-        Row(
-            Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0xFF262626)).clickable(onClick = onSearch)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("🔍", fontSize = 14.sp)
-            Spacer(Modifier.width(6.dp))
-            Text("Search", color = Color(0xFF9CA3AF), fontSize = 14.sp)
-        }
-        Spacer(Modifier.width(4.dp))
+        com.clipverse.app.feature.chat.InboxButton(onInbox, size = 40.dp)
         Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onBell), contentAlignment = Alignment.Center) {
             Text("🔔", fontSize = 20.sp)
             if (unread > 0) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(9.dp).clip(CircleShape).background(CvColors.Pink))
@@ -269,6 +263,16 @@ private fun HomeHeader(unread: Int, onSearch: () -> Unit, onBell: () -> Unit, on
             Text("⚙️", fontSize = 20.sp)
         }
     }
+}
+
+/** looks like the field of the search page and opens it */
+@Composable
+private fun SearchDoor(onSearch: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 6.dp).clip(RoundedCornerShape(50)).background(Color(0xFF262626)).clickable(onClickLabel = "Search", onClick = onSearch).padding(horizontal = 15.dp, vertical = 11.dp),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    Icon(Icons.Filled.Search, null, tint = Color(0xFF9CA3AF), modifier = Modifier.size(20.dp))
+    Text("Search videos, people, #hashtags", color = Color(0xFF9CA3AF), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 9.dp))
 }
 
 @Composable

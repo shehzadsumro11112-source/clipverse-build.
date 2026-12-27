@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
@@ -52,7 +53,7 @@ fun AppNavigation() {
     val onShorts = route == Routes.SHORTS
     // the full player and the full-screen Editor hide the bottom bar
     val playing = route == Routes.CATCH || route == Routes.ROOF || route == Routes.SHADOW      // their cameras need the whole screen
-    val onWatch = route == Routes.WATCH || route == Routes.WISH || route == Routes.STYLE || playing || ((route == Routes.UPLOAD || route == Routes.EDITOR) && EditorUi.fullScreen)
+    val onWatch = route == Routes.WATCH || route == Routes.CHAT || route == Routes.WISH || route == Routes.STYLE || playing || ((route == Routes.UPLOAD || route == Routes.EDITOR) && EditorUi.fullScreen)
 
     // A video shared into ClipVerse (VEXORA "Post to ClipVerse", or another app): open the post screen
     val shared by com.clipverse.app.vexora.SharedVideo.uri.collectAsState()
@@ -84,6 +85,9 @@ fun AppNavigation() {
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* tried again at the next start */ }
         com.clipverse.app.feature.join.Members.of(uid, mine = true)         // the own member number is written down once
     }
+    // Messages: the list of chats is live while the app is in front
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(me?.uid, owner) { owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { com.clipverse.app.feature.chat.ChatHub.watch(me?.uid) } }
     // Asks people without an account when they want more than watching, does it right after joining, and says welcome.
     val goAuth = { nav.navigate(Routes.AUTH) { launchSingleTop = true } }
     JoinHost(onEmail = { new -> JoinDoor.signUp = new; goAuth() }, onMake = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } })
@@ -151,6 +155,17 @@ fun AppNavigation() {
     LaunchedEffect(openRoof) { openRoof?.let { c -> nav.currentBackStackEntryFlow.first(); if (nav.currentDestination?.route == Routes.ROOF) nav.popBackStack(); nav.navigate(Routes.roof(c)); PendingOpen.roofCode.value = null } }
     val openShadow by PendingOpen.shadow.collectAsState()
     LaunchedEffect(openShadow) { if (openShadow) { nav.currentBackStackEntryFlow.first(); nav.navigate(Routes.SHADOW) { launchSingleTop = true }; PendingOpen.shadow.value = false } }
+    // A tapped message notification opens that chat (somebody who is not logged in any more sees the inbox)
+    val openChat by PendingOpen.chatWith.collectAsState()
+    LaunchedEffect(openChat) { openChat?.let { c -> nav.currentBackStackEntryFlow.first(); if (nav.currentDestination?.route == Routes.CHAT) nav.popBackStack(); nav.navigate(if (ServiceLocator.auth.user.value != null) Routes.chat(c) else Routes.INBOX) { launchSingleTop = true }; PendingOpen.chatWith.value = null } }
+    val goUser = { uid: String -> nav.navigate(Routes.user(uid)) { launchSingleTop = true } }
+    val goWatch = { id: String -> nav.navigate(Routes.watch(id)) { launchSingleTop = true } }
+    val goTag = { t: String -> nav.navigate(Routes.tag(t)) }
+    val goSearch = { nav.navigate(Routes.SEARCH) { launchSingleTop = true } }
+    val goInbox = { nav.navigate(Routes.INBOX) { launchSingleTop = true } }
+    val goChat = { uid: String -> nav.navigate(Routes.chat(uid)) { launchSingleTop = true } }
+    val goPeople = { uid: String, tab: String -> nav.navigate(Routes.people(uid, tab)) }
+    val goUpload = { nav.navigate(Routes.UPLOAD) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } }
     val goWish = { nav.navigate(Routes.wish()) { launchSingleTop = true } }
     val goStyle = { nav.navigate(Routes.style()) { launchSingleTop = true } }
     // Glam Camera and Hide My Face live on the Upload page; the page opens the camera itself
@@ -175,7 +190,7 @@ fun AppNavigation() {
         }
     ) { inner: PaddingValues ->
         // On Shorts the video goes under the bar; everywhere else the content sits above the bar.
-        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.WISH || route == Routes.STYLE || route == Routes.PHOTO || route == Routes.PHOTOFX) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else if (playing) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(inner)
+        val contentModifier = if (onShorts) Modifier.fillMaxSize() else if (route == Routes.CHAT || route == Routes.SEARCH || route == Routes.PEOPLE || route == Routes.INBOX || route == Routes.TAG || route == Routes.WISH || route == Routes.STYLE || route == Routes.PHOTO || route == Routes.PHOTOFX) Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner) else if (playing) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(inner)
         Box(modifier = contentModifier) {
             NavHost(navController = nav, startDestination = Routes.SHORTS) {
                 composable(Routes.HOME) {
@@ -183,7 +198,7 @@ fun AppNavigation() {
                         onOpenVideo = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
                         onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
                         onOpenUpload = { nav.navigate(Routes.UPLOAD) { launchSingleTop = true } },
-                        onOpenSearch = { nav.navigate(Routes.SEARCH) { launchSingleTop = true } },
+                        onOpenSearch = goSearch, onInbox = goInbox,
                         onOpenProfile = { nav.navigate(Routes.PROFILE) { launchSingleTop = true } },
                         onLogin = goAuth,
                         onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
@@ -239,21 +254,11 @@ fun AppNavigation() {
                         id = entry.arguments?.getString("id").orEmpty(),
                         onBack = { nav.popBackStack() },
                         onOpenVideo = { nav.navigate(Routes.watch(it)) },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                        onOpenUser = goUser, onTag = goTag, onOpenUpload = goUpload
                     )
                 }
                 composable(Routes.SHORTS) {
-                    ShortsScreen(
-                        onWish = goWish,
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } },
-                        onOpenUpload = {
-                            nav.navigate(Routes.UPLOAD) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
-                    )
+                    ShortsScreen(onWish = goWish, onOpenUser = goUser, onOpenUpload = goUpload, onSearch = goSearch, onInbox = goInbox, onTag = goTag)
                 }
                 composable(Routes.UPLOAD) {
                     UploadScreen(
@@ -300,8 +305,16 @@ fun AppNavigation() {
                         onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
                     )
                 }
-                composable(Routes.SEARCH) {
-                    ComingSoonScreen("Search", "Search is available on the ClipVerse website.")
+                composable(Routes.SEARCH) { com.clipverse.app.feature.search.SearchScreen(onBack = { nav.popBackStack() }, onOpenUser = goUser, onOpenWatch = goWatch, onTag = goTag, onOpenUpload = goUpload) }
+                composable(Routes.TAG, arguments = listOf(navArgument("tag") { type = NavType.StringType })) { entry ->
+                    com.clipverse.app.feature.search.TagScreen(entry.arguments?.getString("tag").orEmpty(), onBack = { nav.popBackStack() }, onOpenUser = goUser, onOpenWatch = goWatch, onTag = goTag, onOpenUpload = goUpload)
+                }
+                composable(Routes.PEOPLE, arguments = listOf(navArgument("uid") { type = NavType.StringType }, navArgument("tab") { type = NavType.StringType; defaultValue = "followers" })) { entry ->
+                    com.clipverse.app.feature.people.PeopleScreen(entry.arguments?.getString("uid").orEmpty(), entry.arguments?.getString("tab").orEmpty(), onBack = { nav.popBackStack() }, onOpenUser = goUser)
+                }
+                composable(Routes.INBOX) { com.clipverse.app.feature.chat.InboxScreen(onBack = { nav.popBackStack() }, onOpenChat = goChat) }
+                composable(Routes.CHAT, arguments = listOf(navArgument("uid") { type = NavType.StringType })) { entry ->
+                    com.clipverse.app.feature.chat.ChatScreen(entry.arguments?.getString("uid").orEmpty(), onBack = { nav.popBackStack() }, onOpenUser = goUser, onOpenWatch = goWatch)
                 }
                 composable(Routes.PROFILE) {
                     ProfileScreen(
@@ -310,7 +323,7 @@ fun AppNavigation() {
                         onOpenAdmin = { nav.navigate(Routes.ADMIN) { launchSingleTop = true } },
                         onRail = railGo,
                         onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                        onOpenUser = goUser, onInbox = goInbox, onPeople = goPeople, onTag = goTag, onOpenUpload = goUpload
                     )
                 }
                 composable(
@@ -320,8 +333,7 @@ fun AppNavigation() {
                     com.clipverse.app.feature.library.ListScreen(
                         kind = entry.arguments?.getString("kind").orEmpty(),
                         onSelect = railGo,
-                        onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
-                        onOpenUser = { nav.navigate(Routes.user(it)) { launchSingleTop = true } }
+                        onOpenWatch = goWatch, onOpenUser = goUser, onTag = goTag, onOpenUpload = goUpload
                     )
                 }
                 composable(Routes.EARN) { com.clipverse.app.feature.library.EarningsScreen(onBack = { nav.popBackStack() }) }
@@ -361,13 +373,17 @@ fun AppNavigation() {
                         onLogin = goAuth,
                         onBack = { nav.popBackStack() },
                         onOpenWatch = { nav.navigate(Routes.watch(it)) { launchSingleTop = true } },
-                        onOpenUser = { nav.navigate(Routes.user(it)) }
+                        onOpenUser = { nav.navigate(Routes.user(it)) },
+                        onChat = goChat, onPeople = goPeople, onTag = goTag, onOpenUpload = goUpload
                     )
                 }
                 composable(Routes.AUTH) {
                     AuthScreen(onDone = { nav.popBackStack() })
                 }
             }
+
+            // "Save video" goes on while the person looks at something else
+            com.clipverse.app.feature.shorts.SavePill(Modifier.align(androidx.compose.ui.Alignment.TopCenter))
 
             // long-video mini player (after dragging the player down)
             MiniPlayerOverlay(

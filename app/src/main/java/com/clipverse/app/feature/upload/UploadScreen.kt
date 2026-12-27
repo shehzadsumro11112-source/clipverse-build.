@@ -511,6 +511,8 @@ private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
         }
 
         // ---- texts ----
+        // "Make a video with #tag" on a hashtag page
+        LaunchedEffect(Unit) { com.clipverse.app.feature.search.NextPost.tag?.let { t -> com.clipverse.app.feature.search.NextPost.tag = null; if (t !in com.clipverse.app.core.find.Tags.of(p.caption)) vm.setMeta(caption = (p.caption.trimEnd() + " #" + t).trim()) } }
         Spacer(Modifier.height(18.dp))
         OutlinedTextField(
             value = p.title,
@@ -556,7 +558,8 @@ private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
         var watch by remember(safe.watch) { mutableStateOf(safe.watch) }
         var cm by remember(safe.comments) { mutableStateOf(safe.comments) }
         var duet by remember(safe.duet) { mutableStateOf(safe.duet) }
-        com.clipverse.app.feature.safe.PostPrivacy(watch, { watch = it }, cm, { cm = it }, duet, { duet = it })
+        var save by remember(safe.save) { mutableStateOf(safe.save) }
+        com.clipverse.app.feature.safe.PostPrivacy(watch, { watch = it }, cm, { cm = it }, duet, { duet = it }, save, { save = it })
 
         // ---- upload ----
         Spacer(Modifier.height(24.dp))
@@ -568,7 +571,7 @@ private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
                 if (req == null) {
                     Toast.makeText(ctx, vm.problem() ?: "Choose a video first.", Toast.LENGTH_SHORT).show()
                 } else {
-                    val go = { UploadManager.start(ctx, req.copy(audience = watch, comments = cm, noDuet = !duet)) }
+                    val go = { UploadManager.start(ctx, req.copy(audience = watch, comments = cm, noDuet = !duet, noSave = !save)) }
                     if (ServiceLocator.auth.user.value != null) go() else JoinDoor.open(JoinWhy.POST, picture = frame?.asAndroidBitmap(), then = go)
                 }
             }

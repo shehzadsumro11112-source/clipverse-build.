@@ -38,6 +38,10 @@ data class SafePrefs(
     val watch: Audience = Audience.EVERYONE,
     val comments: CommentRule = CommentRule.EVERYONE,
     val duet: Boolean = true,
+    /** others may save my videos to their phones */
+    val save: Boolean = true,
+    /** who may start to write to me */
+    val chat: ChatRule = ChatRule.EVERYONE,
     val hideContact: Boolean = false,
     val words: List<String> = emptyList()
 )

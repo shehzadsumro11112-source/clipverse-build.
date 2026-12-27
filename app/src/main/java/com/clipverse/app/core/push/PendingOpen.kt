@@ -21,12 +21,16 @@ object PendingOpen {
     /** The link of a Living Shadow video (https://v.clipverse.click/shadow). */
     val shadow = MutableStateFlow(false)
 
+    /** A tapped message notification: the person who wrote */
+    val chatWith = MutableStateFlow<String?>(null)
+
     const val EXTRA_VID = "vid"
 
     /** Reads the video id that a push (or our own local notification) put into the launch intent. */
     fun fromIntent(intent: Intent?) {
         val id = intent?.getStringExtra(EXTRA_VID)?.removePrefix("v_")?.trim().orEmpty()
         if (id.isNotBlank()) videoId.value = id
+        intent?.getStringExtra("chat")?.takeIf { ID.matches(it) }?.let { chatWith.value = it }
         intent?.getStringExtra("catch")?.takeIf { CODE.matches(it) }?.let { catchCode.value = it }
         intent?.getStringExtra("roof")?.takeIf { CODE.matches(it) }?.let { roofCode.value = it }
         // a ClipVerse share link that was tapped somewhere (WhatsApp, browser ...)

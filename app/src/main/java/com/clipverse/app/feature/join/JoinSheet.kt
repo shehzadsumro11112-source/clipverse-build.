@@ -202,7 +202,7 @@ private fun Hero(ask: JoinAsk, k: Float = 1f) {
     val photo by produceState<String?>(null, ask.uid) { if (ask.uid.isNotBlank()) value = UserCache.get(ask.uid)?.photo?.takeIf { it.isNotBlank() } }
     val pop = remember(ask) { Animatable(.2f) }; LaunchedEffect(ask) { delay(180); pop.animateTo(1f, spring(dampingRatio = .42f, stiffness = Spring.StiffnessMediumLow)) }
     val (sign, colour) = when (ask.why) {
-        JoinWhy.LIKE -> Icons.Filled.Favorite to Color(0xFFFF3B6B); JoinWhy.FOLLOW -> Icons.Filled.PersonAdd to CvColors.Pink; JoinWhy.COMMENT, JoinWhy.BOOK -> Icons.Filled.ChatBubble to CvColors.Purple
+        JoinWhy.LIKE -> Icons.Filled.Favorite to Color(0xFFFF3B6B); JoinWhy.FOLLOW -> Icons.Filled.PersonAdd to CvColors.Pink; JoinWhy.COMMENT, JoinWhy.BOOK, JoinWhy.CHAT -> Icons.Filled.ChatBubble to CvColors.Purple
         JoinWhy.SAVE -> Icons.Filled.Bookmark to Color(0xFFE0A94A); JoinWhy.SOUND -> Icons.Filled.MusicNote to CvColors.Pink; JoinWhy.POST -> Icons.Filled.Public to CvColors.Pink
         JoinWhy.REPORT, JoinWhy.BLOCK -> Icons.Filled.Shield to CvColors.Purple; JoinWhy.AI -> Icons.Filled.AutoAwesome to CvColors.Purple; JoinWhy.SPACE, JoinWhy.BREAK -> Icons.Filled.Favorite to Color(0xFFFF3B6B)
     }

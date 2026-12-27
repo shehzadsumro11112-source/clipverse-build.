@@ -5,7 +5,6 @@ package com.clipverse.app.feature.watch
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -118,6 +117,8 @@ fun WatchScreen(
     onBack: () -> Unit,
     onOpenVideo: (String) -> Unit,
     onOpenUser: (String) -> Unit,
+    onTag: (String) -> Unit = {},
+    onOpenUpload: () -> Unit = {},
     vm: WatchViewModel = viewModel()
 ) {
     val ctx = LocalContext.current
@@ -154,7 +155,7 @@ fun WatchScreen(
             }
         }
     } else {
-        WatchContent(v, vm, onBack, onOpenVideo, onOpenUser)
+        WatchContent(v, vm, onBack, onOpenVideo, onOpenUser, onTag, onOpenUpload)
     }
 }
 
@@ -164,7 +165,9 @@ private fun WatchContent(
     vm: WatchViewModel,
     onBack: () -> Unit,
     onOpenVideo: (String) -> Unit,
-    onOpenUser: (String) -> Unit
+    onOpenUser: (String) -> Unit,
+    onTag: (String) -> Unit = {},
+    onOpenUpload: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val view = LocalView.current
@@ -280,6 +283,9 @@ private fun WatchContent(
     }
 
     var showComments by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf(false) }; var speed by remember(v.id) { mutableStateOf(1f) }
+    LaunchedEffect(exo, speed) { exo.setPlaybackSpeed(speed) }
+    val bookmark = { if (loggedIn) vm.toggleSave() else join(JoinWhy.SAVE) { if (!vm.isSaved()) vm.toggleSave() } }
 
     // drag the player down = mini player (the video keeps playing)
     fun minimize() {
@@ -435,7 +441,7 @@ private fun WatchContent(
                 item {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                         Text(
-                            v.headline.ifBlank { "Untitled video" },
+                            com.clipverse.app.feature.shorts.withTags(v.headline.ifBlank { "Untitled video" }, onTag),
                             color = CvColors.TextPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
@@ -452,7 +458,7 @@ private fun WatchContent(
                         )
                         if (v.title.isNotBlank() && v.caption.isNotBlank()) {
                             Spacer(Modifier.height(8.dp))
-                            Text(v.caption, color = CvColors.TextPrimary, fontSize = 14.sp)
+                            Text(com.clipverse.app.feature.shorts.withTags(v.caption, onTag), color = CvColors.TextPrimary, fontSize = 14.sp)
                         }
 
                         // channel + Subscribe
@@ -504,13 +510,7 @@ private fun WatchContent(
                             if (!v.isPublic) com.clipverse.app.feature.safe.AudienceBadge(v.audience)
                             if (v.isPublic) ActionPill(
                                 label = "Share",
-                                onClick = {
-                                    val send = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, com.clipverse.app.core.util.ShareLinks.video(v.id))
-                                    }
-                                    ctx.startActivity(Intent.createChooser(send, "Share"))
-                                }
+                                onClick = { sheet = true }
                             ) { Icon(Icons.Filled.Share, contentDescription = "Share", tint = Color.White, modifier = Modifier.size(20.dp)) }
                             if (v.isPublic) ActionPill(
                                 label = if (vm.isSaved()) "Saved" else "Save",
@@ -565,6 +565,11 @@ private fun WatchContent(
         }
     }
 
+    if (sheet) com.clipverse.app.feature.shorts.VideoSheet(v, com.clipverse.app.feature.shorts.VideoActs(
+        saved = vm.isSaved(), onBookmark = bookmark, speed = speed, onSpeed = { speed = it },
+        onDuet = { com.clipverse.app.feature.shorts.UseVideo.duet(ctx, v); onOpenUpload() }, onUseSound = { com.clipverse.app.feature.shorts.UseVideo.sound(ctx, v); onOpenUpload() },
+        onReport = { vm.report(it) }, beforeReport = { go -> join(JoinWhy.REPORT, go) }, onBlock = { join(JoinWhy.BLOCK) { vm.block(onBack) } }
+    ), onDismiss = { sheet = false })
     if (showComments) {
         CommentsSheet(
             video = v,

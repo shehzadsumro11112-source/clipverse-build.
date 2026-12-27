@@ -17,6 +17,15 @@ interface VideoRepository {
     /** Same paging, but only Long videos (Home). */
     suspend fun loadLongs(cursor: Any?, pageSize: Int): ShortsPage
 
+    /** Same paging, Shorts and Long videos together (Search and hashtags). */
+    suspend fun loadNewest(cursor: Any?, pageSize: Int): ShortsPage
+
+    /** The videos with the most views, Shorts and Long ones ("For You", Search). */
+    suspend fun loadTop(limit: Int): List<ShortVideo>
+
+    /** Videos with this hashtag that were posted since the app writes hashtags down (5.7.0). */
+    suspend fun videosWithTag(tag: String, limit: Int): List<ShortVideo>
+
     /** One video by its document id (null if it does not exist). */
     suspend fun getVideo(id: String): ShortVideo?
 
@@ -50,7 +59,8 @@ interface VideoRepository {
         pro: Boolean = false,
         audience: com.clipverse.app.data.model.Audience = com.clipverse.app.data.model.Audience.EVERYONE,
         comments: com.clipverse.app.data.model.CommentRule = com.clipverse.app.data.model.CommentRule.EVERYONE,
-        noDuet: Boolean = false
+        noDuet: Boolean = false,
+        noSave: Boolean = false
     ): Result<String>
 
     // ---------- Safe Mode ----------
@@ -58,8 +68,8 @@ interface VideoRepository {
     /** My videos that are not public (for followers and only for me), or the followers' videos of somebody I follow. Empty when not allowed. */
     suspend fun videosNotPublic(owner: String, audience: com.clipverse.app.data.model.Audience): List<ShortVideo>
 
-    /** Changes who can watch / comment / make a Duet. A new audience means a new place, so the id can change: the new id is returned. */
-    suspend fun setSafety(v: ShortVideo, audience: com.clipverse.app.data.model.Audience, comments: com.clipverse.app.data.model.CommentRule, noDuet: Boolean): Result<String>
+    /** Changes who can watch / comment / make a Duet / save it. A new audience means a new place, so the id can change: the new id is returned. */
+    suspend fun setSafety(v: ShortVideo, audience: com.clipverse.app.data.model.Audience, comments: com.clipverse.app.data.model.CommentRule, noDuet: Boolean, noSave: Boolean = v.noSave): Result<String>
 
     /** Removes one comment and its replies (my own comment, or any comment under my video). */
     suspend fun deleteComment(videoId: String, cid: String): Result<Unit>

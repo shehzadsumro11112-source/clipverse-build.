@@ -8,7 +8,7 @@ import com.clipverse.app.core.di.ServiceLocator
 import com.google.firebase.auth.FirebaseAuth
 
 /** What somebody without an account just wanted to do. The words on the sheet follow it. */
-enum class JoinWhy { LIKE, FOLLOW, COMMENT, SAVE, SOUND, POST, BOOK, REPORT, BLOCK, SPACE, AI, BREAK }
+enum class JoinWhy { LIKE, FOLLOW, COMMENT, SAVE, SOUND, POST, BOOK, REPORT, BLOCK, SPACE, AI, BREAK, CHAT }
 
 /** [uid] = the creator it is about, [picture] = the own video that is ready */
 class JoinAsk(val why: JoinWhy, val name: String = "", val uid: String = "", val picture: android.graphics.Bitmap? = null) {
@@ -26,6 +26,7 @@ class JoinAsk(val why: JoinWhy, val name: String = "", val uid: String = "", val
         JoinWhy.SPACE -> "Your own place in ClipVerse"
         JoinWhy.AI -> "Use the AI tools?"
         JoinWhy.BREAK -> "Enjoying ClipVerse?"
+        JoinWhy.CHAT -> if (name.isBlank()) "Write to your friends?" else "Write to $name?"
     }
     val text: String get() = when (why) {
         JoinWhy.LIKE -> "A few seconds with Google, and your like counts."
@@ -33,13 +34,14 @@ class JoinAsk(val why: JoinWhy, val name: String = "", val uid: String = "", val
         JoinWhy.COMMENT -> "A few seconds with Google, then write your comment."
         JoinWhy.SAVE -> "A few seconds with Google, and you find it again on every phone."
         JoinWhy.SOUND -> "A few seconds with Google, and you find it with your saved sounds."
-        JoinWhy.POST -> "A few seconds with Google and it goes out. New videos are the first ones people see in My World."
+        JoinWhy.POST -> "A few seconds with Google and it goes out. My World shows every new video to people who do not know you yet."
         JoinWhy.BOOK -> "A few seconds with Google, then talk with everybody."
         JoinWhy.REPORT -> "A few seconds with Google, then tell us what is wrong with it."
         JoinWhy.BLOCK -> "A few seconds with Google, and you never see these videos again."
         JoinWhy.SPACE -> "Your videos, likes and followers, safe on every phone."
         JoinWhy.AI -> "They run on our own server, so they need an account. Everything else in the editor works without one."
         JoinWhy.BREAK -> "Join in a few seconds and watch $GIFT_DAYS days without ads."
+        JoinWhy.CHAT -> "A few seconds with Google, then write a message or send a video."
     }
 }
 

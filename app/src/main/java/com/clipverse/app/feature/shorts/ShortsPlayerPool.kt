@@ -19,7 +19,7 @@ import com.clipverse.app.data.model.ShortVideo
  * If a link fails the next link of [VideoUrls.candidates] is tried; when all fail the page is marked failed.
  */
 class ShortsPlayerPool(context: Context) {
-    private val size = 3
+    val size = 3
 
     /** Which page each slot currently holds (-1 = none). Compose reads this to attach the right player. */
     val boundPage = mutableStateListOf(-1, -1, -1)

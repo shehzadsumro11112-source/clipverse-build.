@@ -31,10 +31,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clipverse.app.core.theme.CvColors
 
-/** The 🔔 and ⋮ buttons on top of my own profile (same two buttons as the website). */
+/** The messages, 🔔 and ⋮ buttons on top of my own profile. */
 @Composable
-internal fun ProfileTopButtons(unread: Int, onBell: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ProfileTopButtons(unread: Int, onBell: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier, onInbox: () -> Unit = {}) {
     Row(modifier = modifier, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        com.clipverse.app.feature.chat.InboxButton(onInbox, size = 40.dp, back = Color(0x66000000))
         Box(
             Modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000)).clickable(onClick = onBell),
             contentAlignment = Alignment.Center

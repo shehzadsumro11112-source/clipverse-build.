@@ -1,5 +1,6 @@
 package com.clipverse.app.data.repository
 
+import com.clipverse.app.core.find.Person
 import com.clipverse.app.data.model.ProfileUser
 import com.clipverse.app.data.model.ShortVideo
 import com.google.firebase.Timestamp
@@ -9,6 +10,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.tasks.await
 
 class FirestoreProfileRepository(
@@ -105,6 +108,28 @@ class FirestoreProfileRepository(
     } catch (e: Exception) {
         0L
     }
+
+    private fun person(d: com.google.firebase.firestore.DocumentSnapshot): Person? {
+        val name = d.getString("name").orEmpty().ifBlank { d.getString("displayName").orEmpty() }.trim(); if (!d.exists() || name.isEmpty()) return null
+        return Person(d.id, name, d.getString("photo").orEmpty().ifBlank { d.getString("photoURL").orEmpty() }, d.getBoolean("verified") == true, d.getString("bio").orEmpty())
+    }
+
+    override suspend fun followersOf(uid: String): List<Person> = db.collection("users").whereArrayContains("following", uid).limit(300).get().await().documents.filter { it.id != uid }.mapNotNull(::person).sortedBy { it.name.lowercase() }
+
+    override suspend fun followedBy(uid: String): List<Person> {
+        val ids = (db.collection("users").document(uid).get().await().get("following") as? List<*>)?.filterIsInstance<String>().orEmpty().asReversed().filter { it.isNotBlank() && it != uid }.distinct().take(300)
+        val found = kotlinx.coroutines.coroutineScope {
+            ids.chunked(30).map { part -> async { db.collection("users").whereIn(com.google.firebase.firestore.FieldPath.documentId(), part).get().await().documents.mapNotNull(::person) } }.awaitAll().flatten()
+        }.associateBy { it.uid }
+        return ids.mapNotNull { found[it] }
+    }
+
+    override suspend fun peopleNamed(start: String): List<Person> = try {
+        val s = start.trim(); val cap = s.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+        kotlinx.coroutines.coroutineScope {
+            listOf(s, cap, s.lowercase(), s.uppercase()).distinct().filter { it.isNotEmpty() }.map { w -> async { db.collection("users").orderBy("name").startAt(w).endAt(w + "\uf8ff").limit(12).get().await().documents.mapNotNull(::person) } }.awaitAll().flatten().distinctBy { it.uid }
+        }
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
 
     override suspend fun videosBy(uid: String): List<ShortVideo> = list(db.collection("videos").whereEqualTo("uid", uid))
     override suspend fun likedBy(uid: String): List<ShortVideo> = list(db.collection("videos").whereArrayContains("likedBy", uid))

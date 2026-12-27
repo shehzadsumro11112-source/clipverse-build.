@@ -6,6 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.core.find.VideoPool
+import com.clipverse.app.core.taste.Taste
+import com.clipverse.app.core.taste.TasteStore
+import com.clipverse.app.feature.chat.ChatHub
 import com.clipverse.app.data.model.CvComment
 import com.clipverse.app.data.model.CvUser
 import com.clipverse.app.data.model.ShortVideo
@@ -16,25 +20,52 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 
-/** Holds the feed list, likes and follows. The screen only reads these values and calls the functions. */
+/** Holds the feed ("For You" in an order made for this person), likes and follows. The screen only reads these values and calls the functions. */
 class ShortsViewModel : ViewModel() {
     private val repo = ServiceLocator.videos
     private val auth = ServiceLocator.auth
 
-    /** Every Short loaded so far (newest first). */
-    private var feed by mutableStateOf<List<ShortVideo>>(emptyList())
+    /** Every Short that came from the server in this session. */
+    private var known by mutableStateOf<Map<String, ShortVideo>>(emptyMap())
+    /** "For You": the ids in the order in which they are shown. What comes after the next few is put in order again after every video. */
+    private var line by mutableStateOf<List<String>>(emptyList())
+    private var at = 0
+    /** a little chance: not the same order at every start */
+    private val salt = kotlin.random.Random.nextInt(1 shl 20)
+    /** what this person likes: only on this phone */
+    private val taste: Taste get() = TasteStore.of(ServiceLocator.appContext, user?.uid)
 
-    /** "foryou" = everything, "following" = only creators I follow. */
+    /** "foryou" = everything, in an order made for this person; "following" = only creators I follow, the newest first. */
     var tab by mutableStateOf("foryou")
         private set
 
+    private fun shown(v: ShortVideo) = v.uid !in blocked && v.id !in hidden
+
     /** What the pager shows for the selected tab. */
     val items: List<ShortVideo>
-        get() {
-            val visible = feed.filter { it.uid !in blocked && it.id !in hidden }
-            return if (tab != "following") visible
-            else (visible.filter { it.uid in following } + forFollowers.filter { it.uid !in blocked && it.id !in hidden && it.uid in following }).sortedByDescending { it.createdAt }
-        }
+        get() = if (tab != "following") line.mapNotNull { known[it] }.filter(::shown)
+            else (known.values + forFollowers).filter { it.uid in following && shown(it) }.distinctBy { it.id }.sortedByDescending { it.createdAt }
+
+    /** Puts the videos of "For You" in order; the first [keep] stay where they are, so nothing jumps while somebody watches. */
+    private fun order(keep: Int) {
+        val me = user?.uid; val now = System.currentTimeMillis(); val all = known.values.filter(::shown)
+        val stay = if (keep <= 0) emptyList() else line.mapNotNull { known[it] }.filter(::shown).take(keep); val ids = stay.mapTo(HashSet()) { it.id }; val rest = all.filter { it.id !in ids }
+        // my own video that I have just posted is the first one; my older ones only when there is not much else
+        val mine = if (me != null && stay.isEmpty()) rest.filter { it.uid == me && now - it.createdAt < 15 * 60_000L }.sortedByDescending { it.createdAt } else emptyList()
+        val others = rest.filter { it !in mine && (it.uid != me || all.size < 20) }
+        line = (stay + mine + taste.line(others, following, now, stay + mine, salt)).map { it.id }
+    }
+    private fun learn(v: ShortVideo, by: Float, creator: Float = by) { taste.learn(v, by, creator); TasteStore.changed(ServiceLocator.appContext) }
+
+    /** The pager tells how long a video was really playing: that is what "For You" learns most from. */
+    fun watched(v: ShortVideo, ms: Long, length: Long) { taste.watched(v, ms, length, System.currentTimeMillis()); TasteStore.changed(ServiceLocator.appContext) }
+
+    fun shared(v: ShortVideo) = learn(v, 2f)
+
+    fun notInterested(v: ShortVideo) {
+        taste.notInterested(v); TasteStore.changed(ServiceLocator.appContext); hidden = hidden + v.id; order(at + 1)
+        message = "Got it. You will see less like this."
+    }
 
     /** creators I blocked, and videos I reported (hidden for me) */
     private var blocked by mutableStateOf<Set<String>>(emptySet())
@@ -57,6 +88,8 @@ class ShortsViewModel : ViewModel() {
     private var loadingMore = false
     private val counted get() = com.clipverse.app.core.util.ViewTracker.seen
     private var myName = ""
+    /** the makers of these videos already know that I like them */
+    private val told = HashSet<String>()
 
     val user: CvUser? get() = auth.user.value
 
@@ -80,6 +113,7 @@ class ShortsViewModel : ViewModel() {
                 if (u == null) justNow = emptySet()
                 following = if (u == null) emptySet() else repo.loadFollowing(u.uid) + justNow
                 blocked = if (u == null) emptySet() else repo.loadBlocked(u.uid)
+                if (line.isNotEmpty()) order(at + 3)                 // the taste and the people of this person
                 if (u != null) SoundHub.ensureLoaded(u.uid)
                 com.clipverse.app.core.safe.SafeMode.ensure(u?.uid.orEmpty())
                 myName = if (u == null) "" else repo.loadProfileName(u.uid)
@@ -106,11 +140,15 @@ class ShortsViewModel : ViewModel() {
             error = null
             try {
                 cursor = null
-                endReached = false
+                endReached = false; at = 0
                 val acc = LinkedHashMap<String, ShortVideo>()
-                // the first Short shows as soon as it is found; the next ones load right after (swipe-ready)
-                fetchInto(acc, wanted = 1)
-                feed = acc.values.toList()
+                // the newest ones and the most watched ones at the same time; the first Short shows as soon as they are here
+                kotlinx.coroutines.coroutineScope {
+                    val top = async { kotlinx.coroutines.withTimeoutOrNull(3500) { popular() } ?: emptyList() }
+                    fetchInto(acc, wanted = 1, page = 10)
+                    top.await().forEach { if (it.id !in acc) acc[it.id] = it }
+                }
+                known = acc; line = emptyList(); order(0)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -118,8 +156,11 @@ class ShortsViewModel : ViewModel() {
             }
             loading = false
             loadForFollowers()
+            if (error == null) loadMore()                            // something to choose from
         }
     }
+
+    private suspend fun popular(): List<ShortVideo> = try { repo.loadTop(40).filter { it.type == "short" } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
 
     private suspend fun loadForFollowers() {
         val now = System.currentTimeMillis()
@@ -136,7 +177,8 @@ class ShortsViewModel : ViewModel() {
 
     /** A video was changed on the Privacy page (its id is new when it moved to another place). */
     fun privacyChanged(old: ShortVideo, now: ShortVideo) {
-        feed = if (now.isPublic && now.id == old.id) feed.map { if (it.id == old.id) now else it } else feed.filter { it.id != old.id }
+        known = if (now.isPublic && now.id == old.id) known + (now.id to now) else known - old.id
+        if (now.isPublic && now.id == old.id) VideoPool.change(now.id) { now } else VideoPool.drop(old.id)
         com.clipverse.app.feature.upload.UploadManager.bump()
     }
 
@@ -145,15 +187,18 @@ class ShortsViewModel : ViewModel() {
 
     /** changes one video, wherever it is in the lists */
     private fun update(id: String, change: (ShortVideo) -> ShortVideo) {
-        feed = feed.map { if (it.id == id) change(it) else it }
+        known[id]?.let { known = known + (id to change(it)) }
+        VideoPool.change(id, change)
         if (forFollowers.any { it.id == id }) forFollowers = forFollowers.map { if (it.id == id) change(it) else it }
     }
 
-    /** Called by the screen every time a new Short settles; loads the next page when the end is near. */
+    /** Called by the screen every time a new Short settles; the ones after the next three are put in order again, and new ones are loaded in time. */
     fun onPageSettled(page: Int) {
         val v = items.getOrNull(page) ?: return
         if (counted.add(v.id)) viewModelScope.launch { repo.countView(v.id) }
-        if (page >= items.size - 4) loadMore()
+        if (tab == "following") { if (page >= items.size - 4) loadMore(); return }
+        at = page; order(page + 4)
+        val t = taste; if (items.drop(page + 1).count { it.id !in t.seen } < 12) loadMore()
     }
 
     private fun loadMore() {
@@ -162,9 +207,9 @@ class ShortsViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 val acc = LinkedHashMap<String, ShortVideo>()
-                feed.forEach { acc[it.id] = it }
-                fetchInto(acc, wanted = acc.size + 5)
-                feed = acc.values.toList()
+                fetchInto(acc, wanted = if (tab == "following") 5 else 15, page = 20, old = known.keys)
+                known = known + acc.filterKeys { it !in known }
+                order(at + 4)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -174,14 +219,14 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
-    /** Firestore pages hold both Shorts and long videos, so keep fetching until enough Shorts are found. */
-    private suspend fun fetchInto(acc: MutableMap<String, ShortVideo>, wanted: Int) {
+    /** Firestore pages hold both Shorts and long videos, so keep fetching until enough new Shorts are found. */
+    private suspend fun fetchInto(acc: MutableMap<String, ShortVideo>, wanted: Int, page: Int, old: Set<String> = emptySet()) {
         var tries = 0
-        while (acc.size < wanted && !endReached && tries < 5) {
-            val page = repo.loadShorts(cursor, 10)      // 10 at a time, not 100 at once
-            page.items.forEach { acc[it.id] = it }
-            cursor = page.cursor
-            endReached = page.endReached
+        while (acc.keys.count { it !in old } < wanted && !endReached && tries < 5) {
+            val p = repo.loadShorts(cursor, page)      // not everything at once
+            p.items.forEach { acc[it.id] = it }; VideoPool.put(p.items)
+            cursor = p.cursor
+            endReached = p.endReached
             tries++
         }
     }
@@ -200,11 +245,12 @@ class ShortsViewModel : ViewModel() {
         val want = if (toggle) !liked else true
         if (want == liked) return
         setLikedLocal(v.id, u.uid, want)
+        learn(v, if (want) 2f else -2f)
         viewModelScope.launch {
             repo.setLike(v.id, u.uid, want).onFailure {
                 setLikedLocal(v.id, u.uid, !want)
                 message = "Could not update your like. Try again."
-            }
+            }.onSuccess { if (want && v.uid != u.uid && told.add(v.id)) repo.notify(v.uid, u.uid, myName.ifBlank { u.name }.ifBlank { "User" }, "like", v.id, "") }
         }
     }
 
@@ -222,11 +268,13 @@ class ShortsViewModel : ViewModel() {
         val want = v.uid !in following
         justNow = if (want) justNow + v.uid else justNow - v.uid
         following = if (want) following + v.uid else following - v.uid
+        ChatHub.followed(v.uid, want); learn(v, if (want) 1f else -1f, creator = if (want) 3f else -3f)
         viewModelScope.launch {
             repo.setFollow(u.uid, v.uid, want).onFailure {
                 following = if (want) following - v.uid else following + v.uid
+                ChatHub.followed(v.uid, !want)
                 message = "Could not update follow. Try again."
-            }
+            }.onSuccess { if (want) repo.notify(v.uid, u.uid, myName.ifBlank { u.name }.ifBlank { "User" }, "follow", "", "") }
         }
     }
 
@@ -242,11 +290,12 @@ class ShortsViewModel : ViewModel() {
     fun toggleSave(v: ShortVideo) {
         val u = user ?: return
         val want = u.uid !in v.savedBy
-        feed = feed.map { if (it.id == v.id) it.copy(savedBy = if (want) it.savedBy + u.uid else it.savedBy - u.uid) else it }
-        message = if (want) "Saved" else "Removed from saved"
+        update(v.id) { it.copy(savedBy = if (want) it.savedBy + u.uid else it.savedBy - u.uid) }
+        if (want) learn(v, 2f)
+        message = if (want) "Added to your saved videos" else "Removed from saved"
         viewModelScope.launch {
             repo.setSave(v.id, u.uid, want).onFailure {
-                feed = feed.map { if (it.id == v.id) it.copy(savedBy = if (want) it.savedBy - u.uid else it.savedBy + u.uid) else it }
+                update(v.id) { it.copy(savedBy = if (want) it.savedBy - u.uid else it.savedBy + u.uid) }
                 message = "Could not update saved videos. Try again."
             }
         }
@@ -255,6 +304,7 @@ class ShortsViewModel : ViewModel() {
     fun report(v: ShortVideo, reason: String) {
         val u = user ?: return
         hidden = hidden + v.id
+        learn(v, -2f)
         message = "Thanks. We will review this video."
         viewModelScope.launch { repo.reportVideo(v.id, v.uid, u.uid, reason) }
     }
@@ -263,10 +313,12 @@ class ShortsViewModel : ViewModel() {
         val u = user ?: return
         if (!canFollow(v)) return
         blocked = blocked + v.uid
+        ChatHub.blocked(v.uid)
         message = "@" + v.user + " is blocked. You can undo it in your profile: Safe Mode > Blocked users."
         viewModelScope.launch {
             repo.setBlocked(u.uid, v.uid, true).onFailure {
                 blocked = blocked - v.uid
+                ChatHub.blocked(v.uid, false)
                 message = "Could not block this creator. Try again."
             }
         }
@@ -279,6 +331,7 @@ class ShortsViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 val now = SoundHub.toggleSaved(u.uid, SoundRef.of(v))
+                if (now) learn(v, 1.5f)
                 message = if (now) "Sound saved. Find it in the editor: Music > Saved sounds." else "Sound removed from saved sounds"
             } catch (e: CancellationException) {
                 throw e
@@ -290,14 +343,14 @@ class ShortsViewModel : ViewModel() {
 
     fun delete(v: ShortVideo) {
         if (!isMine(v)) return
-        val before = feed
-        feed = feed.filter { it.id != v.id }
+        val before = known
+        known = known - v.id; VideoPool.drop(v.id)
         viewModelScope.launch {
             repo.deleteVideo(v.id).onSuccess {
                 message = "Video deleted"
                 com.clipverse.app.feature.upload.UploadManager.bump()
             }.onFailure {
-                feed = before
+                known = before
                 message = "Could not delete this video. Try again."
             }
         }
@@ -311,6 +364,7 @@ class ShortsViewModel : ViewModel() {
         val name = myName.ifBlank { u.name }.ifBlank { "User" }
         val c = CommentOps.build(u.uid, name, text, replyTo)
         update(v.id) { it.copy(comments = it.comments + c) }
+        learn(v, 1.5f)
         viewModelScope.launch {
             CommentOps.send(repo, v, c, replyTo).onFailure {
                 update(v.id) { x -> x.copy(comments = x.comments - c) }

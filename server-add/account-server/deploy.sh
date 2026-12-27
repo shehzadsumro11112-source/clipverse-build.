@@ -137,6 +137,12 @@ if getent hosts "$SHARE" >/dev/null 2>&1; then
   else say "Catch It / One Roof: the pages do not answer yet ($TC $TR). Try again in a minute: https://$SHARE/c"; fi
 fi
 
+# Messages: the rules of the database (who may read and write what); the old ones are kept, and rules changed by hand are not touched
+RULES="$(node "$DIR/tools/rules.js" 2>&1 || true)"
+say "Messages"
+printf '%s\n' "$RULES" | grep -v '^$' | tail -n 4
+case "$H" in *'"chat":true'*) echo "Notifications for messages are ON" ;; esac
+
 # ---- can a stranger (no login) read private data? Only asks "open or closed" (the HTTP status), reads nothing.
 PID="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).project_id' "$(getv FIREBASE_SERVICE_ACCOUNT_FILE "$ENV")" 2>/dev/null || true)"
 probe() { curl -s -m 10 -o /dev/null -w '%{http_code}' "https://firestore.googleapis.com/v1/projects/$PID/databases/(default)/documents/$1?pageSize=1" 2>/dev/null || true; }
@@ -144,7 +150,7 @@ if [ -z "$PID" ] || [ "$(probe videos)" != 200 ]; then
   say "Private data check: could not be done now (no answer from the database)."
 else
   OPEN=""
-  for c in creator_applications users_private cv_password_codes videos_hidden videos_removed notifications visits reports; do
+  for c in creator_applications users_private cv_password_codes videos_hidden videos_removed notifications visits reports chats; do
     if [ "$(probe "$c")" = 200 ]; then OPEN="$OPEN $c"; fi
   done
   if [ -n "$OPEN" ]; then say "WARNING: anyone can read this WITHOUT login:$OPEN  (send this line to Claude)"
