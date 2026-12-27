@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Everything the upload needs: the edited project (video parts, effects, title, caption, cover). */
@@ -95,6 +96,9 @@ object UploadManager {
                 } else {
                     EditorExporter.export(app, p) { _state.value = UploadState.Working("Preparing video", it) }
                 }
+
+                // the place where it was filmed never goes up with a video ([file] is our own copy, not the one in the gallery)
+                runCatching { withContext(Dispatchers.IO) { PlaceMark.wipe(checkNotNull(file)) } }
 
                 // 2) upload straight to Cloudflare R2 (no conversion step: the video is ready when the upload ends)
                 val token = auth.getIdToken() ?: throw UploadException("Please log in again.")
