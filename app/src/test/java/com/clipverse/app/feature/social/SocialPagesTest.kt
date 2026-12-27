@@ -64,6 +64,7 @@ import com.clipverse.app.feature.search.TagScreen
 import com.clipverse.app.feature.shorts.VideoActs
 import com.clipverse.app.feature.shorts.VideoSaver
 import com.clipverse.app.feature.shorts.VideoSheet
+import com.clipverse.app.feature.sounds.SoundApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -227,6 +228,53 @@ class SocialPagesTest {
         tap(a.window, "New"); shot("tag_2_new", a.window); tap(a.window, "Make a video with #eid"); assertEquals(1, up); assertEquals("eid", com.clipverse.app.feature.search.NextPost.tag)
     }
     @Test fun hashtagEmpty() { val a = open { TagScreen("nothinghere", {}, {}, {}, {}, {}) }; live(600); shot("tag_3_empty", a.window); has(a.window, "No video with #nothinghere yet") }
+
+    // ---------------------------------------------------------------- Add sound
+
+    private val desi = File("../server-add/account-server/public/desi")
+    /** the real list of the beats, two sounds of people, and the files that a phone would have got */
+    private fun someSounds(vararg here: String) {
+        val app = RuntimeEnvironment.getApplication(); app.getSharedPreferences("sounds", 0).edit().clear().commit(); SoundApi.beats = SoundApi.parseBeats(File(desi, "list.json").readText())
+        SoundApi.hot = System.currentTimeMillis() to SoundApi.parseHot("""{"items":[{"id":"clip4","url":"https://v.invalid/a.mp4","by":"Bilal Ahmed","uid":"user3","uses":128,"ms":14000},{"id":"cv:bhangra_fire","url":"https://account.clipverse.duckdns.org/desi/bhangra_fire.m4a","by":"Bhangra Fire · ClipVerse Beats","uses":41,"ms":42900},{"id":"clip7","url":"https://v.invalid/b.mp4","by":"Noor","uid":"user6","uses":1,"ms":21000},{"id":"x","url":"javascript:1","by":"bad"}]}""")
+        val d = File(app.cacheDir, "sounds").apply { mkdirs() }
+        for (n in here) { val u = "https://account.clipverse.duckdns.org/desi/$n.m4a"; val k = java.security.MessageDigest.getInstance("SHA-1").digest(u.toByteArray()).take(10).joinToString("") { "%02x".format(it) }; File(desi, "$n.m4a").copyTo(File(d, "$k.m4a"), true) }
+    }
+    @Test fun sounds() {
+        someSounds("wedding_dhol"); user.value = null; var got: com.clipverse.app.data.model.SoundRef? = null; var closed = 0
+        val a = open(hubToo = false) { com.clipverse.app.feature.sounds.SoundSheet({ s, _ -> got = s }, { closed++ }) }; live(2500); val d = top(a); shot("sound_1_you", d); println("SHOT ${texts(d)}"); has(d, "Add sound", "For you", "Desi", "Hot", "Moods", "Saved", "Recent", "My phone", "Search sounds")
+        tap(d, "Desi"); live(500); shot("sound_2_desi", d); println("SHOT ${texts(d)}"); has(d, "All", "Dhol", "Wedding", "Romantic", "Wedding Dhol", "ClipVerse Beats · 0:39"); tap(d, "Sad"); live(300); has(d, "Monsoon Flute", "Broken Promise", "Lonely Road"); assertTrue("${texts(d)}", texts(d).none { it == "Wedding Dhol" }); tap(d, "All"); live(300)
+        tap(d, "Wedding Dhol"); live(400); has(d, "Choose part", "Save", "Use"); tap(d, "Choose part"); live(700); shot("sound_3_part", d); has(d, "In your video it begins at 0:09"); val r = find(d, "Begins at 0:09"); press(d, r.left + r.width() * .5f, r.exactCenterY()); live(300); shot("sound_4_part2", d); has(d, "begins at 0:19")
+        tap(d, "Save", last = true); live(300); has(d, "Saved"); tap(d, "Use"); live(700); val g = got!!; assertEquals("cv:wedding_dhol", g.id); assertEquals("Wedding Dhol", g.name); assertEquals("Wedding Dhol · ClipVerse Beats", g.by); assertTrue("${g.startMs}", g.startMs in 18500..20500); assertFalse(g.sung)
+        tap(d, "Recent"); live(400); shot("sound_5_recent", d); has(d, "Wedding Dhol"); tap(d, "Saved"); live(400); has(d, "Wedding Dhol"); tap(d, "Hot"); live(500); shot("sound_6_hot", d); println("SHOT ${texts(d)}"); has(d, "Original sound", "Bilal Ahmed · 128 videos · 0:14", "Bhangra Fire", "ClipVerse Beats · 41 videos · 0:42", "Noor · 0:21")
+        tap(d, "Moods"); live(3000); shot("sound_7_moods", d); println("SHOT ${texts(d)}"); has(d, "Happy", "Try again"); type(d, "dhol"); find(d, "dhol"); assertEquals(0, closed); tap(d, "Close"); assertEquals(1, closed)
+    }
+    /** low, narrow and with big letters: nothing is cut off */
+    @Test fun soundsSmall() {
+        someSounds(); val a = open(SMALL, 1.3f, hubToo = false) { com.clipverse.app.feature.sounds.SoundSheet({ _, _ -> }, {}, com.clipverse.app.feature.sounds.SoundTab.DESI) }; live(1200); val d = top(a); tap(d, "Bhangra Fire"); live(300); tap(d, "Choose part"); live(500); shot("sound_s1", d); has(d, "Use", "Choose part"); assertTrue(find(d, "Use").width() > 40)
+    }
+    @Test fun forYouMix() {
+        fun s(k: String, n: Int) = (1..n).map { com.clipverse.app.feature.sounds.Sound("$k$it", "https://x/$k$it", "$k$it", "", "") }
+        val l = com.clipverse.app.feature.sounds.forYou(s("b", 18), s("h", 5), s("s", 20), 3, true).map { it.title.first() }.joinToString(""); assertTrue(l, l.startsWith("bhbsbhbs")); assertEquals(9 + 5 + 12, l.length)
+        val e = com.clipverse.app.feature.sounds.forYou(s("b", 18), s("h", 5), s("s", 20), 3, false).map { it.title.first() }.joinToString(""); assertTrue(e, e.startsWith("shbshb")); assertEquals(4 + 5 + 12, e.length)
+        assertTrue(com.clipverse.app.feature.sounds.desiFirst(java.util.Locale("en", "PK"))); assertTrue(com.clipverse.app.feature.sounds.desiFirst(java.util.Locale("ur", "GB"))); assertFalse(com.clipverse.app.feature.sounds.desiFirst(java.util.Locale.US))
+    }
+    private fun post(p: (com.clipverse.app.feature.editor.EditProject) -> com.clipverse.app.feature.editor.EditProject): Pair<ComponentActivity, com.clipverse.app.feature.editor.EditorViewModel> {
+        val app = RuntimeEnvironment.getApplication(); val dir = com.clipverse.app.feature.editor.EditorFiles.dir(app); val v = File(dir, "video_1.mp4").apply { writeBytes(ByteArray(9)) }; File(dir, "music_1.m4a").writeBytes(ByteArray(9))
+        com.clipverse.app.feature.editor.EditorFiles.saveDraft(app, p(com.clipverse.app.feature.editor.EditProject(v.path, 21_000, 720, 1280, listOf(com.clipverse.app.feature.editor.Segment(0, 21_000)), type = "short")))
+        val vm = com.clipverse.app.feature.editor.EditorViewModel(app); vm.continueDraft(); live(900); vm.goDetails(); val a = open(hubToo = false) { com.clipverse.app.feature.upload.UploadScreen(onOpenShorts = {}, vm = vm) }; live(700); return a to vm
+    }
+    /** the post page: a sound is chosen, what is said when it does not come, and the two sliders when it is there */
+    @Test fun postSound() {
+        someSounds("wedding_dhol"); val (a, vm) = post { it }; shot("post_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Add sound", "Preview", "Post to ClipVerse")
+        tap(a.window, "Add sound"); live(1500); val d = top(a); assertTrue(d !== a.window); tap(d, "Desi"); live(400); tap(d, "Wedding Dhol"); live(300); tap(d, "Use"); live(2500); shot("post_2", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Wedding Dhol", "Song"); assertEquals("cv:wedding_dhol", vm.request()!!.project.soundId); assertEquals(1f, vm.project!!.videoVolume)
+        vm.useSound(com.clipverse.app.data.model.SoundRef("x", "https://v.invalid/none.mp4", "Bilal")); live(2500); shot("post_2_failed", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "could not be downloaded", "Try again", "Post without it"); assertTrue(vm.request() == null)
+        tap(a.window, "Post without it"); live(300); assertTrue(texts(a.window).none { "could not be" in it }); assertTrue(vm.request() != null); a.finish(); live(200)
+        val app = RuntimeEnvironment.getApplication(); val m = File(com.clipverse.app.feature.editor.EditorFiles.dir(app), "music_1.m4a").path
+        val (b, w) = post { it.copy(musicPath = m, musicName = "Wedding Dhol", videoVolume = 0f, soundId = "cv:wedding_dhol", soundUrl = "https://x/a.m4a", soundBy = "Wedding Dhol · ClipVerse Beats") }; shot("post_3_song", b.window); println("SHOT ${texts(b.window)}"); has(b.window, "Wedding Dhol", "Song", "Video", "100%", "0%"); assertEquals("cv:wedding_dhol", w.request()!!.project.soundId); assertFalse(w.project!!.isPlain)
+        tap(b.window, "Remove the sound"); live(300); has(b.window, "Add sound"); assertEquals("", w.project!!.soundId); assertEquals(1f, w.project!!.videoVolume); assertTrue(w.project!!.isPlain); b.finish(); live(200)
+        val (f, _) = post { it.copy(musicPath = m, musicName = "Guzarish.mp3") }; shot("post_5_phone", f.window); has(f.window, "Guzarish.mp3", "A famous song can make your video silent"); f.finish(); live(200)
+        val (c, _) = post { it.copy(soundId = "ov:1", soundUrl = "https://x/a.mp3", soundBy = "Pani · MumBai Mafia (CC BY 3.0)") }; shot("post_4_editor", c.window); has(c.window, "Pani · MumBai Mafia (CC BY 3.0)"); assertTrue(texts(c.window).none { it == "Add sound" })
+    }
 
     // ---------------------------------------------------------------- Followers
 

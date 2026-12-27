@@ -98,7 +98,7 @@ fun VideoViewerDialog(
         put(want)
         Toast.makeText(ctx, if (want) "Added to your saved videos" else "Removed from saved", Toast.LENGTH_SHORT).show(); scope.launch { repo.setSave(v.id, u.uid, want).onFailure { put(!want) } }
     }
-    fun sound(v: ShortVideo) { val u = me ?: return; scope.launch { val on = runCatching { SoundHub.toggleSaved(u.uid, SoundRef.of(v)) }.getOrNull(); Toast.makeText(ctx, when (on) { true -> "Sound saved. Find it in the editor: Music > Saved sounds."; false -> "Sound removed from saved sounds"; else -> "Could not update your saved sounds." }, Toast.LENGTH_SHORT).show() } }
+    fun sound(v: ShortVideo) { val u = me ?: return; scope.launch { val on = runCatching { SoundHub.toggleSaved(u.uid, SoundRef.of(v)) }.getOrNull(); Toast.makeText(ctx, when (on) { true -> "Sound saved. You find it under Add sound > Saved."; false -> "Sound removed from saved sounds"; else -> "Could not update your saved sounds." }, Toast.LENGTH_SHORT).show() } }
     fun away(id: String) { val i = all.indexOfFirst { it.id == id }; if (all.size <= 1) onDismiss() else if (i >= 0) all.removeAt(i) }
     fun report(v: ShortVideo, reason: String) { val u = me ?: return; Toast.makeText(ctx, "Thanks. We will review this video.", Toast.LENGTH_SHORT).show(); scope.launch { repo.reportVideo(v.id, v.uid, u.uid, reason) }; VideoPool.drop(v.id); away(v.id) }
     fun block(v: ShortVideo) {

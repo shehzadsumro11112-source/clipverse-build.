@@ -63,6 +63,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     var soundBusy by mutableStateOf(false)
         private set
     var soundError by mutableStateOf<String?>(null)
+        private set
     /** 0..100 while a Duet is being made, -1 otherwise */
     var duetProgress by mutableIntStateOf(-1)
         private set
@@ -87,6 +88,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (busy) return
         editingProjectId = null
         loadError = null
+        dropSound()
         busy = true
         viewModelScope.launch {
             try {
@@ -116,8 +118,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     selectedItem = null
                     playheadMs = 0L
                     tool = Tool.TRIM
-                    // quick upload: one plain video -> post screen; several clips, a photo or "use this sound" still need the editor
-                    val needsEditor = photo || SoundHub.pending != null || com.clipverse.app.core.pro.PendingExtras.uris.isNotEmpty()
+                    // quick upload: one plain video -> post screen (also with a sound: it is added there); several clips or a photo still need the editor
+                    val needsEditor = photo || com.clipverse.app.core.pro.PendingExtras.uris.isNotEmpty()
                     editFromDetails = false
                     stage = if (quick && !needsEditor) Stage.DETAILS else Stage.EDIT
                     saveNow()
@@ -188,72 +190,52 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** "Use this sound": downloads the sound and makes it the music of the project (the original video sound is turned off, like the website). */
+    /**
+     * The chosen sound becomes the music of the project, from the chosen part on. The sound of the video itself is off when the song was
+     * already playing while it was filmed, and for the sound of somebody's video (like the website); next to a song voices stay to be heard.
+     */
     fun useSound(s: SoundRef) {
-        if (project == null || soundBusy) return
+        if (project == null) return
+        soundJob?.cancel()
         soundBusy = true
         soundError = null
-        viewModelScope.launch {
+        lastSound = s
+        soundJob = viewModelScope.launch {
             try {
                 val ctx = getApplication<Application>()
-                val f = EditorFiles.newFile(ctx, "music", "mp4")
-                SoundHub.download(s.url, f)
+                val f = com.clipverse.app.feature.sounds.SoundFiles.part(ctx, com.clipverse.app.feature.sounds.SoundFiles.get(ctx, s), s.startMs, LONG_MAX_MS + 1_000L, EditorFiles.newFile(ctx, "music", "m4a"))
                 val old = project?.musicPath
+                val own = s.url.startsWith("file:")                                       // a song from the phone: nobody else can use it from this video
+                val song = own || com.clipverse.app.feature.sounds.isSafeSoundId(s.id)
                 change {
                     it.copy(
                         musicPath = f.absolutePath,
-                        musicName = (s.by.ifBlank { "Original" }) + " - original audio",
-                        videoVolume = 0f,
+                        musicName = s.name.ifBlank { if (song) s.by else s.by.ifBlank { "Original" } + " - original audio" },
+                        videoVolume = if (s.sung || !song) 0f else if (it.videoVolume == 0f) 1f else it.videoVolume,
                         musicVolume = 1f,
-                        soundId = s.id,
-                        soundUrl = s.url,
-                        soundBy = s.by
+                        soundId = if (own) "" else s.id,
+                        soundUrl = if (own) "" else s.url,
+                        soundBy = if (own) "" else s.by
                     )
                 }
                 if (old != null && old != f.absolutePath) File(old).delete()
+                lastSound = null
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: com.clipverse.app.core.util.UploadException) {
                 soundError = e.message
             } catch (e: Exception) {
-                soundError = "The sound could not be added."
+                soundError = "The sound could not be added. Check your internet and try again."
             }
             soundBusy = false
         }
     }
-
-    /** A "Safe music" song: becomes the music; the video's own sound stays (voices keep being heard). Never muted. */
-    fun useSafeMusic(t: com.clipverse.app.feature.sounds.SafeMusicApi.Track) {
-        if (project == null || soundBusy) return
-        soundBusy = true
-        soundError = null
-        viewModelScope.launch {
-            try {
-                val ctx = getApplication<Application>()
-                val f = EditorFiles.newFile(ctx, "music", "mp3")
-                SoundHub.download(t.url, f)
-                val old = project?.musicPath
-                change {
-                    it.copy(
-                        musicPath = f.absolutePath,
-                        musicName = t.title + " · " + t.artist,
-                        musicVolume = 1f,
-                        soundId = t.id,
-                        soundUrl = t.url,
-                        soundBy = t.by
-                    )
-                }
-                if (old != null && old != f.absolutePath) File(old).delete()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: com.clipverse.app.core.util.UploadException) {
-                soundError = e.message
-            } catch (e: Exception) {
-                soundError = "The song could not be added."
-            }
-            soundBusy = false
-        }
-    }
+    private var soundJob: kotlinx.coroutines.Job? = null
+    private var lastSound: SoundRef? = null
+    fun soundAgain() { lastSound?.let { useSound(it) } }
+    /** the video is posted without the sound that could not be added */
+    fun soundGiveUp() { lastSound = null; soundError = null }
+    private fun dropSound() { soundJob?.cancel(); soundJob = null; lastSound = null; soundBusy = false; soundError = null }
 
     fun continueDraft() {
         viewModelScope.launch {
@@ -273,6 +255,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun discardDraft() {
+        dropSound()
         EditorFiles.clear(getApplication())
         editingProjectId = null
         editFromDetails = false
@@ -500,7 +483,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearMusic() {
         val old = project?.musicPath
-        change { it.copy(musicPath = null, musicName = "", soundId = "", soundUrl = "", soundBy = "") }
+        change { it.copy(musicPath = null, musicName = "", soundId = "", soundUrl = "", soundBy = "", videoVolume = if (it.videoVolume == 0f) 1f else it.videoVolume) }
         if (old != null) File(old).delete()
     }
 
@@ -529,6 +512,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Same rules as the website, checked on the FINAL video. Null = fine. */
     fun problem(): String? {
         val p = project ?: return "Choose a video first."
+        if (soundBusy) return "The sound is still being added. Wait a moment."
+        if (soundError != null && lastSound != null) return "The sound was not added. Try again, or post without it."
         val len = p.outDurationMs
         val max = if (p.type == "short") SHORT_MAX_MS else LONG_MAX_MS
         if (len < 1_000L) return "The video is too short."

@@ -17,7 +17,7 @@ const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
-export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null, songs = null, share = null, wish = null, together = null, chat = null }) {
+export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null, songs = null, share = null, wish = null, together = null, chat = null, sounds = null }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
   const sender = () => env.CV_MAIL_FROM || env.CV_MAIL_USER;
   const col = () => db.collection('cv_password_codes');
@@ -70,6 +70,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
       voice: voice ? voice.ops() : [],
       ...(songs ? { songs: songs.state() } : {}),
       ...(chat ? { chat: true } : {}),
+      ...(sounds ? { beats: sounds.beats() } : {}),
       ...(mu ? { music: { on: true, checked: mu.checked, muted: mu.muted, oldDone: mu.oldDone } } : {}),
     });
   });
@@ -246,6 +247,8 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
   if (wish) wish.mount(app, rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: true, legacyHeaders: false }));
   // Catch It and One Roof: clips between friends, /c/<code> and /r/<code>
   if (together) together.mount(app);
+  // Add sound: the most used sounds (the beats themselves are plain files, /desi)
+  if (sounds) sounds.mount(app, rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false }));
   // Messages: the push to the other person's phone
   if (chat) chat.mount(app);
 

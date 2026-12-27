@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FlipCameraAndroid
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -100,6 +101,8 @@ import com.clipverse.app.feature.glam.HideStyle
 import com.clipverse.app.feature.glam.shade
 import com.clipverse.app.feature.glam.VoiceFx
 import com.clipverse.app.feature.glam.VoiceStyle
+import com.clipverse.app.feature.sounds.SoundHub
+import com.clipverse.app.feature.sounds.SoundTape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
@@ -194,6 +197,17 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     var voiceFailed by remember { mutableStateOf(false) }
     var askLeave by remember { mutableStateOf(false) }
 
+    // ---- a song for the video ("Add sound", or "Use this sound" on somebody's video): the phone plays it while the camera films
+    val sound = SoundHub.pending; val songs = SoundHub.duet == null
+    var tape by remember { mutableStateOf<SoundTape?>(null) }; var pickSound by remember { mutableStateOf(false) }; var soundComes by remember { mutableStateOf(false) }; var songComes by remember { mutableStateOf(false) }
+    fun noSound() { SoundHub.pending = null; tape?.release(); tape = null; songComes = false }
+    LaunchedEffect(sound?.url, sound?.startMs, songs) {
+        val s = sound?.takeIf { songs }; tape?.release(); tape = null; soundComes = false
+        if (s != null) { soundComes = true; try { val f = com.clipverse.app.feature.sounds.SoundFiles.get(ctx, s); tape = SoundTape(ctx).also { it.load(f, s.startMs) } } catch (c: CancellationException) { throw c } catch (x: Exception) { android.widget.Toast.makeText(ctx, x.message ?: "The sound could not be added.", android.widget.Toast.LENGTH_LONG).show(); SoundHub.pending = null }; soundComes = false }
+    }
+    DisposableEffect(Unit) { onDispose { tape?.release() } }
+    DisposableEffect(owner) { val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) tape?.let { s -> songComes = false; if (recording == null) s.back() else { if (!paused) { recording?.pause(); paused = true }; s.pause() } } }; owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) } }
+
     fun change(s: GlamSettings) { glam = s; engine?.settings = s }
     /** the effects do not work on this phone: back to the normal camera, and never with a face that should be hidden */
     fun effectsFailed(e: GlamEngine, why: Throwable) {
@@ -278,16 +292,20 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
             catch (x: Exception) { com.clipverse.app.core.util.CrashReport.crumb("voice failed: ${x.message}"); voiceAt = -1; voiceFailed = true }
         }
     }
-    fun startRecording() {
+    fun roll() {
         // 9:16 = always a standing video; 16:9 = a lying video, turned the way the phone is held (sideways left / right)
         capture.targetRotation = if (!wide) android.view.Surface.ROTATION_0
             else if (deviceRot == android.view.Surface.ROTATION_270) android.view.Surface.ROTATION_270 else android.view.Surface.ROTATION_90
         val pending = capture.output.prepareRecording(ctx, FileOutputOptions.Builder(file).build())
         recording = (if (withAudio) pending.withAudioEnabled() else pending).start(ContextCompat.getMainExecutor(ctx)) { ev ->
             when (ev) {
+                is VideoRecordEvent.Start -> tape?.mark()
                 is VideoRecordEvent.Status -> recordedMs = ev.recordingStats.recordedDurationNanos / 1_000_000L
+                is VideoRecordEvent.Pause -> { recordedMs = maxOf(recordedMs, ev.recordingStats.recordedDurationNanos / 1_000_000L); tape?.waitAt(recordedMs) }
                 is VideoRecordEvent.Finalize -> {
                     recording = null
+                    // the song goes into the video from the place where it was at the first picture
+                    if (discard || ev.hasError() && ev.error != VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED) tape?.back() else tape?.let { it.pause(); com.clipverse.app.core.util.CrashReport.crumb("song: from ${it.begun}, film $recordedMs, song ${it.played}"); if (!it.failed) SoundHub.pending = SoundHub.pending?.copy(startMs = it.begun, sung = true) }
                     if (discard) { discard = false; finishing = false; recordedMs = 0L; file.delete() }
                     else if (!ev.hasError() || ev.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED) {
                         if (file.length() > 0) deliver(if (withAudio) voice else VoiceStyle.ORIGINAL)
@@ -301,6 +319,9 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         }
         paused = false
     }
+    /** with a song: it starts first, the film a moment later */
+    fun startRecording() { val s = tape; if (s == null) roll() else if (!songComes) { songComes = true; s.start { songComes = false; if (recording == null) roll() } } }
+    fun goOn() { tape?.play(); recording?.resume(); paused = false }
     fun finish() { if (recording != null) { finishing = true; recording?.stop() } }
     /** X or back: an open list closes first; something that is already recorded is never lost without a question */
     fun leave() {
@@ -308,6 +329,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
             finishing || voiceAt >= 0 || voiceFailed -> Unit
             sheet != null -> sheet = null
             recording != null -> { if (!paused) { recording?.pause(); paused = true }; askLeave = true }
+            songComes -> { songComes = false; tape?.back() }
             else -> onClose()
         }
     }
@@ -332,17 +354,18 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
 
     // timer countdown, then record
     LaunchedEffect(countdown) {
-        if (countdown > 0) { delay(1000); countdown--; if (countdown == 0) { if (photo) takePhoto() else if (recording == null) startRecording() else { recording?.resume(); paused = false } } }
+        if (countdown > 0) { delay(1000); countdown--; if (countdown == 0) { if (photo) takePhoto() else if (recording == null) startRecording() else goOn() } }
     }
-    // length limit
-    LaunchedEffect(recordedMs) { if (recording != null && recordedMs >= limitSec * 1000L) finish() }
+    // length limit; a song that is over ends the video too (but not a very short sound)
+    val most = minOf(limitSec * 1000L, tape?.left?.takeIf { it >= 3000 } ?: Long.MAX_VALUE)
+    LaunchedEffect(recordedMs, tape?.ended) { if (recording != null && (recordedMs >= limitSec * 1000L || tape?.ended == true && recordedMs >= 3000)) finish() }
 
     fun onShutter() {
         if (photo) { if (countdown > 0) countdown = 0 else if (timer > 0) countdown = timer else takePhoto(); return }
         when {
             countdown > 0 -> countdown = 0
             recording == null -> if (timer > 0) countdown = timer else startRecording()
-            paused -> if (timer > 0) countdown = timer else { recording?.resume(); paused = false }
+            paused -> if (timer > 0) countdown = timer else goOn()
             else -> { recording?.pause(); paused = true }
         }
     }
@@ -374,14 +397,15 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
 
         // progress bar (how much of the length is used)
         if (!photo) Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x55FFFFFF))) {
-            Box(Modifier.fillMaxWidth((recordedMs / (limitSec * 1000f)).coerceIn(0f, 1f)).height(4.dp).background(CvColors.Gradient))
+            Box(Modifier.fillMaxWidth((recordedMs / most.toFloat()).coerceIn(0f, 1f)).height(4.dp).background(CvColors.Gradient))
         }
         // top bar
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 16.dp, start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CamIcon(Icons.Filled.Close, "Close") { leave() }
-            Spacer(Modifier.weight(1f))
-            if (!photo) Text(fmt(recordedMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = shade)
-            Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                if (recording != null) Text(fmt(recordedMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = shade)
+                else if (!photo && songs) SongPill(sound?.let { it.name.ifBlank { it.by.ifBlank { "Original" } + " - original audio" } }, soundComes, { if (countdown == 0 && !songComes) pickSound = true }, { noSound() })
+            }
             // standing or lying video
             if (recording == null && !photo) Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0x55000000)).clickable { wide = !wide }.semantics { contentDescription = if (wide) "Video 16:9, change to 9:16" else "Video 9:16, change to 16:9" }, contentAlignment = Alignment.Center) {
                 Text(if (wide) "16:9" else "9:16", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -462,6 +486,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
             )
         }
 
+        if (pickSound) com.clipverse.app.feature.sounds.SoundSheet({ s, _ -> pickSound = false; SoundHub.pending = s }, { pickSound = false })
         if (askLeave) Box(Modifier.fillMaxSize().background(Color(0xCC000000)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
             Column(Modifier.padding(28.dp).clip(RoundedCornerShape(22.dp)).background(CvColors.SurfaceHigh).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Delete this video?", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -486,6 +511,14 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
             }
         }
     }
+}
+
+/** "Add sound" on top of the camera, or the name of the chosen one */
+@Composable
+private fun SongPill(name: String?, comes: Boolean, onPick: () -> Unit, onRemove: () -> Unit) = Row(Modifier.clip(RoundedCornerShape(19.dp)).background(Color(0x77000000)).clickable(onClick = onPick).padding(start = 13.dp, end = if (name == null) 14.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (comes) androidx.compose.material3.CircularProgressIndicator(Modifier.size(15.dp), color = Color.White, strokeWidth = 2.dp) else Icon(Icons.Filled.MusicNote, null, tint = Color.White, modifier = Modifier.size(17.dp))
+    Text(name ?: "Add sound", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false).padding(start = 6.dp, top = 9.dp, bottom = 9.dp))
+    if (name != null) Icon(Icons.Filled.Close, "Remove the sound", tint = Color.White, modifier = Modifier.clip(CircleShape).clickable(onClick = onRemove).padding(9.dp).size(18.dp))
 }
 
 @Composable

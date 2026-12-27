@@ -11,6 +11,7 @@ import { createWish } from './wish.js';
 import { createTogether } from './together.js';
 import { createChat } from './chat.js';
 import { createNews } from './news.js';
+import { createSounds } from './sounds.js';
 import { createRequire } from 'node:module';
 import { createScanner, firestoreStore, geminiCheck, createMusicScanner, firestoreMusicStore, geminiMusicCheck } from './copyright.js';
 
@@ -18,7 +19,9 @@ import { createScanner, firestoreStore, geminiCheck, createMusicScanner, firesto
 const saFile = process.env.FIREBASE_SERVICE_ACCOUNT_FILE || new URL('./service-account.json', import.meta.url).pathname;
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(fs.readFileSync(saFile, 'utf8'))) });
 const db = admin.firestore();
-const safeMusic = createMusic();
+const safeMusic = createMusic({ dir: new URL('./data', import.meta.url).pathname });
+// the lists of the moods are got quietly, one in three minutes, and kept for a week
+setInterval(() => { const m = safeMusic.missing(); if (m) safeMusic.search(m).catch(e => console.log(`[music] ${m}: ${e.message}`)); }, 180_000).unref();
 const stock = createStock();
 let ffmpegPath = null;
 try { ffmpegPath = createRequire(import.meta.url)('ffmpeg-static'); } catch { /* optional */ }
@@ -38,6 +41,8 @@ const voice = createVoice({ auth: admin.auth(), dir: new URL('./voice', import.m
 // Copyright check: on when a Gemini key is set (CR_ENABLED=0 turns it off). One round per minute.
 let scanner = null;
 let music = null;
+// the page "Add sound": ClipVerse's own beats and the most used sounds
+const sounds = createSounds({ db, dir: new URL('./public/desi', import.meta.url).pathname, music: () => (music ? music.state() : null) });
 if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
   const dataDir = new URL('./data', import.meta.url).pathname;
   const { FieldValue, Timestamp } = admin.firestore;
@@ -50,6 +55,7 @@ if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
       if (typeof sid === 'string' && sid.startsWith('ai:') && songs.isSafe(sid)) {
         return { music: false, confidence: 0, song: '', reason: 'ClipVerse AI song', safe: true };
       }
+      if (sounds.isOwn(sid)) return { music: false, confidence: 0, song: '', reason: 'ClipVerse beat', safe: true };
       if (typeof sid === 'string' && sid.startsWith('ov:')) {
         const safe = await safeMusic.isSafe(sid);
         if (safe === true) return { music: false, confidence: 0, song: '', reason: 'ClipVerse safe music', safe: true };
@@ -79,7 +85,7 @@ if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
 }
 
 const port = Number(process.env.PORT) || 3200;
-createApp({ db, auth: admin.auth(), scanner, music, safeMusic, stock, voice, songs, share, wish, together, chat }).listen(port, '127.0.0.1', () => {
+createApp({ db, auth: admin.auth(), scanner, music, safeMusic, stock, voice, songs, share, wish, together, chat, sounds }).listen(port, '127.0.0.1', () => {
   console.log(`clipverse-account on 127.0.0.1:${port}`);
 });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { wish.save(); together.save(); process.exit(0); });   // pm2 restart: keep the last numbers

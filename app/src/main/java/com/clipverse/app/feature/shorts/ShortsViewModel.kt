@@ -349,7 +349,7 @@ class ShortsViewModel : ViewModel() {
             try {
                 val now = SoundHub.toggleSaved(u.uid, SoundRef.of(v))
                 if (now) learn(v, 1.5f)
-                message = if (now) "Sound saved. Find it in the editor: Music > Saved sounds." else "Sound removed from saved sounds"
+                message = if (now) "Sound saved. You find it under Add sound > Saved." else "Sound removed from saved sounds"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

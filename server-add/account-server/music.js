@@ -5,14 +5,26 @@
 //   GET /music/search?q=<words>&page=1      -> { items: [...] }
 //   GET /music/moods                         -> { moods: [...] }
 
-const API = 'https://api.openverse.org/v1';
-const OK_LICENSES = new Set(['cc0', 'pdm', 'by']);
-export const MOODS = ['happy', 'chill', 'lofi', 'romantic', 'sad', 'dance', 'cinematic', 'hip hop', 'piano', 'acoustic', 'electronic', 'rock'];
+import fs from 'node:fs';
+import path from 'node:path';
 
-export function createMusic({ env = process.env, doFetch = fetch, now = () => Date.now() } = {}) {
+const API = 'https://api.openverse.org/v1';
+const WEEK = 7 * 24 * 3600_000;
+const OK_LICENSES = new Set(['cc0', 'pdm', 'by']);
+export const MOODS = ['happy', 'chill', 'lofi', 'romantic', 'sad', 'dance', 'cinematic', 'hip hop', 'piano', 'acoustic', 'electronic', 'rock', 'sitar'];
+
+export function createMusic({ env = process.env, doFetch = fetch, now = () => Date.now(), dir = null } = {}) {
   const cache = new Map(); // key -> { at, value }
-  const keep = (k, v, ms) => { cache.set(k, { at: now() + ms, value: v }); if (cache.size > 500) cache.delete(cache.keys().next().value); return v; };
+  const keep = (k, v, ms) => { cache.set(k, { at: now() + ms, value: v }); if (cache.size > 8000) cache.delete(cache.keys().next().value); return v; };
   const fresh = k => { const c = cache.get(k); return c && c.at > now() ? c.value : undefined; };
+  // Found songs stay for a week, also over a restart: free use of Openverse has a small limit for one day, and all users share it.
+  const file = dir && path.join(dir, 'music-cache.json'); const lists = new Map();   // "s:<words>:<page>" -> { at, value }
+  if (file) try { for (const [k, c] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) { lists.set(k, c); for (const x of c.value.items) keep('t:' + x.id, x, WEEK); } } catch { /* first start */ }
+  function keepList(k, v) {
+    lists.delete(k); lists.set(k, { at: now(), value: v }); while (lists.size > 300) lists.delete(lists.keys().next().value);
+    if (file) try { fs.writeFileSync(file + '.tmp', JSON.stringify(Object.fromEntries(lists))); fs.renameSync(file + '.tmp', file); } catch (e) { console.error('[music] save:', e.message); }
+    return v;
+  }
   let token = null;
   // Openverse answers about one request per second for free users: every call waits its turn (one at a time, 1.1 s apart)
   let queue = Promise.resolve();
@@ -62,8 +74,11 @@ export function createMusic({ env = process.env, doFetch = fetch, now = () => Da
     q = String(q || '').trim().slice(0, 60) || 'music';
     page = Math.max(1, Math.min(10, Number(page) || 1));
     const key = `s:${q.toLowerCase()}:${page}`;
-    const hit = fresh(key);
-    if (hit) return hit;
+    const hit = lists.get(key);
+    if (hit && now() - hit.at < WEEK) return hit.value;
+    try { return await ask(q, page, key); } catch (e) { if (hit) return hit.value; throw e; }   // busy or not reachable: the older list is still good
+  }
+  async function ask(q, page, key) {
     // strict first (music, mp3), then looser: some songs have no category or come as .ogg. The licence rule never loosens.
     const tries = [{ category: 'music' }, {}];
     let items = [], j = {};
@@ -80,8 +95,8 @@ export function createMusic({ env = process.env, doFetch = fetch, now = () => Da
       console.log(`[music] "${q}" ${JSON.stringify(extra)}: ${(j.results || []).length} found, ${items.length} usable`);
       if (items.length) break;
     }
-    for (const x of items) keep('t:' + x.id, x, 7 * 24 * 3600_000);
-    return keep(key, { items, page, more: (j.page_count || 0) > page }, 6 * 3600_000);
+    for (const x of items) keep('t:' + x.id, x, WEEK);
+    return keepList(key, { items, page, more: (j.page_count || 0) > page });
   }
 
   /** Is this sound id one of our safe tracks? true / false, or null when Openverse could not be asked (try later). */
@@ -100,5 +115,8 @@ export function createMusic({ env = process.env, doFetch = fetch, now = () => Da
     }
   }
 
-  return { search, isSafe };
+  /** gets the lists of the moods one after the other, so a tap on a mood never waits; returns the next one that is missing */
+  const missing = () => MOODS.find(m => { const c = lists.get(`s:${m}:1`); return !c || now() - c.at > WEEK - 24 * 3600_000; });
+
+  return { search, isSafe, missing };
 }

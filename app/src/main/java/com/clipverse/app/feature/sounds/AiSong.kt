@@ -61,8 +61,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** True for sounds that are free to use and never muted: Safe music (Openverse) and ClipVerse AI songs. */
-fun isSafeSoundId(id: String?): Boolean = id != null && (id.startsWith("ov:") || id.startsWith("ai:"))
+/** True for sounds that are free to use and never muted: Safe music (Openverse), ClipVerse AI songs and ClipVerse's own beats. */
+fun isSafeSoundId(id: String?): Boolean = id != null && (id.startsWith("ov:") || id.startsWith("ai:") || id.startsWith("cv:"))
 
 /**
  * "AI song": the user describes a song (or writes lyrics) and ClipVerse's server has it made by Google's Lyria model

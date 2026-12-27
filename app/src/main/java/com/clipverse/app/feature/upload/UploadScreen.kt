@@ -80,6 +80,7 @@ import com.clipverse.app.feature.editor.sourceAt
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import java.io.File
@@ -282,7 +283,7 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
                     .border(1.dp, CvColors.Pink, RoundedCornerShape(18.dp))
                     .padding(20.dp)
             ) {
-                Text("♪ " + s.by.ifBlank { "Original" } + " - original audio", color = CvColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("♪ " + s.name.ifBlank { s.by.ifBlank { "Original" } + " - original audio" }, color = CvColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text("Record or choose your video below. This sound will be added to it.", color = CvColors.TextSecondary, fontSize = 13.sp)
                 TextButton(onClick = { SoundHub.pending = null }) { Text("Remove sound", color = CvColors.Pink) }
@@ -439,7 +440,9 @@ private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
         confirmButton = { TextButton(onClick = { askLeave = false; vm.discardDraft() }) { Text("Discard", color = CvColors.Pink) } },
         dismissButton = { TextButton(onClick = { askLeave = false }) { Text("Keep") } }
     )
-    val problem = vm.problem()
+    val problem = vm.problem().takeUnless { vm.soundBusy || vm.soundError != null }     // the line of the sound says it itself
+    var preview by remember { mutableStateOf(false) }
+    if (preview) PostPreview(p) { preview = false }
 
     val frame by produceState<ImageBitmap?>(null, p.videoPath, p.coverMs) {
         kotlinx.coroutines.delay(150)
@@ -475,9 +478,14 @@ private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
                     .size(width = 96.dp, height = 128.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(CvColors.Surface)
+                    .clickable(enabled = !vm.soundBusy) { preview = true }
             ) {
                 frame?.let {
                     Image(bitmap = it, contentDescription = "Thumbnail", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(androidx.compose.ui.graphics.Color(0x99000000)).padding(vertical = 5.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.PlayArrow, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(17.dp))
+                    Text("Preview", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 2.dp))
                 }
             }
             Spacer(Modifier.width(14.dp))
@@ -496,6 +504,10 @@ private fun DetailsView(vm: EditorViewModel, editorMode: Boolean) {
                 )
             }
         }
+
+        // ---- the sound ----
+        Spacer(Modifier.height(14.dp))
+        PostSound(vm, p)
 
         // ---- Short / Long ----
         Spacer(Modifier.height(16.dp))

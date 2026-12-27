@@ -289,7 +289,7 @@ private fun MusicPanel(vm: EditorViewModel, p: EditProject) {
             Modifier.horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            PillButton(if (com.clipverse.app.feature.sounds.rememberAiSongsOn()) "✓ Safe music · ✨ AI" else "✓ Safe music", selected = com.clipverse.app.feature.sounds.isSafeSoundId(p.soundId)) { safe = true }
+            PillButton("♪ Add sound", selected = com.clipverse.app.feature.sounds.isSafeSoundId(p.soundId)) { safe = true }
             PillButton(if (p.musicPath == null) "From phone" else "Change song") { picker.launch("audio/*") }
             if (p.musicPath != null) PillButton("Remove") { vm.clearMusic() }
         }
@@ -301,7 +301,7 @@ private fun MusicPanel(vm: EditorViewModel, p: EditProject) {
         } else {
             Hint("✓ Safe music is free to use and never muted. A famous song from your phone can make your video silent for others.")
         }
-        if (safe) com.clipverse.app.feature.sounds.SafeMusicDialog(onPick = { vm.useSafeMusic(it); safe = false }, onClose = { safe = false })
+        if (safe) com.clipverse.app.feature.sounds.SoundSheet({ s, _ -> vm.useSound(s); safe = false }, { safe = false }, phone = false)
         LabeledSlider("Video sound: ${(p.videoVolume * 100).toInt()}%", p.videoVolume, 0f..2f) { vm.setVideoVolume(it) }
         if (p.musicPath != null) {
             LabeledSlider("Music: ${(p.musicVolume * 100).toInt()}%", p.musicVolume, 0f..2f) { vm.setMusicVolume(it) }

@@ -1065,26 +1065,27 @@ fun ProEditorScreen(
         )
     }
     if (safeMusic) {
-        com.clipverse.app.feature.sounds.SafeMusicDialog(
-            onPick = { t ->
+        com.clipverse.app.feature.sounds.SoundSheet(
+            onUse = { s, file ->
                 safeMusic = false
                 scope.launch {
-                    vm.toast("Adding the song...")
+                    vm.toast("Adding the sound...")
                     try {
-                        val f = com.clipverse.app.feature.sounds.SafeMusicFiles.download(context, MusicLibrary.dir(context), t)
-                        val track = LibraryTrack(f, f.nameWithoutExtension, MusicLibrary.durationOf(f).takeIf { it > 0 } ?: t.ms)
+                        val f = com.clipverse.app.feature.sounds.SafeMusicFiles.keep(context, MusicLibrary.dir(context), s, file)
+                        val track = LibraryTrack(f, f.nameWithoutExtension, MusicLibrary.durationOf(f))
                         if (musicReplace) vm.replaceSelectedTrack(track) else vm.useTrack(track)
                         vm.refreshLibrary()
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        vm.toast("The song could not be downloaded. Check your internet and try again.")
+                        vm.toast(e.message?.takeIf { it.endsWith(".") } ?: "The sound could not be added. Try again.")
                     }
                     musicReplace = false
                 }
             },
             onClose = { safeMusic = false; musicReplace = false },
-            initialMood = safeMood
+            first = if (safeMood == "happy") com.clipverse.app.feature.sounds.SoundTab.YOU else com.clipverse.app.feature.sounds.SoundTab.MOODS,
+            phone = false, startMood = safeMood
         )
     }
     if (bgDialog) {
@@ -1384,12 +1385,12 @@ fun ProEditorScreen(
             onPost = {
                 exportedFile = null
                 val cm = vm.state.value.let { it.coverMs.coerceIn(0L, it.totalMs) }
-                // all music in this video is Safe music -> the post says so (never muted)
+                // the post names the sound of this video (free music is never muted; with several, the one that has to be checked counts)
                 com.clipverse.app.feature.sounds.SoundHub.exportSound = vm.state.value.let { st ->
                     val refs = listOfNotNull(st.audio, *st.extraAudios.toTypedArray()).map { a ->
                         a.uri.path?.let { com.clipverse.app.feature.sounds.SafeMusicFiles.soundOf(context, java.io.File(it)) }
                     }
-                    if (refs.isNotEmpty() && refs.all { it != null }) refs.first() else null
+                    if (refs.isNotEmpty() && refs.all { it != null }) refs.firstOrNull { !com.clipverse.app.feature.sounds.isSafeSoundId(it?.id) } ?: refs.first() else null
                 }
                 // the project stays in Edit home > Projects after posting (like CapCut)
                 onPost(f, if (cm > 0L) cm else -1L)

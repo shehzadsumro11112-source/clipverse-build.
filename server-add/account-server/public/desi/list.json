@@ -1,0 +1,214 @@
+{
+ "groups": [
+  "Dhol",
+  "Wedding",
+  "Party",
+  "Romantic",
+  "Sad",
+  "Sufi",
+  "Attitude",
+  "Lo-fi",
+  "Classical"
+ ],
+ "artist": "ClipVerse Beats",
+ "items": [
+  {
+   "id": "cv:wedding_dhol",
+   "title": "Wedding Dhol",
+   "group": "Dhol",
+   "emoji": "🥁",
+   "c1": "#F2994A",
+   "c2": "#EB5757",
+   "file": "wedding_dhol.m4a",
+   "ms": 39247,
+   "best": 9400
+  },
+  {
+   "id": "cv:bhangra_fire",
+   "title": "Bhangra Fire",
+   "group": "Dhol",
+   "emoji": "🔥",
+   "c1": "#FF512F",
+   "c2": "#DD2476",
+   "file": "bhangra_fire.m4a",
+   "ms": 42938,
+   "best": 4600
+  },
+  {
+   "id": "cv:grooms_ride",
+   "title": "Groom's Ride",
+   "group": "Wedding",
+   "emoji": "🐎",
+   "c1": "#F7971E",
+   "c2": "#FFD200",
+   "file": "grooms_ride.m4a",
+   "ms": 40171,
+   "best": 12850
+  },
+  {
+   "id": "cv:mehndi_night",
+   "title": "Mehndi Night",
+   "group": "Wedding",
+   "emoji": "🌿",
+   "c1": "#56AB2F",
+   "c2": "#A8E063",
+   "file": "mehndi_night.m4a",
+   "ms": 37155,
+   "best": 2200
+  },
+  {
+   "id": "cv:festival_colors",
+   "title": "Festival Colors",
+   "group": "Party",
+   "emoji": "🎉",
+   "c1": "#FC466B",
+   "c2": "#3F5EFB",
+   "file": "festival_colors.m4a",
+   "ms": 41600,
+   "best": 16000
+  },
+  {
+   "id": "cv:party_drop",
+   "title": "Party Drop",
+   "group": "Party",
+   "emoji": "💃",
+   "c1": "#8E2DE2",
+   "c2": "#4A00E0",
+   "file": "party_drop.m4a",
+   "ms": 47314,
+   "best": 15250
+  },
+  {
+   "id": "cv:first_look",
+   "title": "First Look",
+   "group": "Romantic",
+   "emoji": "💞",
+   "c1": "#FF758C",
+   "c2": "#FF7EB3",
+   "file": "first_look.m4a",
+   "ms": 38922,
+   "best": 5200
+  },
+  {
+   "id": "cv:rose_letter",
+   "title": "Rose Letter",
+   "group": "Romantic",
+   "emoji": "🌹",
+   "c1": "#C33764",
+   "c2": "#1D2671",
+   "file": "rose_letter.m4a",
+   "ms": 40495,
+   "best": 6300
+  },
+  {
+   "id": "cv:moonlight_boat",
+   "title": "Moonlight Boat",
+   "group": "Romantic",
+   "emoji": "🌙",
+   "c1": "#2C3E50",
+   "c2": "#4CA1AF",
+   "file": "moonlight_boat.m4a",
+   "ms": 36886,
+   "best": 5700
+  },
+  {
+   "id": "cv:monsoon_flute",
+   "title": "Monsoon Flute",
+   "group": "Sad",
+   "emoji": "🌧️",
+   "c1": "#373B44",
+   "c2": "#4286F4",
+   "file": "monsoon_flute.m4a",
+   "ms": 46636,
+   "best": 900
+  },
+  {
+   "id": "cv:broken_promise",
+   "title": "Broken Promise",
+   "group": "Sad",
+   "emoji": "💔",
+   "c1": "#232526",
+   "c2": "#8E54E9",
+   "file": "broken_promise.m4a",
+   "ms": 41823,
+   "best": 3500
+  },
+  {
+   "id": "cv:lonely_road",
+   "title": "Lonely Road",
+   "group": "Sad",
+   "emoji": "🛣️",
+   "c1": "#355C7D",
+   "c2": "#C06C84",
+   "file": "lonely_road.m4a",
+   "ms": 41319,
+   "best": 6500
+  },
+  {
+   "id": "cv:sufi_circle",
+   "title": "Sufi Circle",
+   "group": "Sufi",
+   "emoji": "🌀",
+   "c1": "#0F9B0F",
+   "c2": "#134E5E",
+   "file": "sufi_circle.m4a",
+   "ms": 41073,
+   "best": 8700
+  },
+  {
+   "id": "cv:desert_caravan",
+   "title": "Desert Caravan",
+   "group": "Sufi",
+   "emoji": "🐪",
+   "c1": "#C79081",
+   "c2": "#DFA579",
+   "file": "desert_caravan.m4a",
+   "ms": 42000,
+   "best": 2500
+  },
+  {
+   "id": "cv:boss_entry",
+   "title": "Boss Entry",
+   "group": "Attitude",
+   "emoji": "😎",
+   "c1": "#141E30",
+   "c2": "#D31027",
+   "file": "boss_entry.m4a",
+   "ms": 35886,
+   "best": 13700
+  },
+  {
+   "id": "cv:lion_walk",
+   "title": "Lion Walk",
+   "group": "Attitude",
+   "emoji": "🦁",
+   "c1": "#B79891",
+   "c2": "#94716B",
+   "file": "lion_walk.m4a",
+   "ms": 39133,
+   "best": 5330
+  },
+  {
+   "id": "cv:chai_lofi",
+   "title": "Chai Lo-fi",
+   "group": "Lo-fi",
+   "emoji": "☕",
+   "c1": "#6D4C41",
+   "c2": "#D7A86E",
+   "file": "chai_lofi.m4a",
+   "ms": 38923,
+   "best": 6150
+  },
+  {
+   "id": "cv:tabla_talk",
+   "title": "Tabla Talk",
+   "group": "Classical",
+   "emoji": "🪘",
+   "c1": "#5D4157",
+   "c2": "#A8CABA",
+   "file": "tabla_talk.m4a",
+   "ms": 40000,
+   "best": 19200
+  }
+ ]
+}
