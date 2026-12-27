@@ -86,9 +86,9 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
     private var tone: FloatArray? = null
     private var photo: Pair<Boolean, (Bitmap?) -> Unit>? = null
     /** a small upright picture as the camera sees it, without effects (for the pictures of the filter list) */
-    @Volatile var peek: Bitmap? = null; private set
-    /** the small picture is a square around the face: the eyes are at [EYES] of its height, the face is [FACE] of its width */
-    @Volatile var peekFace = false; private set
+    @Volatile var peek: Peek? = null; private set
+    /** [face] = the picture is only the face: where the middle between the eyes is, and how wide the face is (parts of the picture's width); null = a whole picture */
+    class Peek(val b: Bitmap, val face: FloatArray?)
     private var peekAt = 0L
     // ---- light for dark rooms (see Light)
     /** how much light the pictures get now (1 = none), and what the camera itself gives: the room and the face, in linear light */
@@ -385,7 +385,7 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
             for (y in 0 until ny) { b.getPixels(row, 0, b.width, 0, y * 8 + 4, b.width, 1); for (x in 0 until nx) grid[y * nx + x] = row[x * 8 + 4] }
             weigh(nx * ny, lit, seen, t) { grid[it] }
             seen?.let { Light.tone(it, lit, 1f) }?.let { raw -> tone = tone?.let { o -> FloatArray(3) { o[it] + (raw[it] - o[it]) * .15f } } ?: raw }
-            if (t - peekAt > 1_500_000_000L || t < peekAt) { peekAt = t; val near = now.firstOrNull()?.let { portrait(b, it, sx, sy) }; peek = near ?: b.copy(Bitmap.Config.ARGB_8888, false); peekFace = near != null }
+            if (t - peekAt > 1_500_000_000L || t < peekAt) { peekAt = t; peek = now.firstOrNull()?.let { portrait(b, it, sx, sy) } ?: Peek(b.copy(Bitmap.Config.ARGB_8888, false), null) }
         }
         if (now.size < 2) smoothers[1].reset(); if (now.isEmpty()) smoothers[0].reset()
 
@@ -403,15 +403,6 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
         }
         last = Found(now, t, way)
         tell(now.size)
-    }
-
-    /** only the face, for the small round pictures of the filters */
-    private fun portrait(b: Bitmap, f: FloatArray, sx: Float, sy: Float): Bitmap? {
-        val side = (Pose(f).w / sx / FACE).toInt(); if (side < 40) return null
-        val ex = (f[3 * 33] + f[3 * 133] + f[3 * 263] + f[3 * 362]) / 4f / sx; val ey = (f[3 * 33 + 1] + f[3 * 133 + 1] + f[3 * 263 + 1] + f[3 * 362 + 1]) / 4f / sy
-        val o = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(o); val x = (ex - side / 2f).toInt(); val y = (ey - side * EYES).toInt()
-        // beside the edge of the picture its last colours go on
-        c.drawBitmap(b, android.graphics.Rect(0, 0, b.width, b.height), android.graphics.Rect(0, 0, side, side), null); c.drawBitmap(b, -x.toFloat(), -y.toFloat(), null); return o
     }
 
     private fun apart(a: Pose, b: Pose) = hypot(a.cx - b.cx, a.cy - b.cy)
@@ -433,8 +424,13 @@ class GlamEngine(private val art: (String) -> Bitmap = { GlamArt.bitmap(it) }, p
 
     companion object {
         private val NOTHING = FaceFrame(emptyList())
-        /** see [peekFace] */
-        internal const val EYES = .43f; internal const val FACE = .60f
+        /** only the face, for the small round pictures of the filters: a square inside the picture, the face is 60 % of its width (more when it is very near) */
+        internal fun portrait(b: Bitmap, f: FloatArray, sx: Float, sy: Float): Peek? {
+            val w = Pose(f).w / sx; val side = (w / .60f).toInt().coerceAtMost(minOf(b.width, b.height)); if (side < 40) return null
+            fun eyes(k: Int) = (f[3 * 33 + k] + f[3 * 133 + k] + f[3 * 263 + k] + f[3 * 362 + k]) / 4f
+            val ex = eyes(0) / sx; val ey = eyes(1) / sy; val x = (ex - side / 2f).toInt().coerceIn(0, b.width - side); val y = (ey - side * .43f).toInt().coerceIn(0, b.height - side)
+            return Peek(Bitmap.createBitmap(b, x, y, side, side), floatArrayOf((ex - x) / side, (ey - y) / side, w / side))
+        }
         /** pictures that can wait at the same time */
         private const val LINE = 5
         /** short side of the picture in which faces are searched */

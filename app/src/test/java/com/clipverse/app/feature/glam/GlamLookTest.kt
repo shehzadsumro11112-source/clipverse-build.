@@ -142,6 +142,17 @@ class GlamLookTest {
         r.release()
     }
 
+    /** the small round pictures of the filters: the face fills them, the glasses are on the eyes, the flower is at the ear */
+    @Test fun smallPicturesShowTheFace() {
+        assumeTrue(faces != null && System.getenv("GLAM_OUT") != null); val ctx = org.robolectric.RuntimeEnvironment.getApplication(); val o = Bitmap.createBitmap(FilterThumbs.SIDE * 7, FilterThumbs.SIDE * 2, Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(o)
+        for ((j, name) in (System.getenv("GLAM_NAMES") ?: "a,c").split(',').take(2).withIndex()) {
+            val b = picture(name); val k = 2f; val small = Bitmap.createScaledBitmap(b, (b.width / k).toInt(), (b.height / k).toInt(), true); val near = GlamEngine.portrait(small, points(name), k, k)!!
+            val base = FilterThumbs.cut(near.b, .42f, false, true); val px = IntArray(FilterThumbs.SIDE * FilterThumbs.SIDE); base.getPixels(px, 0, FilterThumbs.SIDE, 0, 0, FilterThumbs.SIDE, FilterThumbs.SIDE)
+            for ((i, id) in listOf("clear", "lavender", "noir", "rose", "frangipani", "glasses", "lovely").withIndex()) c.drawBitmap(FilterThumbs.draw(ctx, Filters.of(id), px, near.face), (i * FilterThumbs.SIDE).toFloat(), (j * FilterThumbs.SIDE).toFloat(), null)
+        }
+        save(o, "small_pictures")
+    }
+
     /** light without a computer picture: only the sums */
     @Test fun lightSums() {
         for (k in listOf(1f, 2f, 6.5f)) for (x in listOf(.002f, .03f, .2f, .7f, 1f)) assertEquals(x, Light.undo(Light.lift(x, k), k), 1e-3f)

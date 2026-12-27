@@ -84,11 +84,11 @@ class FilterThumbs {
     operator fun get(id: String): ImageBitmap? = map[id]
     val empty: Boolean get() = map.isEmpty()
 
-    /** [from] = any picture; [middle] = what should be in the middle (0..1 of its height), faces are in the upper half; [face] = it is the face of [GlamEngine.peek] */
-    suspend fun update(ctx: Context, from: Bitmap?, middle: Float = .42f, face: Boolean = false) {
+    /** [from] = any picture; [middle] = what should be in the middle (0..1 of its height), faces are in the upper half; [face] = only a face, see [GlamEngine.Peek] */
+    suspend fun update(ctx: Context, from: Bitmap?, middle: Float = .42f, face: FloatArray? = null) {
         one.withLock {
             withContext(Dispatchers.Default) {
-                val base = cut(from ?: FilterArt.bitmap(ctx, "fl_rosepink"), middle, from == null, face)
+                val base = cut(from ?: FilterArt.bitmap(ctx, "fl_rosepink"), middle, from == null, face != null)
                 val px = IntArray(SIDE * SIDE); base.getPixels(px, 0, SIDE, 0, 0, SIDE, SIDE)
                 for (f in Filters.all) { val b = draw(ctx, f, px, face).asImageBitmap(); withContext(Dispatchers.Main.immediate) { map[f.id] = b } }
             }
@@ -107,13 +107,14 @@ class FilterThumbs {
             c.drawBitmap(half, null, Rect(0, 0, SIDE, SIDE), p); half.recycle(); return o
         }
 
-        internal fun draw(ctx: Context, f: LookFilter, px: IntArray, face: Boolean = false): Bitmap {
+        internal fun draw(ctx: Context, f: LookFilter, px: IntArray, face: FloatArray? = null): Bitmap {
             val o = IntArray(px.size) { f.tint(px[it]) }; val b = Bitmap.createBitmap(o, SIDE, SIDE, Bitmap.Config.ARGB_8888).copy(Bitmap.Config.ARGB_8888, true)
             val id = f.flower ?: f.glasses
             if (id != null) {
-                val s = art(ctx, id); val g = f.glasses != null; val w = SIDE * (if (g) (if (face) .64f else .90f) else (if (face) .42f else .66f)); val h = w * s.height / s.width
+                val s = art(ctx, id); val g = f.glasses != null; val w = SIDE * (if (face != null) face[2] * (if (g) 1.07f else .66f) else if (g) .90f else .66f); val h = w * s.height / s.width
                 // on a face they are worn: the glasses on the eyes, the flower at the ear
-                val x = if (g) (SIDE - w) / 2 else SIDE * (if (face) -.03f else .04f); val y = if (face) SIDE * (if (g) GlamEngine.EYES + .015f else .36f) - h / 2 else if (g) (SIDE - h) * .46f else SIDE * .30f
+                val x = if (face != null) SIDE * (if (g) face[0] else face[0] - face[2] * .57f) - w / 2 else if (g) (SIDE - w) / 2 else SIDE * .04f
+                val y = if (face != null) SIDE * (face[1] + face[2] * (if (g) .025f else -.11f)) - h / 2 else if (g) (SIDE - h) * .46f else SIDE * .30f
                 Canvas(b).drawBitmap(s, null, RectF(x, y, x + w, y + h), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
             }
             return b

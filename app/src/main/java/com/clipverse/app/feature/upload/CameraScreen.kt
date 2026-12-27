@@ -402,8 +402,8 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         if (thumbs.empty) thumbs.update(ctx, null)
         while (true) {
             delay(1200); val e = engine
-            val now = if (e == null) runCatching { previewView.bitmap }.getOrNull() else e.peek
-            if (now != null) { thumbs.update(ctx, now, face = e != null && e.peekFace); delay(5000) }
+            val now = if (e == null) runCatching { previewView.bitmap }.getOrNull()?.let { GlamEngine.Peek(it, null) } else e.peek
+            if (now != null) { thumbs.update(ctx, now.b, face = now.face); delay(5000) }
         }
     }
 
