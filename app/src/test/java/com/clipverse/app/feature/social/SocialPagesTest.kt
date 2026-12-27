@@ -117,7 +117,7 @@ class SocialPagesTest {
     private fun person(i: Int) = Person(uid(i), names[i], "https://face.invalid/$i", i % 4 == 0, listOf("Mehndi artist from Lahore", "", "Cricket is life 🏏", "Food and travel")[i % 4])
     private inner class Profiles : ProfileRepository by nothing(ProfileRepository::class.java) {
         override suspend fun loadUser(uid: String): ProfileUser { val i = uid.removePrefix("user").toIntOrNull(); return ProfileUser(uid, if (i != null) names[i] else "Sara Khan", if (i != null) "https://face.invalid/$i" else "", "", if (i != null) person(i).bio else "", i == 4, false, if (i == 1) listOf("me") else emptyList(), true) }
-        override suspend fun countFollowers(uid: String) = 1284L; override suspend fun videosBy(uid: String) = videos.filter { it.uid == uid }; override suspend fun likedBy(uid: String) = emptyList<ShortVideo>(); override suspend fun savedBy(uid: String) = emptyList<ShortVideo>()
+        override suspend fun countFollowers(uid: String) = 1284L; override suspend fun videosBy(uid: String) = (videos + ofMine).filter { it.uid == uid }; override suspend fun likedBy(uid: String) = emptyList<ShortVideo>(); override suspend fun savedBy(uid: String) = emptyList<ShortVideo>()
         override suspend fun loadRecentUsers(limit: Int) = (0..9).map { loadUser(uid(it)) }; override suspend fun loadNotifications(uid: String) = emptyList<CvNotification>(); override suspend fun peopleNamed(start: String) = emptyList<Person>()
         override suspend fun followersOf(uid: String) = (0..9).map(::person); override suspend fun followedBy(uid: String) = (1..4).map(::person)
         override suspend fun ensureProfile(uid: String) = false; override suspend fun membersSoFar() = 33L; override suspend fun member(uid: String, mine: Boolean) = 34L to 1_798_286_400_000L
@@ -144,6 +144,16 @@ class SocialPagesTest {
         override suspend fun clear(me: String, id: String): Result<Unit> { done += "clear $id"; chats.value = chats.value.map { if (it.id == id) it.copy(goneAt = System.currentTimeMillis() + 1000) else it }; return Result.success(Unit) }
         override suspend fun report(me: String, other: String, id: String, reason: String, words: String): Result<Unit> { done += "report $other $reason ($words)"; return Result.success(Unit) }
     }
+    // ---- the Creator Earning Program
+    private var ofMine = listOf<ShortVideo>()
+    private var apps = listOf(com.clipverse.app.data.repository.CreatorApplication("user1", "Ali Raza", "923001234567", "pending", 812, 15400, at = now), com.clipverse.app.data.repository.CreatorApplication("user2", "Ayesha", "447700900123", "approved", 2210, 90300, 37.5, now - 1000)); private var payouts = false; private var bank: com.clipverse.app.core.pay.BankDetails? = null
+    private inner class Money : com.clipverse.app.data.repository.EarningsRepository {
+        private fun ok(t: String): Result<Unit> { done += t; return Result.success(Unit) }
+        override suspend fun mine(uid: String) = apps.firstOrNull { it.uid == uid }; override suspend fun apply(a: com.clipverse.app.data.repository.CreatorApplication): Result<Unit> { apps = apps + a; return ok("apply ${a.name} ${a.whatsapp} ${a.followers} ${a.views}") }
+        override suspend fun open() = payouts; override suspend fun bank(uid: String) = bank; override suspend fun saveBank(uid: String, b: com.clipverse.app.core.pay.BankDetails): Result<Unit> { bank = b; return ok("bank $uid $b") }; override suspend fun removeBank(uid: String): Result<Unit> { bank = null; return ok("no bank") }
+        override suspend fun applications() = apps; override suspend fun setOpen(on: Boolean): Result<Unit> { payouts = on; return ok("open $on") }; override suspend fun setStatus(uid: String, status: String): Result<Unit> { apps = apps.map { if (it.uid == uid) it.copy(status = status) else it }; return ok("$uid $status") }
+        override suspend fun setMoney(uid: String, money: Double): Result<Unit> { apps = apps.map { if (it.uid == uid) it.copy(money = money) else it }; return ok("$uid $money") }
+    }
     private fun pretend(name: String, value: Any) { val f = ServiceLocator::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }; val lazy = f.get(ServiceLocator)!!; lazy.javaClass.getDeclaredField("_value").apply { isAccessible = true }.set(lazy, value) }
 
     /** drawn pictures instead of the internet: a colourful scene for a video, a simple face for a person */
@@ -162,7 +172,7 @@ class SocialPagesTest {
         System.setProperty("robolectric.pixelCopyRenderMode", "hardware"); ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16)); RuntimeEnvironment.setQualifiers("+$size"); RuntimeEnvironment.setFontScale(font)
         val app = RuntimeEnvironment.getApplication(); ServiceLocator.init(app); runCatching { com.google.firebase.FirebaseApp.initializeApp(app) }
         coil.Coil.setImageLoader(ImageLoader.Builder(app).components { add(com.clipverse.app.core.util.DataUrlMapper()); add(Fetcher.Factory<android.net.Uri> { data, options, _ -> Fetcher { DrawableResult(BitmapDrawable(options.context.resources, paint(data.toString())), false, DataSource.MEMORY) } }) }.allowHardware(false).crossfade(false).build())
-        pretend("auth", Auth()); pretend("videos", Videos()); pretend("profiles", Profiles()); pretend("chats", Talk()); VideoPool.clear(); PeoplePool.clear()
+        pretend("auth", Auth()); pretend("videos", Videos()); pretend("profiles", Profiles()); pretend("chats", Talk()); pretend("earnings", Money()); VideoPool.clear(); PeoplePool.clear()
         if (hubToo) { hub?.cancel(); hub = CoroutineScope(Dispatchers.Main.immediate).launch { ChatHub.watch(user.value?.uid) } }
         val a = Robolectric.buildActivity(ComponentActivity::class.java).setup().get(); a.setContent { ClipVerseTheme { Box(Modifier.fillMaxSize().background(CvColors.Background)) { content() } } }; live(1600); return a
     }
@@ -309,6 +319,46 @@ class SocialPagesTest {
         var a = open(hubToo = false) { com.clipverse.app.core.push.AskGuest(guest = true, free = true) }; live(3600); assertTrue("too early: ${texts(top(a))}", texts(top(a)).none { "something new" in it }); a.finish(); live(200)
         t.seen["s10"] = now; a = open(hubToo = false) { com.clipverse.app.core.push.AskGuest(guest = true, free = true) }; live(3600); shot("notes_6_ask", top(a)); println("SHOT ${texts(top(a))}"); has(top(a), "Want to know when there is something new?", "At most one note a day, never at night"); tap(top(a), "Not now"); live(300); a.finish(); live(200)
         a = open(hubToo = false) { com.clipverse.app.core.push.AskGuest(guest = true, free = true) }; live(3600); assertTrue("asked again at once", texts(top(a)).none { "something new" in it })
+    }
+
+    // ---------------------------------------------------------------- earnings and bank details
+
+    private val bankWords = listOf("Withdraw", "bank", "Bank", "IBAN", "JazzCash", "CNIC")
+    private fun page(): ComponentActivity = open(hubToo = false) { com.clipverse.app.feature.library.EarningsScreen {} }.also { live(900); draw(it.window) }
+    private fun own() { ofMine = listOf(videos[0].copy(id = "mine1", uid = "me", views = 7300, monetized = true)) }
+    /** a button that is further down on the page */
+    private fun click(w: Window, text: String) { nodes(w).last { it.text == text && it.n.config.getOrNull(SemanticsActions.OnClick) != null }.n.config[SemanticsActions.OnClick].action!!.invoke(); live(500); draw(w); live(200) }
+    /** the line number [i] of a form */
+    private fun fill(w: Window, i: Int, text: String) { val n = nodes(w).filter { it.n.config.getOrNull(SemanticsActions.SetText) != null }[i]; n.n.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text)); live(300); draw(w); live(150) }
+
+    /** nobody sees a word about banks before the withdrawals are open; the form to apply asks for a name and a WhatsApp number */
+    @Test fun earningsClosed() {
+        own(); val a = page(); shot("earn_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Coming Soon", "$0", "7300 / 5000", "1284 / 500", "Apply"); assertTrue("${texts(a.window)}", texts(a.window).none { t -> bankWords.any { it in t } || "Rs" in t || "have not started yet" in t })
+        tap(a.window, "Apply", last = true); live(500); val d = top(a); shot("earn_2_apply", d); println("SHOT ${texts(d)}"); has(d, "WhatsApp number", "With your country code", "My videos are my own", "We ask for your bank details later"); assertTrue(texts(d).none { "CNIC" in it || "JazzCash" in it })
+        fill(d, 0, "Sara Khan"); fill(d, 1, "+92 300-1234567"); tap(d, "My videos are my own"); tap(d, "Apply", last = true); live(500); assertTrue("$done", "apply Sara Khan 923001234567 1284 7300" in done); has(a.window, "Applied ✅")
+        apps = apps.map { if (it.uid == "me") it.copy(status = "approved") else it }; a.finish(); live(200); val b = page(); shot("earn_3_approved", b.window); has(b.window, "Approved ✅", "Coming Soon"); assertTrue("approved, but closed: ${texts(b.window)}", texts(b.window).none { t -> bankWords.any { it in t } })
+    }
+    @Test fun earningsGuest() { user.value = null; val a = page(); shot("earn_4_guest", a.window); has(a.window, "Log in to see your progress."); assertTrue(texts(a.window).none { t -> bankWords.any { it in t } }) }
+    @Test fun earningsOpen() {
+        own(); payouts = true; apps = apps + com.clipverse.app.data.repository.CreatorApplication("me", "Sara Khan", "923001234567", "approved", 1284, 7300, 1250.5); val a = page(); shot("earn_5_open", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Withdrawals are open", "$1,250.50", "Withdraw", "Add bank details"); assertTrue(texts(a.window).none { "Coming Soon" in it || "not started" in it })
+        tap(a.window, "Add bank details"); live(500); shot("bank_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Country of the bank", "United States", "Name on the account", "Chase", "never asks for a card number")
+        tap(a.window, "Change"); live(500); shot("bank_2_countries", a.window); fill(a.window, 0, "paki"); tap(a.window, "Pakistan"); live(400); has(a.window, "Meezan Bank", "24 characters, starts with PK"); click(a.window, "Save"); shot("bank_3_empty", a.window); has(a.window, "Please write the name on the bank account.", "This is needed."); assertTrue(done.none { it.startsWith("bank") })
+        fill(a.window, 0, "Sara Khan"); tap(a.window, "Meezan Bank"); fill(a.window, 2, "pk36 scbl 0000 0011 2345 6703"); live(300); shot("bank_4_wrong", a.window); has(a.window, "This IBAN is not right"); fill(a.window, 2, "pk36 scbl 0000 0011 2345 6702"); click(a.window, "Save")
+        assertTrue("$done", done.any { it == "bank me BankDetails(country=PK, name=Sara Khan, bank=Meezan Bank, account=PK36SCBL0000001123456702, code=, swift=)" }); shot("earn_6_saved", a.window); has(a.window, "Meezan Bank ····6702, Pakistan", "Change bank details"); click(a.window, "Remove them"); live(300); tap(top(a), "Remove", last = true); live(500); assertTrue("no bank" in done); has(a.window, "Add bank details")
+    }
+    /** other countries have other lines */
+    @Test fun bankCountries() {
+        val a = open(SMALL, 1.3f, hubToo = false) { com.clipverse.app.feature.library.BankForm(com.clipverse.app.core.pay.BankDetails("US", "Jane Doe", "Chase", "000123456789", "021000021"), {}, {}, { Result.success(Unit) }) }; live(500); shot("bank_5_us", a.window); has(a.window, "United States", "Routing number", "Account number", "Wells Fargo"); a.finish(); live(200)
+        for ((c, words) in listOf("GB" to listOf("Sort code", "Account number", "Barclays"), "IN" to listOf("IFSC code", "HDFC Bank"), "AE" to listOf("IBAN", "23 characters, starts with AE", "Emirates NBD"), "BD" to listOf("SWIFT / BIC code", "BRAC Bank"), "TO" to listOf("The name of your bank", "SWIFT / BIC code"))) {
+            val b = open(hubToo = false) { com.clipverse.app.feature.library.BankForm(com.clipverse.app.core.pay.BankDetails(c, "", "", ""), {}, {}, { Result.success(Unit) }) }; live(400); if (c == "BD" || c == "GB") shot("bank_6_$c", b.window); has(b.window, *words.toTypedArray()); b.finish(); live(150)
+        }
+        val e = open(hubToo = false) { com.clipverse.app.feature.library.BankForm(com.clipverse.app.core.pay.BankDetails("PK", "Sara Khan", "", ""), {}, {}, { Result.success(Unit) }) }; live(400); tap(e.window, "Easypaisa"); live(300); has(e.window, "Easypaisa number or IBAN", "Like 03001234567"); shot("bank_7_easypaisa", e.window)
+    }
+    @Test fun adminCreators() {
+        bank = com.clipverse.app.core.pay.BankDetails("GB", "Ayesha Noor", "Barclays", "31926819", "601613"); val a = open(hubToo = false) { androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) { com.clipverse.app.feature.admin.CreatorEarnings() } }; live(700); shot("admin_1", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Closed: nobody sees anything about bank details", "Waiting for you (1)", "812 followers, 15400 views", "Approved creators (1)", "Gets $37.50")
+        tap(a.window, "Approve"); live(500); assertTrue("$done", "user1 approved" in done); has(a.window, "Nobody is waiting.", "Approved creators (2)"); tap(a.window, "Set money", last = true); live(400); shot("admin_2_money", top(a)); type(top(a), "52.25"); tap(top(a), "Save"); live(400); assertTrue("$done", "user2 52.25" in done)
+        tap(a.window, "Bank details", last = true); live(500); shot("admin_3_bank", top(a)); println("SHOT ${texts(top(a))}"); has(top(a), "Gets $52.25", "United Kingdom", "Sort code", "601613", "31926819", "Copy"); tap(top(a), "Close"); live(300)
+        tap(a.window, "Withdrawals"); live(400); shot("admin_4_open", top(a)); has(top(a), "Open withdrawals?"); assertFalse(payouts); tap(top(a), "Open", last = true); live(500); assertTrue("open true" in done); has(a.window, "Open: approved creators can add their bank details"); tap(a.window, "Withdrawals"); live(400); assertTrue("closing needs no question", "open false" in done)
     }
 
     /** a long text with hashtags after the cut: two lines, "more" opens it, a hashtag can be tapped */

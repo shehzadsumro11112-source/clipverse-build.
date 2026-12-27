@@ -109,6 +109,7 @@ private fun Dashboard(s: AdminStats, error: String?) {
                 )
             )
         }
+        item { CreatorEarnings() }
         item { Visitors(s.visits) }
         item { Section("New members", "last 14 days") { Bars(s.signups) } }
         item {

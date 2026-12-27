@@ -26,11 +26,30 @@ service cloud.firestore {
     // Set only by the ClipVerse server (copyright check)
     function serverMarks() { return ['cr', 'crAt', 'crOk', 'crMuted', 'crMusic', 'crMusicOk']; }
 
-    // Creator Applications
+    // Creator Applications (nobody can write down how much money he gets: only an admin can)
     match /creator_applications/{uid} {
-      allow create: if isOwner(uid) && request.resource.data.status == 'pending';
+      allow create: if isOwner(uid) && request.resource.data.status == 'pending' && !request.resource.data.keys().hasAny(['money']);
       allow read: if isOwner(uid) || isAdmin();
       allow update: if isAdmin();
+    }
+
+    // Switches of the app that an admin sets (config/earnings: payouts = withdrawals are open)
+    match /config/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Bank details of approved creators: only while withdrawals are open, only for the creator and an admin to read
+    match /payouts/{uid} {
+      function payoutsOpen() { return exists(/databases/$(database)/documents/config/earnings) && get(/databases/$(database)/documents/config/earnings).data.get('payouts', false) == true; }
+      function text(k, from, to) { return request.resource.data[k] is string && request.resource.data[k].size() >= from && request.resource.data[k].size() <= to; }
+      allow read: if isOwner(uid) || isAdmin();
+      allow create, update: if isOwner(uid) && isApproved(uid) && payoutsOpen()
+        && request.resource.data.keys().hasOnly(['country', 'name', 'bank', 'account', 'code', 'swift', 'at'])
+        && request.resource.data.keys().hasAll(['country', 'name', 'bank', 'account', 'code', 'swift', 'at'])
+        && text('country', 2, 2) && text('name', 3, 80) && text('bank', 2, 80) && text('account', 4, 40) && text('code', 0, 20) && text('swift', 0, 11)
+        && request.resource.data.at == request.time;
+      allow delete: if isOwner(uid) || isAdmin();
     }
 
     // Videos

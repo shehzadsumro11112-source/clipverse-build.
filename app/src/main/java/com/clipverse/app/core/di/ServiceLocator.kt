@@ -20,6 +20,7 @@ object ServiceLocator {
     val videos: VideoRepository by lazy { FirestoreVideoRepository() }
     val profiles: ProfileRepository by lazy { FirestoreProfileRepository() }
     val chats: com.clipverse.app.data.repository.ChatRepository by lazy { com.clipverse.app.data.repository.FirestoreChatRepository() }
+    val earnings: com.clipverse.app.data.repository.EarningsRepository by lazy { com.clipverse.app.data.repository.FirestoreEarningsRepository() }
 
     fun init(context: Context) {
         appContext = context.applicationContext
