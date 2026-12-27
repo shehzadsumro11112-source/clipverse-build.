@@ -1,7 +1,8 @@
 {
-  "run": 51910102510,
+  "run": 52080570314,
   "track": "production",
-  "status": "check",
-  "name": "5.6.0 - Easy joining and member card",
-  "notes": "• Watch everything and make videos without an account\n• Joining is much easier now, with 7 days without ads as a gift\n• The first 1,000 members get a card with their own number\n• NEW Catch It: throw a slipper out of your video, a friend catches it\n• NEW One Roof: the whole family in one room, everybody records at home\n• NEW Living Shadow: you stand still, your shadow dances\n• Fixed: saving and uploading videos on Android 11 and older\n• Small fixes"
+  "status": "completed",
+  "store": true,
+  "name": "5.7.0 - Search, Messages, Save video",
+  "notes": "• NEW Search: find videos, people and #hashtags\n• NEW Messages: write to friends and send them videos. You choose who can write to you\n• NEW Save video: keep a video on your phone\n• For You learns what you like, only on your phone\n• See who follows you and follow back\n• Hold the edge of a video to watch it at 2x speed\n• Smoother pages and small fixes"
 }
