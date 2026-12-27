@@ -1,0 +1,28 @@
+name: Listen to ClipVerse's own songs
+
+# Start: push the branch "songtest". Takes the finished songs of the pre-release "studio-apk", says which words can be heard (and when) and how clean they sound.
+on:
+  push:
+    branches: [songtest]
+
+permissions:
+  contents: read
+
+jobs:
+  listen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [PARTS]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Listen
+        run: |
+          (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg) >/dev/null 2>&1
+          mkdir -p got && for n in NAMES; do curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/studio-apk/songs_$n.tar" | tar x -C got; done; rm -f got/*.json; ls got
+          pip install -q --index-url https://download.pytorch.org/whl/cpu torch torchaudio 2>&1 | tail -1
+          pip install -q faster-whisper audiobox_aesthetics 2>&1 | tail -1
+          python3 .github/songs/check.py .github/songs/LIST.json got "${{ matrix.part }}"

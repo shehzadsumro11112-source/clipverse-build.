@@ -1,0 +1,52 @@
+name: ClipVerse's own songs (open model, own words)
+
+# Start: push the branch "songtest" (it holds only these files). Every song and version has its own machine.
+# The machines that run outside code can only read; another small job puts the songs into the pre-release "studio-apk" (songs_more.tar).
+on:
+  push:
+    branches: [songtest]
+
+permissions:
+  contents: read
+
+jobs:
+  make:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        song: ["0/10", "1/10", "2/10", "3/10", "4/10", "5/10", "6/10", "7/10", "8/10", "9/10"]
+        version: ["0", "1"]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Make
+        run: bash .github/songs/make.sh .github/songs/more.json acestep-v15-xl-turbo-Q8_0 acestep-5Hz-lm-4B-Q8_0 8 "${{ matrix.version }}" "${{ matrix.song }}"
+        env:
+          MAX_MIN: 60
+      - name: Pack
+        if: always()
+        run: |
+          mkdir -p keep && for f in out/*.wav; do n="$(basename "${f%.wav}")"; ffmpeg -v error -y -i "$f" -c:a aac -b:a 256k "keep/${n}.m4a"; done; ls -la keep
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: songs-more-${{ strategy.job-index }}
+          path: keep
+          retention-days: 3
+  keep:
+    needs: make
+    if: always()
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "songs-more-*", path: all, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la all; tar cf songs_more.tar -C all .
+          gh release upload studio-apk songs_more.tar --repo "$GITHUB_REPOSITORY" --clobber

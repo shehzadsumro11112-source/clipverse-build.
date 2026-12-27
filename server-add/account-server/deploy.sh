@@ -132,7 +132,7 @@ fi
 
 # Add sound: ClipVerse's own beats and the most used sounds
 BE="$(curl -s -m 15 -o /dev/null -w '%{http_code}' "https://$DOMAIN/desi/list.json" 2>/dev/null || true)"
-case "$H$BE" in *'"beats":'*200) say "Add sound is ON: $(printf '%s' "$H" | grep -oE '"beats":[0-9]+' | cut -d: -f2) Desi beats" ;; *) say "Add sound: the beats do not answer yet (${BE:-no answer}). Try again in a minute: https://$DOMAIN/desi/list.json" ;; esac
+case "$H$BE" in *'"beats":'*200) say "Add sound is ON: $(printf '%s' "$H" | grep -oE '"beats":[0-9]+' | cut -d: -f2) Desi beats and songs" ;; *) say "Add sound: the beats do not answer yet (${BE:-no answer}). Try again in a minute: https://$DOMAIN/desi/list.json" ;; esac
 
 # Catch It and One Roof: clips between friends
 if getent hosts "$SHARE" >/dev/null 2>&1; then
