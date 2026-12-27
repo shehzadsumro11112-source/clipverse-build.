@@ -150,8 +150,8 @@ fun VideoSheet(v: ShortVideo, acts: VideoActs, onDismiss: () -> Unit) {
             if (!mine) acts.onNotInterested?.let { go -> add(Icons.Filled.HeartBroken, "Not interested") { onDismiss(); go() } }
             if (v.isPublic) acts.onBookmark?.let { go -> add(if (acts.saved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, if (acts.saved) "Remove from saved" else "Add to saved") { onDismiss(); go() } }
             if (v.isPublic && (!v.noDuet || mine)) acts.onDuet?.let { go -> add(Icons.Filled.Splitscreen, "Duet", turn = 90f) { onDismiss(); go() } }
-            if (v.isPublic) acts.onUseSound?.let { go -> add(Icons.Filled.MusicNote, "Use this sound") { onDismiss(); go() } }
-            if (v.isPublic) acts.onSaveSound?.let { go -> add(Icons.Filled.LibraryMusic, if (acts.soundSaved) "Remove sound" else "Save sound") { onDismiss(); go() } }
+            if (v.isPublic && (v.soundOpen || mine)) acts.onUseSound?.let { go -> add(Icons.Filled.MusicNote, "Use this sound") { onDismiss(); go() } }
+            if (v.isPublic && (v.soundOpen || mine)) acts.onSaveSound?.let { go -> add(Icons.Filled.LibraryMusic, if (acts.soundSaved) "Remove sound" else "Save sound") { onDismiss(); go() } }
             if (mine) acts.onPrivacy?.let { go -> add(Icons.Filled.Lock, "Privacy: " + v.audience.label) { onDismiss(); go() } }
             if (mine) acts.onDelete?.let { add(Icons.Filled.Delete, "Delete video", tint = CvColors.Error) { delete = true } }
             if (!mine) acts.onReport?.let { add(Icons.Filled.Flag, "Report") { acts.beforeReport { report = true } } }

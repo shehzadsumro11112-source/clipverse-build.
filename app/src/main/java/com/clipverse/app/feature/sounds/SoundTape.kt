@@ -29,7 +29,7 @@ class SoundTape(ctx: Context) {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failed = true; go() }
         })
     }
-    private var onGo: (() -> Unit)? = null
+    private var onGo: (() -> Unit)? = null; private var gone = false                          // after [release] nothing happens any more (the film may still be ending)
     var ended by mutableStateOf(false)
         private set
     var failed by mutableStateOf(false)
@@ -40,7 +40,7 @@ class SoundTape(ctx: Context) {
         private set
 
     /** how far the song went since the first picture */
-    val played: Long get() = if (failed) 0 else p.currentPosition - begun
+    val played: Long get() = if (failed || gone) 0 else p.currentPosition - begun
 
     /** how long the song still goes on from the chosen place */
     val left: Long get() = if (length <= 0) Long.MAX_VALUE else (length - from).coerceAtLeast(0)
@@ -50,13 +50,13 @@ class SoundTape(ctx: Context) {
     fun load(f: File, startMs: Long) { from = startMs; begun = startMs; ended = false; failed = false; length = 0; p.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)), startMs); p.prepare(); p.playWhenReady = false }
 
     /** starts the song from the chosen place; [then] comes when it can be heard (or after a moment, so the camera never waits for ever) */
-    fun start(then: () -> Unit) { ended = false; if (failed) return then(); p.seekTo(from); onGo = then; main.postDelayed({ go() }, 900); p.play() }
-    fun play() { p.play() }
+    fun start(then: () -> Unit) { if (gone) return; ended = false; if (failed) return then(); p.seekTo(from); onGo = then; main.postDelayed({ go() }, 900); p.play() }
+    fun play() { if (!gone) p.play() }
     /** the first picture is taken now */
-    fun mark() { begun = if (failed) from else p.currentPosition }
-    fun pause() { onGo = null; main.removeCallbacksAndMessages(null); p.pause() }
+    fun mark() { if (!gone) begun = if (failed) from else p.currentPosition }
+    fun pause() { onGo = null; main.removeCallbacksAndMessages(null); if (!gone) p.pause() }
     /** the film has [filmedMs] so far: the song waits exactly there */
-    fun waitAt(filmedMs: Long) { p.pause(); if (!ended) p.seekTo(begun + filmedMs) }
-    fun back() { pause(); ended = false; p.seekTo(from) }
-    fun release() { main.removeCallbacksAndMessages(null); onGo = null; p.release() }
+    fun waitAt(filmedMs: Long) { if (gone) return; p.pause(); if (!ended) p.seekTo(begun + filmedMs) }
+    fun back() { if (gone) return; pause(); ended = false; p.seekTo(from) }
+    fun release() { if (gone) return; gone = true; main.removeCallbacksAndMessages(null); onGo = null; p.release() }
 }

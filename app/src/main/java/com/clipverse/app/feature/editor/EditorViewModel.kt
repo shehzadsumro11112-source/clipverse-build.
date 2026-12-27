@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipverse.app.data.model.SoundRef
 import com.clipverse.app.feature.sounds.SoundHub
+import com.clipverse.app.feature.sounds.label
 import com.clipverse.app.feature.upload.UploadRequest
 import com.clipverse.app.feature.upload.VideoPrep
 import kotlinx.coroutines.Dispatchers
@@ -210,7 +211,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 change {
                     it.copy(
                         musicPath = f.absolutePath,
-                        musicName = s.name.ifBlank { if (song) s.by else s.by.ifBlank { "Original" } + " - original audio" },
+                        musicName = s.label,
                         videoVolume = if (s.sung || !song) 0f else if (it.videoVolume == 0f) 1f else it.videoVolume,
                         musicVolume = 1f,
                         soundId = if (own) "" else s.id,

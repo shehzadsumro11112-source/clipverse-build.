@@ -1,0 +1,7 @@
+# id, title, group, emoji, colours, start of the best part (s)
+L = [
+ ('wedding_dhol', 'Wedding Dhol', 'Dhol', '🥁', '#F2994A', '#EB5757', 9.4), ('bhangra_fire', 'Bhangra Fire', 'Dhol', '🔥', '#FF512F', '#DD2476', 4.6), ('grooms_ride', "Groom's Ride", 'Wedding', '🐎', '#F7971E', '#FFD200', 12.85), ('mehndi_night', 'Mehndi Night', 'Wedding', '🌿', '#56AB2F', '#A8E063', 2.2),
+ ('festival_colors', 'Festival Colors', 'Party', '🎉', '#FC466B', '#3F5EFB', 16.0), ('party_drop', 'Party Drop', 'Party', '💃', '#8E2DE2', '#4A00E0', 15.25), ('first_look', 'First Look', 'Romantic', '💞', '#FF758C', '#FF7EB3', 5.2), ('rose_letter', 'Rose Letter', 'Romantic', '🌹', '#C33764', '#1D2671', 6.3),
+ ('moonlight_boat', 'Moonlight Boat', 'Romantic', '🌙', '#2C3E50', '#4CA1AF', 5.7), ('monsoon_flute', 'Monsoon Flute', 'Sad', '🌧️', '#373B44', '#4286F4', .9), ('broken_promise', 'Broken Promise', 'Sad', '💔', '#232526', '#8E54E9', 3.5), ('lonely_road', 'Lonely Road', 'Sad', '🛣️', '#355C7D', '#C06C84', 6.5),
+ ('sufi_circle', 'Sufi Circle', 'Sufi', '🌀', '#0F9B0F', '#134E5E', 8.7), ('desert_caravan', 'Desert Caravan', 'Sufi', '🐪', '#C79081', '#DFA579', 2.5), ('boss_entry', 'Boss Entry', 'Attitude', '😎', '#141E30', '#D31027', 13.7), ('lion_walk', 'Lion Walk', 'Attitude', '🦁', '#B79891', '#94716B', 5.33),
+ ('chai_lofi', 'Chai Lo-fi', 'Lo-fi', '☕', '#6D4C41', '#D7A86E', 6.15), ('tabla_talk', 'Tabla Talk', 'Classical', '🪘', '#5D4157', '#A8CABA', 19.2)]

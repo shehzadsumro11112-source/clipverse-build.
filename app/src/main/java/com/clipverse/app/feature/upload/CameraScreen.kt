@@ -103,6 +103,7 @@ import com.clipverse.app.feature.glam.VoiceFx
 import com.clipverse.app.feature.glam.VoiceStyle
 import com.clipverse.app.feature.sounds.SoundHub
 import com.clipverse.app.feature.sounds.SoundTape
+import com.clipverse.app.feature.sounds.label
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
@@ -320,7 +321,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         paused = false
     }
     /** with a song: it starts first, the film a moment later */
-    fun startRecording() { val s = tape; if (s == null) roll() else if (!songComes) { songComes = true; s.start { songComes = false; if (recording == null) roll() } } }
+    fun startRecording() { val s = tape; if (soundComes) android.widget.Toast.makeText(ctx, "The sound is still loading. One moment.", android.widget.Toast.LENGTH_SHORT).show() else if (s == null) roll() else if (!songComes) { songComes = true; s.start { songComes = false; if (recording == null) roll() } } }
     fun goOn() { tape?.play(); recording?.resume(); paused = false }
     fun finish() { if (recording != null) { finishing = true; recording?.stop() } }
     /** X or back: an open list closes first; something that is already recorded is never lost without a question */
@@ -357,8 +358,8 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
         if (countdown > 0) { delay(1000); countdown--; if (countdown == 0) { if (photo) takePhoto() else if (recording == null) startRecording() else goOn() } }
     }
     // length limit; a song that is over ends the video too (but not a very short sound)
-    val most = minOf(limitSec * 1000L, tape?.left?.takeIf { it >= 3000 } ?: Long.MAX_VALUE)
-    LaunchedEffect(recordedMs, tape?.ended) { if (recording != null && (recordedMs >= limitSec * 1000L || tape?.ended == true && recordedMs >= 3000)) finish() }
+    val whole = tape?.left?.takeIf { it in 3000 until Long.MAX_VALUE }; val most = minOf(limitSec * 1000L, whole ?: Long.MAX_VALUE)
+    LaunchedEffect(recordedMs, tape?.ended) { if (recording != null && (recordedMs >= limitSec * 1000L || whole != null && tape?.ended == true)) finish() }
 
     fun onShutter() {
         if (photo) { if (countdown > 0) countdown = 0 else if (timer > 0) countdown = timer else takePhoto(); return }
@@ -404,7 +405,7 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
             CamIcon(Icons.Filled.Close, "Close") { leave() }
             Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 if (recording != null) Text(fmt(recordedMs), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = shade)
-                else if (!photo && songs) SongPill(sound?.let { it.name.ifBlank { it.by.ifBlank { "Original" } + " - original audio" } }, soundComes, { if (countdown == 0 && !songComes) pickSound = true }, { noSound() })
+                else if (!photo && songs) SongPill(sound?.label, soundComes, { if (countdown == 0 && !songComes) pickSound = true }, { noSound() })
             }
             // standing or lying video
             if (recording == null && !photo) Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0x55000000)).clickable { wide = !wide }.semantics { contentDescription = if (wide) "Video 16:9, change to 9:16" else "Video 9:16, change to 16:9" }, contentAlignment = Alignment.Center) {

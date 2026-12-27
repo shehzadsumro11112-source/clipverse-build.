@@ -50,6 +50,8 @@ data class ShortVideo(
     /** Who can watch it (Safe Mode). Only a public video can be shared, saved or used for a Duet by others. */
     val audience: Audience get() = VideoPlace.audience(id)
     val isPublic: Boolean get() = audience == Audience.EVERYONE
+    /** May others use the sound of this video? A song that everybody may use always; the maker's own sound only with "Allow Duet". */
+    val soundOpen: Boolean get() = soundUrl.isNotBlank() || !noDuet
 
     /** Text shown as the video title: the optional title, else the caption. */
     val headline: String get() = title.ifBlank { caption }

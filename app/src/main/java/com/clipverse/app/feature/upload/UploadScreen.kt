@@ -69,6 +69,7 @@ import com.clipverse.app.feature.join.JoinWhy
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.ui.GradientButton
 import com.clipverse.app.feature.sounds.SoundHub
+import com.clipverse.app.feature.sounds.label
 import com.clipverse.app.feature.editor.EditProject
 import com.clipverse.app.feature.proeditor.ProEditorScreen
 import com.clipverse.app.core.pro.rememberIsPro
@@ -283,7 +284,7 @@ private fun PickView(vm: EditorViewModel, editorMode: Boolean, onOpenEditor: () 
                     .border(1.dp, CvColors.Pink, RoundedCornerShape(18.dp))
                     .padding(20.dp)
             ) {
-                Text("♪ " + s.name.ifBlank { s.by.ifBlank { "Original" } + " - original audio" }, color = CvColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("♪ " + s.label, color = CvColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text("Record or choose your video below. This sound will be added to it.", color = CvColors.TextSecondary, fontSize = 13.sp)
                 TextButton(onClick = { SoundHub.pending = null }) { Text("Remove sound", color = CvColors.Pink) }

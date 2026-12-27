@@ -136,7 +136,7 @@ fun SafetyChooser(
             }
         }
         if (watch == Audience.EVERYONE) {
-            Toggle("Allow Duet", "Others can put their video next to yours", duet, onDuet)
+            Toggle("Allow Duet", "Others can put their video next to yours or use its sound", duet, onDuet)
             Toggle("Allow saving", "Others can save it to their phone. It carries your name and the ClipVerse logo.", save, onSave)
         }
     }

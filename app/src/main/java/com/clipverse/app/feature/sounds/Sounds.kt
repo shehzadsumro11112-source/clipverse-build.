@@ -37,6 +37,9 @@ data class Sound(
     }
 }
 
+/** what is shown for a chosen sound: the name of the song, or whose sound it is */
+val SoundRef.label: String get() = name.ifBlank { if (isSafeSoundId(id)) by.substringBefore(" · ") else by.ifBlank { "Original" } + " - original audio" }
+
 /** The lists of the page, from ClipVerse's own server: our own beats (public/desi) and the most used sounds. */
 object SoundApi {
     private const val BASE = "https://account.clipverse.duckdns.org"

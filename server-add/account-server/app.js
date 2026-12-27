@@ -247,7 +247,8 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
   if (wish) wish.mount(app, rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: true, legacyHeaders: false }));
   // Catch It and One Roof: clips between friends, /c/<code> and /r/<code>
   if (together) together.mount(app);
-  // Add sound: the most used sounds (the beats themselves are plain files, /desi)
+  // Add sound: the most used sounds (the beats themselves are plain files, /desi; the website may read them too)
+  app.use('/desi', (req, res, next) => { res.set('Access-Control-Allow-Origin', '*'); next(); });
   if (sounds) sounds.mount(app, rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false }));
   // Messages: the push to the other person's phone
   if (chat) chat.mount(app);

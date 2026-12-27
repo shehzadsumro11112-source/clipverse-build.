@@ -340,7 +340,8 @@ private fun FeedPager(
             containerColor = CvColors.Surface,
             title = { Text("♪ " + v.soundBy.ifBlank { "Original audio · " + v.user }, color = CvColors.TextPrimary, fontSize = 16.sp) },
             text = {
-                Column {
+                if (!v.soundOpen && v.uid != vm.user?.uid) Text("The maker of this video does not share its sound.", color = CvColors.TextSecondary, fontSize = 15.sp)
+                else Column {
                     MenuRow("♪  Use this sound") {
                         soundFor = null
                         UseVideo.sound(ctx, v); onOpenUpload()

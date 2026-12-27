@@ -20,6 +20,8 @@ import com.clipverse.app.core.util.UploadException
 import com.clipverse.app.data.model.SoundRef
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
@@ -36,8 +38,11 @@ object SoundFiles {
     private fun dir(ctx: Context) = File(ctx.cacheDir, "sounds").apply { mkdirs() }
     private fun key(url: String) = MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).take(10).joinToString("") { "%02x".format(it) }
 
-    /** the whole sound; the second time it is there at once */
-    suspend fun get(ctx: Context, s: SoundRef): File {
+    /** the whole sound; the second time it is there at once (the wave and "Use" may ask for the same one at the same moment) */
+    suspend fun get(ctx: Context, s: SoundRef): File = turns.getOrPut(s.url) { Mutex() }.withLock { fetch(ctx, s) }
+    private val turns = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+    private suspend fun fetch(ctx: Context, s: SoundRef): File {
         if (s.url.startsWith("file:")) return File(checkNotNull(Uri.parse(s.url).path)).also { if (!it.isFile) throw UploadException("This song is not on the phone any more.") }
         val d = dir(ctx); val k = key(s.url)
         d.listFiles()?.firstOrNull { it.name.startsWith("$k.") && it.extension != "tmp" }?.let { it.setLastModified(System.currentTimeMillis()); return it }
