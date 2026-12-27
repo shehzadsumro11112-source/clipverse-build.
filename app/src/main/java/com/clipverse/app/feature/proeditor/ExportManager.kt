@@ -397,6 +397,8 @@ class ExportManager(context: Context) {
         // --- video sequence: one EditedMediaItem per clip (trim + speed + volume)
         // Version 20: real overlap. The clips in state already overlap (hidden heads), so the sequence below has no gap and no black frame.
         val overlapCuts = overlapCutsOf(state.clips)
+        // the first sound decides how the whole mix is made, and many phones film with one microphone: with a song every clip becomes 48 kHz stereo, so the song stays as good as it is
+        val song = mode < 3 && (state.audio != null || state.extraAudios.isNotEmpty())
         val videoItems = state.clips.mapIndexed { ci, c ->
             val audioFx = mutableListOf<AudioProcessor>()
             val videoFx = mutableListOf<Effect>()
@@ -421,7 +423,8 @@ class ExportManager(context: Context) {
             // With an overlay, crop / rotate / mirror / filter must act on the main video only (so the overlay is
             // placed on the finished frame, like in the preview). Without an overlay they stay project-wide below.
             if (pip != null) { videoFx += projectVideoEffects(state); clipGradeEffect(state, c)?.let { videoFx += it } }   // the filter of THIS clip
-            if (c.volume != 1f && c.volume > 0f) audioFx += volumeProcessor(c.volume)
+            if (c.volume > 0f && song) audioFx += SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
+            if (c.volume > 0f && (c.volume != 1f || song)) audioFx += volumeProcessor(c.volume, song)
             EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
@@ -429,7 +432,9 @@ class ExportManager(context: Context) {
                 ).build()
             ).setRemoveAudio(c.volume == 0f).setEffects(Effects(audioFx, videoFx)).build()
         }
-        val mainSequence = EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).build()
+        // the first clip is muted and a later one is not: without this the whole export fails ("The preceding MediaItem does not contain any audio track")
+        val heard = state.clips.map { it.volume > 0f && hasAudio(it.uri) }
+        val mainSequence = EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).apply { if (heard.firstOrNull() == false && heard.any { it }) experimentalSetForceAudioTrack(true) }.build()
         val sequences = mutableListOf<EditedMediaItemSequence>()
 
         // --- overlay video sequences (picture-in-picture layers). Kept right after the main video: layer i = input i + 1.
@@ -443,7 +448,8 @@ class ExportManager(context: Context) {
                 audioFx += SonicAudioProcessor().apply { setSpeed(o.speed); setPitch(1f) }
                 videoFx += SpeedChangeEffect(o.speed)
             }
-            if (o.volume != 1f && o.volume > 0f) audioFx += volumeProcessor(o.volume)
+            if (o.volume > 0f && song) audioFx += SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
+            if (o.volume > 0f && (o.volume != 1f || song)) audioFx += volumeProcessor(o.volume, song)
             // flip left <-> right on the overlay's own picture
             if (o.flipH) videoFx += ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build()
             // mask shape and / or green screen: makes pixels transparent, so the main video shows through
@@ -706,8 +712,8 @@ class ExportManager(context: Context) {
         }
     }
 
-    private fun volumeProcessor(volume: Float) = ChannelMixingAudioProcessor().apply {
-        putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(volume))
+    private fun volumeProcessor(volume: Float, stereo: Boolean = false) = ChannelMixingAudioProcessor().apply {
+        putChannelMixingMatrix(ChannelMixingMatrix.create(1, if (stereo) 2 else 1).scaleBy(volume))
         putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(volume))
     }
 

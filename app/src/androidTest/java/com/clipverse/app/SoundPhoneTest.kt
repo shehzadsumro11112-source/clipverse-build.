@@ -47,7 +47,7 @@ class SoundPhoneTest {
     private fun say(s: String) { Log.i("GLAMCHECK", s) }
     private fun asset(n: String) = File(ctx.filesDir, n).also { f -> ins.context.assets.open(n).use { i -> f.outputStream().use { o -> i.copyTo(o) } } }
 
-    private class Pcm(val rate: Int, val x: FloatArray) { val ms get() = x.size * 1000L / rate }
+    private class Pcm(val rate: Int, val x: FloatArray, val ch: Int = 1) { val ms get() = x.size * 1000L / rate }
     private fun decode(f: File): Pcm {
         val ex = MediaExtractor(); ex.setDataSource(f.path); val i = (0 until ex.trackCount).first { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }; val fmt = ex.getTrackFormat(i); ex.selectTrack(i)
         val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!); c.configure(fmt, null, null, 0); c.start(); val info = MediaCodec.BufferInfo(); val out = ArrayList<FloatArray>(); var rate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE); var ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT); var fed = false; var first = -1L
@@ -57,7 +57,7 @@ class SoundPhoneTest {
             if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { rate = c.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE); ch = c.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT) }
             if (o >= 0) { val s = c.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder()).asShortBuffer(); val n = info.size / 2 / ch; out += FloatArray(n) { s.get(it * ch) / 32768f }; c.releaseOutputBuffer(o, false); if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break }
         }
-        c.stop(); c.release(); ex.release(); val pad = (first.coerceAtLeast(0) * rate / 1_000_000).toInt(); val x = FloatArray(pad + out.sumOf { it.size }); var at = pad; for (p in out) { p.copyInto(x, at); at += p.size }; return Pcm(rate, x)
+        c.stop(); c.release(); ex.release(); val pad = (first.coerceAtLeast(0) * rate / 1_000_000).toInt(); val x = FloatArray(pad + out.sumOf { it.size }); var at = pad; for (p in out) { p.copyInto(x, at); at += p.size }; return Pcm(rate, x, ch)
     }
     /** strength of the tone [hz] in a piece of 60 ms */
     private fun tone(p: Pcm, atMs: Long, hz: Double): Double { val a = (atMs * p.rate / 1000).toInt(); val n = p.rate * 60 / 1000; if (a < 0 || a + n > p.x.size) return 0.0; val k = 2 * cos(2 * PI * hz / p.rate); var s1 = 0.0; var s2 = 0.0; for (i in 0 until n) { val s = p.x[a + i] + k * s1 - s2; s2 = s1; s1 = s }; return sqrt((s1 * s1 + s2 * s2 - k * s1 * s2).coerceAtLeast(0.0)) / n * 2 }
@@ -81,10 +81,25 @@ class SoundPhoneTest {
     @Test fun aVideoWithTheSong() = runBlocking<Unit> {
         val song = SoundFiles.part(ctx, asset("ticks.m4a"), 3500, 300_000, File(ctx.filesDir, "song.m4a"))
         val a = EditorExporter.export(ctx, project(song, 0f)) {}; val p = decode(a); val l = ticks(p); say("only the song: ${p.ms} ms, $l, video tone ${"%.3f".format(tone(p, 250, 3000.0))}"); assertEquals(listOf(4, 5, 6, 7, 8), l.map { it.first }); assertTrue("$l", l.all { (k, at) -> abs(at - (k * 1000 - 3500)) < 100 }); assertTrue(tone(p, 250, 3000.0) < .004)
-        val b = EditorExporter.export(ctx, project(song, 1f)) {}; val q = decode(b); say("song and voice: ${ticks(q).map { it.first }}, video tone ${"%.3f".format(tone(q, 250, 3000.0))}"); assertTrue(tone(q, 250, 3000.0) > .05); assertEquals(listOf(4, 5, 6, 7, 8), ticks(q).map { it.first })
+        assertEquals("the song stays in stereo", 2, p.ch)
+        val b = EditorExporter.export(ctx, project(song, 1f)) {}; val q = decode(b); assertEquals(2, q.ch); say("song and voice: ${ticks(q).map { it.first }}, video tone ${"%.3f".format(tone(q, 250, 3000.0))}"); assertTrue(tone(q, 250, 3000.0) > .05); assertEquals(listOf(4, 5, 6, 7, 8), ticks(q).map { it.first })
         // the song is shorter than the video: silence afterwards, the video keeps its length
         val short = SoundFiles.part(ctx, asset("ticks.m4a"), 0, 2500, File(ctx.filesDir, "short.m4a")); val c = EditorExporter.export(ctx, project(short, 0f)) {}; val m = android.media.MediaMetadataRetriever().apply { setDataSource(c.path) }; val ms = m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); say("a short song: $ms ms, ${ticks(decode(c))}"); assertTrue("$ms", ms in 4800..5250); assertEquals(listOf(0, 1, 2), ticks(decode(c)).map { it.first }); m.release()
         File(dir, "with_song.mp4").let { a.copyTo(it, true) }
+    }
+
+    /** the same song in the Pro editor: a film with one microphone does not make the song mono */
+    @Test fun theProEditorWithASong() = runBlocking<Unit> {
+        val song = SoundFiles.part(ctx, asset("ticks.m4a"), 3500, 300_000, File(ctx.filesDir, "song_pro.m4a")); val film = Uri.fromFile(asset("hum.mp4"))
+        for (v in listOf(1f, 0f)) {
+            val state = com.clipverse.app.feature.proeditor.EditorState(clips = listOf(com.clipverse.app.feature.proeditor.Clip(id = 1, uri = film, sourceDurationMs = 5000, startMs = 0, endMs = 5000, width = 360, height = 640, volume = v)), audio = com.clipverse.app.feature.proeditor.AudioItem(2, Uri.fromFile(song), "Ticks", 8500))
+            val em = com.clipverse.app.feature.proeditor.ExportManager(ctx); val out = File(ctx.cacheDir, "pro_$v.mp4"); em.exportToFile(state, com.clipverse.app.feature.proeditor.ExportQuality.P720, false, out) {}
+            val q = decode(out); say("Pro editor, video volume $v: ${ticks(q)}, voice ${"%.3f".format(tone(q, 250, 3000.0))}, ${em.report?.mode}, ${starts(out)}")
+            assertEquals(2, q.ch); assertEquals(listOf(4, 5, 6, 7, 8), ticks(q).map { it.first }); assertTrue("${ticks(q)}", ticks(q).all { (k, at) -> abs(at - (k * 1000 - 3500)) < 100 }); assertEquals(v > 0f, tone(q, 250, 3000.0) > .03)
+        }
+        // the first clip is muted, the second one is not
+        fun clip(id: Long, v: Float) = com.clipverse.app.feature.proeditor.Clip(id = id, uri = film, sourceDurationMs = 5000, startMs = 0, endMs = 2500, width = 360, height = 640, volume = v)
+        for (first in listOf(0f, 1f)) { val out = File(ctx.cacheDir, "pro_mute.mp4"); com.clipverse.app.feature.proeditor.ExportManager(ctx).exportToFile(com.clipverse.app.feature.proeditor.EditorState(clips = listOf(clip(1, first), clip(3, 1f - first))), com.clipverse.app.feature.proeditor.ExportQuality.P720, false, out) {}; val q = decode(out); say("Pro editor, clip 1 at $first and clip 2 at ${1f - first}: ${"%.3f".format(tone(q, 1000, 3000.0))} and ${"%.3f".format(tone(q, 3800, 3000.0))}, ${starts(out)}"); assertEquals(first > 0f, tone(q, 1000, 3000.0) > .03); assertEquals(first < 1f, tone(q, 3800, 3000.0) > .03) }
     }
 
     private fun shot(n: String) { dev.waitForIdle(1500); Thread.sleep(700); val f = File(dir, "$n.png"); if (!dev.takeScreenshot(f) || f.length() < 100) android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand("screencap -p")).use { i -> f.outputStream().use { o -> i.copyTo(o) } } }
@@ -124,7 +139,7 @@ class SoundPhoneTest {
         val beats = runBlocking { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SoundApi.parseBeats(again { URL(base + "list.json").readText() }, base) } }; SoundApi::class.java.getDeclaredField("beats").apply { isAccessible = true }.set(null, beats); say("${beats.items.size} beats")
         var got: Pair<SoundRef, File>? = null; show { SoundSheet({ s, f -> got = s to f }, {}) }; assertTrue(dev.wait(Until.hasObject(By.text("Desi")), 10_000)); Thread.sleep(3500); dev.findObject(By.textStartsWith("Tap to Google"))?.click(); shot("sound_page_1"); say("for you: ${texts()}")
         tap("Desi"); shot("sound_page_1b"); tap("Bhangra Fire"); Thread.sleep(3500); shot("sound_page_2"); tap("Choose part"); Thread.sleep(4500); shot("sound_page_3"); say("chosen: ${texts()}")
-        val w = dev.findObject(By.descStartsWith("Begins at"))!!.visibleBounds; dev.click(w.left + w.width() / 2, w.centerY()); Thread.sleep(1500); shot("sound_page_4"); assertTrue("${texts()}", dev.wait(Until.hasObject(By.textContains("begins at 0:2")), 6000))
+        val w = dev.wait(Until.findObject(By.descStartsWith("Begins at")), 15_000)!!.visibleBounds; dev.click(w.left + w.width() / 2, w.centerY()); Thread.sleep(1500); shot("sound_page_4"); assertTrue("${texts()}", dev.wait(Until.hasObject(By.textContains("begins at 0:2")), 6000))
         tap("Use"); val end = System.currentTimeMillis() + 15_000; while (got == null && System.currentTimeMillis() < end) Thread.sleep(200); val (s, f) = got!!; say("used: ${s.name} from ${s.startMs}, ${f.length() / 1024} KB"); assertEquals("cv:bhangra_fire", s.id); assertTrue(s.startMs in 19_000..24_000 && f.length() > 300_000)
         val part = runBlocking { SoundFiles.part(ctx, f, s.startMs, 10_000, File(ctx.cacheDir, "beat.m4a")) }; assertTrue(decode(part).ms in 9800..10_200)
         for ((n, t) in listOf("Hot" to 4000L, "Moods" to 9000L, "Recent" to 1500L)) { tap(n); Thread.sleep(t); shot("sound_page_$n"); say("$n: ${texts().takeLast(12)}") }

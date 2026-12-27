@@ -67,7 +67,7 @@ object EditorExporter {
             val item = MediaItem.Builder().setUri(Uri.fromFile(File(p.videoPath))).setClippingConfiguration(clip).build()
             EditedMediaItem.Builder(item)
                 .setRemoveAudio(p.videoVolume == 0f)
-                .setEffects(Effects(audioProcessors(if (p.videoVolume == 0f) 1f else p.videoVolume, p.speed, stereo = p.musicPath != null || p.voicePath != null), videoEffects(p, ow, oh, overlayBitmap)))
+                .setEffects(Effects(audioProcessors(if (p.videoVolume == 0f) 1f else p.videoVolume, p.speed, mix = p.videoVolume != 0f && (p.musicPath != null || p.voicePath != null)), videoEffects(p, ow, oh, overlayBitmap)))
                 .build()
         }
         val sequences = ArrayList<EditedMediaItemSequence>()
@@ -145,20 +145,21 @@ object EditorExporter {
         return EditedMediaItemSequence.Builder(edited).build()
     }
 
-    /** [stereo]: the first sound decides for the whole mix, and most phones film with one microphone: without this every song would be mono */
-    private fun audioProcessors(volume: Float, speed: Float, stereo: Boolean = false): List<AudioProcessor> {
+    /** [mix]: the first sound decides for the whole mix, and many phones film with one microphone (old ones like a telephone, 8 kHz): it is made 48 kHz stereo, so a song stays as good as it is */
+    private fun audioProcessors(volume: Float, speed: Float, mix: Boolean = false): List<AudioProcessor> {
         val list = ArrayList<AudioProcessor>()
-        if (volume != 1f || stereo) {
-            val mixer = ChannelMixingAudioProcessor()
-            mixer.putChannelMixingMatrix(ChannelMixingMatrix.create(1, if (stereo) 2 else 1).scaleBy(volume))
-            mixer.putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(volume))
-            list.add(mixer)
-        }
-        if (speed != 1f) {
+        if (speed != 1f || mix) {
             val sonic = SonicAudioProcessor()
             sonic.setSpeed(speed)
             sonic.setPitch(1f)
+            if (mix) sonic.setOutputSampleRateHz(48_000)
             list.add(sonic)
+        }
+        if (volume != 1f || mix) {
+            val mixer = ChannelMixingAudioProcessor()
+            mixer.putChannelMixingMatrix(ChannelMixingMatrix.create(1, if (mix) 2 else 1).scaleBy(volume))
+            mixer.putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(volume))
+            list.add(mixer)
         }
         return list
     }
