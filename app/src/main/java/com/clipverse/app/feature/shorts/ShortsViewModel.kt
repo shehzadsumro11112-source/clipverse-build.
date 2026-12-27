@@ -14,11 +14,15 @@ import com.clipverse.app.data.model.CvComment
 import com.clipverse.app.data.model.CvUser
 import com.clipverse.app.data.model.ShortVideo
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import com.clipverse.app.data.model.SoundRef
 import com.clipverse.app.feature.sounds.SoundHub
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Holds the feed ("For You" in an order made for this person), likes and follows. The screen only reads these values and calls the functions. */
 class ShortsViewModel : ViewModel() {
@@ -47,13 +51,26 @@ class ShortsViewModel : ViewModel() {
             else (known.values + forFollowers).filter { it.uid in following && shown(it) }.distinctBy { it.id }.sortedByDescending { it.createdAt }
 
     /** Puts the videos of "For You" in order; the first [keep] stay where they are, so nothing jumps while somebody watches. */
-    private fun order(keep: Int) {
+    private fun order(keep: Int) { sorting?.cancel(); val (stay, rest) = split(keep); line = (stay + taste.line(rest, following, System.currentTimeMillis(), stay, salt)).map { it.id } }
+
+    /** The same after a swipe: a moment later and beside the screen, so that a swipe never waits for it. */
+    private fun orderSoon() {
+        sorting?.cancel()
+        sorting = viewModelScope.launch {
+            delay(450); val page = at; val (stay, rest) = split(page + 4); val t = taste.copy(); val f = following
+            val tail = withContext(Dispatchers.Default) { t.line(rest, f, System.currentTimeMillis(), stay, salt) }
+            if (page == at) line = (stay + tail).map { it.id }
+        }
+    }
+    private var sorting: Job? = null
+
+    /** what stays (with my own video that I have just posted at the top of a fresh list) and what is put in order */
+    private fun split(keep: Int): Pair<List<ShortVideo>, List<ShortVideo>> {
         val me = user?.uid; val now = System.currentTimeMillis(); val all = known.values.filter(::shown)
         val stay = if (keep <= 0) emptyList() else line.mapNotNull { known[it] }.filter(::shown).take(keep); val ids = stay.mapTo(HashSet()) { it.id }; val rest = all.filter { it.id !in ids }
-        // my own video that I have just posted is the first one; my older ones only when there is not much else
-        val mine = if (me != null && stay.isEmpty()) rest.filter { it.uid == me && now - it.createdAt < 15 * 60_000L }.sortedByDescending { it.createdAt } else emptyList()
-        val others = rest.filter { it !in mine && (it.uid != me || all.size < 20) }
-        line = (stay + mine + taste.line(others, following, now, stay + mine, salt)).map { it.id }
+        val mine = if (me != null && stay.isEmpty()) rest.filter { it.uid == me && now - it.createdAt < 15 * 60_000L }.sortedByDescending { it.createdAt } else emptyList(); mine.forEach { ids += it.id }
+        // my older videos only when there is not much else
+        return (stay + mine) to rest.filter { it.id !in ids && (it.uid != me || all.size < 20) }
     }
     private fun learn(v: ShortVideo, by: Float, creator: Float = by) { taste.learn(v, by, creator); TasteStore.changed(ServiceLocator.appContext) }
 
@@ -197,7 +214,7 @@ class ShortsViewModel : ViewModel() {
         val v = items.getOrNull(page) ?: return
         if (counted.add(v.id)) viewModelScope.launch { repo.countView(v.id) }
         if (tab == "following") { if (page >= items.size - 4) loadMore(); return }
-        at = page; order(page + 4)
+        at = page; orderSoon()
         val t = taste; if (items.drop(page + 1).count { it.id !in t.seen } < 12) loadMore()
     }
 

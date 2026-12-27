@@ -24,6 +24,9 @@ class Taste {
 
     val empty: Boolean get() = people.isEmpty() && tags.isEmpty() && seen.isEmpty() && never.isEmpty()
 
+    /** for thinking beside the screen while this one goes on learning */
+    fun copy(): Taste = Taste().also { c -> c.people.putAll(people); c.tags.putAll(tags); c.sounds.putAll(sounds); c.seen.putAll(seen); c.never.addAll(never); c.day = day }
+
     private fun HashMap<String, Float>.add(k: String, by: Float) { if (k.isNotBlank()) this[k] = ((this[k] ?: 0f) + by).coerceIn(-6f, 9f) }
     private fun soundOf(v: ShortVideo) = v.soundId.ifBlank { v.soundUrl }
 
@@ -60,7 +63,7 @@ class Taste {
 
     fun score(v: ShortVideo, following: Set<String>, now: Long, salt: Int): Double {
         var s = 3.0 * soft(people[v.uid])
-        val t = Tags.of(v).map { soft(tags[it]) }.sortedByDescending { abs(it) }.take(3); if (t.isNotEmpty()) s += 2.4 * t.average()
+        if (tags.isNotEmpty()) { val t = Tags.of(v).map { soft(tags[it]) }.sortedByDescending { abs(it) }.take(3); if (t.isNotEmpty()) s += 2.4 * t.average() }
         s += .8 * soft(sounds[soundOf(v)])
         if (v.uid in following) s += 1.1
         s += 1.5 * exp(-((now - v.createdAt) / 3_600_000.0).coerceAtLeast(0.0) / 96)          // new: strong for about four days

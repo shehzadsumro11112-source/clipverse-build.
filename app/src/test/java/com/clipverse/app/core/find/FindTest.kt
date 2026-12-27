@@ -73,6 +73,12 @@ class FindTest {
         assertEquals("new", Taste().line(crowd.drop(3) + new, emptySet(), now, crowd.take(3), 1)[0].id)
     }
 
+    @Test fun quick() {
+        val many = (1..700).map { i -> v("q$i", caption = "Something nice about number $i #tag${i % 40} #more${i % 9}", user = "U${i % 90}", views = i * 3L, days = i / 9.0) }; val t = Taste(); many.take(200).forEach { t.watched(it, 9000, 9000, now); }
+        repeat(20) { t.line(many, emptySet(), now, many.take(5), it) }; val at = System.nanoTime(); repeat(10) { t.copy().line(many, emptySet(), now, many.take(5), it) }; val ms = (System.nanoTime() - at) / 10_000_000.0; println("700 videos in order: %.1f ms".format(ms)); assertTrue(ms < 200)
+        val before = System.nanoTime(); repeat(10) { Find.videos("nice number 55", many, now) }; println("search in 700 videos: %.1f ms".format((System.nanoTime() - before) / 10_000_000.0))
+    }
+
     @Test fun keptAndFaded() {
         val t = Taste(); t.fade(100); t.learn(all[0], 2f); t.watched(all[1], 9000, 9000, now); t.notInterested(all[2]); val r = Taste.read(t.write())
         assertEquals(t.people, r.people); assertEquals(t.tags, r.tags); assertEquals(t.seen, r.seen); assertEquals(t.never, r.never); assertEquals(100L, r.day)
