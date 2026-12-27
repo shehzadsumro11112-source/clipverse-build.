@@ -303,10 +303,10 @@ fun ShortPage(
             )
         }
 
-        // ---- not the normal speed ----
+        // ---- not the normal speed (on the left: the season button is on the right) ----
         if (isCurrent && speed != 1f) Text(
             "▶▶ " + speedLabel(speed), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp)
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 14.dp, top = 56.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp)
         )
 
         // ---- thin progress bar just above the bottom bar ----
