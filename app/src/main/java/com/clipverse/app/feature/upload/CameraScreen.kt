@@ -322,14 +322,15 @@ private fun CameraBody(withAudio: Boolean, onDone: (Uri) -> Unit, onClose: () ->
     }
     /** with a song: it starts first, the film a moment later */
     fun startRecording() { val s = tape; if (soundComes) android.widget.Toast.makeText(ctx, "The sound is still loading. One moment.", android.widget.Toast.LENGTH_SHORT).show() else if (s == null) roll() else if (!songComes) { songComes = true; s.start { songComes = false; if (recording == null) roll() } } }
-    fun goOn() { tape?.play(); recording?.resume(); paused = false }
-    fun finish() { if (recording != null) { finishing = true; tape?.pause(); recording?.stop() } }
+    /** after a pause: the song first runs up to the place where the film stopped, so the next part fits to it */
+    fun goOn() { val s = tape; if (s == null) { recording?.resume(); paused = false } else if (!songComes) { songComes = true; s.goOn(recordedMs) { songComes = false; if (recording != null && !finishing) { recording?.resume(); paused = false } else s.pause() } } }
+    fun finish() { if (recording != null) { finishing = true; songComes = false; tape?.pause(); recording?.stop() } }
     /** X or back: an open list closes first; something that is already recorded is never lost without a question */
     fun leave() {
         when {
             finishing || voiceAt >= 0 || voiceFailed -> Unit
             sheet != null -> sheet = null
-            recording != null -> { if (!paused) { recording?.pause(); paused = true }; askLeave = true }
+            recording != null -> { if (songComes) { songComes = false; tape?.pause(); tape?.waitAt(recordedMs) }; if (!paused) { recording?.pause(); paused = true }; askLeave = true }
             songComes -> { songComes = false; tape?.back() }
             else -> onClose()
         }

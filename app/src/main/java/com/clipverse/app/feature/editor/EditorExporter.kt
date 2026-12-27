@@ -66,11 +66,13 @@ object EditorExporter {
                 .build()
             val item = MediaItem.Builder().setUri(Uri.fromFile(File(p.videoPath))).setClippingConfiguration(clip).build()
             EditedMediaItem.Builder(item)
-                .setEffects(Effects(audioProcessors(p.videoVolume, p.speed), videoEffects(p, ow, oh, overlayBitmap)))
+                .setRemoveAudio(p.videoVolume == 0f)
+                .setEffects(Effects(audioProcessors(if (p.videoVolume == 0f) 1f else p.videoVolume, p.speed, stereo = p.musicPath != null || p.voicePath != null), videoEffects(p, ow, oh, overlayBitmap)))
                 .build()
         }
         val sequences = ArrayList<EditedMediaItemSequence>()
-        sequences.add(EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).build())
+        // its own sound is off: silence as long as the video, so a song starts exactly with the first picture and stays in stereo
+        sequences.add(EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).apply { if (p.videoVolume == 0f) experimentalSetForceAudioTrack(true) }.build())
 
         // ---- music + voice-over: separate sound-only tracks as long as the final video ----
         p.musicPath?.let { path ->
@@ -143,11 +145,12 @@ object EditorExporter {
         return EditedMediaItemSequence.Builder(edited).build()
     }
 
-    private fun audioProcessors(volume: Float, speed: Float): List<AudioProcessor> {
+    /** [stereo]: the first sound decides for the whole mix, and most phones film with one microphone: without this every song would be mono */
+    private fun audioProcessors(volume: Float, speed: Float, stereo: Boolean = false): List<AudioProcessor> {
         val list = ArrayList<AudioProcessor>()
-        if (volume != 1f) {
+        if (volume != 1f || stereo) {
             val mixer = ChannelMixingAudioProcessor()
-            mixer.putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(volume))
+            mixer.putChannelMixingMatrix(ChannelMixingMatrix.create(1, if (stereo) 2 else 1).scaleBy(volume))
             mixer.putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(volume))
             list.add(mixer)
         }

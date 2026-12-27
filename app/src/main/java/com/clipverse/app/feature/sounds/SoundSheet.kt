@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -216,7 +217,8 @@ internal fun SoundPage(onUse: (SoundRef, File) -> Unit, onClose: () -> Unit, fir
 
     Column(modifier.clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(CvColors.Surface).navigationBarsPadding().imePadding()) {
         // ---- title, search, a song from the phone
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // focusable: old phones (Android 7 and 8) give the first place of a new window the focus; without this it was the search, and the keyboard covered the list
+        Row(Modifier.fillMaxWidth().focusable().padding(start = 16.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Add sound", color = CvColors.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Icon(Icons.Filled.Close, "Close", tint = CvColors.TextPrimary, modifier = Modifier.clip(CircleShape).clickable(onClick = onClose).padding(10.dp).size(24.dp))
         }
