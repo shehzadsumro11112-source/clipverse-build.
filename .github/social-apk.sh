@@ -1,30 +1,11 @@
 #!/bin/sh
 # Runs on the emulator host. The new things of 5.7.0 in the finished, shrunk app, as somebody without an account: search, hashtag, the sheet of a video, Save video.
 #   PKG  the app's id (default: the test copy)      APK  the file (default: the test copy that was just built)
-P=${PKG:-com.clipverse.app.test}
-APK=${APK:-$(find app/build/outputs/apk/local -name '*.apk' 2>/dev/null | head -1)}
-bad=0
-say() { echo "CHECK $*"; }
-shot() { adb exec-out screencap -p > "apk_$1.png"; }
-front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity|ResumedActivity" | tr -d '\r'; }
-seen() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml 2>/dev/null | tr -d '\r' > u.xml; grep -q "$1" u.xml; }
-mid() { python3 - "$1" <<'PY'
-import re, sys
-s = open('u.xml', encoding='utf-8', errors='ignore').read()
-for n in re.findall(r'<node [^>]*>', s):
-    if sys.argv[1] in n:
-        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
-        print((int(b[1]) + int(b[3])) // 2, (int(b[2]) + int(b[4])) // 2); break
-PY
-}
-# tap <text> [seconds]: waits for it and touches it
-tap() { i=0; while [ $i -lt "${2:-20}" ]; do if seen "$1"; then X=$(mid "$1"); [ -n "$X" ] && { adb shell input tap $X; return 0; }; fi; i=$((i + 2)); sleep 1; done; say "NOT found: $1"; shot "missing_$(echo "$1" | tr -dc 'a-zA-Z' | cut -c1-12)"; bad=1; return 1; }
-await() { i=0; while [ $i -lt "$2" ]; do seen "$1" && return 0; i=$((i + 3)); sleep 2; done; return 1; }
-link() { adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -p $P -d "$1" >/dev/null; }
+. .github/walk-lib.sh
 
 adb install -r -g "$APK" || exit 1
 adb logcat -G 8M; adb logcat -c
-adb shell wm size 720x1560; adb shell wm density 320; sleep 4
+adb shell settings put global clipverse_try_notes 1; adb shell wm size 720x1560; adb shell wm density 320; sleep 4
 
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60 && say "the feed is there" || { say "NO feed"; bad=1; }; sleep 14; shot 01_feed
 # the ad under the feed: it stays when the page changes, nothing is asked again, and quick taps to and fro do not lose it
@@ -79,23 +60,7 @@ for n in re.findall(r'<node [^>]*>', s):
 PY
 ); [ -n "$X" ] && adb shell input tap $X; await 'Make a video with' 20 && say "a hashtag opens its page" || { say "NO hashtag page"; bad=1; }; sleep 5; shot 10_hashtag; adb shell input keyevent BACK; sleep 2; }
 adb shell am force-stop $P; sleep 2; adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Messages"' 60; tap 'content-desc="Messages"'; await 'Write to your friends' 20 && say "guest: Messages asks to join" || { say "guest: Messages does NOT ask"; bad=1; }; shot 11_join
-# ---- notifications: the page in Settings, an example, the button on it, and the real job of the next day
-notes() { adb shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' | grep -A60 "NotificationRecord.*pkg=$P" ; }
-adb shell am force-stop $P; adb shell settings put global clipverse_try_notes 1; adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60; sleep 3
-tap 'text="My Verse"'; sleep 3; shot 11b_guest; tap 'content-desc="Settings"'; await 'text="Notifications"' 20; shot 12_settings; tap 'text="Notifications"'; await 'See an example' 20 && say "the page Notifications is there" || { say "NO page Notifications"; bad=1; }; sleep 1; shot 13_notes
-tap 'See an example'; i=0; while [ $i -lt 20 ]; do notes | grep -q "clipverse_picks" && break; i=$((i + 1)); sleep 2; done
-[ $i -lt 20 ] && say "the example came after about $((i * 2)) seconds: $(notes | grep -m2 -E 'android.title=|android.text=' | tr -s ' ' | tr '\n' ' ')" || { say "NO example"; bad=1; }
-adb shell cmd statusbar expand-notifications; sleep 3; shot 14_shade; tap 'android:id/expand_button' 4 >/dev/null 2>&1 || true; sleep 2; shot 15_shade_open
-seen 'Turn these off' && say "the button to turn them off is there" || say "the button is not on the screen (the note is small)"
-tap 'videos on ClipVerse\|A video you may like' 10; sleep 6; shot 16_opened; front | grep -q "$P" && say "a tap opens the app" || { say "a tap does NOT open the app"; bad=1; }
-adb shell input keyevent HOME; sleep 2; J=$(adb shell dumpsys jobscheduler | tr -d '\r' | grep -E "JOB #.*$P/androidx.work" | head -1); say "the job waits: $(echo "$J" | tr -s ' ' | cut -c1-120)"; ID=$(echo "$J" | sed -n 's/.*JOB #[^/]*\/\([0-9]*\).*/\1/p')
-adb shell dumpsys jobscheduler | tr -d '\r' | grep -A40 -E "JOB #.*$P/androidx.work" | grep -E "Minimum latency|earliest|Earliest" | head -2
-# the next evening
-adb root >/dev/null 2>&1; sleep 4; adb wait-for-device; adb shell settings put global auto_time 0; adb shell setprop persist.sys.timezone Asia/Karachi; sleep 1; adb shell date "$(date -u -d '+1 day' +%m%d)1920$(date -u -d '+1 day' +%Y)" ; sleep 2
-[ -n "$ID" ] && adb shell cmd jobscheduler run -f $P "$ID"; i=0; while [ $i -lt 25 ]; do notes | grep -q "clipverse_picks" && break; i=$((i + 1)); sleep 2; done
-[ $i -lt 25 ] && say "the note of the next day came by itself: $(notes | grep -m2 -E 'android.title=|android.text=' | tr -s ' ' | tr '\n' ' ')" || { say "NO note of the next day"; adb logcat -d | grep -E "WM-|DailyNote" | tail -20 | cut -c1-220; bad=1; }
-adb shell cmd statusbar expand-notifications; sleep 3; shot 17_next_day; adb shell cmd statusbar collapse
-adb shell dumpsys jobscheduler | tr -d '\r' | grep -cE "JOB #.*$P/androidx.work" | sed 's/^/CHECK jobs waiting for the day after: /'
+[ "${NOTES:-1}" = 1 ] && . .github/notes-part.sh
 adb logcat -d > all.log
 if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi
 grep -E "ANR in $P" all.log | head -3; grep -E " W VideoSaver" all.log | cut -c1-260 | head
