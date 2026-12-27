@@ -26,10 +26,44 @@ adb install -r -g "$APK" || exit 1
 adb logcat -G 8M; adb logcat -c
 adb shell wm size 720x1560; adb shell wm density 320; sleep 4
 
-adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60 && say "the feed is there" || { say "NO feed"; bad=1; }; sleep 8; shot 01_feed
+adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60 && say "the feed is there" || { say "NO feed"; bad=1; }; sleep 14; shot 01_feed
+# the ad under the feed: it stays when the page changes, nothing is asked again, and quick taps to and fro do not lose it
+asks() { adb logcat -d | grep -c "asks for a banner"; }
+A=$(asks); tap 'text="Home"'; sleep 2; shot 01b_home; tap 'text="My World"'; sleep 1; shot 01c_back; adb shell input tap $(mid 'text="Home"'); adb shell input tap $(mid 'text="My World"'); sleep 1; shot 01d_quick
+B=$(asks); say "banner: asked $A times before and $B times after going to Home and back twice"; [ "$A" = "$B" ] || bad=1
+adb logcat -d | grep -E "FeedAds|Not enough space" | tail -4 | cut -c1-200
+python3 - <<'PY' || bad=1
+import struct, sys, zlib
+def rows(p):
+    d = open(p, 'rb').read(); i = 8; z = b''
+    while i < len(d):
+        n, t = struct.unpack('>I4s', d[i:i + 8]); c = d[i + 8:i + 8 + n]; i += 12 + n
+        if t == b'IHDR': w, h, bit, col = struct.unpack('>IIBB', c[:10])
+        if t == b'IDAT': z += c
+    b = {6: 4, 2: 3}[col]; r = zlib.decompress(z); out = []; prev = bytearray(w * b); k = 0
+    for y in range(h):
+        f = r[k]; line = bytearray(r[k + 1:k + 1 + w * b]); k += 1 + w * b
+        for x in range(w * b):
+            a = line[x - b] if x >= b else 0; u = prev[x]; c = prev[x - b] if x >= b else 0
+            if f == 1: line[x] = (line[x] + a) & 255
+            elif f == 2: line[x] = (line[x] + u) & 255
+            elif f == 3: line[x] = (line[x] + (a + u) // 2) & 255
+            elif f == 4:
+                q = a + u - c; pa, pb, pc = abs(q - a), abs(q - u), abs(q - c); line[x] = (line[x] + (a if pa <= pb and pa <= pc else u if pb <= pc else c)) & 255
+        out.append(line); prev = line
+    return w, h, b, out
+# light rows (an ad is light, the page around it is black) in the part just above the menu
+def ad(p):
+    w, h, b, o = rows(p); n = 0
+    for y in range(int(h * .78), int(h * .92)):
+        l = o[y]; s = sum(l[x * b] + l[x * b + 1] + l[x * b + 2] for x in range(0, w, 8)) / (len(range(0, w, 8)) * 3); n += s > 120
+    return n
+r = {p: ad('apk_%s.png' % p) for p in ('01_feed', '01b_home', '01c_back', '01d_quick')}; print('CHECK banner rows', r)
+sys.exit(0 if all(v >= 40 for v in r.values()) else 1)
+PY
 adb shell input swipe 360 700 360 700 1100; await 'text="Save video"' 20 && say "a finger that stays opens the sheet" || { say "NO sheet"; bad=1; }; sleep 1; shot 02_sheet
 tap 'text="2x"'; sleep 2; shot 03_fast; seen '2x' && say "twice as fast" || { say "NOT twice as fast"; bad=1; }
-tap 'content-desc="Share"'; tap 'text="Save video"'; sleep 2; shot 04_saving; await 'Saved to your gallery' 330 && say "Save video: DONE" || { say "Save video: NOT saved"; bad=1; }; shot 05_saved
+tap 'content-desc="Share"'; tap 'text="Save video"'; sleep 2; shot 04_saving; i=0; while [ $i -lt 60 ]; do adb shell content query --uri content://media/external/video/media --projection _display_name 2>/dev/null | grep -qi clipverse_ && break; i=$((i + 1)); sleep 3; done; [ $i -lt 60 ] && say "Save video: DONE after about $((i * 3)) seconds" || { say "Save video: NOT saved"; bad=1; }; sleep 1; shot 05_saved
 adb shell content query --uri content://media/external/video/media --projection _display_name:_size:duration 2>/dev/null | grep -i clipverse_ | head -3
 sleep 7; tap 'content-desc="Search"'; await 'Popular videos\|Hashtags people use now' 40 && say "the search page is there" || { say "NO search page"; bad=1; }; sleep 6; shot 06_search
 tap 'class="android.widget.EditText"'; adb shell input text a; sleep 4; shot 07_typed; seen 'text="Top"' && say "results come while typing" || { say "NO results"; bad=1; }

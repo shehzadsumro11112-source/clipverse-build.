@@ -88,7 +88,7 @@ fun ShortsScreen(
     }
 
     // the banner only takes room once an ad has arrived; until then the video fills the screen as before
-    var bannerShown by remember { mutableStateOf(false) }
+    var bannerShown by remember { mutableStateOf(com.clipverse.app.core.ads.bannerThere(ctx)) }
     // the feed banner sits UNDER the videos (never on top of one)
     Column(modifier = modifier.fillMaxSize().background(Color.Black)) {
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
