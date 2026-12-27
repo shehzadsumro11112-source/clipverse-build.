@@ -34,7 +34,8 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid 
 <li><b>Account:</b> your email address, display name and password when you sign up with email, or your name, email and profile picture from Google when you choose "Continue with Google". Passwords are handled by Google Firebase Authentication; we never see or store your password in plain text.</li>
 <li><b>Profile:</b> profile photo, cover picture, bio and the private-profile setting, if you add them.</li>
 <li><b>Content you post:</b> videos (with their sound), titles, captions, comments, replies, the sounds you use, and stories. You choose who can watch every video. Other people can save your public videos to their phones with your name and the ClipVerse logo on them, unless you switch "Allow saving" off.</li>
-<li><b>Activity:</b> likes, saves, follows, views, blocked accounts, reports and the creator/monetization program application, if you apply.</li>
+<li><b>Activity:</b> likes, saves, follows, views, blocked accounts and reports.</li>
+<li><b>Creator program application (only if you apply):</b> your name, WhatsApp number, JazzCash or Easypaisa number and the last four digits of your identity card (CNIC). We use them to check the application, to contact you and to pay you. Only you and the admin of ClipVerse can open them.</li>
 <li><b>Clips between friends (Catch It, One Roof):</b> when you make a link, the clip you recorded, the name and city you typed and a notification token are kept on our own server. No account is needed. Everybody who has the link can see them, nobody else. They are deleted 30 days after the last visit, or at once when you take the clip away in the app or report the link.</li>
 <li><b>Messages to other people:</b> the messages and videos you send to somebody in ClipVerse are kept in our database (Google Firebase) so both of you can read them on every phone. Only the two of you can open them in the app. They are not end-to-end encrypted. We do not read them; when somebody reports a chat, the last messages of the reported person come to us with the report. You can take your own messages back, delete a chat for yourself, and choose who may write to you (Safe Mode).</li>
 <li><b>Messages to us:</b> what you send when you email us.</li>
@@ -46,7 +47,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid 
 <li><b>Approximate location:</b> country and city worked out from your IP address, for visitor statistics. We do not collect your precise GPS location.</li>
 <li><b>Usage:</b> how often a video is watched, so creators can see their view counts. What <i>you</i> like to see (which videos you watched, for how long, and what you searched for) is learned and kept only on your phone, to put My World in order for you. You can delete it in the app: Settings &rsaquo; Start "For You" again.</li>
 <li><b>Notification token:</b> a Firebase Cloud Messaging token so we can send notifications (messages, likes, comments, follows, account and copyright notices). You can turn notifications off in your phone settings.</li>
-<li><b>Advertising:</b> the app shows ads from Google AdMob. Google may collect your device's advertising ID, IP address and app interaction data to show and measure ads, as described in <a href="https://policies.google.com/technologies/ads">Google's advertising policy</a>. You can reset or delete your advertising ID, or opt out of personalized ads, in your Android settings (Google › Ads).</li>
+<li><b>Advertising:</b> the app shows ads from Google AdMob. Google collects your device's advertising ID and other device identifiers, your IP address (it can show roughly where you are), how you use the app, and crash and performance data, to show and measure ads and to stop fraud, as described in <a href="https://policies.google.com/technologies/ads">Google's advertising policy</a>. You can reset or delete your advertising ID, or opt out of personalized ads, in your Android settings (Google › Ads).</li>
 <li><b>Crash information:</b> if the app crashes, a short technical report is kept on your phone; it is only sent to us if you choose to share it.</li>
 </ul>
 
@@ -62,19 +63,30 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid 
 <p>We do not sell your personal information.</p>
 
 <h2>4. Automatic copyright and content check</h2>
-<p>To protect creators and rights owners, every uploaded video is checked automatically. A few still pictures and about 25 seconds of its sound are sent to Google's Gemini AI service, which tells us whether the video seems to be copied from a film, TV show, broadcast or another app, or uses a released song. Depending on the result, a video can be hidden from the public (still visible to its uploader), removed, or shown to others without sound. You will get a notification when this happens. If you believe a decision is wrong, email us and we will review it by hand.</p>
+<p>To protect creators and rights owners, every uploaded video that everybody can watch is checked automatically. A few still pictures, about 25 seconds of its sound, its title and its caption are sent to Google's Gemini AI service, which tells us whether the video seems to be copied from a film, TV show, broadcast or another app, or uses a released song. Depending on the result, a video can be hidden from the public (still visible to its uploader), removed, or shown to others without sound. You will get a notification when this happens. If you believe a decision is wrong, email us and we will review it by hand.</p>
+<p>We use the free version of the Gemini service. Under <a href="https://ai.google.dev/gemini-api/terms">Google's terms for it</a>, Google may use what it receives to improve its own products, and people at Google may look at it.</p>
 
 <h2>5. AI and editing features</h2>
-<p>Some optional editor features send data to a service only when you use them: automatic captions (the sound of your clip is sent to a speech-to-text service, Groq or Google Gemini), AI voices (the text you type is sent to ElevenLabs), and stock videos, music and GIFs (your search words are sent to the stock or GIF library). These services return the result and are not allowed by us to use your content for anything else.</p>
+<p>Some optional editor features send data to a server or service, and only when you use them:</p>
+<ul>
+<li><b>Auto Captions and Auto Lyrics:</b> the sound of your clip or of the song you added goes to Groq, or to Google Gemini when Groq cannot answer.</li>
+<li><b>Translate:</b> the words of your captions go to Groq, or to Google Gemini when Groq cannot answer.</li>
+<li><b>AI voices:</b> the text you type goes to ElevenLabs.</li>
+<li><b>Voice only, Remove vocals, Stabilize, Smooth slow-mo:</b> the part of the clip or song goes to our own server and is deleted there within a few hours.</li>
+<li><b>Stock videos, music and GIFs:</b> your search words go to Pixabay, Openverse or GIPHY.</li>
+<li><b>AI song, while it is switched on:</b> the words you type go to Google Gemini.</li>
+</ul>
+<p>What these services may do with the content is written in their own terms. For the free Gemini service that includes improving Google's products, as described above, so please do not use these features for anything private.</p>
 <p>The camera features (filters, Glam Camera, Catch It, One Roof, Living Shadow) find your face, your hand or your outline on your phone itself. No picture is sent to anybody for this, and nothing that could identify you is saved from it. One Roof sends only you, not the room behind you.</p>
 
 <h2>6. Who helps us run ClipVerse</h2>
-<p>We use these service providers. They process data only to provide their service to us:</p>
+<p>These companies process data to provide their service to us. Google also uses data from AdMob and from the free Gemini service for its own products, as described above.</p>
 <table><tr><th>Provider</th><th>What for</th></tr>
 <tr><td>Google Firebase (Authentication, Cloud Firestore, Cloud Messaging)</td><td>accounts, app data, notifications</td></tr>
 <tr><td>Google AdMob</td><td>ads</td></tr>
-<tr><td>Google Gemini, Groq</td><td>copyright check, automatic captions</td></tr>
+<tr><td>Google Gemini, Groq</td><td>copyright check, captions, lyrics and caption translation</td></tr>
 <tr><td>ElevenLabs</td><td>AI voices (only when used)</td></tr>
+<tr><td>Pixabay, Openverse, GIPHY</td><td>stock videos, music and GIFs (your search words)</td></tr>
 <tr><td>Mux, Bunny.net, Cloudflare R2, Cloudinary, Oracle Cloud</td><td>storing and streaming videos, ClipVerse servers</td></tr>
 <tr><td>Vercel</td><td>ClipVerse website and web services</td></tr>
 <tr><td>Resend</td><td>sending account emails (password-reset codes)</td></tr>
