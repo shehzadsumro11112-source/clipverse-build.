@@ -11,7 +11,7 @@
 | Developer | Shehzad Sumro (also written Shahzad Soomro) |
 | Country | Pakistan |
 | Android app | [ClipVerse on Google Play](https://play.google.com/store/apps/details?id=com.clipverse.app), app ID `com.clipverse.app`, Android 7.0 or later |
-| On the web | [clipverse.click](https://clipverse.click) |
+| On the web | [clipverse.click](https://clipverse.click), more facts at [clipverse.click/about](https://clipverse.click/about) |
 | Price | Free, with ads |
 | First release | 2026 |
 | Contact | shehzadsumro11112@gmail.com |
