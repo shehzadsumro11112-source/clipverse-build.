@@ -1,7 +1,7 @@
 {
   "run": 52206227658,
   "track": "production",
-  "status": "completed",
+  "status": "check",
   "store": true,
   "name": "5.9.0 - Add sound, brighter filters",
   "notes": "• NEW Add sound: pick a song or a beat first, then film to it\n• NEW songs and Desi beats made for ClipVerse: Hindi, Punjabi, dhol\n• Filters and Glam now look bright and natural, also in a dark room\n• NEW notifications when people you follow post a video. Switch each kind on or off in Settings\n• The record button no longer hides behind your phone's buttons\n• Small fixes"
