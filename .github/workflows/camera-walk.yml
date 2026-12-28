@@ -15,9 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 33]
-        # which finished build: 5.9.0 and, to compare, 5.7.0
-        run: [52206227658, 52080570314]
+        api: [28, 29, 30, 31, 33]
+        run: [52206227658]
     steps:
       - uses: actions/checkout@v4
       - name: Take the release APK

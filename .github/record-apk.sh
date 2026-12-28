@@ -11,12 +11,17 @@ camera() {
   tap 'text="Record a video"'; await 'Tap to record' 40 || { say "NO camera page"; bad=1; }; sleep 3
 }
 shutter() { seen "$1"; S=$(mid "$1"); adb shell input tap ${S% *} $((${S#* } - 100)); }
-part() { grep -E "[VDIWE]/(Recorder|AudioSource|AudioEncoder|VideoEncoder|AudioStream|BufferedAudio|AudioRecord|VideoCapture|VideoEncoderSession|VideoConfigUtil|AudioConfigUtil|ACodec|CCodec|MediaCodec|CameraX|Camera2|SurfaceProcessor|DefaultSurface|StreamSharing|audio_hw|android.hardware.audio|AudioFlinger|APM)[^:]*:" all.log | tail -n +"$1" | cut -c1-210 | head -"$2"; }
-for what in plain filter; do
-  camera; [ $what = filter ] && { tap 'text="Beauty"'; sleep 6; }
+part() { grep -E "[VDIWE]/(Recorder|AudioSource|AudioEncoder|VideoEncoder|AudioStream|BufferedAudio|AudioRecord|VideoCapture|VideoEncoderSession|VideoConfigUtil|AudioConfigUtil|ACodec|CCodec|MediaCodec|CameraX|Camera2|SurfaceProcessor|DefaultSurface|StreamSharing|XXAF)[^:]*:" all.log | tail -n +"$1" | cut -c1-210 | head -"$2"; }
+for what in plain filter song; do
+  camera
+  # the back camera of these test phones (a virtual room) tells a wrong time with its pictures (before the start of the phone), so the camera library throws them away;
+  # the front one is right. Real cameras are like the front one.
+  seen 'content-desc="Flip"' && tap 'content-desc="Flip"' 6 || tap 'text="Flip"' 6; sleep 4
+  [ $what = song ] && { tap 'text="Add sound"'; await 'Search sounds' 30; tap 'text="Desi"'; sleep 4; tap 'ClipVerse AI Songs' 10; sleep 3; tap 'text="Use"' 20; await 'Tap to record' 60; sleep 2; }
+  [ $what = filter ] && { tap 'text="Beauty"'; sleep 6; }
   N=$(part 1 99999 | wc -l); shutter 'text="Tap to record"'; await 'Tap to pause' 30; sleep 6; shot "$what"
   if seen 'content-desc="Done"'; then say "$what: it films"; tap 'content-desc="Done"' 10; await 'New post' 60 && say "$what: the film is READY" || { say "$what: NO film"; bad=1; }; else say "$what: no picture arrives"; bad=1; fi
-  echo "---- log of $what"; part $((N + 1)) 130; echo "---- end"
+  [ "$bad" = 1 ] && { echo "---- log of $what"; part $((N + 1)) 90; echo "---- end"; }
 done
 grep -A25 "FATAL EXCEPTION" all.log | head -40
 exit $bad
