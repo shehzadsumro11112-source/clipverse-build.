@@ -60,7 +60,7 @@ jobs:
       matrix:
         api: [34, 29]
         # the older features, and the new ones of 5.7.0 (search, sheet, Save video, the ad under the feed)
-        walk: [apk-check, social-apk]
+        walk: [apk-check, social-apk, camera-apk]
     steps:
       - uses: actions/checkout@v4
       - name: Take the release APK
