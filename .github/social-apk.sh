@@ -60,6 +60,7 @@ for n in re.findall(r'<node [^>]*>', s):
 PY
 ); [ -n "$X" ] && adb shell input tap $X; await 'Make a video with' 20 && say "a hashtag opens its page" || { say "NO hashtag page"; bad=1; }; sleep 5; shot 10_hashtag; adb shell input keyevent BACK; sleep 2; }
 adb shell am force-stop $P; sleep 2; adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Messages"' 60; tap 'content-desc="Messages"'; await 'Write to your friends' 20 && say "guest: Messages asks to join" || { say "guest: Messages does NOT ask"; bad=1; }; shot 11_join
+tap 'text="Not now"' 10; sleep 2          # the sheet that asks to join lies over the page
 [ "${NOTES:-1}" = 1 ] && . .github/notes-part.sh
 adb logcat -d > all.log
 if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi
