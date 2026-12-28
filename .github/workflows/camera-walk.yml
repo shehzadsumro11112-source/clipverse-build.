@@ -15,9 +15,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [28, 29, 30, 31, 33]
-        # the older features, and the new ones of 5.7.0 (search, sheet, Save video, the ad under the feed)
-        walk: [camera-apk]
+        api: [30, 33]
+        # which finished build: 5.9.0 and, to compare, 5.7.0
+        run: [52206227658, 52080570314]
     steps:
       - uses: actions/checkout@v4
       - name: Take the release APK
@@ -25,7 +25,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p apk x
-          gh run download "$(cat .github/release-run.txt)" --repo "$GITHUB_REPOSITORY" -n ClipVerse-release-apk -D apk
+          gh run download "${{ matrix.run }}" --repo "$GITHUB_REPOSITORY" -n ClipVerse-release-apk -D apk
           cp "$(find apk -name '*.apk' | head -1)" app-release.apk
       - name: Enable KVM
         run: |
@@ -36,7 +36,6 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           PKG: com.clipverse.app
-          MORE: 1
           APK: app-release.apk
         with:
           api-level: ${{ matrix.api }}
@@ -47,11 +46,11 @@ jobs:
           ram-size: 3072M
           heap-size: 256M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -camera-front emulated
-          script: sh .github/${{ matrix.walk }}.sh
+          script: sh .github/record-apk.sh
       - name: Keep the pictures
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar cf walk_${{ matrix.walk }}_${{ matrix.api }}.tar apk_*.png || true
-          gh release upload studio-apk walk_${{ matrix.walk }}_${{ matrix.api }}.tar --repo "$GITHUB_REPOSITORY" --clobber || true
+          tar cf walk_${{ matrix.run }}_${{ matrix.api }}.tar apk_*.png || true
+          gh release upload studio-apk walk_${{ matrix.run }}_${{ matrix.api }}.tar --repo "$GITHUB_REPOSITORY" --clobber || true
