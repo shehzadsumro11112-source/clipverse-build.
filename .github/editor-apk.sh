@@ -60,8 +60,10 @@ play() {
 back_to_start() { seen 'content-desc="Previous clip"' && { adb shell input tap $(mid 'content-desc="Previous clip"'); sleep 1; }; }
 
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60 || say "no feed"; sleep 4
-tap 'text="Home"'; sleep 4; tap 'text="Pro"'; await 'text="New video"' 30 || { say "NO Edit page"; bad=1; }; shot 01_edit
-tap 'text="New video"'; tap 'text="New project"'; await 'text="00:14"' 40 || { say "the test video is not in the list"; bad=1; }; shot 02_pick
+# the plus button has no words: it is in the middle of the lower bar. The door to the editor is the last thing on its page
+seen 'text="Home"'; Y=$(mid 'text="Home"' | cut -d' ' -f2); adb shell input tap 360 $((Y - 20)); await 'text="Record a video"' 30 || { say "NO create page"; bad=1; }
+i=0; while [ $i -lt 8 ] && ! seen 'text="Open the Pro Editor"'; do adb shell input swipe 360 1150 360 450 300; sleep 1; i=$((i + 1)); done; sleep 1; shot 01_create
+tap 'text="Open the Pro Editor"'; tap 'text="New project"'; await 'text="00:14"' 40 || { say "the test video is not in the list"; bad=1; }; shot 02_pick
 tap 'text="00:14"'; tap 'text="Add (1)"'; await 'text="Import"' 60 && say "the editor is open" || { say "NO editor"; bad=1; shot 03_noeditor; }
 sleep 5; shot 03_editor
 play 04_one "one video" 100 230
@@ -84,12 +86,9 @@ adb shell input swipe 900 $((${V#* })) 900 700 500; sleep 2; seen 'text="VIDEO 1
 back_to_start; tap 'content-desc="Portrait editor"'; sleep 6; shot 10_upright; play 11_upright "upright layout" 150 420; back_to_start
 tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
 
-# the saved project: both videos start at the same time here
-adb shell input keyevent BACK; sleep 4; shot 12_left; adb shell am force-stop $P; sleep 2
-adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'text="Home"' 60; tap 'text="Home"'; sleep 4; tap 'text="Pro"'; await 'text="New video"' 30
-N="$(adb shell date +%m%d | tr -d '\r')-01"; tap "$N" 20; await 'text="Import"' 60 && say "the saved project opens" || { say "the saved project does NOT open"; bad=1; }; sleep 5; shot 13_project
-seen 'text="Overlay"' && say "the project still has its layer" || { say "the project has LOST its layer"; bad=1; }
-play 14_project "saved project" 100 230
+# the page is made anew (here because the size of the letters changes): both videos start at the same time, like in a saved project that is opened
+adb shell settings put system font_scale 1.05; sleep 9; shot 13_anew; seen 'text="Overlay"' && say "the edit is still there" || { say "the edit is LOST"; bad=1; }
+back_to_start; play 14_anew "made anew" 100 230; adb shell settings put system font_scale 1.0; sleep 6
 
 # an export with both layers
 if [ "${EXPORT:-1}" = 1 ]; then
@@ -105,5 +104,9 @@ adb logcat -d > all.log
 if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi
 grep -E "ANR in $P" all.log | head -3
 # what the player wrote about itself
-adb root >/dev/null 2>&1; sleep 5; adb wait-for-device; echo "---- the editor's own notes"; adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -vE "video layers|app start" | cut -c1-330 | tail -${NOTES_LINES:-60}
+adb root >/dev/null 2>&1; sleep 5; adb wait-for-device
+# the names in a saved project may never change, or an update loses the projects of the people (see ProjectNamesTest)
+K=$(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | head -c 200000 | python3 -c 'import json,sys; o=json.JSONDecoder().raw_decode(sys.stdin.read())[0]; print("".join(o), len(o.get("i",{}).get("overlays",[])))' 2>/dev/null)
+[ "$K" = "abcdefghi 1" ] && say "saved project: the names are right and the layer is in it" || { say "saved project: WRONG names or no layer ($K)"; bad=1; }
+echo "---- the editor's own notes"; adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -vE "video layers|app start" | cut -c1-330 | tail -${NOTES_LINES:-60}
 exit $bad
