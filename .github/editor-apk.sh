@@ -115,7 +115,7 @@ back_to_start; play 14_anew "made anew" 45 150; adb shell settings put system fo
 
 # ptap <text>: a tool in the panel on the right side; the panel is rolled up until it is there
 ptap() {
-  PX=$((${WH% *} * 86 / 100)); PH=${WH#* }; adb shell input swipe $PX $((PH * 28 / 100)) $PX $((PH * 58 / 100)) 250; adb shell input swipe $PX $((PH * 28 / 100)) $PX $((PH * 58 / 100)) 250; sleep 1
+  PX=$((${WH% *} * 86 / 100)); PH=${WH#* }; adb shell input swipe $PX $((PH * 36 / 100)) $PX $((PH * 60 / 100)) 250; adb shell input swipe $PX $((PH * 36 / 100)) $PX $((PH * 60 / 100)) 250; sleep 1
   i=0; w=0; while [ $i -lt 9 ]; do
     seen "$1"; [ -s u.xml ] || { w=$((w + 1)); [ $w -lt 12 ] && { sleep 3; continue; }; }          # the page is still busy (small pictures of the filters): only wait
     Q=$(python3 - "$1" $WH <<'PY'
@@ -125,11 +125,11 @@ for n in re.findall(r'<node [^>]*>', s):
     b = re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', n)
     if not b: continue                 # (an old Android also names parts that lie outside of the page)
     x, y = (int(b[1]) + int(b[3])) // 2, (int(b[2]) + int(b[4])) // 2
-    if sys.argv[1] in n and x > w * .54 and h * .15 < y < h * .6 and int(b[4]) - int(b[2]) > 8: print(x, y); break
+    if sys.argv[1] in n and x > w * .54 and h * .15 < y < h * .64 and int(b[4]) - int(b[2]) > 8: print(x, y); break
 PY
 )
     [ -n "$Q" ] && { adb shell input tap $Q; return 0; }
-    adb shell input swipe $PX $((PH * 52 / 100)) $PX $((PH * 34 / 100)) 400; sleep 1; i=$((i + 1))
+    adb shell input swipe $PX $((PH * 56 / 100)) $PX $((PH * 38 / 100)) 400; sleep 1; i=$((i + 1))
   done; say "NOT found in the panel: $1"; shot "missing_$(echo "$1" | tr -dc 'a-zA-Z' | cut -c1-14)"; bad=1; return 1
 }
 # the tools that draw with the graphics chip: an effect, a filter, a cut with a transition. Each one has to be seen in the picture, and then it has to play

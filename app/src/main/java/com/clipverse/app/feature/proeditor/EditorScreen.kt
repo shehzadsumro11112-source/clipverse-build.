@@ -863,7 +863,9 @@ fun ProEditorScreen(
                     )
                 }
                 if (!bigPreview) Spacer(Modifier.width(8.dp))
-                if (!bigPreview) Column(Modifier.weight(0.55f).fillMaxHeight().lPanel().verticalScroll(rememberScrollState()).padding(10.dp)) {
+                // every page of this panel begins at its top (the filters opened rolled down when the tools before them had been rolled down)
+                val sideScroll = androidx.compose.runtime.key(transformClipId != null, filterPanelOpen, chromaOv != null, ctx?.first) { rememberScrollState() }
+                if (!bigPreview) Column(Modifier.weight(0.55f).fillMaxHeight().lPanel().verticalScroll(sideScroll).padding(10.dp)) {
                     when {
                         transformClipId != null -> transformPanel()
                         filterPanelOpen -> FilterPanel(state = state, actions = actions, startOnAdjust = tab == ToolTab.ADJUST, onDone = { tab = null })
