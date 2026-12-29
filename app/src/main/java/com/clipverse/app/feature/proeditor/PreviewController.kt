@@ -30,7 +30,7 @@ class PreviewController(context: Context) {
 
     private val buildCtx = context
     // small start / re-buffer thresholds: local files should start the moment the button is pressed
-    private fun buildMainPlayer(): ExoPlayer = ExoPlayer.Builder(buildCtx)
+    private fun buildMainPlayer(): ExoPlayer = ExoPlayer.Builder(buildCtx, PreviewRenderers(buildCtx) { effectsOn })
         .setLoadControl(
             androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(1500, 6000, 100, 250)
@@ -44,7 +44,7 @@ class PreviewController(context: Context) {
      */
     var player: ExoPlayer by mutableStateOf(buildMainPlayer()); private set
     var onPlayerChanged: ((ExoPlayer) -> Unit)? = null
-    private var effectsOn = false
+    @Volatile private var effectsOn = false         // also read by the player's own thread, see PreviewRenderers
     /** true after the effect chain failed again and again: the preview then plays without it (shown to the user) */
     var effectsFailed by mutableStateOf(false); private set
     /** true while the preview plays without the effect pipeline although the project has effects (this phone cannot run it). The export is not changed. */
@@ -721,6 +721,23 @@ class PreviewController(context: Context) {
         }, 3000L + 2000L * round)
     }
 
+    private var movedAt = 0L
+    private var movedTo = -1L
+    private var stops = 0
+
+    /** While it plays, the playhead has to move. A pipeline that got stuck in the middle of the video (Android 10 emulator) is made anew on a new view, the second time it is left out. */
+    private fun stoodStill(now: Long): Boolean {
+        val t = android.os.SystemClock.uptimeMillis()
+        if (!isPlaying || now != movedTo || now >= totalMs - 300L || t - movedAt > 6000L) { movedTo = now; movedAt = t; return false }     // (more than 6 s: nobody has looked meanwhile)
+        if (t - movedAt < 2500L) return false
+        movedAt = t; stops++
+        com.clipverse.app.core.util.CrashReport.crumb("the picture stands still at $now ($stops): " + debugInfo())
+        if (effectsOn && stops >= 2) goPlain(now, true, forGood = true)
+        else { if (effectsOn) { hasFrame = false; viewVersion++ }; errorRetries = 0; rebuildMainPlayer(now); if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() } }
+        watchPlay(0)
+        return true
+    }
+
     /** One line about the players, for tests and error reports. */
     fun debugInfo(): String = buildString {
         append("main[state=${player.playbackState} pwr=${player.playWhenReady} supp=${player.playbackSuppressionReason} idx=${player.currentMediaItemIndex}/${player.mediaItemCount} pos=${player.currentPosition} buf=${player.bufferedPosition} err=${player.playerError?.errorCodeName}]")
@@ -767,6 +784,7 @@ class PreviewController(context: Context) {
         if (swapPending || player.playbackState == Player.STATE_ENDED) return
         val p = globalPosition()
         positionMs = p
+        if (stoodStill(p)) return
         applyFadeVolumes(onlyFaded = true)
         if (headAll.isNotEmpty()) refreshHeads()
         if (isPlaying) syncAudio(force = false)

@@ -90,7 +90,7 @@ if [ "$SDK" -ge 29 ]; then
   seen 'text="Video"'; T=$(mid 'text="Video"'); [ -n "$T" ] || { say "NO tile"; bad=1; }; shot 05_media
   WH=$(page); adb shell input draganddrop ${T% *} ${T#* } 600 $((${WH#* } - 40)) 2500; sleep 4
 else
-  tap 'content-desc="Portrait editor"'; tap 'text="Add overlay"'; tap 'text="Video"'; await 'text="00:09"' 30; tap 'text="00:09"'; shot 05_media; tap 'text="Add (1)"'; sleep 5; tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
+  tap 'content-desc="Portrait editor"'; tap 'text="Add overlay"'; tap 'text="Video"'; await 'text="cv_layer' 30; shot 05_media; tap 'text="cv_layer'; sleep 6; tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
 fi
 shot 06_layer; seen 'text="BROLL"' && say "the layer lies on its track" || { say "NO layer"; bad=1; }
 play 07_two "two layers" 45 150
