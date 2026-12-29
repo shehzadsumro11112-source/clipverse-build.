@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -1613,7 +1614,7 @@ private fun PreviewCard(
                         if (pv.resizeMode != want) pv.resizeMode = want
                     },
                     onRelease = { if (controller.playerView === it) controller.playerView = null; it.player = null },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().onSizeChanged { controller.viewResized() }
                 )
             }
             // poster: first frame of the current clip until the player shows its own picture (no black preview)

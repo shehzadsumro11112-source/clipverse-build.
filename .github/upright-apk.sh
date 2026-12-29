@@ -64,7 +64,7 @@ tap 'Black &amp; White'; sleep 4; tap 'content-desc="Done"'; sleep 3; shot 44_fi
 seen 'content-desc="Done"' && { adb shell input tap $(mid 'content-desc="Done"'); sleep 1; }; play 45_filter "with a filter" 90 300
 
 # the big picture and back; every part of the bar at the bottom opens and closes
-tap 'content-desc="Big preview"'; sleep 2; shot 46_big; seen 'content-desc="Add clip"' && { say "the big picture does NOT open"; bad=1; } || say "the big picture opens"; adb shell input keyevent BACK; sleep 2; seen 'content-desc="Add clip"' || { say "NO way back from the big picture"; bad=1; }
+tap 'content-desc="Big preview"'; sleep 3; shot 46_big; whole apk_46_big.png 13 && say "the big picture shows the whole frame" || { say "the big picture is CUT OFF"; bad=1; }; seen 'content-desc="Add clip"' && { say "the big picture does NOT open"; bad=1; } || say "the big picture opens"; adb shell input keyevent BACK; sleep 2; seen 'content-desc="Add clip"' || { say "NO way back from the big picture"; bad=1; }
 for k in Audio:Record Text:Templates Effects:Transitions; do tap "text=\"${k%:*}\""; await "text=\"${k#*:}\"" 8 && say "${k%:*} opens" || { say "${k%:*} does NOT open"; bad=1; }; adb shell input keyevent BACK; sleep 1; done
 seen 'text="Captions"' || { say "NO first level of the bar"; bad=1; }
 

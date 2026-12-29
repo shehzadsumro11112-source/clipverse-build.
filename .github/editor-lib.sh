@@ -54,6 +54,29 @@ for y in range(max(0, y0), min(len(A), len(B), y1), st):
 print(100 * m // max(1, n))
 PY
 }
+# whole <picture> <high, in percent of the page>: at that height the test video begins red at the left side of the page and ends cyan at the right side (a preview that is too big shows only a part of it)
+whole() { python3 - "$1" "$2" <<'PY'
+import struct, sys, zlib
+d = open(sys.argv[1], 'rb').read(); i = 8; z = b''
+while i < len(d):
+    n, t = struct.unpack('>I4s', d[i:i + 8]); c = d[i + 8:i + 8 + n]; i += 12 + n
+    if t == b'IHDR': w, h, bit, col = struct.unpack('>IIBB', c[:10])
+    if t == b'IDAT': z += c
+b = {6: 4, 2: 3}[col]; r = zlib.decompress(z); prev = bytearray(w * b); k = 0; at = h * int(sys.argv[2]) // 100
+for y in range(at + 1):
+    f = r[k]; line = bytearray(r[k + 1:k + 1 + w * b]); k += 1 + w * b
+    for x in range(w * b):
+        a = line[x - b] if x >= b else 0; u = prev[x]; c = prev[x - b] if x >= b else 0
+        if f == 1: line[x] = (line[x] + a) & 255
+        elif f == 2: line[x] = (line[x] + u) & 255
+        elif f == 3: line[x] = (line[x] + (a + u) // 2) & 255
+        elif f == 4:
+            q = a + u - c; pa, pb, pc = abs(q - a), abs(q - u), abs(q - c); line[x] = (line[x] + (a if pa <= pb and pa <= pc else u if pb <= pc else c)) & 255
+    prev = line
+p = lambda x: tuple(prev[int(w * x) * b:int(w * x) * b + 3]); l, m = p(.04), p(.96)
+sys.exit(0 if l[0] > 200 and l[1] < 80 and l[2] < 80 and m[0] < 80 and m[1] > 200 and m[2] > 200 else 1)
+PY
+}
 # play <name of the pictures> <words> <half width of the preview> <height of the preview>: Play, two pictures, Pause. The clock and the picture have to move.
 play() {
   seen 'content-desc="Play"' || { say "$2: NO Play button"; shot "$1_noplay"; bad=1; return 1; }

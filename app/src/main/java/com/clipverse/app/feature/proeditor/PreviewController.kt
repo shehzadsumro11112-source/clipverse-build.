@@ -605,6 +605,25 @@ class PreviewController(context: Context) {
         }, 25L)
     }
 
+    /**
+     * The preview has another size now (the big preview, a panel that opens, the bar above the timeline). The effect pipeline draws its first picture after that with the new size into
+     * a buffer that still has the old one, so a paused picture was far too big and cut off (Android 10 and 14 emulator, 30 December 2026). It is drawn again when the size stands.
+     */
+    fun viewResized() {
+        if (!effectsOn) return
+        resizedLeft = 3
+        redrawHandler.removeCallbacks(resized)
+        redrawHandler.postDelayed(resized, 40L)
+    }
+    private var resizedLeft = 0
+    private val resized = object : Runnable {
+        override fun run() {
+            if (!effectsOn || player.isPlaying || swapPending || clips.isEmpty()) return
+            redrawPaused()
+            if (--resizedLeft > 0) redrawHandler.postDelayed(this, 250L)           // (the player may still be busy with that first picture)
+        }
+    }
+
     /** The preview's PlayerView (set by the editor), so a new main player gets the screen surface BEFORE it is prepared. */
     var playerView: androidx.media3.ui.PlayerView? = null
     private var currentEffects: List<Effect> = emptyList()
