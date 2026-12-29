@@ -172,7 +172,7 @@ class PreviewController(context: Context) {
         if (changed) blendVersion++
         // a paused frame is drawn again so the move / change is seen at once (only a real GPU blend needs it)
         if (blendSources().isNotEmpty() && !player.isPlaying && player.playbackState == Player.STATE_READY) {
-            player.seekTo(player.currentMediaItemIndex, player.currentPosition)
+            if (maySeek()) player.seekTo(player.currentMediaItemIndex, player.currentPosition) else if (seekNext < 0L) redrawNext = true
         }
     }
 
@@ -228,7 +228,7 @@ class PreviewController(context: Context) {
                 syncAudio()
             }
 
-            override fun onRenderedFirstFrame() { hasFrame = true; if (android.os.SystemClock.uptimeMillis() - lastErrorAt > 5000L) errorRetries = 0; scrubShown() }
+            override fun onRenderedFirstFrame() { hasFrame = true; if (android.os.SystemClock.uptimeMillis() - lastErrorAt > 5000L) errorRetries = 0; if (seekBusy) seeksShown++; seekShown() }
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -330,6 +330,7 @@ class PreviewController(context: Context) {
             return
         } else {
             hasFrame = false
+            noSeeks()
             player.setMediaItems(items)
             player.playWhenReady = false
             player.prepare()
@@ -514,36 +515,52 @@ class PreviewController(context: Context) {
     /** While a finger scrubs the timeline: fast (keyframe) seeks, and no audio chasing. */
     fun beginScrub() {
         scrubbing = true
-        scrubBusy = false; scrubNext = -1L
         player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
     }
 
     /** Finger lifted: one exact seek to the final position, then the sounds catch up. */
     fun endScrub() {
         scrubbing = false
-        scrubBusy = false; scrubNext = -1L
-        redrawHandler.removeCallbacks(scrubLate)
         player.setSeekParameters(SeekParameters.EXACT)
         seekToGlobal(positionMs)
     }
 
-    // A finger asks for 60 to 120 places a second, far more than a phone can draw. Every new seek threw away the picture before it was shown, and the emptying of the
-    // effect pipeline many times a second could break it (a picture that stands still while the sound runs, "glError: invalid value"; emulator, 30 December 2026).
-    // So one seek at a time: when its picture is there, the newest wanted place comes next.
-    private var scrubBusy = false
-    private var scrubNext = -1L
-    private val scrubLate = Runnable { scrubShown() }          // the picture did not come: go on without it
-    /** only for tests: every wanted place at once, like until 5.10 */
-    internal var scrubAll = false
+    // ---- one seek after the other
+    // A finger asks for 60 to 120 places a second, far more than a phone can draw: every new seek threw away the picture before it was shown. And two seeks in a row could break
+    // the effect pipeline of Media3 1.8.1 when the first one had changed the clip: the emptying for the second seek also throws away the order "use the new shader", the old one
+    // is deleted already, and from then on every picture is lost (the picture stands still while the sound runs: 13 of 14 tries on an Android 8 emulator, "glError: invalid
+    // value" on Android 10 and 14; InputSwitcher.switchToInput + VideoFrameProcessingTaskExecutor.flush; 30 December 2026).
+    // So the next seek waits until the picture of the one before is there, and only the newest wanted place counts.
+    private var seekBusy = false
+    private var seekNext = -1L                                 // timeline ms, -1 = nothing waits
+    private var redrawNext = false
+    private val seekLate = Runnable { seeksLate++; seekShown() }          // the picture did not come: go on without it
+    /** for tests: every wanted place at once, like until 5.10; and how many seeks were shown / not shown in time */
+    internal var seekAll = false
+    internal var seeksShown = 0
+    internal var seeksLate = 0
 
-    private fun scrubShown() {
-        if (!scrubBusy) return
-        scrubBusy = false
-        redrawHandler.removeCallbacks(scrubLate)
-        val n = scrubNext
-        scrubNext = -1L
-        if (scrubbing && n >= 0L) seekToGlobal(n)
+    /** false: another seek is on its way, this one has to wait */
+    private fun maySeek(): Boolean {
+        if (seekAll || !(scrubbing || effectsOn)) return true
+        if (seekBusy) return false
+        seekBusy = true
+        redrawHandler.postDelayed(seekLate, 350L)
+        return true
     }
+
+    private fun seekShown() {
+        if (!seekBusy) return
+        seekBusy = false
+        redrawHandler.removeCallbacks(seekLate)
+        val n = seekNext
+        val again = redrawNext
+        seekNext = -1L; redrawNext = false
+        if (n >= 0L) seekToGlobal(n) else if (again) redrawPaused()
+    }
+
+    /** A new player begins: nothing of the old one is waited for. */
+    private fun noSeeks() { seekBusy = false; seekNext = -1L; redrawNext = false; redrawHandler.removeCallbacks(seekLate) }
 
     /** Version 32.1: the preview's live colour look (see LiveGrade). */
     val liveGrade = LiveGrade()
@@ -569,7 +586,7 @@ class PreviewController(context: Context) {
                 val pos = player.currentPosition
                 val dur = player.duration
                 val target = if (dur != C.TIME_UNSET && pos + 1 >= dur) maxOf(0L, pos - 1) else pos + 1
-                player.seekTo(player.currentMediaItemIndex, target)
+                if (maySeek()) player.seekTo(player.currentMediaItemIndex, target) else if (seekNext < 0L) redrawNext = true
             }
         }, 25L)
     }
@@ -600,6 +617,7 @@ class PreviewController(context: Context) {
      */
     private fun freshMainPlayer(items: List<MediaItem>, targetMs: Long, playWhenReady: Boolean) {
         com.clipverse.app.core.util.CrashReport.crumb("new main player: items=${items.size} effects=${currentEffects.size} at=$targetMs play=$playWhenReady overlays=${userOverlays.size} heads=${activeHeads.size}")
+        noSeeks()
         val old = player
         val params = old.playbackParameters
         val vol = old.volume
@@ -695,6 +713,7 @@ class PreviewController(context: Context) {
         val items = itemsOf(clips)
         val target = at.coerceIn(0L, (totalMs - 1).coerceAtLeast(0L))
         if (effectsOn) { freshMainPlayer(items, target, player.playWhenReady || pendingPlay); return }   // effects: always a new player
+        noSeeks()
         player.setMediaItems(items); player.prepare()
         seekToGlobal(target)
     }
@@ -799,11 +818,7 @@ class PreviewController(context: Context) {
         if (clips.isEmpty()) return
         val target = ms.coerceIn(0, totalMs)
         if (swapPending) { pendingTarget = target; positionMs = target; return }     // a new player is about to start there
-        if (scrubbing && !scrubAll) {
-            if (scrubBusy) { scrubNext = target; positionMs = target; return }
-            scrubBusy = true
-            redrawHandler.postDelayed(scrubLate, 350L)
-        }
+        if (!maySeek()) { seekNext = target; positionMs = target; return }
         var acc = 0L
         for ((i, c) in clips.withIndex()) {
             if (target < acc + c.timelineMs || i == clips.lastIndex) {
@@ -823,7 +838,7 @@ class PreviewController(context: Context) {
 
     /** Call ~30x per second from the UI. */
     fun refreshPosition() {
-        if (swapPending || player.playbackState == Player.STATE_ENDED) return
+        if (swapPending || seekNext >= 0L || player.playbackState == Player.STATE_ENDED) return
         val p = globalPosition()
         positionMs = p
         if (stoodStill(p)) return
@@ -864,6 +879,7 @@ class PreviewController(context: Context) {
     private fun globalPosition(): Long {
         if (clips.isEmpty()) return 0
         if (swapPending) return pendingTarget
+        if (seekNext >= 0L) return seekNext                            // the player is not there yet
         val idx = player.currentMediaItemIndex.coerceIn(0, clips.lastIndex)
         val before = clips.take(idx).sumOf { it.timelineMs }
         return before + (player.currentPosition.coerceAtLeast(0) / clips[idx].speed).toLong()

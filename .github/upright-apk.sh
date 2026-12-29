@@ -15,8 +15,10 @@ PY
 }
 # the finger moves the time: from <x> to <x> on the first track
 pull() { adb shell input swipe $1 $SY $2 $SY ${3:-900}; sleep 1; }
-start() { for _s in 1 2 3 4; do adb shell input swipe $((W / 6)) $SY $((W * 5 / 6)) $SY 160; done; sleep 1; seen 'content-desc="Play"'; [ "$(clock)" = 0 ]; }
-finish() { for _s in 1 2 3 4; do adb shell input swipe $((W * 5 / 6)) $SY $((W / 6)) $SY 160; done; sleep 1; seen 'content-desc="Play"'; }
+# a thrown track runs on for a moment: wait until it stands
+stands() { _a=-2; for _n in 1 2 3 4 5 6; do sleep 1; seen 'content-desc="Play"'; _b=$(grep -o 'content-desc="Clip end"[^>]*' u.xml | head -1)$(clock); [ "$_a" = "$_b" ] && return 0; _a=$_b; done; }
+start() { for _s in 1 2 3 4; do adb shell input swipe $((W / 6)) $SY $((W * 5 / 6)) $SY 160; done; stands; [ "$(clock)" = 0 ]; }
+finish() { for _s in 1 2 3 4; do adb shell input swipe $((W * 5 / 6)) $SY $((W / 6)) $SY 160; done; stands; }
 
 play 31_one "upright, one video" 90 300
 start && say "a finger brings the time back to the start" || { say "the time does NOT go back to the start ($(clock) s)"; bad=1; }

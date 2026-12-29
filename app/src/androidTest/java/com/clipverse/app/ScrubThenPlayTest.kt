@@ -36,7 +36,7 @@ class ScrubThenPlayTest {
         lateinit var c: PreviewController
         val live = LiveClips().also { it.update(clips) }
         main {
-            c = PreviewController(ctx); c.scrubAll = all
+            c = PreviewController(ctx); c.seekAll = all
             c.player.setVideoTextureView(host.tv); c.onPlayerChanged = { np -> np.setVideoTextureView(host.tv) }
             c.setClips(clips); c.setHeads(clips)
             if (effects) c.setEffects(previewEffects(EditorState(clips = clips), { c.positionMs }, emptyList(), c.overlapFrames(), null, null, live))
@@ -71,7 +71,7 @@ class ScrubThenPlayTest {
             if (stands || round == 1) say("SCRUB $label round $round: clock $p0 -> $p1, ${pictures.size} different pictures${if (stands) "  <- STANDS STILL" else ""}  $info")
             main { c.pause() }; Thread.sleep(200)
         }
-        say("SCRUB $label: 14 rounds, stood still $frozen times, player errors $errors, different pictures while scrubbing $shown")
+        say("SCRUB $label: 14 rounds, stood still $frozen times, player errors $errors, different pictures while scrubbing $shown, seeks shown ${c.seeksShown}, late ${c.seeksLate}")
         main { c.release(); host.finish() }
         Thread.sleep(800)
         return frozen to errors
