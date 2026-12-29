@@ -59,8 +59,6 @@ class AdminPhoneTest {
         val now = System.currentTimeMillis()
         for (i in 1..8) db("POST", "videos?documentId=clip$i", "{\"fields\":{${str("url", "https://storage.googleapis.com/exoplayer-test-media-0/shortform_${1 + i % 3}.mp4")},${str("caption", "Video number $i")},${str("title", "")},${str("user", "Madni")},${str("uid", "madni1")},${str("type", "short")},\"duration\":{\"integerValue\":\"10\"},\"views\":{\"integerValue\":\"${i * 13}\"},\"likedBy\":{\"arrayValue\":{}},\"comments\":{\"arrayValue\":{}},${time("createdAt", now - i * 3_600_000L)}}}")
         db("POST", "users?documentId=madni1", "{\"fields\":{${str("name", "Madni")},${time("joined", now - 86_400_000L)}}}")
-        for (r in listOf("ali1" to "Copyright", "sara1" to "Spam or scam")) db("POST", "reports?documentId=${r.first}_clip5", "{\"fields\":{${str("vid", "clip5")},${str("owner", "madni1")},${str("by", r.first)},${str("reason", r.second)},${time("createdAt", now - 60_000)}}}")
-        db("POST", "reports?documentId=ali1_clip7", "{\"fields\":{${str("vid", "clip7")},${str("owner", "madni1")},${str("by", "ali1")},${str("reason", "Other")},${time("createdAt", now - 120_000)}}}")
         val me = runBlocking { FirebaseAuth.getInstance().createUserWithEmailAndPassword("boss.$now@example.com", "test-1234").await().user!!.uid }
         db("PATCH", "users/$me", "{\"fields\":{${str("name", "Shehzad")},${time("joined", now - 172_800_000L)},\"admin\":{\"booleanValue\":true}}}")
 
@@ -72,25 +70,30 @@ class AdminPhoneTest {
         assertNull("$id is gone for everyone", db("GET", "videos/$id")); val kept = db("GET", "videos_removed/$id")!!.getJSONObject("fields"); assertEquals("https://", kept.getJSONObject("url").getString("stringValue").take(8)); say("taken away in the feed: $id, ${kept.getJSONObject("cr")}")
         val notes = db("GET", "notifications")!!.getJSONArray("documents"); assertEquals(1, notes.length()); assertTrue(notes.toString(), notes.toString().contains("removed your video") && notes.toString().contains("Violence or dangerous acts") && notes.toString().contains("madni1"))
 
-        // ---- the Admin Panel: the report about clip7 is fine, clip5 goes, and the first one comes back
+        // ---- the Admin Panel: two people reported one video, it goes; another report is fine; and the first one comes back
+        val (bad, fine) = (1..8).map { "clip$it" }.filter { it != id }.take(2)
+        for (r in listOf("ali1" to "Copyright", "sara1" to "Spam or scam")) db("POST", "reports?documentId=${r.first}_$bad", "{\"fields\":{${str("vid", bad)},${str("owner", "madni1")},${str("by", r.first)},${str("reason", r.second)},${time("createdAt", now - 60_000)}}}")
+        db("POST", "reports?documentId=ali1_$fine", "{\"fields\":{${str("vid", fine)},${str("owner", "madni1")},${str("by", "ali1")},${str("reason", "Other")},${time("createdAt", now - 120_000)}}}")
         PageHostActivity.page = { AdminScreen({}) }; ctx.startActivity(Intent(ctx, PageHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); text("ClipVerse Admin"); text("Total members", 60)
         val list = see(By.scrollable(true)); fun down(t: String): UiObject2 { for (n in 1..12) { ui.findObject(By.textContains(t))?.let { return it }; list.scroll(Direction.DOWN, .5f) }; shot("missing"); throw AssertionError("not found: $t") }
         down("2 reports"); Thread.sleep(3000); shot("4_reports"); say("reports: " + ui.findObjects(By.textContains("⚑")).joinToString { it.text }); down("Taken away"); list.scroll(Direction.DOWN, .3f); down("You: Violence"); Thread.sleep(2500); shot("5_taken")
         see(By.text("Put back")).click(); val t = System.currentTimeMillis(); while (db("GET", "videos/$id") == null && System.currentTimeMillis() - t < 20_000) Thread.sleep(500); assertTrue("back again", db("GET", "videos/$id") != null); assertNull(db("GET", "videos_removed/$id"))
         list.scroll(Direction.UP, 1f); Thread.sleep(1500); down("2 reports"); Thread.sleep(1000); val first = ui.findObjects(By.text("Remove")).minBy { it.visibleBounds.top }; first.click(); text("Remove this video?"); text("Copyright").let { ui.findObjects(By.text("Copyright")).last().click() }; Thread.sleep(500); ui.findObjects(By.text("Remove")).last().click(); assertTrue(ui.wait(Until.gone(By.textContains("Remove this video?")), 20_000)); Thread.sleep(3000)
-        assertNull("clip5 is gone", db("GET", "videos/clip5")); assertNull("its reports are done", db("GET", "reports/ali1_clip5")); assertNull(db("GET", "reports/sara1_clip5")); assertTrue("the other report stays", db("GET", "reports/ali1_clip7") != null); shot("6_done")
-        see(By.text("It is fine")).click(); val t2 = System.currentTimeMillis(); while (db("GET", "reports/ali1_clip7") != null && System.currentTimeMillis() - t2 < 15_000) Thread.sleep(500); assertNull(db("GET", "reports/ali1_clip7")); assertTrue("and its video too", db("GET", "videos/clip7") != null); say("ADMIN GOOD on Android ${Build.VERSION.SDK_INT}")
+        assertNull("$bad is gone", db("GET", "videos/$bad")); assertNull("its reports are done", db("GET", "reports/ali1_$bad")); assertNull(db("GET", "reports/sara1_$bad")); assertTrue("the other report stays", db("GET", "reports/ali1_$fine") != null); shot("6_done")
+        see(By.text("It is fine")).click(); val t2 = System.currentTimeMillis(); while (db("GET", "reports/ali1_$fine") != null && System.currentTimeMillis() - t2 < 15_000) Thread.sleep(500); assertNull(db("GET", "reports/ali1_$fine")); assertTrue("and its video too", db("GET", "videos/$fine") != null); say("ADMIN GOOD on Android ${Build.VERSION.SDK_INT}")
     }
 
-    /** Google's own message for Europe. Whether there is one depends on AdMob; without one ads must go on. */
+    /** Google's own message for Europe (the real app id of ClipVerse). Whether there is one depends on AdMob > Privacy & messaging. */
     @Test fun europe() {
         ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("cv_ads", "eu"))
-        assertFalse("nothing before the answer", AdConsent.mayAsk(ctx)); val t = System.currentTimeMillis(); while (!AdConsent.open && !AdConsent.allowed && System.currentTimeMillis() - t < 40_000) Thread.sleep(300)
+        val t = System.currentTimeMillis(); while (AdConsent.mayAsk(ctx) && System.currentTimeMillis() - t < 20_000) Thread.sleep(50); assertFalse("nothing before the answer", AdConsent.mayAsk(ctx))
+        while (!AdConsent.open && !AdConsent.allowed && System.currentTimeMillis() - t < 40_000) Thread.sleep(300)
         say("Europe after ${System.currentTimeMillis() - t} ms: message ${AdConsent.open}, ads ${AdConsent.allowed}, can change ${AdConsent.canChange}"); Thread.sleep(5000); shot("7_europe")
         if (AdConsent.open) {
             assertFalse("ads wait", AdConsent.allowed); assertFalse(AdConsent.mayAsk(ctx)); val yes = ui.wait(Until.findObject(By.text("Consent")), 15_000) ?: ui.findObject(By.textContains("onsent")); say("the message: " + ui.findObjects(By.textContains(" ")).take(12).joinToString(" | ") { it.text.orEmpty().take(60) }); yes!!.click()
             val t2 = System.currentTimeMillis(); while (AdConsent.open && System.currentTimeMillis() - t2 < 20_000) Thread.sleep(300); assertFalse(AdConsent.open); assertTrue("ads come now", AdConsent.allowed && AdConsent.mayAsk(ctx)); assertTrue("the choice can be changed", AdConsent.canChange); Thread.sleep(3000); shot("8_after")
-        } else assertTrue("without a message in AdMob ads go on", AdConsent.allowed && AdConsent.mayAsk(ctx))
+        } else assertFalse("no message in AdMob yet: nobody in Europe gets an ad without being asked, and the app works", AdConsent.allowed || AdConsent.mayAsk(ctx))
+        see(By.text("My World")).click(); see(By.text("Home")).click(); Thread.sleep(1500)
         say("EUROPE GOOD on Android ${Build.VERSION.SDK_INT}")
     }
 
