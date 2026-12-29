@@ -48,7 +48,8 @@ jobs:
         run: |
           python3 - <<'P'
           p = 'app/proguard-rules.pro'; s = open(p).read(); a = s.index('-keep class androidx.media3.effect.DefaultVideoFrameProcessor$Factory$Builder {'); b = s.index('}', a) + 1
-          open(p, 'w').write(s[:a] + s[b:]); print('the rule is out')
+          s = s[:a] + s[b:]; r = '-keep class androidx.media3.effect.SingleInputVideoGraph$Factory { public <init>(...); }'; assert r in s
+          open(p, 'w').write(s.replace(r, '')); print('both rules are out')
           P
       - name: Build the shrunk test copy
         if: steps.which.outputs.run == ''
