@@ -50,6 +50,21 @@ class OverlayExportTest {
         val state = EditorState(clips = listOf(main), overlays = listOf(ov)); val em = ExportManager(ctx); val out = File(ctx.cacheDir, "out_short.mp4"); out.delete()
         runBlocking { em.exportToFile(state, ExportQuality.P720, false, out) { } }
         assertTrue("mode ${em.report?.mode}: ${em.report?.attempts}", em.report?.mode == "FULL"); wholeFilm("short", out, state)
+        // the green of the layer (0, 177, 64) is nowhere in the main video: there while the layer runs, gone before and after it, and once in the middle although the main clip shows "4 Screens"
+        val seen = listOf(800L, 2500L, 5000L).map { layerGreen(out, it) }; android.util.Log.e("EXPORTREPORT", "FILM[short] green of the layer at 0.8 / 2.5 / 5.0 s: $seen")
+        assertTrue("the layer is not only there from 1.5 s to 3.5 s: $seen", seen[0].first < 1 && seen[1].first > 5 && seen[2].first < 1)
+        assertTrue("the layer is not once in the middle: ${seen[1]}", seen[1].second < 2)
+    }
+
+    /** How much of the picture (percent) has the green of the layer, and how much of the outer tenths at the left and right side. */
+    private fun layerGreen(film: File, ms: Long): Pair<Int, Int> {
+        val r = android.media.MediaMetadataRetriever(); r.setDataSource(film.path); val b = r.getFrameAtTime(ms * 1000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST)!!; r.release()
+        var all = 0; var side = 0; var n = 0; var m = 0
+        for (y in 0 until b.height step 4) for (x in 0 until b.width step 4) {
+            val c = b.getPixel(x, y); val g = android.graphics.Color.red(c) < 60 && android.graphics.Color.green(c) in 140..210 && android.graphics.Color.blue(c) in 30..110
+            n++; if (g) all++; if (x < b.width / 10 || x >= b.width * 9 / 10) { m++; if (g) side++ }
+        }
+        return 100 * all / n to 100 * side / m
     }
 
     private fun run(overlayAsset: String, chroma: Boolean, w: Int, h: Int, label: String) {

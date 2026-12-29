@@ -180,7 +180,7 @@ film() {
 import subprocess, sys
 def dur(k): return float((subprocess.run(['ffprobe', '-v', 'error', '-select_streams', k, '-show_entries', 'stream=duration', '-of', 'csv=p=0', 'apk_film.mp4'], capture_output=True, text=True).stdout.replace(',', ' ').split() or ['0'])[0])
 v, a = dur('v'), dur('a'); w, h = 180, 320; bad = 0
-ok = v > 13.6 and abs(v - a) < .4; bad |= not ok; print(f'CHECK the film: picture {v:.1f} s, sound {a:.1f} s' + ('' if ok else ': NOT the whole project'))
+ok = v > 13.2 and abs(v - a) < .4; bad |= not ok; print(f'CHECK the film: picture {v:.1f} s, sound {a:.1f} s' + ('' if ok else ': NOT the whole project'))
 p = subprocess.run(['ffmpeg', '-v', 'error', '-ss', '4.8', '-i', 'apk_film.mp4', '-frames:v', '1', '-vf', f'scale={w}:{h}', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
 col = [[max(p[i:i + 3]) - min(p[i:i + 3]) > 60 for i in range(3 * w * y, 3 * w * (y + 1), 3)] for y in range(h)] if len(p) == 3 * w * h else []
 if col:

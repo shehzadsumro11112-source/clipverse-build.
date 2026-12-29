@@ -463,7 +463,8 @@ class ExportManager(context: Context) {
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(o.endMs).build()
                 ).build()
             ).setRemoveAudio(o.volume == 0f || !hasAudio(o.uri)).setEffects(Effects(audioFx, videoFx)).build()
-            sequences += if (mode == 0) padSequence(item, o.timelineStartMs, o.volume > 0f && hasAudio(o.uri)) else delayedSequence(item, o.timelineStartMs, forceVideo = true)
+            val restMs = state.totalMs - o.timelineEndMs
+            sequences += if (mode == 0) padSequence(item, o.timelineStartMs, restMs, o.volume > 0f && hasAudio(o.uri)) else delayedSequence(item, o.timelineStartMs, forceVideo = true, restMs = restMs)
         }
 
         sequences += mainSequence
@@ -696,7 +697,7 @@ class ExportManager(context: Context) {
     }
 
     /** A sound that begins [startMs] into the video: silence (a gap) first, then the sound. */
-    private fun delayedSequence(item: EditedMediaItem, startMs: Long, forceVideo: Boolean = false): EditedMediaItemSequence {
+    private fun delayedSequence(item: EditedMediaItem, startMs: Long, forceVideo: Boolean = false, restMs: Long = 0L): EditedMediaItemSequence {
         val b = EditedMediaItemSequence.Builder()
         // a sequence that begins with a gap would otherwise be treated as audio-only and its video dropped
         if (forceVideo) b.experimentalSetForceVideoTrack(true)
@@ -705,6 +706,7 @@ class ExportManager(context: Context) {
         else if (startMs > 0) b.experimentalSetForceAudioTrack(true)
         if (startMs > 0) b.addGap(startMs * 1000L)
         b.addItem(item)
+        if (restMs >= 34L) b.addGap(restMs * 1000L)          // (see padSequence)
         return b.build()
     }
 
@@ -719,17 +721,19 @@ class ExportManager(context: Context) {
         return Uri.fromFile(f)
     }
 
-    /** Like [delayedSequence], but the wait before the layer is a transparent picture (a video track all the way). */
-    private fun padSequence(item: EditedMediaItem, startMs: Long, hasAudio: Boolean): EditedMediaItemSequence {
+    /**
+     * Like [delayedSequence], but the wait before the layer is a transparent picture (a video track all the way), and so is the rest of the film after it ([restMs]):
+     * the compositor keeps the last picture of a stream that has ended, with the look it had then, so the layer would stay on the screen as a still picture.
+     */
+    private fun padSequence(item: EditedMediaItem, startMs: Long, restMs: Long, hasAudio: Boolean): EditedMediaItemSequence {
+        fun pad(ms: Long) = EditedMediaItem.Builder(MediaItem.Builder().setUri(transparentPng()).setImageDurationMs(ms).build()).setDurationUs(ms * 1000L).setFrameRate(30).build()
         val b = EditedMediaItemSequence.Builder()
         if (startMs > 0) {
-            val pad = EditedMediaItem.Builder(
-                MediaItem.Builder().setUri(transparentPng()).setImageDurationMs(startMs).build()
-            ).setDurationUs(startMs * 1000L).setFrameRate(30).build()
-            b.addItem(pad)
+            b.addItem(pad(startMs))
             if (hasAudio) b.experimentalSetForceAudioTrack(true)   // the picture has no sound: give it silence
         }
         b.addItem(item)
+        if (restMs >= 34L) b.addItem(pad(restMs))
         return b.build()
     }
 
