@@ -721,6 +721,7 @@ class PreviewController(context: Context) {
                 overlaySlots.values.forEach { it.player.stop(); it.player.clearMediaItems(); it.key = "" }
             }
             errorRetries = 0
+            if (effectsOn) { hasFrame = false; viewVersion++ }        // a pipeline that is stuck still holds the screen of this view: the new one gets its own
             rebuildMainPlayer(positionMs)
             if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() }
             watchPlay(round + 1)

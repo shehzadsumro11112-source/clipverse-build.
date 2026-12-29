@@ -46,7 +46,7 @@ class OverlayExportTest {
     /** A layer in the middle of the film (1.5 s to 3.5 s of 6 s), with an effect on the main clip. */
     @Test fun e6_short_layer_does_not_end_the_film() {
         val main = Clip(id = 1, uri = asset("test.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 6000, width = 320, height = 240, fxLib = "Split4", fxAmount = 1f)
-        val ov = OverlayClip(id = 2, uri = asset("greenscreen.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 2000, width = 480, height = 270, timelineStartMs = 1500)
+        val ov = OverlayClip(id = 2, uri = asset("greenscreen.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 2000, width = 480, height = 270, timelineStartMs = 1500, scale = .5f)
         val state = EditorState(clips = listOf(main), overlays = listOf(ov)); val em = ExportManager(ctx); val out = File(ctx.cacheDir, "out_short.mp4"); out.delete()
         runBlocking { em.exportToFile(state, ExportQuality.P720, false, out) { } }
         assertTrue("mode ${em.report?.mode}: ${em.report?.attempts}", em.report?.mode == "FULL"); wholeFilm("short", out, state)

@@ -51,7 +51,7 @@ class OverlayViewTest {
         for ((label, kind) in listOf("classic Zoom Swipe" to 2, "GL fade" to GlTransitions.kindOf("Fade"), "GL CrossZoom" to GlTransitions.kindOf("CrossZoom"))) {
             for (p in listOf(0f, 1f)) {
                 inst.runOnMainSync { v.draw(kind, a, b, p) }
-                Thread.sleep(700)
+                Thread.sleep(if (results.isEmpty()) 6000 else 700)         // the first picture also makes the shader: a slow emulator needs its time
                 var bmp: Bitmap? = null
                 inst.runOnMainSync { bmp = v.bitmap }
                 val top = name(bmp!!.getPixel(90, 60)); val bot = name(bmp!!.getPixel(90, 260))

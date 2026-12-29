@@ -6,7 +6,8 @@ bad=0
 say() { echo "CHECK $*"; }
 shot() { adb exec-out screencap -p > "apk_$1.png"; }
 front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity|ResumedActivity" | tr -d '\r'; }
-seen() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml 2>/dev/null | tr -d '\r' > u.xml; grep -q "$1" u.xml; }
+# seen <text>: looks at the page. A page that is still moving gives no answer: it is asked again (an old answer must not count)
+seen() { for _t in 1 2 3; do adb shell "rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml" >/dev/null 2>&1; adb shell cat /sdcard/u.xml 2>/dev/null | tr -d '\r' > u.xml; [ -s u.xml ] && break; sleep 1; done; grep -q "$1" u.xml; }
 mid() { python3 - "$1" <<'PY'
 import re, sys
 s = open('u.xml', encoding='utf-8', errors='ignore').read()
