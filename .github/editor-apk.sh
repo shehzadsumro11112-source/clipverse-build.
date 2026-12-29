@@ -146,7 +146,9 @@ if [ -z "$SHOW_PROJECT" ] && [ "$SDK" -ge 29 ]; then
   ptap 'text="Original"'; sleep 2; ptap 'text="All"'; ptap 'Black &amp; White'; sleep 4; shot 23_filter; look 23_before 23_filter "a filter"
   ptap 'content-desc="Done"'; back_to_start; play 24_filter "with a filter" 45 150
   # a cut where the playhead is (in the middle of the timeline), and a transition on it: the panel plays the cut by itself
-  C=$(clock); ptap 'text="Split"'; sleep 3; shot 25_split; adb shell input tap $CX $SY; await 'text="Zoom Swipe"' 20 || { say "NO transitions panel"; bad=1; }
+  # (a short way from the start the playhead is not in the middle yet: a finger pulls the time on)
+  C=$(clock); [ "$C" -lt 5 ] && { adb shell input swipe $((CX + 300)) $SY $((CX - 300)) $SY 900; sleep $((WAIT * 2)); seen 'text="TRACKS"'; C=$(clock); }
+  ptap 'text="Split"'; sleep 3; shot 25_split; adb shell input tap $CX $SY; await 'text="Zoom Swipe"' 20 || { say "NO transitions panel"; bad=1; }
   Q=$(mid 'text="Zoom Swipe"'); [ -n "$Q" ] && adb shell input tap ${Q% *} $((${Q#* } - 90)); sleep $((WAIT * 3)); shot 25_panel; tap 'content-desc="Done"'; sleep 2
   back_to_start; back_to_start; play 26_cut "over a cut with a transition at $C s" 45 150
 fi

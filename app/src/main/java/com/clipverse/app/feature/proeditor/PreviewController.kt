@@ -29,8 +29,17 @@ import kotlin.math.abs
 class PreviewController(context: Context) {
 
     private val buildCtx = context
+    private companion object {
+        /**
+         * Only one picture at a time goes from the decoder to the effects (see PreviewRenderers). Always on Android 10, where a waiting picture got lost as soon as the effects were
+         * slower than the decoder (emulator, 29 December 2026: Play stood still for seconds, a filter did not show while the video was paused); on every other phone after the
+         * preview got stuck once, for as long as the app is open.
+         */
+        @Volatile var picturesGetLost = android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.Q
+    }
+
     // small start / re-buffer thresholds: local files should start the moment the button is pressed
-    private fun buildMainPlayer(): ExoPlayer = ExoPlayer.Builder(buildCtx, PreviewRenderers(buildCtx) { effectsOn })
+    private fun buildMainPlayer(): ExoPlayer = ExoPlayer.Builder(buildCtx, PreviewRenderers(buildCtx, picturesGetLost) { effectsOn })
         .setLoadControl(
             androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(1500, 6000, 100, 250)
@@ -721,7 +730,7 @@ class PreviewController(context: Context) {
                 overlaySlots.values.forEach { it.player.stop(); it.player.clearMediaItems(); it.key = "" }
             }
             errorRetries = 0
-            if (effectsOn) { hasFrame = false; viewVersion++ }        // a pipeline that is stuck still holds the screen of this view: the new one gets its own
+            if (effectsOn) { picturesGetLost = true; hasFrame = false; viewVersion++ }        // a pipeline that is stuck still holds the screen of this view: the new one gets its own
             rebuildMainPlayer(positionMs)
             if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() }
             watchPlay(round + 1)
@@ -740,7 +749,7 @@ class PreviewController(context: Context) {
         movedAt = t; stops++
         com.clipverse.app.core.util.CrashReport.crumb("the picture stands still at $now ($stops): " + debugInfo())
         if (effectsOn && stops >= 2) goPlain(now, true, forGood = true)
-        else { if (effectsOn) { hasFrame = false; viewVersion++ }; errorRetries = 0; rebuildMainPlayer(now); if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() } }
+        else { if (effectsOn) { picturesGetLost = true; hasFrame = false; viewVersion++ }; errorRetries = 0; rebuildMainPlayer(now); if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() } }
         watchPlay(0)
         return true
     }
