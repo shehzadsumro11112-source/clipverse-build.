@@ -103,7 +103,7 @@ internal fun ProfileMoreDialog(
 internal fun inviteFriends(ctx: Context) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, "Join me on ClipVerse - upload videos for FREE 👇 https://clipverse.click/")
+        putExtra(Intent.EXTRA_TEXT, "Join me on ClipVerse - upload videos for FREE 👇 https://clipverse.click/install?from=invite")
     }
     ctx.startActivity(Intent.createChooser(send, "Invite friends"))
 }

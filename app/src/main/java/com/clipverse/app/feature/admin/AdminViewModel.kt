@@ -10,7 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class AdminViewModel : ViewModel() {
-    private val repo = AdminRepository()
+    internal val repo = AdminRepository()
 
     /** "loading", "denied" or "ready" */
     var phase by mutableStateOf("loading")

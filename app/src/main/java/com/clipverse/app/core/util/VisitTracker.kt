@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Admin > Visitors: records that this phone opened the app today (one small document per phone per day in `visits`).
  * Works for people WITHOUT an account too (uid is empty = guest). Only a random phone id, the country, the phone model,
- * the app version and the day are saved. Nothing else.
+ * the app version, the day and the name of the link that led to Google Play (for example "facebook") are saved. Nothing else.
  */
 object VisitTracker {
     private val client = OkHttpClient.Builder()
@@ -54,9 +54,11 @@ object VisitTracker {
                 "day" to day,
                 "last" to Timestamp.now()
             )
-            FirebaseFirestore.getInstance().collection("visits").document(device + "_" + day)
-                .set(data, SetOptions.merge())
-                .await()
+            val visit = FirebaseFirestore.getInstance().collection("visits").document(device + "_" + day)
+            visit.set(data, SetOptions.merge()).await()
+            // which link brought the person here. A step of its own: a database with older rules refuses it, and the visit above still counts.
+            val from = com.clipverse.app.core.push.InstallNote.from(ctx)
+            if (from.isNotBlank()) visit.set(mapOf("from" to from), SetOptions.merge()).await()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

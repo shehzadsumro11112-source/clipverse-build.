@@ -12,6 +12,7 @@ import { createTogether } from './together.js';
 import { createChat } from './chat.js';
 import { createNews } from './news.js';
 import { createSounds } from './sounds.js';
+import { createAdmin } from './admin.js';
 import { createRequire } from 'node:module';
 import { createScanner, firestoreStore, geminiCheck, createMusicScanner, firestoreMusicStore, geminiMusicCheck } from './copyright.js';
 
@@ -36,6 +37,8 @@ const forget = (uid, l) => db.collection('users_private').doc(uid).update({ fcm:
 const chat = createChat({ db, auth: admin.auth(), push, remove: forget });
 // a new video that passed the copyright check: the followers hear about it
 const news = createNews({ db, send: l => admin.messaging().sendEach(l), dir: new URL('./data', import.meta.url).pathname, warm: id => share.makeThumb(id), remove: forget });
+// the Admin Panel: take a video away, put it back
+const adminTools = createAdmin({ db, auth: admin.auth(), FieldValue: admin.firestore.FieldValue, dir: new URL('./data', import.meta.url).pathname });
 const voice = createVoice({ auth: admin.auth(), dir: new URL('./voice', import.meta.url).pathname, ffmpeg: ffmpegPath });
 
 // Copyright check: on when a Gemini key is set (CR_ENABLED=0 turns it off). One round per minute.
@@ -85,7 +88,7 @@ if (process.env.GEMINI_API_KEY && process.env.CR_ENABLED !== '0') {
 }
 
 const port = Number(process.env.PORT) || 3200;
-createApp({ db, auth: admin.auth(), scanner, music, safeMusic, stock, voice, songs, share, wish, together, chat, sounds }).listen(port, '127.0.0.1', () => {
+createApp({ db, auth: admin.auth(), scanner, music, safeMusic, stock, voice, songs, share, wish, together, chat, sounds, adminTools }).listen(port, '127.0.0.1', () => {
   console.log(`clipverse-account on 127.0.0.1:${port}`);
 });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { wish.save(); together.save(); process.exit(0); });   // pm2 restart: keep the last numbers

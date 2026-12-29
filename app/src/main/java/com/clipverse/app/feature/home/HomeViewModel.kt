@@ -142,6 +142,9 @@ class HomeViewModel : ViewModel() {
         viewModelScope.launch { repo.reportVideo(v.id, v.uid, u.uid, reason) }
     }
 
+    /** an admin took it away */
+    fun gone(v: ShortVideo) { hidden = hidden + v.id }
+
     fun block(v: ShortVideo) {
         val u = me ?: return
         if (v.uid.isBlank() || v.uid == u.uid) return

@@ -18,6 +18,20 @@ object InstallNote {
         return of("cv_c") to of("cv_r")
     }
 
+    /** where the person found ClipVerse, in one word: the name in the link (facebook, whatsapp, wish, catch ...). "" = found it in Google Play itself. */
+    fun source(note: String?): String {
+        val p = note.orEmpty().split('&').associate { it.substringBefore('=') to it.substringAfter('=', "") }
+        val s = p["utm_source"].orEmpty().lowercase(java.util.Locale.US).filter { it in 'a'..'z' || it in '0'..'9' || it in "._-" }.take(24)
+        return if (!p["gclid"].isNullOrBlank()) "google-ads" else if (s.startsWith("google") || s.contains("20set")) "" else s
+    }
+
+    /** The word of [source]; waits a moment, because Google Play tells it only after the first start has begun. */
+    suspend fun from(ctx: Context): String {
+        val p = ctx.applicationContext.getSharedPreferences("install", Context.MODE_PRIVATE)
+        repeat(20) { if (p.getBoolean(DONE, false)) return p.getString("from", "").orEmpty(); kotlinx.coroutines.delay(300) }
+        return p.getString("from", "").orEmpty()
+    }
+
     fun readOnce(ctx: Context) {
         val app = ctx.applicationContext; val p = app.getSharedPreferences("install", Context.MODE_PRIVATE)
         if (p.getBoolean(DONE, false)) return
@@ -29,7 +43,7 @@ object InstallNote {
             c.startConnection(object : InstallReferrerStateListener {
                 override fun onInstallReferrerSetupFinished(code: Int) {
                     if (code == InstallReferrerClient.InstallReferrerResponse.OK) runCatching {
-                        val (a, b) = codes(c.installReferrer.installReferrer); p.edit().putBoolean(DONE, true).apply()
+                        val note = c.installReferrer.installReferrer; val (a, b) = codes(note); p.edit().putString("from", source(note)).putBoolean(DONE, true).apply()
                         if (a != null) PendingOpen.catchCode.value = a else if (b != null) PendingOpen.roofCode.value = b
                     }.onFailure { Log.w("InstallNote", "read", it) }
                     else if (code == InstallReferrerClient.InstallReferrerResponse.FEATURE_NOT_SUPPORTED) p.edit().putBoolean(DONE, true).apply()

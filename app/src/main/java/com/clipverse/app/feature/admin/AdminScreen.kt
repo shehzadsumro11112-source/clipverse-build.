@@ -20,6 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.data.model.ShortVideo
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
@@ -39,7 +44,7 @@ import java.util.Locale
 
 private fun fmt(n: Long?): String = if (n == null) "-" else String.format(Locale.US, "%,d", n)
 
-private fun ago(ms: Long): String {
+internal fun ago(ms: Long): String {
     if (ms <= 0) return ""
     val s = ((System.currentTimeMillis() - ms) / 1000).coerceAtLeast(0)
     return when {
@@ -59,7 +64,7 @@ private fun countryName(code: String): String {
 }
 
 @Composable
-fun AdminScreen(onBack: () -> Unit, vm: AdminViewModel = viewModel()) {
+fun AdminScreen(onBack: () -> Unit, onOpenVideo: (String) -> Unit = {}, vm: AdminViewModel = viewModel()) {
     Column(Modifier.fillMaxSize().background(CvColors.Background).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("←", color = CvColors.TextPrimary, fontSize = 24.sp, modifier = Modifier.clickable(onClick = onBack).padding(horizontal = 8.dp))
@@ -85,13 +90,15 @@ fun AdminScreen(onBack: () -> Unit, vm: AdminViewModel = viewModel()) {
                 Spacer(Modifier.height(8.dp))
                 Text("This account is not an admin.", color = CvColors.TextSecondary, fontSize = 14.sp)
             }
-            else -> vm.stats?.let { Dashboard(it, vm.error) }
+            else -> vm.stats?.let { Dashboard(it, vm.error, vm.repo, onOpenVideo, onChanged = { vm.refresh() }) }
         }
     }
 }
 
 @Composable
-private fun Dashboard(s: AdminStats, error: String?) {
+internal fun Dashboard(s: AdminStats, error: String?, repo: AdminRepository, onOpenVideo: (String) -> Unit = {}, onChanged: () -> Unit = {}) {
+    var remove by remember { mutableStateOf<ShortVideo?>(null) }; var gone by remember { mutableStateOf(emptySet<String>()) }; var all by remember { mutableStateOf(false) }
+    remove?.let { v -> RemoveVideo(v, onDismiss = { remove = null }, onGone = { gone = gone + v.id; onChanged() }) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         if (error != null) item { Text(error, color = CvColors.Error, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp)) }
         item {
@@ -109,6 +116,8 @@ private fun Dashboard(s: AdminStats, error: String?) {
                 )
             )
         }
+        item { Reports(repo, System.identityHashCode(s), onOpenVideo, onChanged) }
+        item { TakenAway(System.identityHashCode(s) + gone.size) }
         item { CreatorEarnings() }
         item { Visitors(s.visits) }
         item { Section("New members", "last 14 days") { Bars(s.signups) } }
@@ -135,7 +144,7 @@ private fun Dashboard(s: AdminStats, error: String?) {
                 val list = s.topVideos
                 if (list == null) Note("Cannot read videos.", true)
                 else if (list.isEmpty()) Note("No videos yet.")
-                else list.forEachIndexed { i, v -> VideoLine((i + 1).toString(), v, showViews = true) }
+                else list.filter { it.id !in gone }.forEachIndexed { i, v -> VideoLine((i + 1).toString(), v, showViews = true, onOpen = { onOpenVideo(v.id) }) }
             }
         }
         item {
@@ -158,11 +167,19 @@ private fun Dashboard(s: AdminStats, error: String?) {
             }
         }
         item {
-            Section("Latest uploads", "") {
+            Section("Latest uploads", "tap one to watch it") {
                 val list = s.latest
                 if (list == null) Note("Cannot read videos.", true)
                 else if (list.isEmpty()) Note("No videos yet.")
-                else list.forEach { v -> VideoLine("▶", v, showViews = false) }
+                else {
+                    val l = list.filter { it.id !in gone }
+                    (if (all) l else l.take(10)).forEach { v ->
+                        VideoRow(v.video, v.caption.ifBlank { "(no caption)" }, "@${v.user.ifBlank { "User" }}  ·  ${if (v.type == "short") "short" else "long"}", "${fmt(v.views)} views  ·  ${ago(v.createdAt)}", onOpen = { onOpenVideo(v.id) }) {
+                            v.video?.let { x -> Spacer(Modifier.width(8.dp)); Small("Remove", CvColors.Error) { remove = x } }
+                        }
+                    }
+                    if (!all && l.size > 10) Small("Show all ${l.size}") { all = true }
+                }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -200,12 +217,22 @@ private fun Visitors(v: VisitStats?) {
             }
         }
         Spacer(Modifier.height(10.dp))
+        if (v.sources.isNotEmpty()) {
+            Text("Came from (last 30 days, as far as a link told it)", color = CvColors.TextSecondary, fontSize = 12.sp)
+            v.sources.forEach { (name, n) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Text(name.replaceFirstChar { it.uppercase() }, color = CvColors.TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text(n.toString(), color = CvColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         Text("Recent visits", color = CvColors.TextSecondary, fontSize = 12.sp)
         v.recent.forEach { r ->
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(countryName(r.country) + " - " + if (r.guest) "guest" else "member", color = CvColors.TextPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(r.model + if (r.app.isNotBlank()) "  v" + r.app else "", color = CvColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(r.model + (if (r.app.isNotBlank()) "  v" + r.app else "") + if (r.from.isNotBlank()) "  ·  from " + r.from else "", color = CvColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text(ago(r.last), color = CvColors.TextSecondary, fontSize = 12.sp)
             }
@@ -232,7 +259,7 @@ private fun StatGrid(items: List<Triple<String, String, String>>, columns: Int =
 }
 
 @Composable
-private fun Section(title: String, sub: String, content: @Composable () -> Unit) {
+internal fun Section(title: String, sub: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(CvColors.Surface).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = CvColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -247,7 +274,7 @@ private fun Section(title: String, sub: String, content: @Composable () -> Unit)
 }
 
 @Composable
-private fun Note(text: String, bad: Boolean = false) {
+internal fun Note(text: String, bad: Boolean = false) {
     Text(text, color = if (bad) Color(0xFFFFB74D) else CvColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
 }
 
@@ -288,8 +315,8 @@ private fun Avatar(photo: String, name: String) {
 }
 
 @Composable
-private fun VideoLine(lead: String, v: AdminVideoRow, showViews: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun VideoLine(lead: String, v: AdminVideoRow, showViews: Boolean, onOpen: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = v.id.isNotBlank(), onClick = onOpen).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Rank(lead)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {

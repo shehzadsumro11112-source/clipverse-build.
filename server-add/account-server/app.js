@@ -17,7 +17,7 @@ const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
-export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null, songs = null, share = null, wish = null, together = null, chat = null, sounds = null }) {
+export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null, songs = null, share = null, wish = null, together = null, chat = null, sounds = null, adminTools = null }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
   const sender = () => env.CV_MAIL_FROM || env.CV_MAIL_USER;
   const col = () => db.collection('cv_password_codes');
@@ -70,6 +70,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
       voice: voice ? voice.ops() : [],
       ...(songs ? { songs: songs.state() } : {}),
       ...(chat ? { chat: true } : {}),
+      ...(adminTools ? { adminTools: true } : {}),
       ...(sounds ? { beats: sounds.beats() } : {}),
       ...(mu ? { music: { on: true, checked: mu.checked, muted: mu.muted, oldDone: mu.oldDone } } : {}),
     });
@@ -98,6 +99,25 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
       err(res, 500, 'server_error', 'Something went wrong. Please try again.');
     }
   });
+
+  // the Admin Panel of the app (only accounts with users/{uid}.admin == true)
+  if (adminTools) {
+    app.use('/admin', rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'too_many', message: 'Too many at once. Wait a minute.' } }));
+    const boss = work => async (req, res) => {
+      try {
+        const me = await adminTools.who(req.headers.authorization);
+        const out = me.uid ? await work(me.uid, req) : me;
+        if (out.status) return err(res, out.status, out.status === 401 ? 'login' : out.status === 403 ? 'no_admin' : 'not_done', out.message);
+        res.set('Cache-Control', 'no-store'); res.json(out);
+      } catch (e) {
+        console.error('[admin]', e.message);
+        err(res, 500, 'server_error', 'Something went wrong. Please try again.');
+      }
+    };
+    app.get('/admin/removed', boss(() => adminTools.removed()));
+    app.post('/admin/remove', boss((uid, req) => adminTools.remove(uid, req.body || {})));
+    app.post('/admin/restore', boss((uid, req) => adminTools.restore(uid, req.body || {})));
+  }
 
   // at most 8 requests per 15 minutes from one internet address
   app.use('/password', rateLimit({ windowMs: 15 * 60_000, limit: 8, standardHeaders: true, legacyHeaders: false,

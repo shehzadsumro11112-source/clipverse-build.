@@ -207,6 +207,64 @@ class SocialPagesTest {
     private fun draw(w: Window) { val b = Bitmap.createBitmap(w.decorView.width, w.decorView.height, Bitmap.Config.ARGB_8888); PixelCopy.request(w, b, {}, Handler(Looper.getMainLooper())); ShadowLooper.idleMainLooper(64, TimeUnit.MILLISECONDS) }
     private fun has(w: Window, vararg t: String) { draw(w); live(100); val all = texts(w); for (x in t) assertTrue("\"$x\" in $all", all.any { x in it }) }
 
+    // ---------------------------------------------------------------- Admin: reports, take a video away, put it back
+
+    private val asked = ArrayList<String>()
+    private fun server(answer: (String, org.json.JSONObject?) -> Pair<Int, String> = { _, _ -> 200 to "{\"ok\":true}" }) { com.clipverse.app.feature.admin.AdminApi.call = { path, body -> asked += "$path ${body ?: ""}".trim(); answer(path, body) } }
+    private fun gone(i: Int, by: String, why: String) = videos[i].let { v -> org.json.JSONObject().put("id", v.id).put("url", v.url).put("caption", v.caption).put("user", v.user).put("uid", v.uid).put("type", v.type).put("by", by).put("reason", why).put("at", now - 3 * 3600_000L).put("createdAt", v.createdAt) }
+    private fun stats() = com.clipverse.app.feature.admin.AdminStats(27, 0, 8, 10, 93, 82, 4933, 0, 357, 67, 93, List(14) { it % 3 }, emptyList(), videos.take(3).map { row(it) }, videos.take(14).map { row(it) }, emptyList(),
+        com.clipverse.app.feature.admin.VisitStats(6, 25, 51, 4, 15, 37, listOf(com.clipverse.app.feature.admin.CountryRow("PK", 30)), listOf(com.clipverse.app.feature.admin.VisitRow("PK", true, "TECNO KM4", "5.10.0", now - 60_000, "facebook"), com.clipverse.app.feature.admin.VisitRow("GR", true, "SM-A165F", "5.10.0", now - 90_000)), sources = listOf("facebook" to 9, "whatsapp" to 2)))
+    private fun row(v: ShortVideo) = com.clipverse.app.feature.admin.AdminVideoRow(v.caption, v.user, v.type, v.views, v.createdAt, v.id, v)
+    private inner class Boss : com.clipverse.app.feature.admin.AdminRepository() {
+        var list = com.clipverse.app.feature.admin.together(listOf(
+            com.clipverse.app.feature.admin.RawReport("user1_clip3", "video", "clip3", "user3", "Copyright", "", now - 60_000), com.clipverse.app.feature.admin.RawReport("user2_clip3", "video", "clip3", "user3", "Spam or scam", "", now - 120_000),
+            com.clipverse.app.feature.admin.RawReport("user4_c_user5_1700000000000", "comment", "clip6", "user5", "Hate or harassment", "you are so ugly", now - 3600_000), com.clipverse.app.feature.admin.RawReport("me_chat_user6", "chat", "", "user6", "Spam or scam", "Hello dear, send me money", now - 7200_000),
+            com.clipverse.app.feature.admin.RawReport("user1_clip99", "video", "clip99", "user3", "Other", "", now - 90_000_000)))
+        override suspend fun reports() = list.map { r -> r.copy(video = videos.firstOrNull { it.id == r.vid }, ownerName = if (r.kind == "chat") "Noor" else "") }
+        override suspend fun settle(r: com.clipverse.app.feature.admin.AdminReport): Result<Unit> { done += "settle ${r.ids}"; list = list.filter { it.ids != r.ids }; return Result.success(Unit) }
+        override suspend fun removeComment(r: com.clipverse.app.feature.admin.AdminReport): Result<Unit> { done += "comment ${r.vid} ${r.cid}"; return settle(r) }
+    }
+
+    @Test fun adminTogether() {
+        val l = Boss().list; assertEquals(listOf("video", "comment", "chat", "video"), l.map { it.kind }); assertEquals(listOf("user1_clip3", "user2_clip3"), l[0].ids); assertEquals(listOf("Copyright", "Spam or scam"), l[0].reasons); assertEquals("user5_1700000000000", l[1].cid)
+    }
+    @Test fun adminReports() {
+        server { path, _ -> if (path == "/removed") 200 to "{\"videos\":[${gone(7, "copyright", "A scene from a film")},${gone(8, "admin", "Spam or scam")}]}" else 200 to "{\"ok\":true}" }
+        val boss = Boss(); var opened = ""; val a = open(TALL) { com.clipverse.app.feature.admin.Dashboard(stats(), null, boss, { opened = it }) }; live(900); shot("admin_1", a.window); println("SHOT ${texts(a.window)}")
+        has(a.window, "Reports", "4 to look at", "⚑ Copyright, Spam or scam  ·  2 reports", "Comment: you are so ugly", "Chat with @Noor", "This video is gone already", "Taken away", "Copyright check: A scene from a film", "You: Spam or scam")
+        tap(a.window, "Watch"); assertEquals("clip3", opened); tap(a.window, "Remove comment"); assertTrue("$done", "comment clip6 user5_1700000000000" in done); has(a.window, "3 to look at")
+        // a video: first why, then away
+        tap(a.window, "Remove"); val d = top(a); shot("admin_2_why", d); has(d, "Remove this video?", "@Bilal Ahmed: Six off the last ball!", "It breaks the rules of ClipVerse"); val before = asked.size; tap(d, "Remove", last = true); assertEquals("nothing without a reason", before, asked.size)
+        tap(d, "Nudity or sexual content"); shot("admin_3_chosen", d); tap(d, "Remove", last = true); live(400); assertTrue("$asked", asked.any { it.startsWith("/remove ") && "\"id\":\"clip3\"" in it && "Nudity" in it && "\"owner\":\"user3\"" in it }); assertEquals("the page is free again", a.window, top(a))
+        tap(a.window, "Put back"); live(300); assertTrue("$asked", asked.any { it.startsWith("/restore ") && "clip8" in it })
+    }
+    @Test fun adminOldServer() {
+        server { _, _ -> 404 to "{\"error\":\"not_found\",\"message\":\"Unknown address.\"}" }
+        val a = open(TALL) { com.clipverse.app.feature.admin.Dashboard(stats(), null, Boss()) }; live(700); has(a.window, "Update the server first."); tap(a.window, "Remove"); val d = top(a); tap(d, "Copyright"); tap(d, "Remove", last = true); live(300)
+        assertTrue(org.robolectric.shadows.ShadowToast.getTextOfLatestToast().contains("Update the server first")); assertTrue("the question stays open", top(a) !== a.window)
+    }
+    @Test fun adminLists() {
+        server { _, _ -> 200 to "{\"videos\":[]}" }
+        var opened = ""; val boss = Boss().apply { list = emptyList() }; val a = open(TALL) { com.clipverse.app.feature.admin.Dashboard(stats(), null, boss, { opened = it }) }; live(700); has(a.window, "Nothing was reported.", "No video was taken away.")
+        down(a, 2600f); shot("admin_4_visitors", a.window); has(a.window, "Came from", "Facebook", "Whatsapp", "from facebook"); down(a, 5200f); shot("admin_5_latest", a.window); println("SHOT ${texts(a.window)}"); has(a.window, "Latest uploads", "Show all 14"); tap(a.window, "Chicken biryani"); assertTrue("$opened", opened.startsWith("clip"))
+    }
+    @Test fun sheetAdmin() {
+        server(); val v = videos[0]; var gone = 0; fun acts() = VideoActs(onReport = {}, onBlock = {}, onGone = { gone++ })
+        val a = open { VideoSheet(v, acts(), {}) }; live(700); assertTrue("not for everybody ${texts(top(a))}", texts(top(a)).none { "admin" in it })
+        com.clipverse.app.core.pro.ProAccess.putAdmin(true)
+        try { live(400); shot("sheet_6_admin", top(a)); has(top(a), "Remove (admin)"); tap(top(a), "Remove (admin)"); val d = top(a); has(d, "Remove this video?"); tap(d, "Copyright"); tap(d, "Remove", last = true); live(300); assertEquals(1, gone); assertTrue("$asked", asked.any { it.startsWith("/remove") && "clip1" in it }) } finally { com.clipverse.app.core.pro.ProAccess.putAdmin(false) }
+    }
+    /** scrolls the page down by so many pixels */
+    private fun down(a: ComponentActivity, px: Float) { draw(a.window); var n: SemanticsNode? = null; fun walk(v: View) { if (v is androidx.compose.ui.node.RootForTest) { fun sem(x: SemanticsNode) { if (n == null && x.config.getOrNull(SemanticsActions.ScrollBy) != null && x.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null) n = x; x.children.forEach(::sem) }; sem(v.semanticsOwner.unmergedRootSemanticsNode) }; if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }; walk(a.window.decorView); n!!.config[SemanticsActions.ScrollBy].action!!.invoke(0f, px); live(700); draw(a.window); live(300) }
+    /** Europe: the line in Settings; nobody else sees it */
+    @Test fun settingsEurope() {
+        val a = open(TALL) { com.clipverse.app.feature.settings.AppSettingsCards({}, {}, {}) }; live(400); assertTrue(texts(a.window).none { "Ad privacy" in it })
+        com.clipverse.app.core.ads.AdConsent.put(canChange = true); try { live(400); shot("settings_europe", a.window); has(a.window, "Ad privacy choices", "Change what you allowed for ads") } finally { com.clipverse.app.core.ads.AdConsent.forget() }
+    }
+    @Test fun noteFromClipVerse() {
+        val n = CvNotification("1", "clipverse", "ClipVerse", "admin", "", "removed your video \"My clip\". Reason: Copyright", false, now); assertEquals("removed your video \"My clip\". Reason: Copyright", n.message); assertEquals("sent you a notification", n.copy(text = "").message)
+    }
+
     // ---------------------------------------------------------------- Search
 
     @Test fun search() {
@@ -431,5 +489,5 @@ class SocialPagesTest {
         assertEquals("a_b", Chats.id("b", "a")); assertEquals("a", Chats.other("a_b", "b")); assertEquals(720 to 1280, VideoSaver.size(1080, 1920)); assertEquals(540 to 960, VideoSaver.size(360, 640)); assertEquals(960 to 720, VideoSaver.size(1440, 1080)); assertEquals("@Hina Malik", VideoSaver.cleanName(" @Hina   Malik "))
         val b = ChatHub.sort(chats.value, "me", setOf("user6"), setOf("user9")); assertEquals(listOf("user1", "user6", "user2", "user3", "user7", "user4"), b.chats.map { it.other }); assertTrue(b.requests.isEmpty()); assertEquals(3, b.unread)
     }
-    private companion object { const val NORMAL = "w393dp-h852dp-420dpi"; const val SMALL = "w320dp-h568dp-320dpi" }
+    private companion object { const val NORMAL = "w393dp-h852dp-420dpi"; const val SMALL = "w320dp-h568dp-320dpi"; const val TALL = "w393dp-h1700dp-320dpi" }
 }

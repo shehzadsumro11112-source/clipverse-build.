@@ -62,6 +62,7 @@ class VexoraHomeActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { ClipVerseTheme { VexoraHome() } }
         com.clipverse.app.core.util.CrashReport.showIfAny(this)
+        com.clipverse.app.core.ads.AdConsent.start(this)
     }
 }
 

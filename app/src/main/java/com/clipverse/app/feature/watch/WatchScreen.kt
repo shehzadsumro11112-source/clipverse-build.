@@ -240,7 +240,7 @@ private fun WatchContent(
     }
 
     // the video waits while somebody joins
-    val asking = JoinDoor.ask != null || JoinDoor.welcoming
+    val asking = JoinDoor.ask != null || JoinDoor.welcoming || com.clipverse.app.core.ads.AdConsent.open
     var waits by remember(exo) { mutableStateOf(false) }
     LaunchedEffect(asking, exo) { if (asking) { if (exo.playWhenReady) { waits = true; exo.pause() } } else if (waits) { waits = false; exo.play() } }
 
@@ -568,7 +568,7 @@ private fun WatchContent(
     if (sheet) com.clipverse.app.feature.shorts.VideoSheet(v, com.clipverse.app.feature.shorts.VideoActs(
         saved = vm.isSaved(), onBookmark = bookmark, speed = speed, onSpeed = { speed = it },
         onDuet = { com.clipverse.app.feature.shorts.UseVideo.duet(ctx, v); onOpenUpload() }, onUseSound = { com.clipverse.app.feature.shorts.UseVideo.sound(ctx, v); onOpenUpload() },
-        onReport = { vm.report(it) }, beforeReport = { go -> join(JoinWhy.REPORT, go) }, onBlock = { join(JoinWhy.BLOCK) { vm.block(onBack) } }
+        onReport = { vm.report(it) }, beforeReport = { go -> join(JoinWhy.REPORT, go) }, onBlock = { join(JoinWhy.BLOCK) { vm.block(onBack) } }, onGone = onBack
     ), onDismiss = { sheet = false })
     if (showComments) {
         CommentsSheet(

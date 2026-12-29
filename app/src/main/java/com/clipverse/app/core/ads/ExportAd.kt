@@ -40,7 +40,7 @@ object ExportAd {
         var ready: InterstitialAd? = null
         var loading = false
         fun load(ctx: Context) {
-            if (ready != null || loading) return
+            if (ready != null || loading || !AdConsent.mayAsk(ctx)) return        // in Europe only after the person has been asked
             loading = true
             runCatching {
                 InterstitialAd.load(ctx.applicationContext, unitId, AdRequest.Builder().build(),
@@ -60,7 +60,7 @@ object ExportAd {
     private val main = Handler(Looper.getMainLooper())
 
     fun init(app: Application) {
-        Thread { runCatching { MobileAds.initialize(app) }.onFailure { Log.w(TAG, "init failed", it) } }.start()
+        AdConsent.whenAllowed(app) { Thread { runCatching { MobileAds.initialize(app) }.onFailure { Log.w(TAG, "init failed", it) } }.start() }
     }
 
     /** Call on the main thread (the editor calls it when it opens). Loads both ads that are not ready or loading. */

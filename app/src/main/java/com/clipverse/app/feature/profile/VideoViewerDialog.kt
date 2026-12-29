@@ -71,7 +71,7 @@ fun VideoViewerDialog(
 
     val pool = remember { ShortsPlayerPool(ctx) }
     DisposableEffect(Unit) { onDispose { pool.release() } }
-    val asking = JoinDoor.ask != null || JoinDoor.welcoming        // the video waits while somebody joins
+    val asking = JoinDoor.ask != null || JoinDoor.welcoming || com.clipverse.app.core.ads.AdConsent.open        // the video waits while somebody joins
     LaunchedEffect(current, now.id, paused, asking) { pool.sync(current, all, !paused && !asking) }
     LaunchedEffect(current, speed) { pool.players.forEachIndexed { i, p -> p.setPlaybackSpeed(if (i == current % pool.size) speed else 1f) } }
     LaunchedEffect(now.id) { LocalLists.addHistory(ctx, ServiceLocator.auth.user.value?.uid, now.id); if (now.isPublic && com.clipverse.app.core.util.ViewTracker.seen.add(now.id)) scope.launch { repo.countView(now.id) } }
@@ -182,7 +182,7 @@ fun VideoViewerDialog(
             onUseSound = onOpenUpload?.let { go -> { UseVideo.sound(ctx, now); onDismiss(); go() } },
             onReport = { r -> report(now, r) }, beforeReport = { go -> JoinDoor.member(JoinWhy.REPORT, now.user, now.uid, go) },
             onBlock = { JoinDoor.member(JoinWhy.BLOCK, now.user, now.uid) { block(now) } },
-            onPrivacy = onPrivacy?.let { go -> { go(now) } }, onDelete = onDelete?.let { go -> { go(now) } }
+            onPrivacy = onPrivacy?.let { go -> { go(now) } }, onDelete = onDelete?.let { go -> { go(now) } }, onGone = { away(now.id) }
         ), onDismiss = { menu = false })
         if (showComments) CommentsSheet(
             video = now,

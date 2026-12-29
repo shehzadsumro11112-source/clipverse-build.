@@ -146,6 +146,7 @@ RULES="$(node "$DIR/tools/rules.js" 2>&1 || true)"
 say "Messages"
 printf '%s\n' "$RULES" | grep -v '^$' | tail -n 4
 case "$H" in *'"chat":true'*) echo "Notifications for messages are ON" ;; esac
+case "$H" in *'"adminTools":true'*) say "Admin Panel: taking videos away and putting them back is ON (app 5.10.0 and newer)" ;; esac
 
 # ---- can a stranger (no login) read private data? Only asks "open or closed" (the HTTP status), reads nothing.
 PID="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).project_id' "$(getv FIREBASE_SERVICE_ACCOUNT_FILE "$ENV")" 2>/dev/null || true)"

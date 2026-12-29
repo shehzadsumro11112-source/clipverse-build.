@@ -121,6 +121,10 @@ fun AppSettingsCards(onOpenProfile: () -> Unit, onLogin: () -> Unit, onBack: () 
         Line("🔒", "Privacy Policy", "How ClipVerse uses your data") {
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppPrefs.PRIVACY_URL))) }
         }
+        // only for people who were asked about ads (Europe): the answer can be changed any time
+        if (com.clipverse.app.core.ads.AdConsent.canChange) Line("🛡️", "Ad privacy choices", "Change what you allowed for ads") {
+            com.clipverse.app.core.util.findActivity(ctx)?.let { com.clipverse.app.core.ads.AdConsent.change(it) }
+        }
         Line("📄", "Terms of Use", "The rules of ClipVerse") {
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppPrefs.TERMS_URL))) }
         }

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Link
@@ -81,10 +82,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import com.clipverse.app.core.di.ServiceLocator
+import com.clipverse.app.core.pro.ProAccess
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.util.Gallery
 import com.clipverse.app.core.util.ShareLinks
 import com.clipverse.app.data.model.ShortVideo
+import com.clipverse.app.feature.admin.RemoveVideo
 import com.clipverse.app.feature.chat.ChatHub
 import com.clipverse.app.feature.home.ChannelAvatar
 import kotlinx.coroutines.launch
@@ -106,6 +109,8 @@ class VideoActs(
     val onBlock: (() -> Unit)? = null,
     val onPrivacy: (() -> Unit)? = null,
     val onDelete: (() -> Unit)? = null,
+    /** an admin took the video away: the page goes on without it */
+    val onGone: () -> Unit = {},
     val onShared: () -> Unit = {}
 )
 
@@ -117,9 +122,11 @@ val REPORT_REASONS = listOf("Spam or scam", "Nudity or sexual content", "Violenc
 fun VideoSheet(v: ShortVideo, acts: VideoActs, onDismiss: () -> Unit) {
     val ctx = LocalContext.current; val me by ServiceLocator.auth.user.collectAsState(); val mine = v.uid.isNotBlank() && v.uid == me?.uid
     var report by remember { mutableStateOf(false) }; var delete by remember { mutableStateOf(false) }; var logo by remember { mutableStateOf(true) }
+    val admin by ProAccess.admin.collectAsState(); var remove by remember { mutableStateOf(false) }
     fun save(withLogo: Boolean) { if (!VideoSaver.start(ctx, v, withLogo)) Toast.makeText(ctx, "Another video is being saved. Please wait a moment.", Toast.LENGTH_LONG).show(); acts.onShared(); onDismiss() }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) save(logo) else Toast.makeText(ctx, "Allow storage, so the video can go into your gallery.", Toast.LENGTH_LONG).show() }
     fun saveIt(withLogo: Boolean) { logo = withLogo; val p = Gallery.needsPermission; if (p != null && !Gallery.allowed(ctx)) ask.launch(p) else save(withLogo) }
+    if (remove) return RemoveVideo(v, onDismiss, acts.onGone)
     if (report) return Reasons({ r -> onDismiss(); acts.onReport?.invoke(r) }, onDismiss)
     if (delete) return AlertDialog(
         onDismissRequest = onDismiss, containerColor = CvColors.Surface, title = { Text("Delete this video?", color = CvColors.TextPrimary) },
@@ -156,6 +163,7 @@ fun VideoSheet(v: ShortVideo, acts: VideoActs, onDismiss: () -> Unit) {
             if (mine) acts.onDelete?.let { add(Icons.Filled.Delete, "Delete video", tint = CvColors.Error) { delete = true } }
             if (!mine) acts.onReport?.let { add(Icons.Filled.Flag, "Report") { acts.beforeReport { report = true } } }
             if (!mine && v.uid.isNotBlank()) acts.onBlock?.let { go -> add(Icons.Filled.Block, "Block") { onDismiss(); go() } }
+            if (admin && !mine) add(Icons.Filled.Gavel, "Remove (admin)", tint = CvColors.Error) { remove = true }
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) { all.chunked(4).forEach { l -> Row(Modifier.fillMaxWidth().padding(top = 12.dp)) { l.forEach { it(Modifier.weight(1f)) }; repeat(4 - l.size) { Spacer(Modifier.weight(1f)) } } } }
         }
     }

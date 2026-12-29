@@ -17,9 +17,12 @@ media3 = "1.8.1"
 okhttp = "4.12.0"
 splashscreen = "1.0.1"
 admob = "24.5.0"
+# Google's question about ads in Europe; the version that the ads library brings anyway
+ump = "3.2.0"
 
 [libraries]
 google-play-services-ads = { group = "com.google.android.gms", name = "play-services-ads", version.ref = "admob" }
+google-ump = { group = "com.google.android.ump", name = "user-messaging-platform", version.ref = "ump" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }

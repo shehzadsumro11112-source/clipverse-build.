@@ -181,7 +181,7 @@ service cloud.firestore {
 
     // App Visits
     match /visits/{id} {
-      allow create, update: if request.resource.data.keys().hasOnly(['device', 'uid', 'guest', 'country', 'model', 'app', 'day', 'last']) && request.resource.data.device is string && request.resource.data.device.size() >= 8 && request.resource.data.device.size() <= 64 && request.resource.data.day is string && request.resource.data.day.size() == 8 && id == request.resource.data.device + '_' + request.resource.data.day && request.resource.data.country is string && request.resource.data.country.size() <= 2 && request.resource.data.model is string && request.resource.data.model.size() <= 40 && request.resource.data.app is string && request.resource.data.app.size() <= 12 && request.resource.data.uid is string && request.resource.data.uid.size() <= 128;
+      allow create, update: if request.resource.data.keys().hasOnly(['device', 'uid', 'guest', 'country', 'model', 'app', 'day', 'last', 'from']) && request.resource.data.device is string && request.resource.data.device.size() >= 8 && request.resource.data.device.size() <= 64 && request.resource.data.day is string && request.resource.data.day.size() == 8 && id == request.resource.data.device + '_' + request.resource.data.day && request.resource.data.country is string && request.resource.data.country.size() <= 2 && request.resource.data.model is string && request.resource.data.model.size() <= 40 && request.resource.data.app is string && request.resource.data.app.size() <= 12 && request.resource.data.uid is string && request.resource.data.uid.size() <= 128 && request.resource.data.get('from', '') is string && request.resource.data.get('from', '').size() <= 24;
       allow read: if isAdmin();
     }
 

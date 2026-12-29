@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         com.clipverse.app.core.util.CrashReport.showIfAny(this)
+        com.clipverse.app.core.ads.AdConsent.start(this, intent?.getStringExtra("cv_ads"))        // Europe: the question about ads
     }
 
     /** A notification was tapped while the app was already open. */

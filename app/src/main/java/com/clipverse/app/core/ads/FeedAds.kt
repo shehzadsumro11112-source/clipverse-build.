@@ -70,7 +70,7 @@ object FeedAds {
 
     fun preload(ctx: Context) {
         if (unitId.isBlank()) return          // no interstitial id yet: no feed interstitial at all (never a test ad)
-        if (ready != null || loading) return
+        if (ready != null || loading || !AdConsent.mayAsk(ctx)) return      // in Europe only after the person has been asked
         loading = true
         runCatching {
             InterstitialAd.load(ctx.applicationContext, unitId, AdRequest.Builder().build(),
@@ -124,6 +124,9 @@ internal class Banner(owner: ComponentActivity, val widthDp: Int) : LifecycleEve
     var misses by mutableIntStateOf(0)
         private set
     private var asked = 0L
+    /** false = no ad was asked for yet: somebody in Europe has not answered the question about ads */
+    var begun = false
+        private set
     private val places = ArrayList<ViewGroup>()
     private var front = false
     private var awake = false
@@ -145,7 +148,8 @@ internal class Banner(owner: ComponentActivity, val widthDp: Int) : LifecycleEve
     }
 
     fun ask() {
-        asked = bannerClock(); Log.i("FeedAds", "asks for a banner")
+        if (!AdConsent.mayAsk(view.context)) return
+        begun = true; asked = bannerClock(); Log.i("FeedAds", "asks for a banner")
         if (BuildConfig.ADMOB_BANNER_ID.isNotBlank()) runCatching { view.loadAd(AdRequest.Builder().build()) }
     }
 
@@ -212,6 +216,7 @@ fun FeedBanner(modifier: Modifier = Modifier, onLoaded: (Boolean) -> Unit = {}) 
     val place = remember(banner) { FrameLayout(context) }
     DisposableEffect(place) { banner.enter(place); onDispose { banner.leave(place) } }
     LaunchedEffect(banner, banner.shown) { if (banner.shown) onLoaded(true) }
+    LaunchedEffect(banner, AdConsent.allowed) { if (!banner.begun) banner.ask() }
     LaunchedEffect(banner, banner.misses) {
         if (banner.misses == 0 || banner.shown) return@LaunchedEffect
         delay(banner.left())

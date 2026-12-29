@@ -76,6 +76,18 @@ class FeedBannerTest {
         page.pause().stop().destroy(); assertFalse(Counting.awake); assertEquals("thrown away with the app", 1, Counting.gone); assertFalse(bannerThere(page.get()))
     }
 
+    /** Europe: the banner waits until the person has answered the question about ads, then it asks at once. */
+    @Test fun inEuropeItWaitsForTheAnswer() {
+        assumeTrue(System.getenv("UI_TEST") == "1")
+        AdConsent.forget(); AdConsent.put(europe = true)
+        try {
+            val page = Robolectric.buildActivity(ComponentActivity::class.java).setup(); page.get().setContent { Column { FeedBanner() } }; pass(1500)
+            assertEquals("nothing before the answer", 0, Counting.asked); pass(1500); assertEquals(0, Counting.asked)
+            AdConsent.put(allowed = true); pass(400); assertEquals("at once after it", 1, Counting.asked)
+            val ad = find(page.get().window.decorView)!!; ad.adListener.onAdFailedToLoad(none); pass(900); assertEquals("and then as everywhere", 2, Counting.asked); page.pause().stop().destroy()
+        } finally { AdConsent.forget() }
+    }
+
     /** Home and My World show the same ad; before, going to Home and back threw it away. */
     @Test fun theAdStaysWhenThePageChanges() {
         assumeTrue(System.getenv("UI_TEST") == "1")

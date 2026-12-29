@@ -22,6 +22,11 @@ object ProAccess {
     private val _paid = MutableStateFlow(false)
     val paid: StateFlow<Boolean> = _paid
 
+    private val _admin = MutableStateFlow(false)
+    /** this account is an admin: it sees "Remove (admin)" at every video (the server asks again who it is) */
+    val admin: StateFlow<Boolean> = _admin
+    internal fun putAdmin(on: Boolean) { _admin.value = on }        // for tests
+
     private var reg: ListenerRegistration? = null
     private var watching: String? = null
 
@@ -31,11 +36,14 @@ object ProAccess {
         reg?.remove()
         reg = null
         watching = uid
-        _paid.value = false
+        _paid.value = false; _admin.value = false
         if (uid.isNullOrBlank()) return
         try {
             reg = FirebaseFirestore.getInstance().collection("users").document(uid)
-                .addSnapshotListener { snap, _ -> _paid.value = snap?.getBoolean("pro") == true || snap?.getBoolean("admin") == true }
+                .addSnapshotListener { snap, _ ->
+                    _admin.value = snap?.getBoolean("admin") == true
+                    _paid.value = snap?.getBoolean("pro") == true || _admin.value
+                }
         } catch (e: Exception) {
             // Pro simply stays off
         }

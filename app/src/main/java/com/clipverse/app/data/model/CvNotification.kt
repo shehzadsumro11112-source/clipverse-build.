@@ -21,6 +21,8 @@ data class CvNotification(
             "copyright" -> "hid your video because it looks like copyrighted content. Only you can see it now, in your profile."
             "copyright_removed" -> "removed your video because it looks like copyrighted content."
             "music_muted" -> "turned off the sound of your video for others because its music is a copyrighted song. Use original sound or ClipVerse sounds."
+            // from ClipVerse itself: the words come from the server
+            "admin" -> text.ifBlank { "sent you a notification" }
             else -> "sent you a notification"
         }
 }

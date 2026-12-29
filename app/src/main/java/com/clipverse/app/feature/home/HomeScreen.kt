@@ -170,7 +170,7 @@ fun HomeScreen(
         val v = vm.feed.firstOrNull { it.id == m.id } ?: m
         VideoSheet(v, VideoActs(
             saved = vm.isSaved(v), onBookmark = { if (me != null) vm.save(v) else join(JoinWhy.SAVE, v) { if (!vm.isSaved(v)) vm.save(v) } },
-            onReport = { r -> vm.report(v, r) }, beforeReport = { go -> join(JoinWhy.REPORT, v, go) }, onBlock = { join(JoinWhy.BLOCK, v) { vm.block(v) } }
+            onReport = { r -> vm.report(v, r) }, beforeReport = { go -> join(JoinWhy.REPORT, v, go) }, onBlock = { join(JoinWhy.BLOCK, v) { vm.block(v) } }, onGone = { vm.gone(v) }
         ), onDismiss = { menuFor = null })
     }
     if (showBell) com.clipverse.app.feature.profile.NotificationsDialog(vm = pvm, onOpenVideo = onOpenVideo, onClose = { showBell = false })

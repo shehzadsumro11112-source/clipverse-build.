@@ -230,7 +230,7 @@ private fun FeedPager(
     var privacyFor by remember { mutableStateOf<ShortVideo?>(null) }
     var soundFor by remember { mutableStateOf<ShortVideo?>(null) }
     // somebody without an account is asked first; what was wanted is done right after joining, and the video waits so long
-    val asking = JoinDoor.ask != null || JoinDoor.welcoming
+    val asking = JoinDoor.ask != null || JoinDoor.welcoming || com.clipverse.app.core.ads.AdConsent.open
     fun join(why: JoinWhy, v: ShortVideo, then: () -> Unit) = JoinDoor.member(why, v.user, v.uid, then)
 
     // feed interstitial: after every 5 videos, when the person moves on (never in the middle of a video)
@@ -327,7 +327,7 @@ private fun FeedPager(
             beforeReport = { go -> join(JoinWhy.REPORT, fresh, go) },
             onBlock = { join(JoinWhy.BLOCK, fresh) { vm.block(fresh) } },
             onPrivacy = { privacyFor = fresh },
-            onDelete = { vm.delete(fresh) },
+            onDelete = { vm.delete(fresh) }, onGone = { vm.gone(fresh) },
             onShared = { vm.shared(fresh) }
         ), onDismiss = { menuFor = null })
     }
