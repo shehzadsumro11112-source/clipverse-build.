@@ -1,2 +1,1 @@
-com.clipverse.app.OverlayExportTest,
-com.clipverse.app.OverlayViewTest
+com.clipverse.app.OverlayExportTest

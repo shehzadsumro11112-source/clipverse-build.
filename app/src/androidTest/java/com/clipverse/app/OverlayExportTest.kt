@@ -56,12 +56,43 @@ class OverlayExportTest {
         assertTrue("the layer is not once in the middle: ${seen[1]}", seen[1].second < 2)
     }
 
+    /** The layer lies in the film where the preview shows it: [scale] of the frame wide, in its own shape, at its place, turned; in both ways of the export and for every size of the file. */
+    @Test fun e7_layer_has_the_size_and_place_of_the_preview() {
+        val main = Clip(id = 1, uri = asset("test.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 3000, width = 320, height = 240)
+        fun layer(file: String, w: Int, h: Int, x: Float, y: Float, s: Float, r: Float) =
+            OverlayClip(id = 2, uri = asset(file), sourceDurationMs = 6000, startMs = 0, endMs = 3000, width = w, height = h, timelineStartMs = 0, x = x, y = y, scale = s, rotation = r)
+        val wrong = ArrayList<String>(); var n = 0
+        for (soft in listOf(false, true)) for (o in listOf(layer("greenscreen.mp4", 480, 270, .5f, .5f, .5f, 0f), layer("greenscreen.mp4", 480, 270, .3f, .7f, .4f, 90f), layer("gsnoaudio.mp4", 360, 640, .6f, .4f, .5f, 0f))) {
+            val state = EditorState(clips = listOf(main), overlays = listOf(o)); val em = ExportManager(ctx); em.forceCompat = soft
+            val out = File(ctx.cacheDir, "out_place${n++}.mp4"); out.delete(); runBlocking { em.exportToFile(state, ExportQuality.P720, false, out) { } }
+            val turned = o.rotation == 90f; val frame = 9f / 16f                                   // the frame of a new project: width / height
+            val w = if (turned) o.scale * o.height / o.width else o.scale; val h = (if (turned) o.scale else o.scale * o.height / o.width) * frame
+            val want = listOf(o.x - w / 2, o.y - h / 2, o.x + w / 2, o.y + h / 2).map { (it * 100).toInt() }
+            for (ms in listOf(40L, 1500L)) {
+                val got = greenBox(out, ms); val text = "${if (soft) "software" else "GPU"} ${o.width}x${o.height} at $ms ms: want $want, in the film $got"; android.util.Log.e("EXPORTREPORT", "PLACE $text")
+                if (got == null || want.zip(got).any { (a, b) -> kotlin.math.abs(a - b) > 3 }) wrong += text
+            }
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    /** The box around the green of the layer: left, top, right, bottom in percent of the picture. */
+    private fun greenBox(film: File, ms: Long): List<Int>? {
+        val r = android.media.MediaMetadataRetriever(); r.setDataSource(film.path); val b = r.getFrameAtTime(ms * 1000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST)!!; r.release()
+        val cols = IntArray(100); val rows = IntArray(100)
+        for (y in 0 until b.height step 4) for (x in 0 until b.width step 4) if (green(b.getPixel(x, y))) { cols[x * 100 / b.width]++; rows[y * 100 / b.height]++ }
+        val xs = cols.indices.filter { cols[it] > 3 }; val ys = rows.indices.filter { rows[it] > 3 }
+        return if (xs.isEmpty() || ys.isEmpty()) null else listOf(xs.first(), ys.first(), xs.last() + 1, ys.last() + 1)
+    }
+
+    private fun green(c: Int) = android.graphics.Color.red(c) < 60 && android.graphics.Color.green(c) in 140..210 && android.graphics.Color.blue(c) in 30..110
+
     /** How much of the picture (percent) has the green of the layer, and how much of the outer tenths at the left and right side. */
     private fun layerGreen(film: File, ms: Long): Pair<Int, Int> {
         val r = android.media.MediaMetadataRetriever(); r.setDataSource(film.path); val b = r.getFrameAtTime(ms * 1000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST)!!; r.release()
         var all = 0; var side = 0; var n = 0; var m = 0
         for (y in 0 until b.height step 4) for (x in 0 until b.width step 4) {
-            val c = b.getPixel(x, y); val g = android.graphics.Color.red(c) < 60 && android.graphics.Color.green(c) in 140..210 && android.graphics.Color.blue(c) in 30..110
+            val g = green(b.getPixel(x, y))
             n++; if (g) all++; if (x < b.width / 10 || x >= b.width * 9 / 10) { m++; if (g) side++ }
         }
         return 100 * all / n to 100 * side / m

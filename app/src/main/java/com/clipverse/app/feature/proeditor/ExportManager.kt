@@ -393,6 +393,8 @@ class ExportManager(context: Context) {
             o.copy(endMs = o.startMs + (minOf(o.lengthMs, room) * o.speed).toLong())
         }
         val pip = pips.firstOrNull()
+        // The layers are put on the main video in the size of the finished film (its short side in pixels); for 4K not in more pixels than the main video has, but at least 1080.
+        val canvas = if (short <= 1080) short else minOf(short, maxOf(1080, state.clips.maxOfOrNull { minOf(it.width, it.height) } ?: 0))
 
         // --- video sequence: one EditedMediaItem per clip (trim + speed + volume)
         // Version 20: real overlap. The clips in state already overlap (hidden heads), so the sequence below has no gap and no black frame.
@@ -424,6 +426,7 @@ class ExportManager(context: Context) {
             // placed on the finished frame, like in the preview). Without an overlay they stay project-wide below.
             if (pip != null) {
                 videoFx += projectVideoEffects(state); clipGradeEffect(state, c)?.let { videoFx += it }                    // the filter of THIS clip
+                videoFx += Presentation.createForShortSide(canvas)
                 videoFx += clipLooks(state, onlyAt = state.clips.take(ci).sumOf { it.timelineMs })                          // and its effects, retouch, mask, animations: never on the layers
             }
             if (c.volume > 0f && song) audioFx += SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
@@ -589,7 +592,8 @@ class ExportManager(context: Context) {
 
         val builder = Composition.Builder(sequences).setEffects(Effects(emptyList(), effects))
         if (pips.isNotEmpty()) {
-            val ps = PipCompositorSettings(layersTopFirst)
+            val aspect = outputAspect(state)
+            val ps = PipCompositorSettings(layersTopFirst, if (aspect >= 1f) Size((canvas * aspect).roundToInt(), canvas) else Size(canvas, (canvas / aspect).roundToInt()))
             pipSettings = ps
             builder.setVideoCompositorSettings(ps)
         }
@@ -641,8 +645,8 @@ class ExportManager(context: Context) {
      * (see [clockSequence]), inputs 1..n are the overlay layers (top-most first), the last input is the main video. Outside a layer's time
      * range its alpha is 0, which also hides the black "gap" frames Media3 makes before it starts.
      */
-    private class PipCompositorSettings(private val layers: List<OverlayClip>) : VideoCompositorSettings {
-        private var bg = Size(1, 1)
+    private class PipCompositorSettings(private val layers: List<OverlayClip>, frame: Size) : VideoCompositorSettings {
+        private var bg = frame
         private var sizes: List<Size> = emptyList()
         // Version 22.1: how often the compositor asked for each input. A layer that was never asked for is NOT in the exported file.
         private val calls = HashMap<Int, Int>()
@@ -666,14 +670,13 @@ class ExportManager(context: Context) {
             if (o == null) return StaticOverlaySettings.Builder().build()   // the main video: fills the frame
             val sz = sizes.getOrNull(inputId)
             val fgW = (sz?.width ?: 0).takeIf { it > 16 } ?: o.width.coerceAtLeast(1)
-            val fgH = (sz?.height ?: 0).takeIf { it > 16 } ?: o.height.coerceAtLeast(1)
             // position, size, turn, opacity at this moment: keyframes, fades and animations are all in lookAt()
             val l = o.lookAt(presentationTimeUs / 1000L)
-            // Scale 1 = the layer fills the whole frame (stretched), so work out the factors that keep its own aspect ratio
-            val sx = l.scale
-            val sy = l.scale * bg.width.toFloat() * fgH / (fgW.toFloat() * bg.height.coerceAtLeast(1))
+            // Media3's scale 1 = the layer in its own pixels on the pixels of the main picture. A layer is [scale] of the frame wide, as in the preview, and keeps its shape.
+            // (Until 5.10.0 scale 1 was taken for "fills the frame": a layer with other pixels than the main video came out too big or too small, one with another shape squashed.)
+            val k = l.scale * bg.width / fgW.toFloat()
             return StaticOverlaySettings.Builder()
-                .setScale(sx, sy)
+                .setScale(k, k)
                 .setRotationDegrees(-l.rotation)
                 .setBackgroundFrameAnchor(l.x * 2f - 1f, 1f - l.y * 2f)
                 .setOverlayFrameAnchor(0f, 0f)
