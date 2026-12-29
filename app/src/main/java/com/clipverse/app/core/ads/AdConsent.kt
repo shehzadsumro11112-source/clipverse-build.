@@ -31,7 +31,7 @@ import java.util.TimeZone
  * the person has answered. Yes and no are both fine: Google then shows ads that fit the answer.
  *
  * Everywhere else nothing changes and nothing waits: a phone outside Europe asks for ads at once, also when Google's answer is slow or never comes.
- * (That matters: as long as no message is published in AdMob, Google answers with an error and says "no ads" for the whole world. Seen 29 Dec 2026.)
+ * As long as no message is published in AdMob, Google answers "no form(s) configured", and ads go on as before, in Europe too (tried on 29 Dec 2026).
  * Settings > "Ad privacy choices" changes the answer later (Google wants that; the line is only there for people who were asked).
  */
 object AdConsent {
