@@ -43,6 +43,8 @@ fun vexoraFirebase(): Map<String, String> {
 }
 
 android {
+    // the two neutral test videos of the editor (also used by .github/editor-apk.sh)
+    sourceSets["androidTest"].assets.srcDir(rootProject.file(".github/editor"))
     namespace = "com.clipverse.app"
     compileSdk = 36
 

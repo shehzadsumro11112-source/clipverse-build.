@@ -1,1 +1,1 @@
-com.clipverse.app.OverlayExportTest
+com.clipverse.app.LayerPictureTest

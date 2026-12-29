@@ -95,6 +95,8 @@ class ExportManager(context: Context) {
         private set
     /** Set by the "Re-export (software)" button: skip the GPU compositor, draw the video layers frame by frame (slower, uses one video decoder). */
     var forceCompat: Boolean = false
+    /** for tests: only Android's own software decoders read the videos */
+    internal var softDecoders: Boolean = false
     @Volatile private var pipSettings: PipCompositorSettings? = null
 
     /** Renders the project (watermark for free users) into [out]. Never drops a layer silently: see [report]. */
@@ -867,6 +869,10 @@ class ExportManager(context: Context) {
                 val builder = Transformer.Builder(context)
                 // default is 10 s without a new sample; two video decoders + a shader can start slower than that on some phones
                 builder.setMaxDelayBetweenMuxerSamplesMs(45_000L)
+                if (softDecoders) builder.setAssetLoaderFactory(androidx.media3.transformer.DefaultAssetLoaderFactory(
+                    context, androidx.media3.transformer.DefaultDecoderFactory.Builder(context).setMediaCodecSelector(androidx.media3.exoplayer.mediacodec.MediaCodecSelector.PREFER_SOFTWARE).build(),
+                    androidx.media3.common.util.Clock.DEFAULT, null
+                ))
                 if (audioOnly) builder.setAudioMimeType(MimeTypes.AUDIO_AAC)
                 else {
                     builder.setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
