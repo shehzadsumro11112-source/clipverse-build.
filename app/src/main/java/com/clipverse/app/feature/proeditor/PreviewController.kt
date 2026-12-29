@@ -788,6 +788,8 @@ class PreviewController(context: Context) {
     }
 
     fun release() {
+        playWatch++; watching = false; swapPending = false
+        redrawHandler.removeCallbacksAndMessages(null)       // nothing that still waits (a retry, a new player) may start after the editor is closed
         ThumbnailStore.release()
         player.release(); audioPlayer.release(); voicePlayer.release()
         extraSlots.values.forEach { it.player.release() }; extraSlots.clear()

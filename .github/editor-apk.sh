@@ -20,7 +20,13 @@ import re
 m = re.search(r'text="(\d\d):(\d\d) / \d\d:\d\d"', open('u.xml', encoding='utf-8', errors='ignore').read()); print(int(m[1]) * 60 + int(m[2]) if m else -1)
 PY
 }
-# changed <a.png> <b.png> x0 y0 x1 y1: how much of the picture is different, in percent
+# size of the page in the last look at it: "wide high" (an old Android has other pictures than pages: its pictures have the size of the panel)
+page() { python3 - <<'PY'
+import re
+m = re.search(r'bounds="\[0,0\]\[(\d+),(\d+)\]"', open('u.xml', encoding='utf-8', errors='ignore').read()); print(*(m.groups() if m else (1560, 720)))
+PY
+}
+# changed <a.png> <b.png> x0 y0 x1 y1 <width of the page>: how much of the picture is different, in percent
 changed() { python3 - "$@" <<'PY'
 import struct, sys, zlib
 def rows(p, last):
@@ -41,10 +47,11 @@ def rows(p, last):
                 q = a + u - c; pa, pb, pc = abs(q - a), abs(q - u), abs(q - c); line[x] = (line[x] + (a if pa <= pb and pa <= pc else u if pb <= pc else c)) & 255
         out.append(line); prev = line
     return w, b, out
-x0, y0, x1, y1 = [int(v) for v in sys.argv[3:7]]
+k = struct.unpack('>I', open(sys.argv[1], 'rb').read(20)[16:20])[0] / float(sys.argv[7])
+x0, y0, x1, y1 = [int(float(v) * k) for v in sys.argv[3:7]]; st = 4 if k > .9 else 2
 w, b, A = rows(sys.argv[1], y1); w2, b2, B = rows(sys.argv[2], y1); n = m = 0
-for y in range(max(0, y0), min(len(A), len(B), y1), 4):
-    for x in range(max(0, x0), min(w, w2, x1), 4):
+for y in range(max(0, y0), min(len(A), len(B), y1), st):
+    for x in range(max(0, x0), min(w, w2, x1), st):
         n += 1; m += sum(abs(A[y][x * b + i] - B[y][x * b2 + i]) for i in range(3)) > 60
 print(100 * m // max(1, n))
 PY
@@ -52,12 +59,17 @@ PY
 # play <name of the pictures> <words> <half width of the preview> <height of the preview>: Play, two pictures, Pause. The clock and the picture have to move.
 play() {
   seen 'content-desc="Play"' || { say "$2: NO Play button"; shot "$1_noplay"; bad=1; return 1; }
-  XY=$(mid 'content-desc="Play"'); X=${XY% *}; Y=${XY#* }; A=$(clock)
+  XY=$(mid 'content-desc="Play"'); X=${XY% *}; Y=${XY#* }; A=$(clock); WH=$(page)
   adb shell input tap $XY; sleep 4; shot "$1_a"; sleep 1; shot "$1_b"; adb shell input tap $XY; sleep 2
   seen 'content-desc="Pause"' && { adb shell input tap $XY; sleep 1; seen 'content-desc="Play"'; }          # it had only started with the second tap
-  B=$(clock); D=$(changed "apk_$1_a.png" "apk_$1_b.png" $((X - $3)) $((Y - $4 - 45)) $((X + $3)) $((Y - 50)))
-  if [ "$B" -gt "$A" ] && [ "${D:-0}" -ge 3 ]; then say "$2: it PLAYS (clock $A -> $B s, $D % of the picture moves)"; else say "$2: Play does NOTHING (clock $A -> $B s, $D % of the picture moves)"; bad=1; fi
+  B=$(clock); D=$(changed "apk_$1_a.png" "apk_$1_b.png" $((X - $3)) $((Y - $4 - 45)) $((X + $3)) $((Y - 50)) ${WH% *})
+  if [ "$B" -gt "$A" ] && [ "${D:-0}" -ge 3 ]; then say "$2: it PLAYS (clock $A -> $B s, $D % of the picture moves)"; else say "$2: Play does NOTHING (clock $A -> $B s, $D % of the picture moves)"; bad=1; [ -n "$STUCK" ] || stuck; fi
 }
+# once, when Play does not work: what the threads of the app wait for
+stuck() { STUCK=1; adb root >/dev/null 2>&1; sleep 4; adb wait-for-device; echo "---- the threads"
+  adb shell debuggerd -j "$(adb shell pidof $P | tr -d '\r')" 2>/dev/null | tr -d '\r' | awk 'BEGIN{RS="";ORS="\n\n"} /ExoPlayer|Effect:|GlThread|MediaCodec|"main"/' | cut -c1-200 | head -150
+  adb shell debuggerd -b "$(adb shell pidof $P | tr -d '\r')" 2>/dev/null | tr -d '\r' | awk 'BEGIN{RS="";ORS="\n\n"} /ExoPlayer|Effect:|GlThread|MediaCodec|Codec/' | cut -c1-170 | head -150
+  echo "---- the log"; adb logcat -d -t 4000 | grep -iE "codec|omx|goldfish|c2\.|videoframe|exoplayer|surfacetexture|bufferqueue|graphicbuffer" | cut -c1-220 | tail -60; echo "----"; }
 # an open keyboard covers the page
 nokeys() { adb shell dumpsys input_method | grep -q "mInputShown=true" && { adb shell input keyevent BACK; sleep 1; }; }
 back_to_start() { seen 'content-desc="Previous clip"' && { adb shell input tap $(mid 'content-desc="Previous clip"'); sleep 1; }; }
@@ -69,34 +81,34 @@ i=0; while [ $i -lt 8 ] && ! seen 'text="Open the Pro Editor"'; do adb shell inp
 tap 'text="Open the Pro Editor"'; tap 'text="New project"'; await 'text="00:14"' 40 || { say "the test video is not in the list"; bad=1; }; shot 02_pick
 tap 'text="00:14"'; tap 'text="Add (1)"'; await 'text="Import"' 60 && say "the editor is open" || { say "NO editor"; bad=1; shot 03_noeditor; }
 sleep 5; shot 03_editor
-play 04_one "one video" 100 230
+play 04_one "one video" 45 150
 
 # the second layer: into the Media panel, then held and dragged onto the track under the first video (that track has to come into view by itself)
 SDK=$(adb shell getprop ro.build.version.sdk | tr -dc 0-9); back_to_start
 if [ "$SDK" -ge 29 ]; then
   tap 'text="Import"'; await 'text="00:09"' 30; tap 'text="00:09"'; tap 'text="Add (1)"'; sleep 4
-  seen 'text="VIDEO 1"'; V=$(mid 'text="VIDEO 1"'); T=$(mid 'text="Video"'); [ -n "$T" ] || { say "NO tile"; bad=1; }; shot 05_media
-  adb shell input draganddrop ${T% *} ${T#* } 600 $((${V#* } + 40)) 2500; sleep 4
+  seen 'text="Video"'; T=$(mid 'text="Video"'); [ -n "$T" ] || { say "NO tile"; bad=1; }; shot 05_media
+  WH=$(page); adb shell input draganddrop ${T% *} ${T#* } 600 $((${WH#* } - 40)) 2500; sleep 4
 else
-  tap 'content-desc="Portrait editor"'; tap 'text="Add overlay"'; await 'text="00:09"' 30; tap 'text="00:09"'; shot 05_media; tap 'text="Add (1)"'; sleep 5; tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
+  tap 'content-desc="Portrait editor"'; tap 'text="Add overlay"'; tap 'text="Video"'; await 'text="00:09"' 30; tap 'text="00:09"'; shot 05_media; tap 'text="Add (1)"'; sleep 5; tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
 fi
 shot 06_layer; seen 'text="BROLL"' && say "the layer lies on its track" || { say "NO layer"; bad=1; }
-play 07_two "two layers" 100 230
+play 07_two "two layers" 45 150
 
 # up and down in the timeline: the lowest track has to come up, and the first one has to come back
 low() { seen 'text="TEXT"' && mid 'text="TEXT"' | cut -d' ' -f2 || echo 9999; }
-W=$(adb shell dumpsys window displays | grep -oE "cur=[0-9]+x[0-9]+" | head -1); H=${W#*x}; [ "$H" -gt 100 ] || H=720
-L0=$(low); adb shell input swipe 900 $((H - 30)) 900 $((H - 230)) 500; sleep 2; L1=$(low); shot 08_down
-adb shell input swipe 900 $((H - 220)) 900 $((H - 20)) 500; sleep 2; seen 'text="VIDEO 1"' && F=1 || F=0; shot 09_up
-[ "$L1" -lt "$H" ] && [ "$F" = 1 ] && say "timeline: up and down work (TEXT $L0 -> $L1)" || { say "timeline: up and down do NOT work (TEXT $L0 -> $L1, first track back: $F)"; bad=1; }
+L0=$(low); WH=$(page); H=${WH#* }
+updown() { for n in 1 2 3 4; do adb shell input swipe 700 $1 700 $2 400; sleep 1; done; }      # not from the lowest edge: there the swipe belongs to the phone
+updown $((H - 70)) $((H - 160)); L1=$(low); shot 08_down; updown $((H - 160)) $((H - 70)); seen 'text="TRACKS"' && F=1 || F=0; shot 09_up
+[ "$L1" -lt "$H" ] && [ "$F" = 1 ] && say "timeline: up and down work (TEXT $L0 -> $L1)" || { say "timeline: up and down do NOT work (TEXT $L0 -> $L1, the top is back: $F)"; bad=1; }
 
 # upright, like a phone is held
-back_to_start; tap 'content-desc="Portrait editor"'; sleep 6; shot 10_upright; play 11_upright "upright layout" 150 420; back_to_start
+back_to_start; tap 'content-desc="Portrait editor"'; sleep 6; shot 10_upright; play 11_upright "upright layout" 90 300; back_to_start
 tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
 
 # the page is made anew (here because the size of the letters changes): both videos start at the same time, like in a saved project that is opened
-adb shell settings put system font_scale 1.05; sleep 9; nokeys; shot 13_anew; seen 'text="BROLL"' && say "the edit is still there" || { say "the edit is LOST"; bad=1; }
-back_to_start; play 14_anew "made anew" 100 230; adb shell settings put system font_scale 1.0; sleep 8; nokeys
+adb shell settings put system font_scale 1.05; sleep 9; nokeys; updown $((H - 70)) $((H - 160)); shot 13_anew; seen 'text="BROLL"' && say "the edit is still there" || { say "the edit is LOST"; bad=1; }
+back_to_start; play 14_anew "made anew" 45 150; adb shell settings put system font_scale 1.0; sleep 8; nokeys
 
 # an export with both layers
 if [ "${EXPORT:-1}" = 1 ]; then
