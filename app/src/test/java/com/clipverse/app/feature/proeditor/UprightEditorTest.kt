@@ -257,6 +257,8 @@ class UprightEditorTest {
             audio = AudioItem(20, uri("song"), "Desi beat 04", 9000, startMs = 600, fadeInMs = 800, fadeOutMs = 900),
             texts = listOf(TextItem(30, "Eid Mubarak", TextKind.TEXT, 900, 3600, sizeFrac = 0.08f, y = 0.3f), TextItem(31, "✨", TextKind.STICKER, 4300, 6200, sizeFrac = 0.1f, y = 0.5f))
         )
+        // a drum at 100 beats a minute with softer hits between them
+        SoundPicture.put(uri("song"), FloatArray(9 * SoundPicture.PerSecond) { i -> val t = i / 40f; val b = t % 0.6f; val h = t % 0.3f; (0.95f * kotlin.math.exp(-b * 9f) + 0.4f * kotlin.math.exp(-h * 14f) + 0.1f).coerceAtMost(1f) })
         when (which) {
             "root" -> { state = EditorState(clips = four); pos = 0L; open() }
             "clip" -> { state = EditorState(clips = four, selectedClipId = 2L); pos = 4100L; open() }

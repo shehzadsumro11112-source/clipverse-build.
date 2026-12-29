@@ -339,7 +339,7 @@ fun UprightTimeline(
                     ) {
                         Column(Modifier.alpha(if (carry != null) 0.35f else 1f)) {
                             Spacer(Modifier.height(Up.StripH + 10.dp))
-                            if (state.clips.isNotEmpty()) Lanes(state, ppm, positionMs, offsetNow, act)
+                            if (state.clips.isNotEmpty()) Lanes(state, ppm, wide, positionMs, offsetNow, act)
                         }
                         MainTrack(
                             clips = shown, state = state, ppm = ppm, seen = seen, pull = pull, carry = carry, act = act,
@@ -678,7 +678,7 @@ private fun textIcon(kind: TextKind) = when (kind) {
 }
 
 @Composable
-private fun Lanes(state: EditorState, ppm: Float, positionMs: () -> Long, offsetNow: () -> Float, act: UprightActions) {
+private fun Lanes(state: EditorState, ppm: Float, wide: Float, positionMs: () -> Long, offsetNow: () -> Float, act: UprightActions) {
     // a moved bar holds on to the playhead and to the cuts
     val stops: () -> List<Long> = { ArrayList<Long>().apply { add(positionMs()); var t = 0L; add(t); state.clips.forEach { t += it.timelineMs; add(t) } } }
     state.overlays.forEach { o ->
@@ -716,10 +716,12 @@ private fun Lanes(state: EditorState, ppm: Float, positionMs: () -> Long, offset
     if (state.audio == null && state.extraAudios.isEmpty()) EmptyLane("Add audio", Icons.Filled.MusicNote, offsetNow, act.addAudio)
     (listOfNotNull(state.audio?.let { 0L to it }) + state.extraAudios.map { it.id to it }).forEach { (id, a) ->
         key("sound", id) {
+            val loud = rememberSoundPicture(a.uri)
             Lane {
                 Bar(
                     a.startMs, a.startMs + a.barLengthMs(state.totalMs), ppm, SoundColor, state.selectedAudio && (state.selectedExtraId ?: 0L) == id, a.name, Icons.Filled.MusicNote, stops,
                     deco = Modifier.drawBehind {
+                        if (loud != null) { val off = -offsetNow() - a.startMs * ppm; soundLines(loud, a.inMs, ppm, off, off + wide) }
                         val ramp = Color.Black.copy(alpha = 0.3f)
                         val fi = (a.fadeInMs * ppm).coerceIn(0f, size.width); val fo = (a.fadeOutMs * ppm).coerceIn(0f, size.width)
                         if (fi > 0f) drawPath(Path().apply { moveTo(0f, 0f); lineTo(fi, 0f); lineTo(0f, size.height); close() }, ramp)
@@ -731,9 +733,11 @@ private fun Lanes(state: EditorState, ppm: Float, positionMs: () -> Long, offset
         }
     }
     state.voice?.let { v ->
+        val loud = rememberSoundPicture(v.uri)
         Lane {
             Bar(
                 v.startMs, v.startMs + v.barLengthMs(state.totalMs), ppm, VoiceColor, false, v.name.ifBlank { "Voice" }, Icons.Filled.Mic, stops,
+                deco = Modifier.drawBehind { if (loud != null) { val off = -offsetNow() - v.startMs * ppm; soundLines(loud, v.inMs, ppm, off, off + wide) } },
                 onSelect = {}, onStart = act.gestureStart, onMove = act.moveVoice, onResize = null, onRemove = act.removeVoice
             )
         }

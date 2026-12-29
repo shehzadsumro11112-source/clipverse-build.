@@ -67,7 +67,7 @@ internal class PreviewRenderers(context: Context, private val oneByOne: Boolean,
 }
 
 /**
- * Between the decoder and the effects up to five pictures may wait. A phone that throws a waiting picture away when the next one comes leaves the pipeline waiting for it: the
+ * Between the decoder and the effects Media3 lets up to five pictures wait. A phone that throws a waiting picture away when the next one comes leaves the pipeline waiting for it: the
  * preview stands still. Media3 knows this for Android 9 and older (and for three phones by name) and lets only one picture wait there. It asks the app for its target version to
  * find out, so an app of that time is what it sees here. Nothing else in the player asks for it.
  */

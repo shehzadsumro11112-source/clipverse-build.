@@ -68,4 +68,17 @@ class EditorMovesTest {
     @Test fun everythingSilentAndBack() {
         val v = vm(EditorState(clips = listOf(clip(1, 3000), clip(2, 2000).copy(volume = 0.4f)))); v.muteAll(true); assertTrue(v.state.value.clips.all { it.volume == 0f }); v.muteAll(false); assertTrue(v.state.value.clips.all { it.volume == 1f }); v.undo(); v.undo(); assertEquals(0.4f, v.state.value.clips[1].volume, 0f)
     }
+
+    /** the picture of a sound: 40 values a second, a loud place stays where it is, one bang does not make the rest flat */
+    @Test fun theSoundIsDrawnWhereItIsLoud() {
+        val hop = 12f                                                    // ms, like BeatDetector.loudness gives them
+        val rms = FloatArray(1000) { i -> val t = i * hop; if (t in 6000f..6200f) 0.4f else if (i == 100) 0.95f else 0.05f }          // 12 seconds
+        val p = SoundPicture.fromLoudness(rms, hop)!!
+        assertEquals(480, p.size)
+        assertEquals(1f, p[6100 * 40 / 1000], 0.001f)
+        assertTrue("soft parts are low, but there: ${p[300]}", p[300] in 0.05f..0.45f)
+        assertTrue(p.all { it in 0f..1f })
+        assertEquals(null, SoundPicture.fromLoudness(FloatArray(0), hop))
+        assertTrue("silence is no error", SoundPicture.fromLoudness(FloatArray(500), hop)!!.all { it == 0f })
+    }
 }
