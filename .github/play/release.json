@@ -1,8 +1,8 @@
 {
-  "run": 52464244925,
+  "run": 52636522334,
   "track": "production",
-  "status": "check",
+  "status": "completed",
   "store": false,
-  "name": "5.10.0 - Safer feed, ad privacy choices",
-  "notes": "• Safer feed: better tools to act on reported videos and comments\n• People in Europe are asked before they see ads, and can change their choice in Settings > Ad privacy choices\n• Invite a friend: the link now opens the page to get the app\n• Small fixes"
+  "name": "5.11.0 - New Pro Editor",
+  "notes": "• New Pro Editor: opens upright, everything where you expect it\n• Pull the edges of a clip to cut it, hold it to move it\n• Tap the white button between two clips for a transition\n• Layers, photos, music and text each on their own track. You can see the beat of your music\n• Play works again, also with several layers\n• Finished videos keep all layers to the end"
 }
