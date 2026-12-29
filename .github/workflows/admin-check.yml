@@ -34,7 +34,7 @@ jobs:
           ID=$(node -p "JSON.parse(require('fs').readFileSync('app/google-services.json','utf8')).project_info.project_id")
           (cd emu && nohup firebase emulators:start --only auth,firestore --project "$ID" > ../emulators.log 2>&1 &)
           for i in $(seq 1 60); do grep -q "All emulators ready" emulators.log && break; sleep 2; done; tail -15 emulators.log; grep -q "All emulators ready" emulators.log
-          (cd server-add/account-server && npm install --omit=dev --omit=optional --no-audit --no-fund --loglevel=error 2>&1 | tail -2)
+          (cd server-add/account-server && npm install --omit=dev --no-audit --no-fund --loglevel=error 2>&1 | tail -2)
           (nohup node .github/admin-server.mjs "$ID" > admin-server.log 2>&1 &)
           sleep 5; cat admin-server.log; curl -s http://127.0.0.1:3200/health
       - name: Enable KVM
