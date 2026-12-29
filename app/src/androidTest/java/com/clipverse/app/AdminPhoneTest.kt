@@ -88,6 +88,11 @@ class AdminPhoneTest {
         ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("cv_ads", "eu"))
         val t = System.currentTimeMillis(); while (AdConsent.mayAsk(ctx) && System.currentTimeMillis() - t < 20_000) Thread.sleep(50); assertFalse("nothing before the answer", AdConsent.mayAsk(ctx))
         while (!AdConsent.open && !AdConsent.allowed && System.currentTimeMillis() - t < 40_000) Thread.sleep(300)
+        // a slow phone can miss Google's limit of 10 seconds for the message: no ads then, and the next start asks again
+        var again = 0; while (!AdConsent.open && !AdConsent.allowed && again++ < 3) {
+            say("no message yet, start again ($again)"); ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("cv_ads", "eu"))
+            val t3 = System.currentTimeMillis(); while (!AdConsent.open && System.currentTimeMillis() - t3 < 35_000) Thread.sleep(300)
+        }
         say("Europe after ${System.currentTimeMillis() - t} ms: message ${AdConsent.open}, ads ${AdConsent.allowed}, can change ${AdConsent.canChange}"); Thread.sleep(5000); shot("7_europe")
         if (AdConsent.open) {
             assertFalse("ads wait", AdConsent.allowed); assertFalse(AdConsent.mayAsk(ctx)); val yes = ui.wait(Until.findObject(By.text("Consent")), 15_000) ?: ui.findObject(By.textContains("onsent")); say("the message: " + ui.findObjects(By.textContains(" ")).take(12).joinToString(" | ") { it.text.orEmpty().take(60) }); yes!!.click()
