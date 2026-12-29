@@ -229,6 +229,7 @@ class PreviewController(context: Context) {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 this@PreviewController.isPlaying = isPlaying
                 movedTo = -1L; knownPictures = -1   // what stood still before does not count against a player that has just started
+                if (isPlaying) playingSince = android.os.SystemClock.uptimeMillis()
                 syncAudio()
             }
 
@@ -761,6 +762,7 @@ class PreviewController(context: Context) {
 
     private var playWatch = 0
     private var watching = false
+    private var playingSince = 0L
     private var frozenCount = 0
 
     fun togglePlay() {
@@ -794,7 +796,8 @@ class PreviewController(context: Context) {
             watching = false
             if (!(player.playWhenReady || (swapPending && pendingPlay)) || clips.isEmpty()) return@postDelayed
             val now = globalPosition()
-            val frozen = player.isPlaying && kotlin.math.abs(now - startPos) < 150L && now < totalMs - 300L
+            // (a player that has just begun has not come far yet: from here on [stoodStill] and [lookForPictures] take care of it)
+            val frozen = player.isPlaying && kotlin.math.abs(now - startPos) < 150L && now < totalMs - 300L && android.os.SystemClock.uptimeMillis() - playingSince > 1200L
             if (player.isPlaying && !frozen) return@postDelayed
             val stuck = frozen || swapPending || player.playerError != null || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING
             if (!stuck || round > 3) return@postDelayed
@@ -829,7 +832,8 @@ class PreviewController(context: Context) {
     /** While it plays, the playhead has to move. A pipeline that got stuck in the middle of the video (Android 10 emulator) is made anew on a new view, the second time it is left out. */
     private fun stoodStill(now: Long): Boolean {
         val t = android.os.SystemClock.uptimeMillis()
-        if (!isPlaying || now != movedTo || now >= totalMs - 300L || t - movedAt > 6000L) {                // (more than 6 s: nobody has looked meanwhile)
+        // (not [isPlaying]: a new player that is still being built has not told that yet) (more than 6 s: nobody has looked meanwhile)
+        if (!player.isPlaying || now != movedTo || now >= totalMs - 300L || t - movedAt > 6000L) {
             if (stops > 0 && t - stoppedAt > 15_000L) stops = 0
             movedTo = now; movedAt = t
             return false
@@ -863,7 +867,7 @@ class PreviewController(context: Context) {
      */
     private fun lookForPictures(now: Long) {
         val t = android.os.SystemClock.uptimeMillis(); val n = pictures
-        if (!effectsOn || !isPlaying || n != knownPictures || now < knownAt || t - lookedT > 1000L) { knownPictures = n; knownAt = now; knownT = t; lookedT = t; return }
+        if (!effectsOn || !player.isPlaying || n != knownPictures || now < knownAt || t - lookedT > 1000L) { knownPictures = n; knownAt = now; knownT = t; lookedT = t; return }
         lookedT = t                                                             // (more than a second: nobody has looked meanwhile)
         if (asking || t - knownT < 1500L || now - knownAt < 1300L || now >= totalMs - 300L) return
         asking = true
@@ -872,7 +876,7 @@ class PreviewController(context: Context) {
             val due = runCatching { pictureDue(list, from, to) }.getOrDefault(false)
             redrawHandler.post {
                 asking = false
-                if (p !== player || !isPlaying || pictures != n) return@post
+                if (p !== player || !player.isPlaying || pictures != n) return@post
                 if (due) startAnew(globalPosition()) else { knownAt = globalPosition(); knownT = android.os.SystemClock.uptimeMillis() }
             }
         }
