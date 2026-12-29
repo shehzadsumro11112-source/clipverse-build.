@@ -1,7 +1,7 @@
 {
   "run": 52636522334,
   "track": "production",
-  "status": "completed",
+  "status": "check",
   "store": false,
   "name": "5.11.0 - New Pro Editor",
   "notes": "• New Pro Editor: opens upright, everything where you expect it\n• Pull the edges of a clip to cut it, hold it to move it\n• Tap the white button between two clips for a transition\n• Layers, photos, music and text each on their own track. You can see the beat of your music\n• Play works again, also with several layers\n• Finished videos keep all layers to the end"
