@@ -1,0 +1,109 @@
+#!/bin/sh
+# Runs on the emulator host. The Pro Editor in the finished, shrunk app, only driven from outside: one video, a second layer on top, the timeline up and down,
+# the upright layout, the saved project, an export.
+# Why it is here: on 29 December 2026 a user wrote that Play does nothing. R8 had removed a part of the player that is looked up by its name, so the preview was dead
+# in the Play build only; every test with the unshrunk app was fine.
+#   PKG  the app's id (default: the test copy)      APK  the file (default: the test copy that was just built)
+. .github/walk-lib.sh
+adb install -r -g "$APK" || exit 1
+adb logcat -G 8M; adb logcat -c; adb shell wm size 720x1560; adb shell wm density 320; sleep 3
+# a recording like the one of a phone's screen (720x1624, uneven times) and a 1080x1920 film for the layer; both are only test pictures
+adb shell mkdir -p /sdcard/Movies
+for f in main layer; do adb push .github/editor/$f.mp4 /sdcard/Movies/cv_$f.mp4 >/dev/null; done
+adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1
+for f in main layer; do adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Movies/cv_$f.mp4 >/dev/null 2>&1; done; sleep 5
+
+# the clock of the play row in the last look at the page: seconds (-1 = no clock)
+clock() { python3 - <<'PY'
+import re
+m = re.search(r'text="(\d\d):(\d\d) / \d\d:\d\d"', open('u.xml', encoding='utf-8', errors='ignore').read()); print(int(m[1]) * 60 + int(m[2]) if m else -1)
+PY
+}
+# changed <a.png> <b.png> x0 y0 x1 y1: how much of the picture is different, in percent
+changed() { python3 - "$@" <<'PY'
+import struct, sys, zlib
+def rows(p, last):
+    d = open(p, 'rb').read(); i = 8; z = b''
+    while i < len(d):
+        n, t = struct.unpack('>I4s', d[i:i + 8]); c = d[i + 8:i + 8 + n]; i += 12 + n
+        if t == b'IHDR': w, h, bit, col = struct.unpack('>IIBB', c[:10])
+        if t == b'IDAT': z += c
+    b = {6: 4, 2: 3}[col]; r = zlib.decompress(z); out = []; prev = bytearray(w * b); k = 0
+    for y in range(min(h, last)):
+        f = r[k]; line = bytearray(r[k + 1:k + 1 + w * b]); k += 1 + w * b
+        for x in range(w * b):
+            a = line[x - b] if x >= b else 0; u = prev[x]; c = prev[x - b] if x >= b else 0
+            if f == 1: line[x] = (line[x] + a) & 255
+            elif f == 2: line[x] = (line[x] + u) & 255
+            elif f == 3: line[x] = (line[x] + (a + u) // 2) & 255
+            elif f == 4:
+                q = a + u - c; pa, pb, pc = abs(q - a), abs(q - u), abs(q - c); line[x] = (line[x] + (a if pa <= pb and pa <= pc else u if pb <= pc else c)) & 255
+        out.append(line); prev = line
+    return w, b, out
+x0, y0, x1, y1 = [int(v) for v in sys.argv[3:7]]
+w, b, A = rows(sys.argv[1], y1); w2, b2, B = rows(sys.argv[2], y1); n = m = 0
+for y in range(max(0, y0), min(len(A), len(B), y1), 4):
+    for x in range(max(0, x0), min(w, w2, x1), 4):
+        n += 1; m += sum(abs(A[y][x * b + i] - B[y][x * b2 + i]) for i in range(3)) > 60
+print(100 * m // max(1, n))
+PY
+}
+# play <name of the pictures> <words> <half width of the preview> <height of the preview>: Play, two pictures, Pause. The clock and the picture have to move.
+play() {
+  seen 'content-desc="Play"' || { say "$2: NO Play button"; shot "$1_noplay"; bad=1; return 1; }
+  XY=$(mid 'content-desc="Play"'); X=${XY% *}; Y=${XY#* }; A=$(clock)
+  adb shell input tap $XY; sleep 4; shot "$1_a"; sleep 1; shot "$1_b"; adb shell input tap $XY; sleep 2
+  seen 'content-desc="Pause"' && { adb shell input tap $XY; sleep 1; seen 'content-desc="Play"'; }          # it had only started with the second tap
+  B=$(clock); D=$(changed "apk_$1_a.png" "apk_$1_b.png" $((X - $3)) $((Y - $4 - 45)) $((X + $3)) $((Y - 50)))
+  if [ "$B" -gt "$A" ] && [ "${D:-0}" -ge 3 ]; then say "$2: it PLAYS (clock $A -> $B s, $D % of the picture moves)"; else say "$2: Play does NOTHING (clock $A -> $B s, $D % of the picture moves)"; bad=1; fi
+}
+back_to_start() { seen 'content-desc="Previous clip"' && { adb shell input tap $(mid 'content-desc="Previous clip"'); sleep 1; }; }
+
+adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60 || say "no feed"; sleep 4
+tap 'text="Home"'; sleep 4; tap 'text="Pro"'; await 'text="New video"' 30 || { say "NO Edit page"; bad=1; }; shot 01_edit
+tap 'text="New video"'; tap 'text="New project"'; await 'text="00:14"' 40 || { say "the test video is not in the list"; bad=1; }; shot 02_pick
+tap 'text="00:14"'; tap 'text="Add (1)"'; await 'text="Import"' 60 && say "the editor is open" || { say "NO editor"; bad=1; shot 03_noeditor; }
+sleep 5; shot 03_editor
+play 04_one "one video" 100 230
+
+# the second layer: into the Media panel, then held and dragged onto the track under the video
+back_to_start; tap 'text="Import"'; await 'text="00:09"' 30; tap 'text="00:09"'; tap 'text="Add (1)"'; sleep 4
+seen 'text="VIDEO 1"'; V=$(mid 'text="VIDEO 1"'); seen 'text="Video"'; T=$(mid 'text="Video"'); [ -n "$T" ] || { say "NO tile"; bad=1; }; shot 05_media
+adb shell input draganddrop ${T% *} ${T#* } 600 $((${V#* } + 90)) 2500; sleep 4; shot 06_layer
+seen 'text="Overlay"' && say "the layer lies on its track" || { say "NO layer"; bad=1; }
+play 07_two "two layers" 100 230
+
+# up and down in the timeline: the lowest track has to come up, and the first one has to come back
+low() { seen 'text="TEXT"' && mid 'text="TEXT"' | cut -d' ' -f2 || echo 9999; }
+seen 'text="VIDEO 1"'; V=$(mid 'text="VIDEO 1"'); L0=$(low)
+adb shell input swipe 900 690 900 $((${V#* } - 10)) 500; sleep 2; L1=$(low); shot 08_down
+adb shell input swipe 900 $((${V#* })) 900 700 500; sleep 2; seen 'text="VIDEO 1"' && F=1 || F=0; shot 09_up
+[ "$L1" -lt 715 ] && [ "$F" = 1 ] && say "timeline: up and down work (TEXT $L0 -> $L1)" || { say "timeline: up and down do NOT work (TEXT $L0 -> $L1, first track back: $F)"; bad=1; }
+
+# upright, like a phone is held
+back_to_start; tap 'content-desc="Portrait editor"'; sleep 6; shot 10_upright; play 11_upright "upright layout" 150 420; back_to_start
+tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
+
+# the saved project: both videos start at the same time here
+adb shell input keyevent BACK; sleep 4; shot 12_left; adb shell am force-stop $P; sleep 2
+adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'text="Home"' 60; tap 'text="Home"'; sleep 4; tap 'text="Pro"'; await 'text="New video"' 30
+N="$(adb shell date +%m%d | tr -d '\r')-01"; tap "$N" 20; await 'text="Import"' 60 && say "the saved project opens" || { say "the saved project does NOT open"; bad=1; }; sleep 5; shot 13_project
+seen 'text="Overlay"' && say "the project still has its layer" || { say "the project has LOST its layer"; bad=1; }
+play 14_project "saved project" 100 230
+
+# an export with both layers
+if [ "${EXPORT:-1}" = 1 ]; then
+  back_to_start; tap 'text="Export"'; tap 'text="720p"'; sleep 3; i=0; ok=0
+  while [ $i -lt 90 ]; do
+    case "$(front)" in *AdActivity*) sleep 7; shot 15_ad; adb shell input keyevent BACK; sleep 2;; esac
+    seen 'Post to My World' && { ok=1; break; }; i=$((i + 1)); sleep 3
+  done
+  shot 16_exported; [ $ok = 1 ] && say "export: DONE" || { say "export: NOT done"; bad=1; }
+fi
+
+adb logcat -d > all.log
+if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi
+grep -E "ANR in $P" all.log | head -3
+# what the player wrote about itself
+adb root >/dev/null 2>&1; sleep 5; adb wait-for-device; echo "---- the editor's own notes"; adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -vE "video layers|app start" | cut -c1-330 | tail -${NOTES_LINES:-60}
+exit $bad

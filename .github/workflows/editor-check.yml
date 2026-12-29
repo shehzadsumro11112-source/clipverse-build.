@@ -1,0 +1,71 @@
+name: The Pro Editor in the finished app, on a phone (emulator)
+
+# Start: push the branch "editortest". With a run number in .github/editor-run.txt the release APK of that run is taken (the same build that goes to Play);
+# without it the shrunk test copy (com.clipverse.app.test) is built first. Then .github/editor-apk.sh walks through the editor.
+on:
+  push:
+    branches: [editortest]
+
+jobs:
+  check:
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 29, 26]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which app
+        id: which
+        run: echo "run=$(cat .github/editor-run.txt 2>/dev/null | tr -dc 0-9)" >> "$GITHUB_OUTPUT"
+      - name: Take the release APK
+        if: steps.which.outputs.run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p apk; gh run download "${{ steps.which.outputs.run }}" --repo "$GITHUB_REPOSITORY" -n ClipVerse-release-apk -D apk
+          cp "$(find apk -name '*.apk' | head -1)" app-under-test.apk; echo "PKG=com.clipverse.app" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        if: steps.which.outputs.run == ''
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.which.outputs.run == ''
+        with:
+          gradle-version: 8.11.1
+      - name: Build the shrunk test copy
+        if: steps.which.outputs.run == ''
+        run: |
+          gradle assembleLocal -PlocalAbi=x86_64 --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g" 2>&1 | tail -40
+          cp "$(find app/build/outputs/apk/local -name '*.apk' | head -1)" app-under-test.apk; echo "PKG=com.clipverse.app.test" >> "$GITHUB_ENV"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Walk through the editor
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          APK: app-under-test.apk
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 900
+          ram-size: 3072M
+          heap-size: 256M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: sh .github/editor-apk.sh
+      - name: Keep the pictures
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar cf editor_check_${{ matrix.api }}.tar apk_*.png || true
+          gh release upload studio-apk editor_check_${{ matrix.api }}.tar --repo "$GITHUB_REPOSITORY" --clobber || true
