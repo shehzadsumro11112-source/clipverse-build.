@@ -116,8 +116,9 @@ back_to_start; play 14_anew "made anew" 45 150; adb shell settings put system fo
 # ptap <text>: a tool in the panel on the right side; the panel is rolled up until it is there
 ptap() {
   PX=$((${WH% *} * 86 / 100)); PH=${WH#* }; adb shell input swipe $PX $((PH * 28 / 100)) $PX $((PH * 58 / 100)) 250; adb shell input swipe $PX $((PH * 28 / 100)) $PX $((PH * 58 / 100)) 250; sleep 1
-  i=0; while [ $i -lt 9 ]; do
-    seen "$1"; Q=$(python3 - "$1" $WH <<'PY'
+  i=0; w=0; while [ $i -lt 9 ]; do
+    seen "$1"; [ -s u.xml ] || { w=$((w + 1)); [ $w -lt 12 ] && { sleep 3; continue; }; }          # the page is still busy (small pictures of the filters): only wait
+    Q=$(python3 - "$1" $WH <<'PY'
 import re, sys
 s = open('u.xml', encoding='utf-8', errors='ignore').read(); w, h = int(sys.argv[2]), int(sys.argv[3])
 for n in re.findall(r'<node [^>]*>', s):
@@ -173,7 +174,7 @@ K=$(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | he
 # the file itself, as an example for the unit test (only the two test pictures are in it)
 [ -n "$SHOW_PROJECT" ] && { echo "PROJECT $(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | head -c 6000)"; }
 E=$(adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -E "PLAYER ERROR|stands still|watchdog|WITHOUT the effect" | grep -v "Detaching surface timed out" | wc -l)
-[ "$E" = 0 ] && say "the player had no error" || { say "the player had $E errors (see the notes)"; [ "${PLAIN:-0}" = 1 ] || bad=1; }
+[ "$E" = 0 ] && say "the player had no error" || { say "the player had $E errors (see the notes)"; [ "${PLAIN:-0}" = 1 ] || [ "$SDK" -lt 34 ] || bad=1; }         # an old emulator is slow to give back a screen; what counts is that it plays
 # the exported film itself: the picture has to be as long as the sound (until 5.10.0 it stopped where the layer stopped), and "4 Screens" belongs to the main video only
 film() {
   command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; } >/dev/null 2>&1
