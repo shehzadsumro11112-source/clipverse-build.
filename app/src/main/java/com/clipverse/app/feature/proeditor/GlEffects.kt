@@ -37,8 +37,12 @@ precision mediump float;
 """
 
 /** Base for the small full-frame GPU effects of the editor. */
-/** (only while the fault of 29 December 2026 is looked for) */
-internal object GlTry { @Volatile var reset = true }
+/**
+ * After drawing with a second picture (transition, blend mode) the first texture slot is the active one again. When the second one stayed active, a film with a cut with a
+ * transition below a video layer showed pictures of the main video inside the layer (every fifth picture or more; LayerPictureTest, 29 December 2026): the streams of the
+ * export take turns on one GL thread, and the next one took its new picture into the wrong slot.
+ */
+private fun firstSlotAgain() = GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
 
 private abstract class SimpleGlProgram(useHdr: Boolean, fragment: String) : BaseGlShaderProgram(useHdr, 1) {
     protected val program: GlProgram = try {
@@ -74,7 +78,7 @@ private abstract class SimpleGlProgram(useHdr: Boolean, fragment: String) : Base
             setUniforms(presentationTimeUs)
             program.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-            if (GlTry.reset) GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            firstSlotAgain()
         } catch (e: Exception) {
             throw VideoFrameProcessingException(e, presentationTimeUs)
         }
@@ -955,7 +959,7 @@ private class OverlapProgram(
             runCatching { gp.setFloatsUniform("uCover", cover()) }
             gp.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-            if (GlTry.reset) GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            firstSlotAgain()
         } catch (e: Exception) {
             throw VideoFrameProcessingException(e, presentationTimeUs)
         }

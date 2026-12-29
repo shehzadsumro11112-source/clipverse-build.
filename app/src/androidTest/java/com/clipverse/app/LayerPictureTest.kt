@@ -21,7 +21,7 @@ import java.io.File
 
 /**
  * Every single picture of a finished film with a video layer: the layer always shows its own video, never a piece of the main one.
- * (29 December 2026: on the Android 14 emulator every fifth picture was wrong once.) The lower third of the test layer is black, white and grey; the main video is grey by a filter.
+ * (29 December 2026: with a cut with a transition every fifth picture or more was wrong, see firstSlotAgain in GlEffects.) The lower third of the test layer is black, white and grey; the main video is grey by a filter.
  */
 @RunWith(AndroidJUnit4::class)
 class LayerPictureTest {
@@ -46,7 +46,7 @@ class LayerPictureTest {
         while (i < end) {
             val k = minOf(6, end - i); r.getFramesAtIndex(i, k, p).forEachIndexed { j, b -> seen++; if (coloured(b) > 45) wrong += i + j; b.recycle() }; i += k
         }
-        r.release(); say("$label: $n pictures in $took ms, ${em.report?.mode}, looked at $seen, wrong ${wrong.size} ${wrong.take(24)} ${em.report?.attempts?.filter { !it.ok }?.joinToString { it.label + ": " + it.detail }}"); return wrong.size
+        r.release(); assertTrue("$label: not the fast way: ${em.report?.attempts}", em.report?.mode == "FULL"); say("$label: $n pictures in $took ms, ${em.report?.mode}, looked at $seen, wrong ${wrong.size} ${wrong.take(24)} ${em.report?.attempts?.filter { !it.ok }?.joinToString { it.label + ": " + it.detail }}"); return wrong.size
     }
 
     /** percent of strongly coloured points in the lower third of the layer (it lies in the middle: 25 to 75 % wide and high) */
@@ -56,12 +56,8 @@ class LayerPictureTest {
         return 100 * c / n
     }
 
-    @Test fun a_which() {
-        val t = com.clipverse.app.feature.proeditor.GlTry; val w = ArrayList<String>()
-        for ((r, l) in listOf(true to false, false to false, true to true, false to true, true to false)) { t.reset = r; w += "reset=$r looks=$l: ${film("reset=$r looks=$l", false, true, l)}" }
-        t.reset = true; say(w.joinToString(" | ")); assertTrue(w.joinToString("\n"), w.all { it.endsWith(": 0") })
-    }
+    private fun all(vararg films: Pair<String, Int>) = assertTrue("wrong pictures: ${films.toList()}", films.all { it.second == 0 })
 
-    @Test fun phoneDecoders() { val w = listOf(film("phone, one clip, looks", false, false, true), film("phone, cut, looks", false, true, true), film("phone, cut, plain", false, true, false), film("phone, cut, looks again", false, true, true)); assertTrue("wrong pictures: $w", w.all { it == 0 }) }
-    @Test fun softwareDecoders() { val w = listOf(film("software, one clip, looks", true, false, true), film("software, cut, looks", true, true, true), film("software, cut, looks again", true, true, true)); assertTrue("wrong pictures: $w", w.all { it == 0 }) }
+    @Test fun phoneDecoders() = all("one clip, looks" to film("phone, one clip, looks", false, false, true), "cut, looks" to film("phone, cut, looks", false, true, true), "cut, plain" to film("phone, cut, plain", false, true, false))
+    @Test fun softwareDecoders() = all("cut, looks" to film("software, cut, looks", true, true, true), "cut, plain" to film("software, cut, plain", true, true, false))
 }

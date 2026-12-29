@@ -122,7 +122,9 @@ ptap() {
 import re, sys
 s = open('u.xml', encoding='utf-8', errors='ignore').read(); w, h = int(sys.argv[2]), int(sys.argv[3])
 for n in re.findall(r'<node [^>]*>', s):
-    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n); x, y = (int(b[1]) + int(b[3])) // 2, (int(b[2]) + int(b[4])) // 2
+    b = re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', n)
+    if not b: continue                 # (an old Android also names parts that lie outside of the page)
+    x, y = (int(b[1]) + int(b[3])) // 2, (int(b[2]) + int(b[4])) // 2
     if sys.argv[1] in n and x > w * .54 and h * .15 < y < h * .6 and int(b[4]) - int(b[2]) > 8: print(x, y); break
 PY
 )
@@ -177,7 +179,8 @@ E=$(adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/b
 [ "$E" = 0 ] && say "the player had no error" || { say "the player had $E errors (see the notes)"; [ "${PLAIN:-0}" = 1 ] || [ "$SDK" -lt 34 ] || bad=1; }         # an old emulator is slow to give back a screen; what counts is that it plays
 # the exported film itself: the picture has to be as long as the sound (until 5.10.0 it stopped where the layer stopped), and "4 Screens" belongs to the main video only
 film() {
-  command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; } >/dev/null 2>&1
+  command -v ffmpeg >/dev/null || { timeout 200 sudo apt-get update -qq; timeout 300 sudo apt-get install -y -qq ffmpeg; } >/dev/null 2>&1
+  command -v ffmpeg >/dev/null || { say "the film: not looked at (no ffmpeg here)"; return 0; }
   python3 - <<'PY'
 import subprocess, sys
 def dur(k): return float((subprocess.run(['ffprobe', '-v', 'error', '-select_streams', k, '-show_entries', 'stream=duration', '-of', 'csv=p=0', 'apk_film.mp4'], capture_output=True, text=True).stdout.replace(',', ' ').split() or ['0'])[0])
@@ -191,6 +194,6 @@ if col:
 sys.exit(bad)
 PY
 }
-F=$(adb shell "find /data/data/$P -name '*.mp4' -mmin -9 2>/dev/null | xargs ls -t 2>/dev/null | head -1" | tr -d '\r'); [ "${EXPORT:-1}" = 1 ] && [ -n "$F" ] && { adb exec-out cat "$F" > apk_film.mp4; ls -l apk_film.mp4; [ "$SDK" -ge 29 ] && [ -z "$SHOW_PROJECT" ] && { film || bad=1; }; }
+F=$(adb shell "find /data/data/$P -name '*.mp4' -mmin -9 2>/dev/null | xargs ls -t 2>/dev/null | head -1" | tr -d '\r'); [ "${EXPORT:-1}" = 1 ] && [ -n "$F" ] && { timeout 180 adb exec-out cat "$F" > apk_film.mp4; ls -l apk_film.mp4; [ "$SDK" -ge 29 ] && [ -z "$SHOW_PROJECT" ] && { film || bad=1; }; }
 echo "---- the editor's own notes"; adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -vE "video layers|app start" | cut -c1-330 | tail -${NOTES_LINES:-60}
 exit $bad

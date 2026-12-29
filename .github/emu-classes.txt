@@ -1,1 +1,4 @@
-com.clipverse.app.LayerPictureTest#a_which
+com.clipverse.app.OverlayExportTest,
+com.clipverse.app.LayerPictureTest,
+com.clipverse.app.TransitionPlayTest,
+com.clipverse.app.EffectsBoundaryTest

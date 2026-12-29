@@ -117,9 +117,9 @@ class ExportManager(context: Context) {
         val layers = state.overlays.take(TimelineLayout.MaxOverlays)
         val expected = layers.size
         val blendOnly = layers.count { it.blend != 0 }
-        // Video layers are the riskiest part for the phone's encoder, so try them in up to 5 ways:
-        // 0 = a transparent picture fills the wait before a layer starts and the rest after it. (1 = a Media3 "gap" does: not used any more, its pictures have another
-        //   size than the layer, see layerSize: the film could be finished with wrong pictures in it.)
+        // Video layers are the riskiest part for the phone's encoder, so try them in up to 4 ways:
+        // 0 = the GPU puts them together; a transparent picture fills the wait before a layer starts and the rest after it. (Until 5.10.0 there was a second GPU way with
+        //   Media3's "gaps": the pictures of a gap have another size than the layer, and then the film can be finished with wrong pictures in it, see [layerSize].)
         // (2, frames = true) = SOFTWARE compositing: the video layers are read frame by frame and drawn like pictures, so only ONE
         //   video decoder is needed. Slower, but it KEEPS every layer on phones where two video layers cannot run together.
         // (2, false) = export without separate video layers (blend layers still go through the blend effect). 3 = main video only.
@@ -148,14 +148,8 @@ class ExportManager(context: Context) {
             val got = withContext(Dispatchers.IO) { runCatching { headFrames?.prefetch(cuts) ?: 0 }.getOrDefault(0) }
             probe += "transitions: ${cuts.size}, pictures read before the export: $got"
         }
-        var gpuTimedOut = false
         for ((mode, frames) in modes) {
             val label = modeLabel(mode, frames)
-            // the "gap" way uses the same GPU compositor: when it already timed out, do not make the person wait for it again
-            if (mode == 1 && gpuTimedOut) {
-                attempts += ExportAttempt(label, false, "skipped (the GPU compositor timed out above)")
-                continue
-            }
             try {
                 pipSettings = null
                 ExportProbe.reset()
@@ -177,7 +171,6 @@ class ExportManager(context: Context) {
                 throw e
             } catch (e: Exception) {
                 lastError = e
-                if ((e as? ExportException)?.errorCode == ExportException.ERROR_CODE_MUXING_TIMEOUT) gpuTimedOut = true
                 attempts += ExportAttempt(label, false, describe(e))
                 android.util.Log.e("ClipVerseExport", "export mode $mode (frames=$frames) failed", e)
                 runCatching { out.delete() }
@@ -206,8 +199,7 @@ class ExportManager(context: Context) {
     }
 
     private fun modeLabel(mode: Int, frames: Boolean): String = when {
-        mode == 0 -> "GPU compositor (transparent pad)"
-        mode == 1 -> "GPU compositor (gap)"
+        mode == 0 -> "GPU compositor"
         mode == 2 && frames -> "software compositing"
         mode == 2 -> "without separate video layers"
         else -> "main video only"
@@ -222,7 +214,7 @@ class ExportManager(context: Context) {
     private fun makeReport(mode: Int, frames: Boolean, expected: Int, blendOnly: Int, attempts: List<ExportAttempt>, probe: List<String>): ExportReport {
         // how many of the project's video layers are really inside the file for the mode that finished
         val kept = when {
-            mode <= 1 -> expected
+            mode == 0 -> expected
             mode == 2 && frames -> expected
             mode == 2 -> blendOnly
             else -> 0
@@ -474,7 +466,7 @@ class ExportManager(context: Context) {
                 ).build()
             ).setRemoveAudio(o.volume == 0f || !hasAudio(o.uri)).setEffects(Effects(audioFx, videoFx)).build()
             val restMs = state.totalMs - o.timelineEndMs
-            sequences += if (mode == 0) padSequence(item, o.timelineStartMs, restMs, size, o.volume > 0f && hasAudio(o.uri)) else delayedSequence(item, o.timelineStartMs, forceVideo = true, restMs = restMs)
+            sequences += padSequence(item, o.timelineStartMs, restMs, size, o.volume > 0f && hasAudio(o.uri))
         }
 
         sequences += mainSequence
@@ -660,7 +652,7 @@ class ExportManager(context: Context) {
     /**
      * Where and how big each overlay video is drawn. Media3 draws input 0 on top and the last video input at the bottom: input 0 is the invisible clock
      * (see [clockSequence]), inputs 1..n are the overlay layers (top-most first), the last input is the main video. Outside a layer's time
-     * range its alpha is 0, which also hides the black "gap" frames Media3 makes before it starts.
+     * range its alpha is 0: that also hides the last picture of a layer that has ended.
      */
     private class PipCompositorSettings(private val layers: List<OverlayClip>, private val layerSizes: List<Size>, private val frame: Size) : VideoCompositorSettings {
         private var sizes: List<Size> = emptyList()
@@ -713,16 +705,12 @@ class ExportManager(context: Context) {
     }
 
     /** A sound that begins [startMs] into the video: silence (a gap) first, then the sound. */
-    private fun delayedSequence(item: EditedMediaItem, startMs: Long, forceVideo: Boolean = false, restMs: Long = 0L): EditedMediaItemSequence {
+    private fun delayedSequence(item: EditedMediaItem, startMs: Long): EditedMediaItemSequence {
         val b = EditedMediaItemSequence.Builder()
-        // a sequence that begins with a gap would otherwise be treated as audio-only and its video dropped
-        if (forceVideo) b.experimentalSetForceVideoTrack(true)
         // Version 22.1: an audio-only sequence that begins with a gap needs the audio track forced, or Media3 refuses it
         // ("If the first item in the sequence is a Gap, then forceAudioTrack or forceVideoTrack flag must be set")
-        else if (startMs > 0) b.experimentalSetForceAudioTrack(true)
-        if (startMs > 0) b.addGap(startMs * 1000L)
+        if (startMs > 0) { b.experimentalSetForceAudioTrack(true); b.addGap(startMs * 1000L) }
         b.addItem(item)
-        if (restMs >= 34L) b.addGap(restMs * 1000L)          // (see padSequence)
         return b.build()
     }
 
@@ -738,7 +726,7 @@ class ExportManager(context: Context) {
     }
 
     /**
-     * Like [delayedSequence], but the wait before the layer is a transparent picture (a video track all the way), and so is the rest of the film after it ([restMs]):
+     * A video layer: the wait before it is a transparent picture (a video track all the way), and so is the rest of the film after it ([restMs]):
      * the compositor keeps the last picture of a stream that has ended, with the look it had then, so the layer would stay on the screen as a still picture.
      */
     private fun padSequence(item: EditedMediaItem, startMs: Long, restMs: Long, size: Size, hasAudio: Boolean): EditedMediaItemSequence {
