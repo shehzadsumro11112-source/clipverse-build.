@@ -56,6 +56,19 @@ class OverlayExportTest {
         assertTrue("the layer is not once in the middle: ${seen[1]}", seen[1].second < 2)
     }
 
+    /** The phone's own decoder gives up (another app has it): the film is made with Android's own decoders, and the layer is in it. (Android 14 emulator, 30 December 2026: it was left out.) */
+    @Test fun e8_a_busy_decoder_does_not_cost_the_layer() {
+        val main = Clip(id = 1, uri = asset("test.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 6000, width = 320, height = 240)
+        val ov = OverlayClip(id = 2, uri = asset("greenscreen.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 2000, width = 480, height = 270, timelineStartMs = 1500, scale = .5f)
+        val state = EditorState(clips = listOf(main), overlays = listOf(ov)); val em = ExportManager(ctx); val out = File(ctx.cacheDir, "out_busy.mp4"); out.delete()
+        em.failFirst = androidx.media3.transformer.ExportException.createForAssetLoader(IllegalStateException("busy"), androidx.media3.transformer.ExportException.ERROR_CODE_DECODER_INIT_FAILED)
+        runBlocking { em.exportToFile(state, ExportQuality.P720, false, out) { } }
+        val tries = em.report?.attempts?.map { it.label to it.ok }; android.util.Log.e("EXPORTREPORT", "BUSY mode=${em.report?.mode} $tries note=${em.note}")
+        assertTrue("mode ${em.report?.mode}: $tries", em.report?.mode == "FULL" && tries == listOf("GPU compositor" to false, "GPU compositor, Android's own decoders" to true)); wholeFilm("busy", out, state)
+        val seen = listOf(800L, 2500L, 5000L).map { layerGreen(out, it) }
+        assertTrue("the layer is not only there from 1.5 s to 3.5 s: $seen", seen[0].first < 1 && seen[1].first > 5 && seen[2].first < 1)
+    }
+
     /** The layer lies in the film where the preview shows it: [scale] of the frame wide, in its own shape, at its place, turned; in both ways of the export and for every size of the file. */
     @Test fun e7_layer_has_the_size_and_place_of_the_preview() {
         val main = Clip(id = 1, uri = asset("test.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 3000, width = 320, height = 240)

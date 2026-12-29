@@ -106,7 +106,7 @@ K=$(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | he
 [ "$K" = "abcdefghi 1" ] && say "saved project: the names are right and the layer is in it" || { say "saved project: WRONG names or no layer ($K)"; bad=1; }
 # the file itself, as an example for the unit test (only the two test pictures are in it)
 [ -n "$SHOW_PROJECT" ] && { echo "PROJECT $(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | head -c 6000)"; }
-E=$(adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -E "PLAYER ERROR|stands still|watchdog|WITHOUT the effect" | grep -v "Detaching surface timed out" | wc -l)
+E=$(adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -E "PLAYER ERROR|stands still|watchdog|WITHOUT the effect" | grep -vE "Detaching surface timed out|Decoder failed: [a-zA-Z0-9.]*goldfish" | wc -l)          # (goldfish = the decoder of the emulator itself, no phone has it)
 [ "$E" = 0 ] && say "the player had no error" || { say "the player had $E errors (see the notes)"; [ "${PLAIN:-0}" = 1 ] || [ "$SDK" -lt 34 ] || bad=1; }         # an old emulator is slow to give back a screen; what counts is that it plays
 # the exported film itself: the picture has to be as long as the sound (until 5.10.0 it stopped where the layer stopped), and "4 Screens" belongs to the main video only
 film() {

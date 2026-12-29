@@ -97,6 +97,8 @@ class ExportManager(context: Context) {
     var forceCompat: Boolean = false
     /** for tests: only Android's own software decoders read the videos */
     internal var softDecoders: Boolean = false
+    /** for tests: the first way ends with this */
+    internal var failFirst: Exception? = null
     @Volatile private var pipSettings: PipCompositorSettings? = null
 
     /** Renders the project (watermark for free users) into [out]. Never drops a layer silently: see [report]. */
@@ -124,11 +126,13 @@ class ExportManager(context: Context) {
         //   video decoder is needed. Slower, but it KEEPS every layer on phones where two video layers cannot run together.
         // (2, false) = export without separate video layers (blend layers still go through the blend effect). 3 = main video only.
         // The last two LEAVE LAYERS OUT: the report then says so in red.
-        val modes: List<Pair<Int, Boolean>> = when {
-            state.overlays.none { it.blend == 0 } -> listOf(2 to false, 3 to false)
-            compat -> listOf(2 to true, 2 to false, 3 to false)
-            else -> listOf(0 to false, 2 to true, 2 to false, 3 to false)
-        }
+        // A way that ends because the phone's own video decoder gave up is first tried once more with Android's own (software) decoders: slower, but nothing is left out.
+        class Way(val mode: Int, val frames: Boolean = false, val soft: Boolean = false)
+        val ways = ArrayDeque(when {
+            state.overlays.none { it.blend == 0 } -> listOf(Way(2), Way(3))
+            compat -> listOf(Way(2, true), Way(2), Way(3))
+            else -> listOf(Way(0), Way(2, true), Way(2), Way(3))
+        })
         val attempts = ArrayList<ExportAttempt>()
         val probe = ArrayList<String>()
         if (compat) probe += "Software compositing was chosen by the person (Re-export button)."
@@ -148,13 +152,15 @@ class ExportManager(context: Context) {
             val got = withContext(Dispatchers.IO) { runCatching { headFrames?.prefetch(cuts) ?: 0 }.getOrDefault(0) }
             probe += "transitions: ${cuts.size}, pictures read before the export: $got"
         }
-        for ((mode, frames) in modes) {
-            val label = modeLabel(mode, frames)
+        while (ways.isNotEmpty()) {
+            val way = ways.removeFirst(); val mode = way.mode; val frames = way.frames
+            val label = modeLabel(mode, frames) + if (way.soft) ", Android's own decoders" else ""
             try {
                 pipSettings = null
                 ExportProbe.reset()
                 val composition = withContext(Dispatchers.IO) { buildComposition(state, quality, watermark, mode, frames) }
-                withContext(Dispatchers.Main) { runTransformer(composition, out.absolutePath, onProgress) }
+                failFirst?.let { failFirst = null; throw it }
+                withContext(Dispatchers.Main) { runTransformer(composition, out.absolutePath, onProgress, soft = way.soft) }
                 // The export "succeeded". Make sure the compositor really asked for every video layer: a layer it never saw is NOT in the file.
                 val ps = pipSettings
                 ps?.problem(state.totalMs)?.let { throw IllegalStateException(it) }
@@ -172,8 +178,10 @@ class ExportManager(context: Context) {
             } catch (e: Exception) {
                 lastError = e
                 attempts += ExportAttempt(label, false, describe(e))
-                android.util.Log.e("ClipVerseExport", "export mode $mode (frames=$frames) failed", e)
+                android.util.Log.e("ClipVerseExport", "export mode $mode (frames=$frames soft=${way.soft}) failed", e)
+                com.clipverse.app.core.util.CrashReport.crumb("export: $label failed: " + describe(e))
                 runCatching { out.delete() }
+                if (!way.soft && decoderGaveUp(e)) { ways.addFirst(Way(mode, frames, soft = true)); delay(500) }
             }
         }
         headFrames?.close()
@@ -205,6 +213,10 @@ class ExportManager(context: Context) {
         else -> "main video only"
     }
 
+    private fun decoderGaveUp(e: Throwable) = (e as? ExportException)?.errorCode in setOf(
+        ExportException.ERROR_CODE_DECODER_INIT_FAILED, ExportException.ERROR_CODE_DECODING_FAILED, ExportException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+    )
+
     private fun describe(e: Throwable): String {
         val code = (e as? ExportException)?.errorCodeName
         val msg = (e.message ?: "").replace('\n', ' ').take(140)
@@ -224,7 +236,7 @@ class ExportManager(context: Context) {
         val t = when {
             mode == 3 -> Triple("MAIN_ONLY", false, "RED: only the main video was exported. Overlays, texts, pictures and music are NOT in the file.$why")
             kept < expected -> Triple(if (kept == 0) "NO_OVERLAY" else "PARTIAL", false, "RED: only $kept of $expected overlay layers are in the file.$why")
-            firstFail != null -> Triple("FALLBACK", true, "All $expected overlay layers are in the file (software compositing).$why")
+            firstFail != null && frames -> Triple("FALLBACK", true, "All $expected overlay layers are in the file (software compositing).$why")
             expected == 0 -> Triple("FULL", true, "No video layers in this project.")
             else -> Triple("FULL", true, "All $expected overlay layers are in the file.")
         }
@@ -853,7 +865,8 @@ class ExportManager(context: Context) {
         outPath: String,
         onProgress: (Int) -> Unit,
         single: EditedMediaItem? = null,
-        audioOnly: Boolean = false
+        audioOnly: Boolean = false,
+        soft: Boolean = false              // read the videos with Android's own decoders
     ) = coroutineScope {
         var transformer: Transformer? = null
         val holder = ProgressHolder()
@@ -869,10 +882,10 @@ class ExportManager(context: Context) {
                 val builder = Transformer.Builder(context)
                 // default is 10 s without a new sample; two video decoders + a shader can start slower than that on some phones
                 builder.setMaxDelayBetweenMuxerSamplesMs(45_000L)
-                if (softDecoders) builder.setAssetLoaderFactory(androidx.media3.transformer.DefaultAssetLoaderFactory(
-                    context, androidx.media3.transformer.DefaultDecoderFactory.Builder(context).setMediaCodecSelector(androidx.media3.exoplayer.mediacodec.MediaCodecSelector.PREFER_SOFTWARE).build(),
-                    androidx.media3.common.util.Clock.DEFAULT, null
-                ))
+                // a decoder that cannot be opened (another app or the preview still has it) is replaced by the next one of the phone
+                val decoders = androidx.media3.transformer.DefaultDecoderFactory.Builder(context).setEnableDecoderFallback(true)
+                if (soft || softDecoders) decoders.setMediaCodecSelector(androidx.media3.exoplayer.mediacodec.MediaCodecSelector.PREFER_SOFTWARE)
+                builder.setAssetLoaderFactory(androidx.media3.transformer.DefaultAssetLoaderFactory(context, decoders.build(), androidx.media3.common.util.Clock.DEFAULT, null))
                 if (audioOnly) builder.setAudioMimeType(MimeTypes.AUDIO_AAC)
                 else {
                     builder.setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
