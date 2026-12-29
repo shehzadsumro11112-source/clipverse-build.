@@ -46,7 +46,10 @@ class PreviewController(context: Context) {
                 .build()
         ).build().apply {
             setSeekParameters(SeekParameters.EXACT)
+            setVideoFrameMetadataListener { _, _, _, _ -> pictures++ }
         }
+    /** the pictures that the effect pipeline has shown so far (counted on the player's own thread, see [lookForPictures]) */
+    @Volatile private var pictures = 0
     /**
      * The main preview player. It is REPLACED by a new one whenever the video effect chain changes (see [setEffects]):
      * the preview's PlayerView follows it. Called after a swap (tests attach their surface here).
@@ -225,11 +228,14 @@ class PreviewController(context: Context) {
     private val mainListener: Player.Listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 this@PreviewController.isPlaying = isPlaying
-                movedTo = -1L                       // what stood still before does not count against a player that has just started
+                movedTo = -1L; knownPictures = -1   // what stood still before does not count against a player that has just started
                 syncAudio()
             }
 
-            override fun onRenderedFirstFrame() { hasFrame = true; if (android.os.SystemClock.uptimeMillis() - lastErrorAt > 5000L) errorRetries = 0; if (seekBusy) seeksShown++; seekShown() }
+            override fun onRenderedFirstFrame() {
+                if (newPlayerAt > 0L) { com.clipverse.app.core.util.CrashReport.crumb("first picture after ${android.os.SystemClock.uptimeMillis() - newPlayerAt} ms"); newPlayerAt = 0L }
+                hasFrame = true; if (android.os.SystemClock.uptimeMillis() - lastErrorAt > 5000L) errorRetries = 0; if (seekBusy) seeksShown++; seekShown()
+            }
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -637,6 +643,7 @@ class PreviewController(context: Context) {
      */
     // a new main player waits a moment before it takes the screen surface (see freshMainPlayer)
     private var swapPending = false
+    private var newPlayerAt = 0L
     private var pendingTarget = 0L
     private var pendingPlay = false
     private var swapToken = 0
@@ -651,6 +658,7 @@ class PreviewController(context: Context) {
     private fun freshMainPlayer(items: List<MediaItem>, targetMs: Long, playWhenReady: Boolean) {
         com.clipverse.app.core.util.CrashReport.crumb("new main player: items=${items.size} effects=${currentEffects.size} at=$targetMs play=$playWhenReady overlays=${userOverlays.size} heads=${activeHeads.size}")
         noSeeks()
+        newPlayerAt = android.os.SystemClock.uptimeMillis()
         val old = player
         val params = old.playbackParameters
         val vol = old.volume
@@ -827,12 +835,77 @@ class PreviewController(context: Context) {
             return false
         }
         if (t - movedAt < 2500L) return false
-        movedAt = t; stoppedAt = t; stops++
+        movedAt = t
+        startAnew(now)
+        return true
+    }
+
+    /** The preview is stuck: the pipeline is made anew on a new view, the second time in a row it is left out. */
+    private fun startAnew(now: Long) {
+        stoppedAt = android.os.SystemClock.uptimeMillis(); stops++; stuckPictures++
         com.clipverse.app.core.util.CrashReport.crumb("the picture stands still at $now ($stops): " + debugInfo())
         if (effectsOn && stops >= 2) goPlain(now, true, forGood = ++stuckTimes >= 2)
         else { if (effectsOn) { hasFrame = false; viewVersion++ }; errorRetries = 0; rebuildMainPlayer(now); if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() } }
         watchPlay(0)
-        return true
+    }
+    /** for tests: how often that was needed */
+    internal var stuckPictures = 0
+
+    private var knownPictures = -1
+    private var knownAt = 0L                    // the playhead and the time when the last new picture was seen
+    private var knownT = 0L
+    private var lookedT = 0L
+    private var asking = false
+
+    /**
+     * The clock runs, but the effect pipeline shows nothing new for one and a half seconds. That can be right: a recording of a screen on which nothing moves has no pictures there.
+     * So the file is asked whether it has one. If it does, the pipeline has lost it, and it is made anew (Android 8 emulator, once in five walks, 30 December 2026).
+     */
+    private fun lookForPictures(now: Long) {
+        val t = android.os.SystemClock.uptimeMillis(); val n = pictures
+        if (!effectsOn || !isPlaying || n != knownPictures || now < knownAt || t - lookedT > 1000L) { knownPictures = n; knownAt = now; knownT = t; lookedT = t; return }
+        lookedT = t                                                             // (more than a second: nobody has looked meanwhile)
+        if (asking || t - knownT < 1500L || now - knownAt < 1300L || now >= totalMs - 300L) return
+        asking = true
+        val p = player; val list = clips; val from = knownAt + 250L; val to = now - 250L
+        kotlin.concurrent.thread(name = "pictures") {
+            val due = runCatching { pictureDue(list, from, to) }.getOrDefault(false)
+            redrawHandler.post {
+                asking = false
+                if (p !== player || !isPlaying || pictures != n) return@post
+                if (due) startAnew(globalPosition()) else { knownAt = globalPosition(); knownT = android.os.SystemClock.uptimeMillis() }
+            }
+        }
+    }
+
+    /** Is there a picture in the main videos between these two moments of the timeline? */
+    private fun pictureDue(list: List<Clip>, from: Long, to: Long): Boolean {
+        var acc = 0L
+        for (c in list) {
+            val end = acc + c.timelineMs
+            if (from < acc && to >= acc) return true                  // a new clip has begun, and every clip has a first picture
+            if (from in acc until end) {
+                val a = c.startMs + ((from - acc) * c.speed).toLong(); val b = c.startMs + ((minOf(to, end) - acc) * c.speed).toLong()
+                if (hasPicture(c.uri, a * 1000L, b * 1000L)) return true
+            }
+            acc = end
+        }
+        return false
+    }
+
+    private fun hasPicture(uri: android.net.Uri, fromUs: Long, toUs: Long): Boolean {
+        val ex = android.media.MediaExtractor()
+        try {
+            ex.setDataSource(appContext, uri, null)
+            val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME).orEmpty().startsWith("video/") } ?: return false
+            ex.selectTrack(track); ex.seekTo(fromUs, android.media.MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            for (i in 0 until 4000) {
+                val s = ex.sampleTime
+                if (s in fromUs..toUs) return true
+                if (s < 0L || s > toUs + 1_000_000L || !ex.advance()) return false
+            }
+            return false
+        } finally { ex.release() }
     }
 
     /** One line about the players, for tests and error reports. */
@@ -889,6 +962,7 @@ class PreviewController(context: Context) {
         val p = globalPosition()
         positionMs = p
         if (stoodStill(p)) return
+        lookForPictures(p)
         applyFadeVolumes(onlyFaded = true)
         if (headAll.isNotEmpty()) refreshHeads()
         if (isPlaying) syncAudio(force = false)

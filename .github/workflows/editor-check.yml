@@ -78,7 +78,9 @@ jobs:
           ram-size: 3072M
           heap-size: 256M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: sh .github/${{ matrix.walk }}-apk.sh
+          script: |
+            sh .github/heap.sh
+            sh .github/${{ matrix.walk }}-apk.sh
       - name: Keep the pictures
         if: always()
         env:

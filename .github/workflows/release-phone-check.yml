@@ -40,7 +40,9 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: sh .github/release-phone-check.sh
+          script: |
+            sh .github/heap.sh
+            sh .github/release-phone-check.sh
       - name: Keep the pictures
         if: always()
         env:
@@ -93,7 +95,9 @@ jobs:
           ram-size: 3072M
           heap-size: 256M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back virtualscene -camera-front emulated
-          script: sh .github/${{ matrix.walk }}.sh
+          script: |
+            sh .github/heap.sh
+            sh .github/${{ matrix.walk }}.sh
       - name: Keep the pictures
         if: always()
         env:
