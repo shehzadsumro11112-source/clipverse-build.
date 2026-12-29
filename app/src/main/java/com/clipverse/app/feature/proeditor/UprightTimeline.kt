@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -63,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -165,6 +167,9 @@ class UprightActions(
     val moveText: (Long, Long) -> Unit = { _, _ -> },
     val resizeText: (Long, Long, Long) -> Unit = { _, _, _ -> }
 )
+
+/** Does the track still run on after a quick finger? Then the next touch only stops it: it must not catch an edge that happens to pass under it. */
+private val LocalRunning = staticCompositionLocalOf<() -> Boolean> { { false } }
 
 /** The edge of a clip under a finger. [from] .. [to] = the used part of its file (source ms). */
 private class Pull(
@@ -314,7 +319,7 @@ fun UprightTimeline(
             }
         }
 
-        Column(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalRunning provides { run?.isActive == true }) { Column(Modifier.fillMaxSize()) {
             TimeRuler(totalMs, ppm, offsetNow, Modifier.fillMaxWidth().height(Up.RulerH).pointerInput(Unit, scrubber))
             Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
                 Box(
@@ -396,7 +401,7 @@ fun UprightTimeline(
                     ) { Icon(Icons.Filled.Add, "Add clip", tint = Color(0xFF15151E), modifier = Modifier.size(26.dp)) }
                 }
             }
-        }
+        } }
         if (state.clips.isEmpty()) Text(
             "Tap + to add a video", color = Up.Soft, fontSize = 13.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = Up.RulerH + Up.StripTop + 18.dp)
         )
@@ -554,12 +559,14 @@ private fun Edge(left: Boolean, name: String, modifier: Modifier, tall: Dp, onSt
     val start by rememberUpdatedState(onStart)
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onEnd)
+    val running by rememberUpdatedState(LocalRunning.current)
     Box(
         modifier.width(Up.HandleW).height(tall)
             .clip(if (left) RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp) else RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp)).background(Color.White)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (running()) return@awaitEachGesture
                     var pulling = false
                     var sum = Offset.Zero
                     val least = 3.dp.toPx()                          // a finger on an edge means the edge: it follows almost at once

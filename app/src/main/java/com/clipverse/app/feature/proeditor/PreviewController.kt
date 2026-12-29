@@ -228,7 +228,7 @@ class PreviewController(context: Context) {
                 syncAudio()
             }
 
-            override fun onRenderedFirstFrame() { hasFrame = true; if (android.os.SystemClock.uptimeMillis() - lastErrorAt > 5000L) errorRetries = 0; }
+            override fun onRenderedFirstFrame() { hasFrame = true; if (android.os.SystemClock.uptimeMillis() - lastErrorAt > 5000L) errorRetries = 0; scrubShown() }
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -514,14 +514,35 @@ class PreviewController(context: Context) {
     /** While a finger scrubs the timeline: fast (keyframe) seeks, and no audio chasing. */
     fun beginScrub() {
         scrubbing = true
+        scrubBusy = false; scrubNext = -1L
         player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
     }
 
     /** Finger lifted: one exact seek to the final position, then the sounds catch up. */
     fun endScrub() {
         scrubbing = false
+        scrubBusy = false; scrubNext = -1L
+        redrawHandler.removeCallbacks(scrubLate)
         player.setSeekParameters(SeekParameters.EXACT)
         seekToGlobal(positionMs)
+    }
+
+    // A finger asks for 60 to 120 places a second, far more than a phone can draw. Every new seek threw away the picture before it was shown, and the emptying of the
+    // effect pipeline many times a second could break it (a picture that stands still while the sound runs, "glError: invalid value"; emulator, 30 December 2026).
+    // So one seek at a time: when its picture is there, the newest wanted place comes next.
+    private var scrubBusy = false
+    private var scrubNext = -1L
+    private val scrubLate = Runnable { scrubShown() }          // the picture did not come: go on without it
+    /** only for tests: every wanted place at once, like until 5.10 */
+    internal var scrubAll = false
+
+    private fun scrubShown() {
+        if (!scrubBusy) return
+        scrubBusy = false
+        redrawHandler.removeCallbacks(scrubLate)
+        val n = scrubNext
+        scrubNext = -1L
+        if (scrubbing && n >= 0L) seekToGlobal(n)
     }
 
     /** Version 32.1: the preview's live colour look (see LiveGrade). */
@@ -778,6 +799,11 @@ class PreviewController(context: Context) {
         if (clips.isEmpty()) return
         val target = ms.coerceIn(0, totalMs)
         if (swapPending) { pendingTarget = target; positionMs = target; return }     // a new player is about to start there
+        if (scrubbing && !scrubAll) {
+            if (scrubBusy) { scrubNext = target; positionMs = target; return }
+            scrubBusy = true
+            redrawHandler.postDelayed(scrubLate, 350L)
+        }
         var acc = 0L
         for ((i, c) in clips.withIndex()) {
             if (target < acc + c.timelineMs || i == clips.lastIndex) {
