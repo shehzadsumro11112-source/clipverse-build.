@@ -251,7 +251,11 @@ data class TextItem(
 }
 
 /** One point of a tracking path: [tMs] after the item starts it is moved by dx / dy (fractions of the frame). */
-data class TrackPt(val tMs: Long, val dx: Float, val dy: Float)
+data class TrackPt(      // the names in saved projects are fixed like those of ProjectStore.Saved
+    @field:com.google.gson.annotations.SerializedName(value = "a", alternate = ["tMs"]) val tMs: Long,
+    @field:com.google.gson.annotations.SerializedName(value = "b", alternate = ["dx"]) val dx: Float,
+    @field:com.google.gson.annotations.SerializedName(value = "c", alternate = ["dy"]) val dy: Float
+)
 
 /** Where the tracking path puts the item [relMs] after its start (straight line between points). */
 fun trackOffset(pts: List<TrackPt>, relMs: Long): Pair<Float, Float> {

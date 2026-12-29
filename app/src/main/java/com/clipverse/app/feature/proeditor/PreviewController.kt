@@ -47,7 +47,14 @@ class PreviewController(context: Context) {
     private var effectsOn = false
     /** true after the effect chain failed again and again: the preview then plays without it (shown to the user) */
     var effectsFailed by mutableStateOf(false); private set
+    /** true while the preview plays without the effect pipeline although the project has effects (this phone cannot run it). The export is not changed. */
+    var plain by mutableStateOf(false); private set
+    /** the preview's view is made anew when this changes: a new view has a new screen surface, which the old pipeline does not hold */
+    var viewVersion by mutableIntStateOf(0); private set
+    /** the pipeline could not even start: it is not tried again while this editor is open */
+    private var pipelineBroken = false
     private var errorRetries = 0
+    private var retryToken = 0
     private var lastErrorAt = 0L
     private val audioPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private val voicePlayer: ExoPlayer = ExoPlayer.Builder(context).build()
@@ -62,6 +69,9 @@ class PreviewController(context: Context) {
     var overlayVersion by mutableIntStateOf(0); private set
     /** true after the phone could not run the main video and a video layer together: the layer is then not shown in the preview (the export still has it) */
     var overlayPreviewOff by mutableStateOf(false); private set
+    /** layers whose own player failed: they are shown as still pictures that follow the playhead */
+    private val stillLayers = androidx.compose.runtime.mutableStateMapOf<Long, Boolean>()
+    fun showsStills(id: Long): Boolean = overlayPreviewOff || stillLayers[id] == true
 
     // ---- blend modes in the preview: blended layers are mixed in by the GPU (see PreviewBlend.kt)
     var blendPreviewOn by mutableStateOf(true); private set
@@ -168,13 +178,18 @@ class PreviewController(context: Context) {
     }
 
     /** A light player for a video layer: software-decoder fallback and at most 720p, so it does not starve the main video. */
-    private fun newOverlayPlayer(): ExoPlayer =
+    private fun newOverlayPlayer(id: Long): ExoPlayer =
         ExoPlayer.Builder(appContext, androidx.media3.exoplayer.DefaultRenderersFactory(appContext).setEnableDecoderFallback(true)).build().apply {
             trackSelectionParameters = trackSelectionParameters.buildUpon().setMaxVideoSize(720, 1280).build()
+            var tries = 0
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     com.clipverse.app.core.util.CrashReport.crumb("LAYER PLAYER ERROR ${error.errorCodeName}: " +
                         generateSequence(error as Throwable) { it.cause }.take(3).joinToString(" <- ") { (it.javaClass.simpleName + ": " + (it.message ?: "")).take(100) })
+                    // the phone may have been busy with the main video for a moment: once more, then the layer is shown as still pictures
+                    if (++tries <= 2) redrawHandler.postDelayed({
+                        if (overlaySlots[id]?.player === this@apply && playerError != null) { prepare(); syncAudio(force = true) }
+                    }, 700L * tries) else stillLayers[id] = true
                 }
             })
         }
@@ -217,24 +232,30 @@ class PreviewController(context: Context) {
                 }
                 // an effect-pipeline hiccup (e.g. the screen surface was still busy): only build the player again, keep every layer
                 val glError = generateSequence(error as Throwable) { it.cause }.any { it is androidx.media3.common.VideoFrameProcessingException }
-                // the same effect chain keeps failing: play WITHOUT the effects (the video must always play; export is not changed)
-                if (glError && effectsOn && clips.isNotEmpty() && errorRetries >= 4 && !effectsFailed) {
-                    effectsFailed = true
-                    com.clipverse.app.core.util.CrashReport.crumb("effects preview OFF after ${errorRetries} errors")
-                    currentEffects = listOf(keepPipelineEffect)
-                    val wasPlaying = player.playWhenReady
+                if (glError && effectsOn && clips.isNotEmpty()) {
+                    val wasPlaying = player.playWhenReady || (swapPending && pendingPlay)
                     val at = positionMs
-                    redrawHandler.postDelayed({ rebuildMainPlayer(at); pendingPlay = wasPlaying }, 300L)
-                    return
-                }
-                if (glError && effectsOn && clips.isNotEmpty() && errorRetries < 4) {
-                    errorRetries++
-                    val wasPlaying = player.playWhenReady
-                    val at = positionMs
-                    // "EGL surface / already connected": the old pipeline still holds the screen -> wait longer each time
-                    val egl = generateSequence(error as Throwable) { it.cause }.any { (it.message ?: "").contains("EGL surface", true) }
-                    if (egl) surfaceDelay = minOf(1200L, maxOf(200L, surfaceDelay * 2))
-                    redrawHandler.postDelayed({ val r = errorRetries; rebuildMainPlayer(at); errorRetries = r; pendingPlay = wasPlaying }, if (egl) surfaceDelay else 150L)
+                    val chain = generateSequence(error as Throwable) { it.cause }
+                    // a part of the pipeline is missing in this app or on this phone: trying again cannot help
+                    val never = chain.any { it is ReflectiveOperationException || it is LinkageError }
+                    if (!never && errorRetries < 4) {
+                        errorRetries++
+                        // "EGL surface / already connected": the old pipeline still holds the screen -> wait longer each time
+                        val egl = chain.any { (it.message ?: "").contains("EGL surface", true) }
+                        if (egl) surfaceDelay = minOf(1200L, maxOf(200L, surfaceDelay * 2))
+                        retryLater(at, wasPlaying, if (egl) surfaceDelay else 150L)
+                        return
+                    }
+                    val started = error.errorCode != androidx.media3.common.PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED
+                    if (started && !effectsFailed) {
+                        // the same effect chain keeps failing while it runs: the pipeline WITHOUT the effects (the export is not changed)
+                        effectsFailed = true
+                        com.clipverse.app.core.util.CrashReport.crumb("effects preview OFF after ${errorRetries} errors")
+                        currentEffects = listOf(keepPipelineEffect)
+                        retryLater(at, wasPlaying, 300L)
+                        return
+                    }
+                    goPlain(at, wasPlaying, forGood = !started)
                     return
                 }
                 if (blendSources().isNotEmpty()) disableBlendPreview(error.errorCodeName)     // first suspect: the blend shader / surface
@@ -251,11 +272,8 @@ class PreviewController(context: Context) {
                     overlayPreviewOff = true
                     overlaySlots.values.forEach { it.player.stop(); it.player.clearMediaItems(); it.key = "" }
                 }
-                val at = positionMs
-                val retries = errorRetries
-                rebuildMainPlayer(at)
-                errorRetries = retries
-                player.playWhenReady = wasPlaying                  // keep playing if it was playing (auto-recover)
+                // a moment later: the decoder that was just given back needs some time until another player can have it
+                retryLater(positionMs, wasPlaying, 300L * errorRetries)
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = applyClipParams()
@@ -289,12 +307,7 @@ class PreviewController(context: Context) {
         if (newClips.isEmpty()) {
             player.clearMediaItems(); positionMs = 0; return
         }
-        val items = newClips.map { c ->
-            MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
-            ).build()
-        }
+        val items = itemsOf(newClips)
         playlistEmptied = false
         if (effectsOn) {
             // a new playlist on a player that has video effects gets stuck too (emulator test): new player
@@ -454,7 +467,7 @@ class PreviewController(context: Context) {
         var added = false
         for (o in list) {
             if (overlayPreviewOff) continue
-            val slot = overlaySlots.getOrPut(o.id) { added = true; OverlaySlot(newOverlayPlayer()) }
+            val slot = overlaySlots.getOrPut(o.id) { added = true; OverlaySlot(newOverlayPlayer(o.id)) }
             slot.startMs = o.timelineStartMs
             slot.speed = o.speed
             slot.player.volume = o.volume.coerceIn(0f, 1f)
@@ -468,6 +481,7 @@ class PreviewController(context: Context) {
             val key = "${o.uri}:${o.startMs}:${o.endMs}"
             if (key != slot.key) {            // new video or new trim: reload. A plain move / resize only re-aligns.
                 slot.key = key
+                stillLayers.remove(o.id)
                 slot.player.setMediaItem(
                     MediaItem.Builder().setUri(o.uri).setClippingConfiguration(
                         MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(o.endMs).build()
@@ -578,10 +592,37 @@ class PreviewController(context: Context) {
                 seekToGlobal(pendingTarget)
             }
             np.playWhenReady = pendingPlay
+            pendingPlay = false
         }, surfaceDelay)
     }
 
+    /**
+     * The video must always play. When the effect pipeline cannot run, the preview goes on without it: a new view (the old screen surface may still be held
+     * by the pipeline) and a new player that draws straight on it. Shape 9:16 is then made by the view, transitions by [TransitionOverlayView].
+     */
+    private fun goPlain(at: Long, play: Boolean, forGood: Boolean) {
+        com.clipverse.app.core.util.CrashReport.crumb("preview WITHOUT the effect pipeline" + if (forGood) " (it cannot start here)" else "")
+        effectsFailed = true; plain = true
+        if (forGood) pipelineBroken = true
+        effectsOn = false; currentEffects = emptyList(); errorRetries = 0
+        if (blendSources().isNotEmpty()) disableBlendPreview("no pipeline")        // blended layers are shown as normal layers
+        hasFrame = false
+        viewVersion++
+        val token = ++swapToken                                                     // a swap that still waits is not wanted any more
+        swapPending = true; pendingTarget = at.coerceIn(0L, (totalMs - 1).coerceAtLeast(0L)); pendingPlay = play
+        redrawHandler.postDelayed({
+            if (token == swapToken && clips.isNotEmpty()) freshMainPlayer(itemsOf(clips), pendingTarget, pendingPlay)
+        }, 250L)
+    }
+
+    private fun itemsOf(list: List<Clip>): List<MediaItem> = list.map { c ->
+        MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
+        ).build()
+    }
+
     fun setEffects(effectsIn: List<Effect>) {
+        if (pipelineBroken) { plain = effectsIn.isNotEmpty(); return }
         // the effect pipeline (OpenGL) makes preview heavier and can delay the first frame: use it only when an effect is on
         if (effectsIn.isEmpty() && !effectsOn) return
         // Once the preview runs through the effect pipeline it STAYS on it (a do-nothing effect when no effect is left).
@@ -590,6 +631,7 @@ class PreviewController(context: Context) {
         val effects = effectsIn.ifEmpty { listOf(keepPipelineEffect) }
         com.clipverse.app.core.util.CrashReport.crumb("effects: " + effects.joinToString { it.javaClass.simpleName.ifEmpty { "anon" } })
         effectsOn = true
+        plain = false
         if (effects != currentEffects) { effectsFailed = false; errorRetries = 0 }
         currentEffects = effects
         val old = player
@@ -599,14 +641,22 @@ class PreviewController(context: Context) {
         freshMainPlayer((0 until old.mediaItemCount).map { old.getMediaItemAt(it) }, globalPosition(), old.playWhenReady)
     }
 
+    /** After an error: the main video again in a moment, at the same place, and playing if it was playing. Not when the person has pressed Play meanwhile (that loads it at once). */
+    private fun retryLater(at: Long, play: Boolean, delayMs: Long) {
+        val token = ++retryToken
+        redrawHandler.postDelayed({
+            if (token != retryToken || clips.isEmpty()) return@postDelayed
+            val r = errorRetries
+            rebuildMainPlayer(at)
+            errorRetries = r
+            if (swapPending) pendingPlay = play else player.playWhenReady = play
+        }, delayMs)
+    }
+
     /** The main player's playlist again from [clips] (used when the player lost it or got stuck), playhead kept. */
     private fun rebuildMainPlayer(at: Long) {
         if (clips.isEmpty()) return
-        val items = clips.map { c ->
-            MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
-            ).build()
-        }
+        val items = itemsOf(clips)
         val target = at.coerceIn(0L, (totalMs - 1).coerceAtLeast(0L))
         if (effectsOn) { freshMainPlayer(items, target, player.playWhenReady || pendingPlay); return }   // effects: always a new player
         player.setMediaItems(items); player.prepare()
@@ -614,44 +664,61 @@ class PreviewController(context: Context) {
     }
 
     private var playWatch = 0
+    private var watching = false
     private var frozenCount = 0
 
     fun togglePlay() {
         com.clipverse.app.core.util.CrashReport.crumb(if (player.isPlaying) "pause" else "play at $positionMs")
-        if (swapPending) { pendingPlay = !pendingPlay; return }
+        if (watching && !player.isPlaying && (player.playWhenReady || (swapPending && pendingPlay))) return     // it is already starting: a second tap does not begin again
+        if (swapPending) { pendingPlay = !pendingPlay; if (pendingPlay) watchPlay(0); return }
         if (player.isPlaying) { player.pause(); return }
         errorRetries = 0
         // The play button must never be dead: if the player lost its playlist or is in an error, load it again first.
         if (clips.isNotEmpty() && (player.mediaItemCount != clips.size || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
+            retryToken++                                    // a retry that still waits is not wanted any more
             rebuildMainPlayer(positionMs)
         }
         if (positionMs >= totalMs - 50) seekToGlobal(0)
-        player.playWhenReady = true
-        player.play()
-        // Watchdog: if nothing is playing after 2.5 s, load the main playlist again and start, once (the layers stay on).
-        // Also when the player SAYS it plays but the playhead does not move (emulator: READY + playing, frames stuck in the pipeline).
-        val my = ++playWatch
+        if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() }      // a new player starts as soon as it has the screen
+        watchPlay(0)
+    }
+
+    /**
+     * Watchdog of the Play button: it must never be dead. When nothing plays after a few seconds (or the player SAYS it plays but the playhead does not move;
+     * emulator: READY + playing, frames stuck in the pipeline), a little more is given up each time:
+     * the same again -> without the live video layers (they are shown as still pictures) -> without the effect pipeline. The export always has everything.
+     */
+    private fun watchPlay(round: Int) {
+        val my = if (round == 0) ++playWatch else playWatch
         val startPos = globalPosition()
+        watching = true
         redrawHandler.postDelayed({
-            if (my != playWatch || !player.playWhenReady || clips.isEmpty()) return@postDelayed
+            if (my != playWatch) return@postDelayed
+            watching = false
+            if (!(player.playWhenReady || (swapPending && pendingPlay)) || clips.isEmpty()) return@postDelayed
             val now = globalPosition()
             val frozen = player.isPlaying && kotlin.math.abs(now - startPos) < 150L && now < totalMs - 300L
             if (player.isPlaying && !frozen) return@postDelayed
-            val stuck = frozen || player.playerError != null || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING
-            if (!stuck) return@postDelayed
+            val stuck = frozen || swapPending || player.playerError != null || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING
+            if (!stuck || round > 3) return@postDelayed
+            com.clipverse.app.core.util.CrashReport.crumb("play watchdog $round at $now: " + debugInfo())
             if (frozen) {
-                com.clipverse.app.core.util.CrashReport.crumb("play watchdog: playhead frozen at $now -> new player")
                 // frozen twice: the transition helper picture is the likely load -> preview the cuts without it (export is not changed)
                 if (++frozenCount >= 2 && activeHeads.isNotEmpty() && !headsOff) {
                     headsOff = true; activeHeads = emptyList(); applyOverlays(userOverlays)
                     com.clipverse.app.core.util.CrashReport.crumb("play watchdog: transition helper off")
                 }
             }
+            if (round >= 2 && effectsOn) { goPlain(positionMs, true, forGood = true); watchPlay(round + 1); return@postDelayed }
+            if (round >= 1 && overlaySlots.isNotEmpty() && !overlayPreviewOff) {
+                overlayPreviewOff = true
+                overlaySlots.values.forEach { it.player.stop(); it.player.clearMediaItems(); it.key = "" }
+            }
             errorRetries = 0
             rebuildMainPlayer(positionMs)
-            player.playWhenReady = true
-            player.play()
-        }, 3000L)
+            if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() }
+            watchPlay(round + 1)
+        }, 3000L + 2000L * round)
     }
 
     /** One line about the players, for tests and error reports. */
@@ -664,7 +731,7 @@ class PreviewController(context: Context) {
     /** Transform: live zoom / move of one clip (see [LiveClipXf]). */
     val liveClipXf = LiveClipXf()
 
-    fun pause() { playWatch++; pendingPlay = false; player.pause() }
+    fun pause() { playWatch++; watching = false; pendingPlay = false; player.pause() }
 
     /** The video layers' own preview players back on (green screen / overlays visible again), e.g. when the Chroma key panel opens. */
     fun restoreOverlayPreview() {

@@ -23,6 +23,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -132,6 +133,8 @@ fun OverlayPreview(
         Box(Modifier.fillMaxSize().clip(maskShape(overlay.mask))) {
             if (keyedView) {
                 KeyedLayerView(controller, overlay)
+            } else if (!ghost && controller.showsStills(overlay.id)) {
+                LayerStills(controller, overlay)
             } else {
                 AndroidView(
                     factory = { ctx ->
@@ -190,6 +193,30 @@ private fun KeyedLayerView(controller: PreviewController, overlay: OverlayClip) 
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
             modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+/**
+ * A layer whose own player cannot run next to the main video on this phone (too few video decoders): still pictures that follow the playhead,
+ * two for each second. The main video plays on, and the export has the real layer.
+ */
+@Composable
+private fun LayerStills(controller: PreviewController, overlay: OverlayClip) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val now by rememberUpdatedState(overlay)
+    val at by remember(overlay.id) {
+        derivedStateOf {
+            val o = now
+            o.startMs + (((controller.positionMs - o.timelineStartMs) * o.speed).toLong().coerceIn(0L, (o.endMs - o.startMs - 1L).coerceAtLeast(0L))) / 500L * 500L
+        }
+    }
+    var pic by remember(overlay.uri) { androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null) }
+    androidx.compose.runtime.LaunchedEffect(overlay.uri, at) { ThumbnailStore.frame(ctx, overlay.uri, at)?.let { pic = it } }
+    pic?.let {
+        androidx.compose.foundation.Image(
+            bitmap = it.asImageBitmap(), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = if (overlay.flipH) -1f else 1f }
         )
     }
 }

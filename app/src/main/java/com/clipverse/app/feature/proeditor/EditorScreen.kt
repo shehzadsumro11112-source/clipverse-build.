@@ -1600,24 +1600,29 @@ private fun PreviewCard(
     ) {
         // inner box = exact video rectangle, so overlays line up with the exported video
         BoxWithConstraints(Modifier.aspectRatio(aspect)) {
-            AndroidView(
-                factory = { ctx ->
-                    // TextureView layout: shows the picture reliably inside rounded/clipped cards
-                    (android.view.LayoutInflater.from(ctx).inflate(com.clipverse.app.R.layout.editor_player, null) as PlayerView).apply {
-                        useController = false
-                        player = controller.player
-                        controller.playerView = this
-                    }
-                },
-                update = { pv ->
-                    if (pv.player !== controller.player) pv.player = controller.player      // the player is replaced when effects change
-                    // turned 90 / 270 degrees: the box already has the turned shape, so the picture FILLS it (no small picture in black)
-                    val want = if (state.rotation % 180 != 0) AspectRatioFrameLayout.RESIZE_MODE_FILL else AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    if (pv.resizeMode != want) pv.resizeMode = want
-                },
-                onRelease = { if (controller.playerView === it) controller.playerView = null; it.player = null },
-                modifier = Modifier.fillMaxSize()
-            )
+            // without the effect pipeline (see PreviewController.plain) the view itself makes the shape of the project
+            val fills = cropAspect(state.crop) != null && state.fitMode == 0 && state.rotation % 180 == 0
+            key(controller.viewVersion) {
+                AndroidView(
+                    factory = { ctx ->
+                        // TextureView layout: shows the picture reliably inside rounded/clipped cards
+                        (android.view.LayoutInflater.from(ctx).inflate(com.clipverse.app.R.layout.editor_player, null) as PlayerView).apply {
+                            useController = false
+                            player = controller.player
+                            controller.playerView = this
+                        }
+                    },
+                    update = { pv ->
+                        if (pv.player !== controller.player) pv.player = controller.player      // the player is replaced when effects change
+                        // turned 90 / 270 degrees: the box already has the turned shape, so the picture FILLS it (no small picture in black)
+                        val want = if (controller.plain) (if (fills) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                            else if (state.rotation % 180 != 0) AspectRatioFrameLayout.RESIZE_MODE_FILL else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        if (pv.resizeMode != want) pv.resizeMode = want
+                    },
+                    onRelease = { if (controller.playerView === it) controller.playerView = null; it.player = null },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             // poster: first frame of the current clip until the player shows its own picture (no black preview)
             if (!controller.hasFrame) {
                 val clip = state.clips.firstOrNull()
@@ -1629,13 +1634,13 @@ private fun PreviewCard(
                 poster?.let {
                     androidx.compose.foundation.Image(
                         it.asImageBitmap(), null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        contentScale = if (fills) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
             }
             // transitions drawn over the player (when the preview has no effect pipeline), from the pictures read ahead
-            if (transitionOverlay) {
+            if (transitionOverlay || controller.plain) {
                 var ov by remember { mutableStateOf<TransitionOverlayView?>(null) }
                 AndroidView(
                     factory = { c -> TransitionOverlayView(c).also { ov = it } },
@@ -1709,10 +1714,22 @@ private fun PreviewCard(
             }
             // Transform open: pinch / drag the main video (on top of everything, takes all touches)
             transformXf?.let { xf -> ClipTransformLayer(xf, onStart = onXfStart, onChange = onXfChange, onEnd = onXfEnd) }
+            // the preview had to leave something out: say so, or people think that their work is gone
+            if (controller.plain && showsEffects(state)) Text(
+                "Filters and effects are not shown here. Your export has them.", color = Color.White, fontSize = 9.sp, lineHeight = 11.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.align(Alignment.TopCenter).padding(4.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xB3000000)).padding(horizontal = 6.dp, vertical = 3.dp)
+            )
         }
 
     }
 }
+
+/** Is there anything in the project that only the effect pipeline can show? (The 9:16 shape and the transitions are also made without it.) */
+private fun showsEffects(s: EditorState): Boolean =
+    gradeRangesOf(s).isNotEmpty() || s.mirror || s.rotation != 0 || s.fitMode != 0 || s.lutPath != null || s.adjBrightness != 0f || s.adjContrast != 0f || s.adjSaturation != 0f ||
+        s.adjWarmth != 0f || s.adjTint != 0f || s.adjHue != 0f || s.adjSharpen != 0f || s.adjHighlights != 0f || s.adjShadows != 0f || s.adjFade != 0f || s.adjVignette != 0f || s.adjGrain != 0f ||
+        LiveClips().also { it.update(s.clips) }.let { it.hadMotion || it.fx.isNotEmpty() || it.beauty.isNotEmpty() || it.fxLib.isNotEmpty() || it.mask.isNotEmpty() || it.anim.isNotEmpty() }
 
 /** The Activity behind a Compose context (needed to show the export ad). */
 private fun activityOf(c: android.content.Context): android.app.Activity? {

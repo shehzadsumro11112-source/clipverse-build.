@@ -11,6 +11,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
 import com.google.gson.JsonSerializationContext
 import com.google.gson.JsonSerializer
+import com.google.gson.annotations.SerializedName
 import java.io.File
 import java.lang.reflect.Type
 import java.text.SimpleDateFormat
@@ -29,10 +30,20 @@ object ProjectStore {
         val thumb: File?, val sourcePath: String, val width: Int, val height: Int
     )
 
+    /**
+     * One project as it lies in the file. The short names are the ones that R8 gave in the app on Google Play, where the projects of the people were made:
+     * they are written down here, so that no later build can give other ones and lose those projects. The long names are from test copies that were not shrunk.
+     */
     private class Saved(
-        val id: String, val name: String, val created: Long, val saved: Long,
-        val sourcePath: String, val width: Int, val height: Int, val durationMs: Long,
-        val state: EditorState
+        @field:SerializedName(value = "a", alternate = ["id"]) val id: String,
+        @field:SerializedName(value = "b", alternate = ["name"]) val name: String,
+        @field:SerializedName(value = "c", alternate = ["created"]) val created: Long,
+        @field:SerializedName(value = "d", alternate = ["saved"]) val saved: Long,
+        @field:SerializedName(value = "e", alternate = ["sourcePath"]) val sourcePath: String,
+        @field:SerializedName(value = "f", alternate = ["width"]) val width: Int,
+        @field:SerializedName(value = "g", alternate = ["height"]) val height: Int,
+        @field:SerializedName(value = "h", alternate = ["durationMs"]) val durationMs: Long,
+        @field:SerializedName(value = "i", alternate = ["state"]) val state: EditorState
     )
 
     private object UriAdapter : JsonSerializer<Uri>, JsonDeserializer<Uri> {
@@ -215,14 +226,14 @@ object ProjectStore {
     fun exportBackup(ctx: Context, id: String, onProgress: (Int) -> Unit = {}): File? = runCatching {
         val f = File(dir(ctx, id), "project.json")
         val tree = com.google.gson.JsonParser.parseString(synchronized(lock) { f.readText() })
-        val name = tree.asJsonObject.get("name")?.asString ?: id
+        val name = (tree.asJsonObject.get("b") ?: tree.asJsonObject.get("name"))?.asString ?: id
         val media = LinkedHashMap<String, String>()        // uri -> name inside the zip
         walkStrings(tree) { v ->
             if (v.startsWith("content://") || v.startsWith("file://")) {
                 media.getOrPut(v) { "cvmedia/${media.size}.${extOf(ctx, Uri.parse(v))}" }
             } else null
         }
-        tree.asJsonObject.addProperty("sourcePath", "")
+        tree.asJsonObject.remove("sourcePath"); tree.asJsonObject.addProperty("e", "")
         val outDir = File(ctx.cacheDir, "backup").apply { deleteRecursively(); mkdirs() }
         val out = File(outDir, "ClipVerse-project-" + name.filter { it.isLetterOrDigit() || it == '-' } + ".zip")
         val sizes = media.keys.map { u -> runCatching { ctx.contentResolver.openAssetFileDescriptor(Uri.parse(u), "r")?.use { it.length } }.getOrNull()?.coerceAtLeast(1L) ?: 1L }
@@ -270,12 +281,14 @@ object ProjectStore {
         val tree = com.google.gson.JsonParser.parseString(json ?: error("no project.json"))
         walkStrings(tree) { v -> if (v.startsWith("cvmedia/")) Uri.fromFile(File(mediaDir, v.removePrefix("cvmedia/"))).toString() else null }
         val o = tree.asJsonObject
-        o.addProperty("id", id)
-        o.addProperty("saved", System.currentTimeMillis())
+        listOf("a", "id", "d", "saved", "e", "sourcePath").forEach { o.remove(it) }
+        o.addProperty("a", id)
+        o.addProperty("d", System.currentTimeMillis())
+        o.addProperty("e", "")
         val saved = gson.fromJson(tree, Saved::class.java) ?: error("bad project")
         if (saved.state.clips.isEmpty()) error("empty project")
         val source = saved.state.clips.first().uri.path ?: ""
-        o.addProperty("sourcePath", source)
+        o.addProperty("e", source)
         synchronized(lock) {
             val d = dir(ctx, id).apply { mkdirs() }
             File(d, "project.json").writeText(tree.toString())
