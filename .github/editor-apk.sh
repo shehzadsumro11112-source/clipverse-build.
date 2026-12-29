@@ -15,6 +15,7 @@ for f in main layer; do adb push .github/editor/$f.mp4 /sdcard/Movies/cv_$f.mp4 
 adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1
 for f in main layer; do adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Movies/cv_$f.mp4 >/dev/null 2>&1; done; sleep 5
 
+SDK=$(adb shell getprop ro.build.version.sdk | tr -dc 0-9); WAIT=4; [ "$SDK" -lt 34 ] && WAIT=6         # the older emulators draw slowly
 # the clock of the play row in the last look at the page: seconds (-1 = no clock)
 clock() { python3 - <<'PY'
 import re
@@ -61,7 +62,7 @@ PY
 play() {
   seen 'content-desc="Play"' || { say "$2: NO Play button"; shot "$1_noplay"; bad=1; return 1; }
   XY=$(mid 'content-desc="Play"'); X=${XY% *}; Y=${XY#* }; A=$(clock); WH=$(page)
-  adb shell input tap $XY; sleep 4; shot "$1_a"; sleep 1; shot "$1_b"; adb shell input tap $XY; sleep 2
+  VX=$X; VY=$Y; adb shell input tap $XY; sleep $WAIT; shot "$1_a"; sleep 1; shot "$1_b"; adb shell input tap $XY; sleep 2
   seen 'content-desc="Pause"' && { adb shell input tap $XY; sleep 1; seen 'content-desc="Play"'; }          # it had only started with the second tap
   B=$(clock); D=$(changed "apk_$1_a.png" "apk_$1_b.png" $((X - $3)) $((Y - $4 - 45)) $((X + $3)) $((Y - 50)) ${WH% *})
   if [ "$B" -gt "$A" ] && [ "${D:-0}" -ge 1 ]; then say "$2: it PLAYS (clock $A -> $B s, $D % of the picture moves)"; else say "$2: Play does NOTHING (clock $A -> $B s, $D % of the picture moves)"; bad=1; [ -n "$STUCK" ] || stuck; fi
@@ -85,7 +86,7 @@ sleep 5; shot 03_editor
 play 04_one "one video" 45 150
 
 # the second layer: into the Media panel, then held and dragged onto the track under the first video (that track has to come into view by itself)
-SDK=$(adb shell getprop ro.build.version.sdk | tr -dc 0-9); back_to_start
+back_to_start
 if [ "$SDK" -ge 29 ] && [ -z "$SHOW_PROJECT" ]; then
   tap 'text="Import"'; await 'text="00:09"' 30; tap 'text="00:09"'; tap 'text="Add (1)"'; sleep 4
   seen 'text="Video"'; T=$(mid 'text="Video"'); [ -n "$T" ] || { say "NO tile"; bad=1; }; shot 05_media
@@ -129,19 +130,20 @@ PY
 }
 # the tools that draw with the graphics chip: an effect, a filter, a cut with a transition. Each one has to be seen in the picture, and then it has to play
 look() {
-  D=$(changed "apk_$1.png" "apk_$2.png" $((X - 45)) $((Y - 150)) $((X + 45)) $((Y - 50)) ${WH% *})
+  D=$(changed "apk_$1.png" "apk_$2.png" $((VX - 45)) $((VY - 150)) $((VX + 45)) $((VY - 50)) ${WH% *})
   if [ "${D:-0}" -ge 25 ]; then say "$3: seen in the preview ($D %)"; elif [ "${PLAIN:-0}" = 1 ]; then say "$3: not shown, as it should be here ($D %)"; else say "$3: NOT seen in the preview ($D %)"; bad=1; fi
 }
-if [ -z "$SHOW_PROJECT" ]; then
+if [ -z "$SHOW_PROJECT" ] && [ "$SDK" -ge 29 ]; then
   # the first video is chosen: its strip lies under the word TRACKS
   updown $((H - 160)) $((H - 70)); back_to_start; seen 'text="TRACKS"'; WH=$(page); SY=$(($(mid 'text="TRACKS"' | cut -d' ' -f2) + 95)); CX=$(( (${WH% *} + 168) / 2 ))
   adb shell input tap 500 $SY; sleep 2; shot 20_before
-  ptap 'text="Effects"'; tap 'text="4 Screens"'; sleep 7; shot 21_panel; tap 'content-desc="Done"'; sleep 2; shot 21_effect; look 20_before 21_effect "an effect"
+  ptap 'text="Effects"'; tap 'text="4 Screens"'; sleep $((WAIT * 3)); shot 21_panel; tap 'content-desc="Done"'; sleep 2; shot 21_effect; look 20_before 21_effect "an effect"
   back_to_start; play 22_effect "with an effect" 45 150; shot 23_before
   ptap 'text="Original"'; sleep 2; ptap 'text="All"'; ptap 'Black &amp; White'; sleep 4; shot 23_filter; look 23_before 23_filter "a filter"
   ptap 'content-desc="Done"'; back_to_start; play 24_filter "with a filter" 45 150
   # a cut where the playhead is (in the middle of the timeline), and a transition on it: the panel plays the cut by itself
-  C=$(clock); ptap 'text="Split"'; sleep 3; shot 25_split; adb shell input tap $CX $SY; tap 'text="Zoom Swipe"'; sleep 7; shot 25_panel; tap 'content-desc="Done"'; sleep 2
+  C=$(clock); ptap 'text="Split"'; sleep 3; shot 25_split; adb shell input tap $CX $SY; await 'text="Zoom Swipe"' 20 || { say "NO transitions panel"; bad=1; }
+  Q=$(mid 'text="Zoom Swipe"'); [ -n "$Q" ] && adb shell input tap ${Q% *} $((${Q#* } - 90)); sleep $((WAIT * 3)); shot 25_panel; tap 'content-desc="Done"'; sleep 2
   back_to_start; back_to_start; play 26_cut "over a cut with a transition at $C s" 45 150
 fi
 
@@ -171,7 +173,22 @@ K=$(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | he
 [ -n "$SHOW_PROJECT" ] && { echo "PROJECT $(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | head -c 6000)"; }
 E=$(adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -E "PLAYER ERROR|stands still|watchdog|WITHOUT the effect" | grep -v "Detaching surface timed out" | wc -l)
 [ "$E" = 0 ] && say "the player had no error" || { say "the player had $E errors (see the notes)"; [ "${PLAIN:-0}" = 1 ] || bad=1; }
-# the exported film itself, to look at
-F=$(adb shell "find /data/data/$P -name '*.mp4' -mmin -9 2>/dev/null | xargs ls -t 2>/dev/null | head -1" | tr -d '\r'); [ "${EXPORT:-1}" = 1 ] && [ -n "$F" ] && { adb exec-out cat "$F" > apk_film.mp4; ls -l apk_film.mp4; }
+# the exported film itself: the picture has to be as long as the sound (until 5.10.0 it stopped where the layer stopped), and "4 Screens" belongs to the main video only
+film() {
+  command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; } >/dev/null 2>&1
+  python3 - <<'PY'
+import subprocess, sys
+def dur(k): return float((subprocess.run(['ffprobe', '-v', 'error', '-select_streams', k, '-show_entries', 'stream=duration', '-of', 'csv=p=0', 'apk_film.mp4'], capture_output=True, text=True).stdout.replace(',', ' ').split() or ['0'])[0])
+v, a = dur('v'), dur('a'); w, h = 180, 320; bad = 0
+ok = v > 13.6 and abs(v - a) < .4; bad |= not ok; print(f'CHECK the film: picture {v:.1f} s, sound {a:.1f} s' + ('' if ok else ': NOT the whole project'))
+p = subprocess.run(['ffmpeg', '-v', 'error', '-ss', '4.8', '-i', 'apk_film.mp4', '-frames:v', '1', '-vf', f'scale={w}:{h}', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
+col = [[max(p[i:i + 3]) - min(p[i:i + 3]) > 60 for i in range(3 * w * y, 3 * w * (y + 1), 3)] for y in range(h)] if len(p) == 3 * w * h else []
+if col:
+    side = sum(r[x] for r in col for x in list(range(27)) + list(range(w - 27, w))) / (54 * h); all_ = sum(map(sum, col)) / (w * h)
+    ok = side < .04 and all_ > .05; bad |= not ok; print(f'CHECK the film: colours in the layer only (sides {side:.0%}, all {all_:.0%})' if ok else f'CHECK the film: the layer is NOT once in the middle of a grey picture (colour at the sides {side:.0%}, all {all_:.0%})')
+sys.exit(bad)
+PY
+}
+F=$(adb shell "find /data/data/$P -name '*.mp4' -mmin -9 2>/dev/null | xargs ls -t 2>/dev/null | head -1" | tr -d '\r'); [ "${EXPORT:-1}" = 1 ] && [ -n "$F" ] && { adb exec-out cat "$F" > apk_film.mp4; ls -l apk_film.mp4; [ "$SDK" -ge 29 ] && [ -z "$SHOW_PROJECT" ] && { film || bad=1; }; }
 echo "---- the editor's own notes"; adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -vE "video layers|app start" | cut -c1-330 | tail -${NOTES_LINES:-60}
 exit $bad

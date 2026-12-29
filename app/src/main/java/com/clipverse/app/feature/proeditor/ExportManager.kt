@@ -422,7 +422,10 @@ class ExportManager(context: Context) {
             }
             // With an overlay, crop / rotate / mirror / filter must act on the main video only (so the overlay is
             // placed on the finished frame, like in the preview). Without an overlay they stay project-wide below.
-            if (pip != null) { videoFx += projectVideoEffects(state); clipGradeEffect(state, c)?.let { videoFx += it } }   // the filter of THIS clip
+            if (pip != null) {
+                videoFx += projectVideoEffects(state); clipGradeEffect(state, c)?.let { videoFx += it }                    // the filter of THIS clip
+                videoFx += clipLooks(state, onlyAt = state.clips.take(ci).sumOf { it.timelineMs })                          // and its effects, retouch, mask, animations: never on the layers
+            }
             if (c.volume > 0f && song) audioFx += SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
             if (c.volume > 0f && (c.volume != 1f || song)) audioFx += volumeProcessor(c.volume, song)
             EditedMediaItem.Builder(
@@ -437,10 +440,11 @@ class ExportManager(context: Context) {
         val mainSequence = EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).apply { if (heard.firstOrNull() == false && heard.any { it }) experimentalSetForceAudioTrack(true) }.build()
         val sequences = mutableListOf<EditedMediaItemSequence>()
 
-        // --- overlay video sequences (picture-in-picture layers). Kept right after the main video: layer i = input i + 1.
+        // --- overlay video sequences (picture-in-picture layers): layer i = input i + 1 (input 0 is the clock).
         // Media3 draws input 0 on TOP and the last video input at the BOTTOM. So the overlays come first (the layer added
         // last is on top) and the main video is the last video sequence, otherwise the main video would cover them.
         val layersTopFirst = pips.reversed()
+        if (pips.isNotEmpty()) sequences += clockSequence(state.totalMs, clockRate(state))
         layersTopFirst.forEach { o ->
             val audioFx = mutableListOf<AudioProcessor>()
             val videoFx = mutableListOf<Effect>()
@@ -552,12 +556,8 @@ class ExportManager(context: Context) {
             gradeRangesOf(state).let { if (it.isNotEmpty()) effects += gradeRangesEffect(it) { us -> us / 1000L } }   // per-clip filters, same shader as the preview
         }
         effects += Presentation.createForShortSide(short)
-        fxRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += FxEffect(it) { us -> us / 1000L } }
-        beautyRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += BeautyEffect(it) { us -> us / 1000L } }   // retouch
-        fxLibRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += FxLibEffect(it) { us -> us / 1000L } }   // effects library
-        maskRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += ClipMaskEffect(it) { us -> us / 1000L } }   // clip masks
-        animRangesOf(state.clips).let { if (it.isNotEmpty() && mode < 3) effects += ClipAnimEffect(it) { us -> us / 1000L } }   // clip In / Out animations
-        if (fps in 10..59) effects += androidx.media3.effect.FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat())
+        if (pip == null && mode < 3) effects += clipLooks(state)
+        if (fps in 10..59 && pip == null) effects += androidx.media3.effect.FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat())      // (with layers the clock has this rate already)
 
         val overlays = mutableListOf<TextureOverlay>()
         val blendEffects = mutableListOf<Effect>()
@@ -596,8 +596,48 @@ class ExportManager(context: Context) {
     }
 
     /**
-     * Where and how big each overlay video is drawn. Media3 draws input 0 on top and the last video input at the bottom:
-     * inputs 0..n-1 are the overlay layers (top-most first), the last input is the main video. Outside a layer's time
+     * What belongs to the picture of a clip besides its filter: old effects, retouch, the effects library, masks, In / Out animations; in the order of the preview.
+     * [onlyAt] = only the clip that starts at this moment (ms): with video layers they are drawn on the main clip itself, as in the preview. Before 5.10.1 they came
+     * after the layers were put on, so "4 Screens" also showed the layer four times.
+     */
+    private fun clipLooks(state: EditorState, onlyAt: Long? = null): List<Effect> = buildList {
+        val clock: TimelineClock = { us -> us / 1000L }
+        fun mine(start: Long) = onlyAt == null || start == onlyAt
+        fxRangesOf(state.clips).filter { mine(it.startMs) }.let { if (it.isNotEmpty()) add(FxEffect(it, clock)) }
+        beautyRangesOf(state.clips).filter { mine(it.startMs) }.let { if (it.isNotEmpty()) add(BeautyEffect(it, clock)) }
+        fxLibRangesOf(state.clips).filter { mine(it.startMs) }.let { if (it.isNotEmpty()) add(FxLibEffect(it, clock)) }
+        maskRangesOf(state.clips).filter { mine(it.startMs) }.let { if (it.isNotEmpty()) add(ClipMaskEffect(it, clock)) }
+        animRangesOf(state.clips).filter { mine(it.startMs) }.let { if (it.isNotEmpty()) add(ClipAnimEffect(it, clock)) }
+    }
+
+    private val rates = HashMap<String, Int>()
+
+    /** Pictures per second of a video file as its header says it (0 = it does not say). */
+    private fun frameRate(uri: Uri): Int = synchronized(rates) {
+        rates.getOrPut(uri.toString()) {
+            val ex = MediaExtractor()
+            try {
+                ex.setDataSource(context, uri, null)
+                (0 until ex.trackCount).map { ex.getTrackFormat(it) }.firstOrNull { it.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") && it.containsKey(MediaFormat.KEY_FRAME_RATE) }
+                    ?.let { f -> runCatching { f.getInteger(MediaFormat.KEY_FRAME_RATE) }.getOrElse { runCatching { f.getFloat(MediaFormat.KEY_FRAME_RATE).toInt() }.getOrDefault(0) } } ?: 0
+            } catch (e: Exception) { 0 } finally { runCatching { ex.release() } }
+        }
+    }
+
+    /** Pictures per second of a film with video layers: what the person chose; else 60 when the main video has (about) 60; else 30. */
+    private fun clockRate(state: EditorState): Int = if (fps in 10..60) fps else if (state.clips.any { frameRate(it.uri) in 50..70 }) 60 else 30
+
+    /**
+     * Input 0 of the GPU compositor: an invisible picture from the first to the last moment. Media3 takes the times of the finished film from input 0. Until 5.10.0 that was
+     * the top layer: a layer that ended before the main video cut the picture of the whole film there (the sound went on), and the film had the frame rate of the layer.
+     */
+    private fun clockSequence(totalMs: Long, rate: Int): EditedMediaItemSequence = EditedMediaItemSequence.Builder(
+        EditedMediaItem.Builder(MediaItem.Builder().setUri(transparentPng()).setImageDurationMs(totalMs).build()).setDurationUs(totalMs * 1000L).setFrameRate(rate).build()
+    ).build()
+
+    /**
+     * Where and how big each overlay video is drawn. Media3 draws input 0 on top and the last video input at the bottom: input 0 is the invisible clock
+     * (see [clockSequence]), inputs 1..n are the overlay layers (top-most first), the last input is the main video. Outside a layer's time
      * range its alpha is 0, which also hides the black "gap" frames Media3 makes before it starts.
      */
     private class PipCompositorSettings(private val layers: List<OverlayClip>) : VideoCompositorSettings {
@@ -607,7 +647,7 @@ class ExportManager(context: Context) {
         private val calls = HashMap<Int, Int>()
         private val visibleCalls = HashMap<Int, Int>()
 
-        // the main video is the last video input (layers are inputs 0..n-1, drawn above it)
+        // the main video is the last video input (layers are inputs 1..n, drawn above it)
         override fun getOutputSize(inputSizes: List<Size>): Size {
             sizes = inputSizes
             bg = inputSizes[(inputSizes.size - 1).coerceAtLeast(0)]
@@ -615,7 +655,8 @@ class ExportManager(context: Context) {
         }
 
         override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-            val o = layers.getOrNull(inputId)
+            if (inputId == 0) return StaticOverlaySettings.Builder().setAlphaScale(0f).build()      // the clock
+            val o = layers.getOrNull(inputId - 1)
             val visible = o != null && presentationTimeUs >= o.timelineStartMs * 1000L && presentationTimeUs < o.timelineEndMs * 1000L
             synchronized(this) {
                 calls[inputId] = (calls[inputId] ?: 0) + 1
@@ -644,8 +685,8 @@ class ExportManager(context: Context) {
             synchronized(this) {
                 for ((i, o) in layers.withIndex()) {
                     if (o.timelineStartMs >= totalMs - 300L) continue          // starts at the very end: nothing to see
-                    if ((calls[i] ?: 0) == 0) return "video layer ${i + 1} never reached the GPU compositor (asked inputs: $calls)"
-                    if ((visibleCalls[i] ?: 0) == 0) return "video layer ${i + 1} was never drawn at its time (asked: ${calls[i]}, drawn: 0)"
+                    if ((calls[i + 1] ?: 0) == 0) return "video layer ${i + 1} never reached the GPU compositor (asked inputs: $calls)"
+                    if ((visibleCalls[i + 1] ?: 0) == 0) return "video layer ${i + 1} was never drawn at its time (asked: ${calls[i + 1]}, drawn: 0)"
                 }
             }
             return null

@@ -219,7 +219,7 @@ class PreviewController(context: Context) {
                 syncAudio()
             }
 
-            override fun onRenderedFirstFrame() { hasFrame = true; if (android.os.SystemClock.uptimeMillis() - lastErrorAt > 5000L) errorRetries = 0; if (surfaceDelay > 80L) surfaceDelay = maxOf(80L, surfaceDelay - 60L) }
+            override fun onRenderedFirstFrame() { hasFrame = true; if (android.os.SystemClock.uptimeMillis() - lastErrorAt > 5000L) errorRetries = 0; }
 
             // a decoder hiccup (for example too many video decoders open at once) used to leave the play button dead: try again
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -240,10 +240,11 @@ class PreviewController(context: Context) {
                     val never = chain.any { it is ReflectiveOperationException || it is LinkageError }
                     if (!never && errorRetries < 4) {
                         errorRetries++
-                        // "EGL surface / already connected": the old pipeline still holds the screen -> wait longer each time
+                        // "EGL surface / already connected": the old pipeline still holds the screen of this view. A slow phone can hold it for seconds (Android 10 emulator:
+                        // waiting did not help), so the new player gets a new view with a screen of its own.
                         val egl = chain.any { (it.message ?: "").contains("EGL surface", true) }
-                        if (egl) surfaceDelay = minOf(1200L, maxOf(200L, surfaceDelay * 2))
-                        retryLater(at, wasPlaying, if (egl) surfaceDelay else 150L)
+                        if (egl) { hasFrame = false; viewVersion++ }
+                        retryLater(at, wasPlaying, if (egl) 200L else 150L)
                         return
                     }
                     val started = error.errorCode != androidx.media3.common.PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED
@@ -256,6 +257,11 @@ class PreviewController(context: Context) {
                         return
                     }
                     goPlain(at, wasPlaying, forGood = !started)
+                    return
+                }
+                // the phone was too slow to let go of an old screen (the layout was turned): nothing is wrong with the videos, so nothing is left out
+                if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_TIMEOUT) {
+                    if (clips.isNotEmpty() && errorRetries < 4) { errorRetries++; retryLater(positionMs, player.playWhenReady, 300L * errorRetries) }
                     return
                 }
                 if (blendSources().isNotEmpty()) disableBlendPreview(error.errorCodeName)     // first suspect: the blend shader / surface
@@ -554,8 +560,8 @@ class PreviewController(context: Context) {
     private var pendingTarget = 0L
     private var pendingPlay = false
     private var swapToken = 0
-    /** how long a new main player waits before it takes the screen (grows after an "EGL surface busy" error, max 1.2 s) */
-    private var surfaceDelay = 80L
+    /** how long a new main player waits before it takes the screen from the old one */
+    private val surfaceDelay = 80L
 
     /**
      * New main player at timeline position [targetMs]. The old one lets go of the surface and is released first; the new one gets
