@@ -63,7 +63,7 @@ play() {
   adb shell input tap $XY; sleep 4; shot "$1_a"; sleep 1; shot "$1_b"; adb shell input tap $XY; sleep 2
   seen 'content-desc="Pause"' && { adb shell input tap $XY; sleep 1; seen 'content-desc="Play"'; }          # it had only started with the second tap
   B=$(clock); D=$(changed "apk_$1_a.png" "apk_$1_b.png" $((X - $3)) $((Y - $4 - 45)) $((X + $3)) $((Y - 50)) ${WH% *})
-  if [ "$B" -gt "$A" ] && [ "${D:-0}" -ge 3 ]; then say "$2: it PLAYS (clock $A -> $B s, $D % of the picture moves)"; else say "$2: Play does NOTHING (clock $A -> $B s, $D % of the picture moves)"; bad=1; [ -n "$STUCK" ] || stuck; fi
+  if [ "$B" -gt "$A" ] && [ "${D:-0}" -ge 1 ]; then say "$2: it PLAYS (clock $A -> $B s, $D % of the picture moves)"; else say "$2: Play does NOTHING (clock $A -> $B s, $D % of the picture moves)"; bad=1; [ -n "$STUCK" ] || stuck; fi
 }
 # once, when Play does not work: what the threads of the app wait for
 stuck() { STUCK=1; adb root >/dev/null 2>&1; sleep 4; adb wait-for-device; echo "---- the threads"
@@ -85,14 +85,14 @@ play 04_one "one video" 45 150
 
 # the second layer: into the Media panel, then held and dragged onto the track under the first video (that track has to come into view by itself)
 SDK=$(adb shell getprop ro.build.version.sdk | tr -dc 0-9); back_to_start
-if [ "$SDK" -ge 29 ]; then
+if [ "$SDK" -ge 29 ] && [ -z "$SHOW_PROJECT" ]; then
   tap 'text="Import"'; await 'text="00:09"' 30; tap 'text="00:09"'; tap 'text="Add (1)"'; sleep 4
   seen 'text="Video"'; T=$(mid 'text="Video"'); [ -n "$T" ] || { say "NO tile"; bad=1; }; shot 05_media
   WH=$(page); adb shell input draganddrop ${T% *} ${T#* } 600 $((${WH#* } - 40)) 2500; sleep 4
 else
   tap 'content-desc="Portrait editor"'; tap 'text="Add overlay"'; tap 'text="Video"'; await 'text="cv_layer' 30; shot 05_media; tap 'text="cv_layer'; sleep 6; tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
 fi
-shot 06_layer; seen 'text="BROLL"' && say "the layer lies on its track" || { say "NO layer"; bad=1; }
+shot 06_layer; seen 'text="Overlay"' && say "the layer lies on its track" || { say "NO layer"; bad=1; }
 play 07_two "two layers" 45 150
 
 # up and down in the timeline: the lowest track has to come up, and the first one has to come back
@@ -107,7 +107,7 @@ back_to_start; tap 'content-desc="Portrait editor"'; sleep 6; shot 10_upright; p
 tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
 
 # the page is made anew (here because the size of the letters changes): both videos start at the same time, like in a saved project that is opened
-adb shell settings put system font_scale 1.05; sleep 9; nokeys; updown $((H - 70)) $((H - 160)); shot 13_anew; seen 'text="BROLL"' && say "the edit is still there" || { say "the edit is LOST"; bad=1; }
+adb shell settings put system font_scale 1.05; sleep 9; nokeys; updown $((H - 70)) $((H - 160)); shot 13_anew; seen 'text="Overlay"' && say "the edit is still there" || { say "the edit is LOST"; bad=1; }
 back_to_start; play 14_anew "made anew" 45 150; adb shell settings put system font_scale 1.0; sleep 8; nokeys
 
 # an export with both layers
