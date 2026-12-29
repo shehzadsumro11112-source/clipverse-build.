@@ -99,38 +99,6 @@ enum class ToolTab(val label: String, val icon: ImageVector) {
     AI("AI", Icons.Filled.SmartToy)
 }
 
-/** Black rounded toolbar. Selected tab = white icon/label + white underline, others grey (as in the design). */
-@Composable
-fun EditorBottomToolbar(selected: ToolTab, onSelect: (ToolTab) -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF16161F))
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 12.dp)
-        ) {
-            ToolTab.values().forEach { tab ->
-                val active = tab == selected
-                val tint = if (active) Color.White else Color(0xFF8E8E9C)
-                Column(
-                    Modifier.width(76.dp).clip(RoundedCornerShape(14.dp)).clickable { onSelect(tab) }.padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(tab.icon, tab.label, tint = tint, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        tab.label, color = tint, fontSize = 11.sp, maxLines = 1, softWrap = false,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
-                    )
-                    Box(Modifier.padding(top = 3.dp).width(26.dp).height(2.dp).background(if (active) Color.White else Color.Transparent))
-                }
-            }
-        }
-    }
-}
-
 /** Everything the option sheets can trigger. EditorScreen implements it. */
 interface EditorActions {
     // Edit
@@ -174,13 +142,13 @@ private class Act(val label: String, val icon: ImageVector, val pro: Boolean = f
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorActions, onDismiss: () -> Unit) {
+fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorActions, onDismiss: () -> Unit, title: String = tab.label) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Panel, contentColor = Color.White, scrimColor = Color.Transparent) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(tab.label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             when (tab) {
                 ToolTab.EDIT -> ActionGrid(
                     listOf(

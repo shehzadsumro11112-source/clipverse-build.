@@ -40,9 +40,7 @@ import androidx.compose.ui.unit.sp
 /*
  * Version 18: CapCut-style timeline buttons, kept in one small file.
  *  - AddClipPlusButton : white square "+" at the END of the MAIN video row (inside the timeline). It adds more MAIN clips.
- *  - AddOverlayBar     : separate "Add overlay" button under the timeline. It adds something ON TOP of the main video.
  *  - OverlayPickerSheet: Video / Photo / Sticker / Text.
- * The two buttons do different things and are never mixed.
  */
 
 /** Space the timeline keeps free after the last clip for the [AddClipPlusButton]. */
@@ -61,25 +59,6 @@ fun AddClipPlusButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center
     ) {
         Icon(Icons.Filled.Add, "Add clip", tint = Color(0xFF111111), modifier = Modifier.size(28.dp))
-    }
-}
-
-/** "Add overlay": icon with the label under it, in its own row below the timeline. */
-@Composable
-fun AddOverlayBar(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 28.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(Icons.Filled.AddBox, "Add overlay", tint = Color.White, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.height(2.dp))
-            Text("Add overlay", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-        }
     }
 }
 

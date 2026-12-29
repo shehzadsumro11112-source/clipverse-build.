@@ -82,49 +82,6 @@ private val Danger = Color(0xFFFF6B6B)
 /** One button of the context toolbar. */
 data class CtxItem(val label: String, val icon: ImageVector, val danger: Boolean = false, val onClick: () -> Unit)
 
-/**
- * Bottom toolbar that replaces the main tabs while a clip or a text is selected (like CapCut).
- * The round check button on the left deselects and brings the main tabs back.
- */
-@Composable
-fun ContextToolbar(items: List<CtxItem>, onDone: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Bar).padding(horizontal = 8.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(Violet).clickable(onClick = onDone),
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Filled.Check, "Done", tint = Color.White, modifier = Modifier.size(22.dp)) }
-            Spacer(Modifier.width(6.dp))
-            val scroll = rememberScrollState()
-            Box(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                items.forEach { item ->
-                    val tint = if (item.danger) Danger else Color.White
-                    Column(
-                        Modifier.width(72.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = item.onClick).padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(item.icon, item.label, tint = tint, modifier = Modifier.size(26.dp))
-                        Spacer(Modifier.height(4.dp))
-                        Text(item.label, color = tint, fontSize = 11.sp, maxLines = 1, softWrap = false)
-                    }
-                }
-            }
-            // more buttons are hidden to the right: show an arrow so they are easy to find (swipe the bar)
-            if (scroll.canScrollForward) {
-                Box(
-                    Modifier.align(Alignment.CenterEnd).size(28.dp).clip(CircleShape).background(Violet.copy(alpha = 0.9f)),
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Filled.ChevronRight, "More", tint = Color.White, modifier = Modifier.size(20.dp)) }
-            }
-            }
-        }
-    }
-}
-
 /** Buttons shown while a video clip is selected. */
 fun clipToolbarItems(clip: Clip, a: EditorActions): List<CtxItem> = listOf(
     CtxItem("Split", Icons.Filled.CallSplit) { a.split() },

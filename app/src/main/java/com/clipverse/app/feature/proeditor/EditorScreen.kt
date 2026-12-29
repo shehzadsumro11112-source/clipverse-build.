@@ -1,6 +1,6 @@
 package com.clipverse.app.feature.proeditor
 
-import androidx.compose.material.icons.filled.StayCurrentLandscape
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -88,15 +88,15 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private val Accent = Color(0xFF7C5CFF)
-private val GradA = Color(0xFF7C4DFF)
-private val GradB = Color(0xFF4F7CFF)
+/** What the things picked in our own picker are for. */
+private enum class PickFor { CLIP, BIN, LAYER, REPLACE }
 
 /**
  * The ClipVerse Pro editor. Layout (top -> bottom): back + Export | preview | timeline | audio track | text track | 7-tab toolbar.
@@ -148,7 +148,7 @@ fun ProEditorScreen(
     var transformClipId by remember { mutableStateOf<Long?>(null) }      // Transform open on this main clip
     var xfLive by remember { mutableStateOf(ClipKf(0L)) }               // its live zoom / move
     var showMediaPicker by remember { mutableStateOf(false) }
-    var pickForBin by remember { mutableStateOf(false) }          // landscape Media panel "Import": picked items go to the Media panel      // Version 32.1: ClipVerse's own picker (Videos / Photos tabs)
+    var pickFor by remember { mutableStateOf(PickFor.CLIP) }       // our own picker (Videos / Photos tabs): what happens with the picked things
     var exportedFile by remember { mutableStateOf<File?>(null) }
     var gifProgress by remember { mutableStateOf(-1) }               // >= 0 while "Save as GIF" runs
     var gifJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -157,6 +157,8 @@ fun ProEditorScreen(
     var lastExportQuality by remember { mutableStateOf<ExportQuality?>(null) }
     var exportJob by remember { mutableStateOf<Job?>(null) }
 
+    var sub by remember { mutableStateOf<String?>(null) }               // upright: the opened part of the bar at the bottom
+    var edgePicture by remember { mutableStateOf<android.graphics.Bitmap?>(null) }          // upright: the picture at an edge that is being pulled
     var draftAsk by remember { mutableStateOf(false) }
     var draftReady by remember { mutableStateOf(false) }
     // the edit is saved a moment after every change (not while the "continue?" question is open)
@@ -355,8 +357,21 @@ fun ProEditorScreen(
         if (uri != null) { if (rid != null) vm.replaceOverlay(rid, uri) else vm.addOverlay(uri, controller.positionMs) }
         replaceOverlayId = null
     }
-    val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { vm.addMedia(it) }
-    val binPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { vm.addToBin(it) }
+    var replaceClipId by remember { mutableStateOf<Long?>(null) }
+    /** The picked videos / photos go where they were asked for. */
+    fun takePicked(uris: List<Uri>) {
+        val f = pickFor
+        pickFor = PickFor.CLIP
+        if (uris.isEmpty()) return
+        val at = controller.positionMs
+        when (f) {
+            PickFor.CLIP -> vm.addMedia(uris)
+            PickFor.BIN -> vm.addToBin(uris)
+            PickFor.LAYER -> uris.forEach { if (ImageToVideo.isImage(context, it)) vm.addImage(it, at) else vm.addOverlay(it, at) }
+            PickFor.REPLACE -> replaceClipId?.let { vm.replaceClip(it, uris.first()) }
+        }
+    }
+    val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { takePicked(it) }
     fun pickVideoForExtract() = extractPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
 
     /** true = this tool is Pro and the person is not Pro: show the lock message and the Go Pro page. */
@@ -394,6 +409,7 @@ fun ProEditorScreen(
     // Version 24: ONE ad per export (Export -> ad -> ad closed -> export). If the ad cannot load, the export just starts.
     // an export that failed or was cancelled: the next try starts without the ads again
     var retryWithoutAds by remember { mutableStateOf(false) }
+    var qualityShown by remember { mutableStateOf(context.getSharedPreferences("editor_layout", android.content.Context.MODE_PRIVATE).getString("quality", null) ?: if (isPro) "1080p" else "720p") }
 
     fun runExport(q: ExportQuality) {
         controller.pause()
@@ -429,6 +445,8 @@ fun ProEditorScreen(
 
     fun startExport(q: ExportQuality) {
         if (q.isPro && locked()) { dialog = null; return }
+        qualityShown = q.label
+        context.getSharedPreferences("editor_layout", android.content.Context.MODE_PRIVATE).edit().putString("quality", q.label).apply()
         if (com.clipverse.app.core.ads.ExportAd.isShowing) return
         controller.pause()
         dialog = null
@@ -523,7 +541,7 @@ fun ProEditorScreen(
                 overlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
             }
 
-            override fun addClip() { tab = null; showMediaPicker = true }
+            override fun addClip() { tab = null; pickFor = PickFor.CLIP; showMediaPicker = true }
             override fun generateMedia() { tab = null; generatePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
             override fun setAdjust(kind: Int, v: Float) = vm.setAdjust(kind, v)
             override fun resetAdjust() = vm.resetAdjust()
@@ -535,13 +553,13 @@ fun ProEditorScreen(
     }
 
     // ================================================================ UI
-    // The editor opens in landscape (Media | Preview | Properties + timeline, like the design); the rest of the app stays portrait.
-    // Layout button: landscape (the design) or portrait (CapCut style). The choice is remembered.
+    // The editor opens upright, the way people hold their phone and know it from other editors. The layout button turns it to landscape
+    // (Media | Preview | Properties + timeline) and back; the choice is remembered. ("upright" is a new name: until 5.10 landscape came first for everybody.)
     val layoutPrefs = remember { context.getSharedPreferences("editor_layout", android.content.Context.MODE_PRIVATE) }
-    var portraitMode by remember { mutableStateOf(layoutPrefs.getBoolean("portrait", false)) }
+    var portraitMode by remember { mutableStateOf(layoutPrefs.getBoolean("upright", true)) }
     val switchLayout: () -> Unit = {
         portraitMode = !portraitMode
-        layoutPrefs.edit().putBoolean("portrait", portraitMode).apply()
+        layoutPrefs.edit().putBoolean("upright", portraitMode).apply()
     }
     LaunchedEffect(portraitMode) {
         activityOf(context)?.requestedOrientation =
@@ -695,7 +713,7 @@ fun ProEditorScreen(
             onImageResize = vm::scaleImage,
             onSelectText = vm::selectText,
             onTextTransform = vm::transformText,
-            modifier = m,
+            modifier = m, flat = !land, look = edgePicture,
             transformXf = if (transformClipId != null) xfLive else null,
             onXfStart = {},
             onXfChange = { xfLive = it },
@@ -792,17 +810,15 @@ fun ProEditorScreen(
     val tlPrefs = remember { context.getSharedPreferences("editor_layout", android.content.Context.MODE_PRIVATE) }
     var tlFrac by remember { mutableFloatStateOf(tlPrefs.getFloat("tlFrac", 0.42f).coerceIn(0.25f, 0.72f)) }
     var landColumnH by remember { mutableFloatStateOf(1f) }
-    // portrait layout: its own timeline size + scroll (the landscape ones are not touched)
-    var pTlFrac by remember { mutableFloatStateOf(tlPrefs.getFloat("pTlFrac", 0.34f).coerceIn(0.22f, 0.62f)) }
+    // upright: its own timeline size + scroll
+    var upTlFrac by remember { mutableFloatStateOf(tlPrefs.getFloat("upTlFrac", 0.40f).coerceIn(0.24f, 0.64f)) }
     var portColumnH by remember { mutableFloatStateOf(1f) }
-    var pTlViewH by remember { mutableFloatStateOf(1f) }
-    val pTlScroll = rememberScrollState()
+    val upTlScroll = rememberScrollState()
     // A low screen shows little more than the first track. A picked-up tile brings the track under it into view, and a new layer brings its own track.
     suspend fun reveal(bottom: androidx.compose.ui.unit.Dp) {
-        val view = if (land) timelineBox?.height ?: return else pTlViewH
-        val scroll = if (land) tlScroll else pTlScroll
+        val view = (if (land) timelineBox?.height else null) ?: return            // (upright: a chosen bar comes into view by itself, see UprightTimeline)
         val to = with(density) { (bottom + 4.dp).toPx() } - view
-        if (view > 1f && to > scroll.value) scroll.animateScrollTo(to.roundToInt())
+        if (view > 1f && to > tlScroll.value) tlScroll.animateScrollTo(to.roundToInt())
     }
     LaunchedEffect(dragEntry != null) { if (dragEntry != null) reveal(TimelineLayout.RowsTop + TimelineLayout.AudioH) }
     val layerRows = state.overlays.size to imageLaneMap(state.images).second
@@ -812,7 +828,77 @@ fun ProEditorScreen(
         androidx.compose.runtime.withFrameNanos { }                    // the new track has its place first
         if (now.first > was.first) reveal(TimelineLayout.imageTop(now.first)) else if (now.second > was.second) reveal(TimelineLayout.imageTop(now.first) + TimelineLayout.LaneH * now.second)
     }
-    BackHandler(enabled = bigPreview && land) { bigPreview = false }
+    // ---- upright: what the timeline and the bar at the bottom can do
+    val edgeWish = remember { mutableStateOf<Pair<Uri, Long>?>(null) }
+    LaunchedEffect(Unit) {
+        // only the newest wish counts: a finger is faster than the pictures
+        androidx.compose.runtime.snapshotFlow { edgeWish.value }.conflate().collect { w -> edgePicture = if (w == null) null else ThumbnailStore.exact(context, w.first, w.second) ?: edgePicture }
+    }
+    val uprightActs = remember(controller) {
+        UprightActions(
+            scrubStart = { controller.pause(); controller.beginScrub() }, scrub = controller::seekToGlobal, scrubEnd = controller::endScrub,
+            selectClip = vm::selectClip,
+            trimClip = { id, from, to, at -> controller.seekToGlobal(at); vm.setTrim(id, from, to); controller.endScrub() },
+            edgeLook = { uri, ms -> edgeWish.value = uri?.let { it to ms.coerceAtLeast(0L) } },
+            moveClip = vm::moveClip, addClip = { actions.addClip() }, cut = { transitionClipId = it },
+            muteAll = { vm.muteAll(vm.state.value.clips.any { it.volume > 0f }) }, cover = { actions.cover() },
+            addAudio = { sub = "audio"; actions.musicLibrary() }, addText = { dialog = EditorDialog.Text(null, TextKind.TEXT) },
+            gestureStart = vm::beginGesture,
+            selectLayer = vm::selectOverlay, moveLayer = vm::moveOverlay, resizeLayer = vm::resizeOverlay,
+            selectPhoto = vm::selectImage, movePhoto = vm::moveImage, resizePhoto = vm::resizeImageBar,
+            selectSound = vm::chooseSound, moveSound = { id, ms -> if (id == 0L) vm.moveAudio(ms) else vm.moveExtraTrack(id, ms) }, resizeSound = vm::resizeSound,
+            moveVoice = vm::moveVoice, removeVoice = vm::removeVoice,
+            selectText = { vm.selectText(it) }, moveText = vm::moveText, resizeText = vm::resizeText
+        )
+    }
+    val stickers: () -> Unit = { tab = ToolTab.OVERLAY }
+    val captions: () -> Unit = { tab = ToolTab.CAPTIONS }
+    val toRoot: () -> Unit = { sub = null }
+    val uprightTools = when {
+        selClip != null -> UprightTools(
+            "clip", uprightClip(
+                selClip, actions, onFilters = { tab = ToolTab.FILTERS },
+                onReplace = { replaceClipId = selClip.id; pickFor = PickFor.REPLACE; showMediaPicker = true },
+                onLayer = { vm.clipToLayer(selClip.id) }
+            )
+        ) { vm.selectClip(null) }
+        selOverlay != null -> UprightTools(
+            "layer", ctx!!.second.let { l -> l.take(3) + CtxItem("To main", androidx.compose.material.icons.Icons.Filled.VerticalAlignTop) { vm.layerToMain(selOverlay.id) } + l.drop(3) }, ctx.third
+        )
+        ctx != null -> UprightTools(ctx.first, ctx.second, ctx.third)
+        sub == "audio" -> UprightTools("audio", uprightAudio(actions), toRoot)
+        sub == "text" -> UprightTools("text", uprightText(actions, onStyles = { tab = ToolTab.TEXT }, onCaptions = captions, onStickers = stickers), toRoot)
+        sub == "overlay" -> UprightTools("overlay", uprightOverlay(actions, onAdd = { pickFor = PickFor.LAYER; showMediaPicker = true }, onStickers = stickers), toRoot)
+        sub == "effects" -> UprightTools("effects", uprightEffects(actions, state.mirror), toRoot)
+        sub == "ai" -> UprightTools("ai", uprightAi(actions, captions, onAutoCut = { controller.pause(); vm.autoCut() }), toRoot)
+        else -> UprightTools("root", uprightRoot(
+            onEdit = { vm.targetClip(controller.positionMs)?.let { vm.selectClip(it.id) } ?: vm.toast("Add a video first") },
+            onPart = { sub = it }, onCaptions = captions, onFilters = { tab = ToolTab.FILTERS }, onAdjust = { tab = ToolTab.ADJUST },
+            onStickers = stickers, onRatio = { cropSheet = true }, onStock = { actions.stockMedia() }
+        ))
+    }
+    // how the edges and the carrying work is said the first three times that somebody chooses a clip
+    var hintsShown by remember { mutableIntStateOf(layoutPrefs.getInt("hints", 0)) }
+    LaunchedEffect(selClip?.id != null && !land) {
+        if (selClip != null && !land && hintsShown <= 3) { hintsShown++; layoutPrefs.edit().putInt("hints", hintsShown).apply() }
+    }
+    // somebody who knows the editor from before 5.11 finds it turned: say where the old layout is, once
+    LaunchedEffect(Unit) {
+        if (layoutPrefs.contains("upright")) return@LaunchedEffect
+        layoutPrefs.edit().putBoolean("upright", true).apply()
+        if (layoutPrefs.contains("portrait") || withContext(Dispatchers.IO) { ProjectStore.list(context).size > 1 }) vm.toast("The editor opens upright now. The phone sign at the top turns it to landscape.")
+    }
+    LaunchedEffect(ctx == null) { if (ctx != null) sub = null }          // after a chosen thing is let go the first level is there again
+    BackHandler(enabled = !land && (transformClipId != null || filterPanelOpen || chromaOv != null || ctx != null || sub != null)) {
+        when {
+            transformClipId != null -> transformClipId = null
+            filterPanelOpen -> tab = null
+            chromaOv != null -> overlayTool = null
+            ctx != null -> ctx.third()
+            else -> sub = null
+        }
+    }
+    BackHandler(enabled = bigPreview) { bigPreview = false }
     if (land) {
         // ---------------------------------------------------------------- landscape: the design layout
         Box(Modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
@@ -835,7 +921,7 @@ fun ProEditorScreen(
             Row(Modifier.fillMaxSize()) {
                 if (!bigPreview) MediaPanel(
                     entries = mediaEntries(vm.mediaBin, state),
-                    onImport = { tab = null; pickForBin = true; showMediaPicker = true },
+                    onImport = { tab = null; pickFor = PickFor.BIN; showMediaPicker = true },
                     onTap = { e -> vm.insertMediaAt(e.uri, controller.positionMs) },        // tap = add at the playhead
                     onDragStart = { e, p -> controller.pause(); dragEntry = e; dragPos = p },
                     onDrag = { d -> dragPos += d },
@@ -962,74 +1048,45 @@ fun ProEditorScreen(
         }
         }
     } else Column(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0B0B14), Color(0xFF12121D))))
+        Modifier.fillMaxSize().background(Up.Bg)
             .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
             .onGloballyPositioned { portColumnH = it.size.height.toFloat().coerceAtLeast(1f) }
     ) {
-        // ---------------------------------------------------------------- portrait (CapCut style; chosen with the layout button)
-        TopBar(onBack = leave, onExport = onExportTap, onSwitchLayout = switchLayout)
-        EditorMenuRow(menuItems)
-        val showTl = overlayTool?.second != 3 && !filterPanelOpen          // hidden while Chroma key / Filters are open (more room)
-        previewView(Modifier.weight(if (showTl) 1f - pTlFrac else 1f).fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 150.dp))
-        PlaybackRow(
-            positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying,
-            canUndo = canUndo, canRedo = canRedo,
-            onPlay = controller::togglePlay, onUndo = vm::undo, onRedo = vm::redo,
-            onPrev = onPrevClip, onNext = onNextClip,
-            onPlayLong = { playReport = controller.debugInfo() + "\n\n" + com.clipverse.app.core.util.CrashReport.recentCrumbs(45) }
+        // ---------------------------------------------------------------- upright: the arrangement that people know from other phone editors
+        if (!bigPreview) UprightTopBar(quality = qualityShown, onClose = leave, onSwitchLayout = switchLayout, onQuality = onExportTap, onExport = onExportTap)
+        val showTl = !bigPreview && chromaOv == null && !filterPanelOpen          // hidden while Chroma key / Filters are open (more room)
+        previewView(Modifier.weight(if (showTl) 1f - upTlFrac else 1f).fillMaxWidth().heightIn(min = 130.dp))
+        UprightPlayRow(
+            positionMs = positionProvider, totalMs = state.totalMs, isPlaying = controller.isPlaying, canUndo = canUndo, canRedo = canRedo, big = bigPreview,
+            onPlay = controller::togglePlay, onPlayLong = { playReport = controller.debugInfo() + "\n\n" + com.clipverse.app.core.util.CrashReport.recentCrumbs(45) },
+            onUndo = vm::undo, onRedo = vm::redo, onBig = { bigPreview = !bigPreview }
         )
         if (showTl) {
-            // drag this bar up / down: a bigger or smaller timeline
+            // pull this bar up / down: more room for the tracks or for the picture
             Box(
-                Modifier.fillMaxWidth().height(14.dp).pointerInput(Unit) {
-                    detectVerticalDragGestures(onDragEnd = { tlPrefs.edit().putFloat("pTlFrac", pTlFrac).apply() }) { c, dy ->
+                Modifier.fillMaxWidth().height(12.dp).pointerInput(Unit) {
+                    detectVerticalDragGestures(onDragEnd = { tlPrefs.edit().putFloat("upTlFrac", upTlFrac).apply() }) { c, dy ->
                         c.consume()
-                        pTlFrac = (pTlFrac - dy / portColumnH).coerceIn(0.22f, 0.62f)
+                        upTlFrac = (upTlFrac - dy / portColumnH).coerceIn(0.24f, 0.64f)
                     }
                 },
                 contentAlignment = Alignment.Center
-            ) { Box(Modifier.width(54.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x88FFFFFF))) }
-            Box(Modifier.weight(pTlFrac).fillMaxWidth().onGloballyPositioned { pTlViewH = it.size.height.toFloat() }) {
-                Box(Modifier.fillMaxWidth().verticalScroll(pTlScroll)) { timelineView(Modifier.fillMaxWidth()) }
-                // scroll bar on the right: shows there are more tracks below, and can be dragged
-                if (pTlScroll.maxValue > 0) {
-                    val viewH = pTlViewH.coerceAtLeast(1f)
-                    val contentH = viewH + pTlScroll.maxValue
-                    val thumbH = (viewH * viewH / contentH).coerceAtLeast(with(density) { 36.dp.toPx() })
-                    val thumbY = (viewH - thumbH) * pTlScroll.value / pTlScroll.maxValue.toFloat()
-                    Box(
-                        Modifier.align(Alignment.TopEnd)
-                            .offset { androidx.compose.ui.unit.IntOffset(0, thumbY.roundToInt()) }
-                            .width(22.dp).height(with(density) { thumbH.toDp() })
-                            .pointerInput(Unit) {
-                                detectVerticalDragGestures { c, dy ->
-                                    c.consume()
-                                    val vh = pTlViewH.coerceAtLeast(1f)
-                                    pTlScroll.dispatchRawDelta(dy * (vh + pTlScroll.maxValue) / vh)
-                                }
-                            },
-                        contentAlignment = Alignment.TopEnd
-                    ) { Box(Modifier.padding(end = 3.dp).width(5.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Color(0x99B8A4FF))) }
-                }
-            }
+            ) { Box(Modifier.width(34.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x55FFFFFF))) }
+            UprightTimeline(
+                state, positionProvider, upTlScroll, uprightActs, Modifier.weight(upTlFrac).fillMaxWidth(),
+                hint = if (selClip != null && hintsShown in 1..3) (if (state.clips.size > 1) "Pull a white edge to cut the clip. Hold a clip to move it." else "Pull a white edge to cut the clip.") else null
+            )
         }
-        Spacer(Modifier.height(6.dp))
-        when {
+        if (!bigPreview) when {
             transformClipId != null -> transformPanel()
             filterPanelOpen -> FilterPanel(state = state, actions = actions, startOnAdjust = tab == ToolTab.ADJUST, onDone = { tab = null })
             chromaOv != null -> chromaPanel()
-            ctx != null -> ContextToolbar(ctx.second, onDone = ctx.third)
-            else -> {
-                AddOverlayBar(onClick = { overlayPickerOpen = true })
-                EditorBottomToolbar(selected = tab ?: ToolTab.EDIT, onSelect = onTabTap)
-            }
+            else -> UprightToolbar(uprightTools)
         }
     }
 
     // ================================================================ sheets + dialogs
-    tab?.takeIf { it != ToolTab.FILTERS && it != ToolTab.ADJUST }?.let { t -> ToolSheet(t, state, isPro, actions, onDismiss = { tab = null }) }
+    tab?.takeIf { it != ToolTab.FILTERS && it != ToolTab.ADJUST }?.let { t -> ToolSheet(t, state, isPro, actions, onDismiss = { tab = null }, title = if (!land && t == ToolTab.OVERLAY) "Stickers" else t.label) }
 
     // ---- Version 19: transition picker for a cut
     transitionClipId?.let { tid ->
@@ -1375,13 +1432,12 @@ fun ProEditorScreen(
     }
     if (showMediaPicker) {
         MediaPickerSheet(
-            onPicked = { showMediaPicker = false; if (pickForBin) vm.addToBin(it) else vm.addMedia(it); pickForBin = false },
-            onDismiss = { showMediaPicker = false; pickForBin = false },
+            onPicked = { showMediaPicker = false; takePicked(it) },
+            onDismiss = { showMediaPicker = false; pickFor = PickFor.CLIP },
+            maxItems = when (pickFor) { PickFor.LAYER -> TimelineLayout.MaxOverlays; PickFor.REPLACE -> 1; else -> 20 },
             onSystemPicker = {
                 showMediaPicker = false
-                val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                if (pickForBin) binPicker.launch(req) else clipPicker.launch(req)
-                pickForBin = false
+                clipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             }
         )
     }
@@ -1504,86 +1560,6 @@ fun ProEditorScreen(
     }
 }
 
-// ==================================================================== top bar
-
-@Composable
-private fun TopBar(onBack: () -> Unit, onExport: () -> Unit, onSwitchLayout: (() -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0xFF151526), Color(0xFF0F0F1A))))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White,
-            modifier = Modifier.size(26.dp).clickable(onClick = onBack)
-        )
-        Spacer(Modifier.width(10.dp))
-        ClipVerseLogo(Modifier.size(30.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "ClipVerse Editor", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
-            maxLines = 1, softWrap = false, modifier = Modifier.weight(1f)
-        )
-        if (onSwitchLayout != null) {
-            Icon(
-                Icons.Filled.StayCurrentLandscape, "Landscape editor", tint = Color.White,
-                modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onSwitchLayout).padding(7.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        Row(
-            Modifier.clip(RoundedCornerShape(12.dp))
-                .background(Brush.horizontalGradient(listOf(GradA, GradB)))
-                .clickable(onClick = onExport).padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Export", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Filled.IosShare, null, tint = Color.White, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-/** Purple-blue film strip + play triangle (the ClipVerse Editor logo). */
-@Composable
-private fun ClipVerseLogo(modifier: Modifier) {
-    androidx.compose.foundation.Canvas(modifier) {
-        val w = size.width; val h = size.height
-        val brush = Brush.linearGradient(listOf(Color(0xFF8B5CFF), GradB), androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(w, h))
-        val sw = w * 0.22f
-        drawRoundRect(brush, androidx.compose.ui.geometry.Offset(w * 0.04f, h * 0.08f), androidx.compose.ui.geometry.Size(sw, h * 0.84f), androidx.compose.ui.geometry.CornerRadius(w * 0.06f))
-        for (i in 0 until 4) {
-            drawRect(Color(0xFF0F0F1A), androidx.compose.ui.geometry.Offset(w * 0.04f + sw * 0.28f, h * (0.17f + i * 0.18f)), androidx.compose.ui.geometry.Size(sw * 0.44f, h * 0.08f))
-        }
-        val tri = androidx.compose.ui.graphics.Path().apply {
-            moveTo(w * 0.32f, h * 0.1f); lineTo(w * 0.96f, h * 0.5f); lineTo(w * 0.32f, h * 0.9f); close()
-        }
-        drawPath(tri, brush)
-    }
-}
-
-/** Project | Media | Effects | Audio | Text | Stickers | Export (scrolls sideways on small phones). */
-@Composable
-private fun EditorMenuRow(items: List<Pair<String, () -> Unit>>) {
-    Row(
-        Modifier.fillMaxWidth().background(Color(0xFF0F0F1A))
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        items.forEachIndexed { i, (label, go) ->
-            Text(
-                label, color = Color(0xFFC9C9DC), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = go).padding(horizontal = 10.dp, vertical = 6.dp)
-            )
-            if (i < items.lastIndex) Box(Modifier.width(1.dp).height(14.dp).background(Color(0xFF3A3A52)))
-        }
-    }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF26263A)))
-}
-
-
 // ==================================================================== preview
 
 /**
@@ -1595,6 +1571,8 @@ private fun EditorMenuRow(items: List<Pair<String, () -> Unit>>) {
 private fun PreviewCard(
     transitionOverlay: Boolean = false,
     controller: PreviewController, state: EditorState, modifier: Modifier,
+    flat: Boolean = false,                               // upright: from side to side, without a frame
+    look: android.graphics.Bitmap? = null,               // shown instead of the player: the picture at an edge that is being pulled
     chromaOverlay: OverlayClip?, onChromaPick: (Long, Int) -> Unit,
     onSelectOverlay: (Long) -> Unit, onOverlayGestureStart: () -> Unit,
     onOverlayTransform: (Long, Float, Float, Float, Float, Long) -> Unit, onOverlayResize: (Long, Float, Long) -> Unit,
@@ -1608,10 +1586,7 @@ private fun PreviewCard(
     val aspect = outputAspect(state)
 
     Box(
-        modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.Black)
-            .border(1.dp, Color(0xFF26263A), RoundedCornerShape(18.dp))
+        (if (flat) modifier.background(Color.Black) else modifier.clip(RoundedCornerShape(18.dp)).background(Color.Black).border(1.dp, Color(0xFF26263A), RoundedCornerShape(18.dp)))
             .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { controller.togglePlay() },
         contentAlignment = Alignment.Center
     ) {
@@ -1655,6 +1630,12 @@ private fun PreviewCard(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+            }
+            look?.let {
+                androidx.compose.foundation.Image(
+                    it.asImageBitmap(), null, contentScale = if (fills) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().background(Color.Black)
+                )
             }
             // transitions drawn over the player (when the preview has no effect pipeline), from the pictures read ahead
             if (transitionOverlay || controller.plain) {

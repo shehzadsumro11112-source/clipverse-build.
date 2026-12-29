@@ -551,6 +551,70 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The clip goes to another place on the main track (held and pulled there in the upright editor). A transition stays with the clip before its cut. */
+    fun moveClip(id: Long, to: Int) {
+        val from = _state.value.clips.indexOfFirst { it.id == id }
+        if (from < 0 || to == from || to !in _state.value.clips.indices) return
+        com.clipverse.app.core.util.CrashReport.crumb("moveClip $from -> $to")
+        mutate { s ->
+            s.copy(
+                clips = s.clips.toMutableList().apply { add(to, removeAt(from)) }, selectedClipId = id,
+                selectedAudio = false, selectedTextId = null, selectedOverlayId = null, selectedImageId = null
+            )
+        }
+    }
+
+    /** The own sound of every main clip off / on. */
+    fun muteAll(off: Boolean) = mutate { s -> s.copy(clips = s.clips.map { it.copy(volume = if (off) 0f else 1f) }) }
+
+    /** Another video / photo in the place of this clip. It keeps its place, its length (as far as the new video is long enough) and its looks. */
+    fun replaceClip(id: Long, uri: Uri) {
+        viewModelScope.launch {
+            val n = loadMedia(listOf(uri)).firstOrNull()
+            if (n == null) { toast("The video could not be loaded"); return@launch }
+            updateClip(id) { c ->
+                val len = minOf(n.sourceDurationMs, c.endMs - c.startMs)
+                c.copy(uri = n.uri, sourceDurationMs = n.sourceDurationMs, startMs = 0L, endMs = len, ovSrcMs = 0L, width = n.width, height = n.height)
+            }
+        }
+    }
+
+    /** A main clip becomes a layer on top of the video, at the time where it was. */
+    fun clipToLayer(id: Long) {
+        val now = _state.value
+        val at = now.clips.indexOfFirst { it.id == id }
+        if (at < 0) return
+        if (now.clips.size < 2) { toast("Add another clip first. The main track needs one."); return }
+        if (now.overlays.size >= TimelineLayout.MaxOverlays) { toast("Up to ${TimelineLayout.MaxOverlays} video layers"); return }
+        mutate { s ->
+            val c = s.clips[at]
+            val rest = s.clips.filterNot { it.id == id }
+            val total = rest.sumOf { it.timelineMs }
+            val start = s.clips.take(at).sumOf { it.timelineMs }.coerceIn(0L, maxOf(0L, total - 300L))
+            val len = (minOf(c.timelineMs, maxOf(300L, total - start)) * c.speed).toLong()
+            val o = OverlayClip(
+                ids.getAndIncrement(), c.uri, c.sourceDurationMs, c.startMs, minOf(c.endMs, c.startMs + len), c.width, c.height,
+                timelineStartMs = start, volume = c.volume, speed = c.speed
+            )
+            s.copy(clips = rest, overlays = s.overlays + o, selectedOverlayId = o.id, selectedClipId = null, selectedImageId = null, selectedTextId = null, selectedAudio = false)
+        }
+    }
+
+    /** A layer becomes a clip of the main track, at the cut nearest to where it was. */
+    fun layerToMain(id: Long) {
+        val o = _state.value.overlays.firstOrNull { it.id == id } ?: return
+        mutate { s ->
+            var acc = 0L
+            var idx = s.clips.size
+            for ((i, c) in s.clips.withIndex()) {
+                if (o.timelineStartMs < acc + c.timelineMs / 2) { idx = i; break }
+                acc += c.timelineMs
+            }
+            val c = Clip(ids.getAndIncrement(), o.uri, o.sourceDurationMs, o.startMs, o.endMs, o.width, o.height, speed = o.speed, volume = o.volume)
+            s.copy(clips = s.clips.toMutableList().apply { add(idx, c) }, overlays = s.overlays.filterNot { it.id == id }, selectedClipId = c.id, selectedOverlayId = null, selectedImageId = null, selectedTextId = null, selectedAudio = false)
+        }
+    }
+
     private fun updateClip(id: Long, key: String? = null, f: (Clip) -> Clip) = mutate(key) { s ->
         s.copy(clips = s.clips.map { if (it.id == id) f(it) else it })
     }
@@ -1841,6 +1905,41 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectExtraTrack(id: Long) = _state.update {
         if (it.selectedAudio && it.selectedExtraId == id) it.copy(selectedAudio = false, selectedExtraId = null)
         else it.copy(selectedAudio = true, selectedExtraId = id, selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null)
+    }
+
+    /** The full length of a sound file, read once in the background: its bar can then be pulled longer again. */
+    private val soundLength = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun readSoundLength(uri: Uri) {
+        val k = uri.toString()
+        if (soundLength.containsKey(k)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(getApplication<Application>(), uri)
+                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { soundLength[k] = it }
+            } catch (_: Exception) {
+            } finally { runCatching { r.release() } }
+        }
+    }
+
+    /** Pulls an edge of a music bar (timeline ms). [id] 0 = the first track, else an extra track. */
+    fun resizeSound(id: Long, newStartMs: Long, newEndMs: Long) = _state.update { s ->
+        fun f(a: AudioItem): AudioItem {
+            val head = (newStartMs.coerceAtLeast(0L) - a.startMs).coerceIn(-minOf(a.inMs, a.startMs), maxOf(0L, a.durationMs - 300L))
+            val start = a.startMs + head
+            val inMs = a.inMs + head
+            val most = maxOf(300L, (soundLength[a.uri.toString()] ?: (a.inMs + a.durationMs)) - inMs)
+            return a.copy(startMs = start, inMs = inMs, durationMs = (newEndMs - start).coerceIn(300L, most))
+        }
+        if (id == 0L) s.copy(audio = s.audio?.let { f(it) }) else s.copy(extraAudios = s.extraAudios.map { if (it.id == id) f(it) else it })
+    }
+
+    /** Chooses a music bar (0 = the first track) and learns how long its file is. */
+    fun chooseSound(id: Long) {
+        _state.update {
+            it.copy(selectedAudio = true, selectedExtraId = id.takeIf { x -> x != 0L }, selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null)
+        }
+        _state.value.selectedTrack?.let { readSoundLength(it.uri) }
     }
 
     fun moveExtraTrack(id: Long, startMs: Long) = _state.update { s ->

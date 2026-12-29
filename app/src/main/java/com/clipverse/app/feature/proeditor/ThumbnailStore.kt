@@ -55,6 +55,21 @@ object ThumbnailStore {
         }
     }
 
+    /** The exact picture at [ms], big enough for the preview. It is not kept. */
+    suspend fun exact(context: Context, uri: Uri, ms: Long): Bitmap? = withContext(Dispatchers.IO) {
+        lockFor(uri.toString()).withLock {
+            try {
+                val r = synchronized(retrievers) {
+                    retrievers.getOrPut(uri.toString()) { MediaMetadataRetriever().apply { setDataSource(context.applicationContext, uri) } }
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(ms * 1000L, MediaMetadataRetriever.OPTION_CLOSEST, 640, 640)
+                else r.getFrameAtTime(ms * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
     /** Free the open retrievers (call when the editor closes). */
     fun release() {
         synchronized(retrievers) {

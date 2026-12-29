@@ -1,7 +1,7 @@
 name: The Pro Editor in the finished app, on a phone (emulator)
 
 # Start: push the branch "editortest". With a run number in .github/editor-run.txt the release APK of that run is taken (the same build that goes to Play);
-# without it the shrunk test copy (com.clipverse.app.test) is built first. Then .github/editor-apk.sh walks through the editor.
+# without it the shrunk test copy (com.clipverse.app.test) is built first. Then .github/upright-apk.sh (how it opens) and .github/editor-apk.sh (landscape) walk through the editor.
 on:
   push:
     branches: [editortest]
@@ -18,10 +18,11 @@ jobs:
       matrix:
         api: [34, 29, 26]
         cut: [""]
+        walk: [upright, editor]
         # "cut" = built without the rule that keeps the effect part of the player, like 5.10.0 was: the app has to notice it and play the plain picture
         include:
-          - { api: 34, cut: cut }
-          - { api: 26, cut: cut }
+          - { api: 34, cut: cut, walk: editor }
+          - { api: 26, cut: cut, walk: editor }
     steps:
       - uses: actions/checkout@v4
       - name: Which app
@@ -77,11 +78,11 @@ jobs:
           ram-size: 3072M
           heap-size: 256M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: sh .github/editor-apk.sh
+          script: sh .github/${{ matrix.walk }}-apk.sh
       - name: Keep the pictures
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar cf editor_check_${{ matrix.api }}${{ matrix.cut }}.tar apk_*.png $(ls apk_film.mp4 2>/dev/null) || true
-          gh release upload studio-apk editor_check_${{ matrix.api }}${{ matrix.cut }}.tar --repo "$GITHUB_REPOSITORY" --clobber || true
+          tar cf ${{ matrix.walk }}_check_${{ matrix.api }}${{ matrix.cut }}.tar apk_*.png $(ls apk_film.mp4 2>/dev/null) || true
+          gh release upload studio-apk ${{ matrix.walk }}_check_${{ matrix.api }}${{ matrix.cut }}.tar --repo "$GITHUB_REPOSITORY" --clobber || true

@@ -113,7 +113,8 @@ fun TimelineView(
     val extraCount = extraAudios.size
     val hasOverlay = overlays.size
     var zoom by remember { mutableFloatStateOf(1f) }          // pinch to zoom the timeline
-    val pxPerMs = with(density) { DP_PER_SECOND.dp.toPx() } / 1000f * zoom
+    val unit = with(density) { DP_PER_SECOND.dp.toPx() } / 1000f
+    val pxPerMs = unit * minOf(zoom, MOST_TIMELINE_PX / (max(1L, totalMs) * unit))          // (a video of 20 minutes was too wide to be measured: the app closed)
     val totalPx = max(1, (totalMs * pxPerMs).roundToInt())
     // the content is a little wider than the project so the white "+" after the last clip is inside the timeline (and tappable)
     val contentPx = totalPx + if (onAddClip != null) with(density) { AddClipSlot.toPx() }.roundToInt() else 0
