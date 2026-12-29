@@ -8,6 +8,7 @@
 . .github/walk-lib.sh
 adb install -r -g "$APK" || exit 1
 adb logcat -G 8M; adb logcat -c; adb shell wm size 720x1560; adb shell wm density 320; sleep 3
+case "$(adb shell wm size)" in *640x1280*) adb shell wm density 280; sleep 3;; esac       # the panel of an old emulator is smaller: smaller letters, the same page
 # a recording like the one of a phone's screen (720x1624, uneven times) and a 1080x1920 film for the layer; both are only test pictures
 adb shell mkdir -p /sdcard/Movies
 for f in main layer; do adb push .github/editor/$f.mp4 /sdcard/Movies/cv_$f.mp4 >/dev/null; done
@@ -110,6 +111,40 @@ tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sle
 adb shell settings put system font_scale 1.05; sleep 9; nokeys; updown $((H - 70)) $((H - 160)); shot 13_anew; seen 'text="Overlay"' && say "the edit is still there" || { say "the edit is LOST"; bad=1; }
 back_to_start; play 14_anew "made anew" 45 150; adb shell settings put system font_scale 1.0; sleep 8; nokeys
 
+# ptap <text>: a tool in the panel on the right side; the panel is rolled up until it is there
+ptap() {
+  PX=$((${WH% *} * 86 / 100)); PH=${WH#* }; adb shell input swipe $PX $((PH * 28 / 100)) $PX $((PH * 58 / 100)) 250; adb shell input swipe $PX $((PH * 28 / 100)) $PX $((PH * 58 / 100)) 250; sleep 1
+  i=0; while [ $i -lt 9 ]; do
+    seen "$1"; Q=$(python3 - "$1" $WH <<'PY'
+import re, sys
+s = open('u.xml', encoding='utf-8', errors='ignore').read(); w, h = int(sys.argv[2]), int(sys.argv[3])
+for n in re.findall(r'<node [^>]*>', s):
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n); x, y = (int(b[1]) + int(b[3])) // 2, (int(b[2]) + int(b[4])) // 2
+    if sys.argv[1] in n and x > w * .54 and h * .15 < y < h * .6 and int(b[4]) - int(b[2]) > 8: print(x, y); break
+PY
+)
+    [ -n "$Q" ] && { adb shell input tap $Q; return 0; }
+    adb shell input swipe $PX $((PH * 52 / 100)) $PX $((PH * 34 / 100)) 400; sleep 1; i=$((i + 1))
+  done; say "NOT found in the panel: $1"; shot "missing_$(echo "$1" | tr -dc 'a-zA-Z' | cut -c1-14)"; bad=1; return 1
+}
+# the tools that draw with the graphics chip: an effect, a filter, a cut with a transition. Each one has to be seen in the picture, and then it has to play
+look() {
+  D=$(changed "apk_$1.png" "apk_$2.png" $((X - 45)) $((Y - 150)) $((X + 45)) $((Y - 50)) ${WH% *})
+  if [ "${D:-0}" -ge 25 ]; then say "$3: seen in the preview ($D %)"; elif [ "${PLAIN:-0}" = 1 ]; then say "$3: not shown, as it should be here ($D %)"; else say "$3: NOT seen in the preview ($D %)"; bad=1; fi
+}
+if [ -z "$SHOW_PROJECT" ]; then
+  # the first video is chosen: its strip lies under the word TRACKS
+  updown $((H - 160)) $((H - 70)); back_to_start; seen 'text="TRACKS"'; WH=$(page); SY=$(($(mid 'text="TRACKS"' | cut -d' ' -f2) + 95)); CX=$(( (${WH% *} + 168) / 2 ))
+  adb shell input tap 500 $SY; sleep 2; shot 20_before
+  ptap 'text="Effects"'; tap 'text="4 Screens"'; sleep 7; shot 21_panel; tap 'content-desc="Done"'; sleep 2; shot 21_effect; look 20_before 21_effect "an effect"
+  back_to_start; play 22_effect "with an effect" 45 150; shot 23_before
+  ptap 'text="Original"'; sleep 2; ptap 'text="All"'; ptap 'Black &amp; White'; sleep 4; shot 23_filter; look 23_before 23_filter "a filter"
+  ptap 'content-desc="Done"'; back_to_start; play 24_filter "with a filter" 45 150
+  # a cut where the playhead is (in the middle of the timeline), and a transition on it: the panel plays the cut by itself
+  C=$(clock); ptap 'text="Split"'; sleep 3; shot 25_split; adb shell input tap $CX $SY; tap 'text="Zoom Swipe"'; sleep 7; shot 25_panel; tap 'content-desc="Done"'; sleep 2
+  back_to_start; back_to_start; play 26_cut "over a cut with a transition at $C s" 45 150
+fi
+
 # an export with both layers
 if [ "${EXPORT:-1}" = 1 ]; then
   back_to_start; tap 'text="Export"'; tap 'text="720p"'; sleep 3; i=0; ok=0
@@ -134,5 +169,9 @@ K=$(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | he
 [ "$K" = "abcdefghi 1" ] && say "saved project: the names are right and the layer is in it" || { say "saved project: WRONG names or no layer ($K)"; bad=1; }
 # the file itself, as an example for the unit test (only the two test pictures are in it)
 [ -n "$SHOW_PROJECT" ] && { echo "PROJECT $(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | head -c 6000)"; }
+E=$(adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -E "PLAYER ERROR|stands still|watchdog|WITHOUT the effect" | grep -v "Detaching surface timed out" | wc -l)
+[ "$E" = 0 ] && say "the player had no error" || { say "the player had $E errors (see the notes)"; [ "${PLAIN:-0}" = 1 ] || bad=1; }
+# the exported film itself, to look at
+F=$(adb shell "find /data/data/$P -name '*.mp4' -mmin -9 2>/dev/null | xargs ls -t 2>/dev/null | head -1" | tr -d '\r'); [ "${EXPORT:-1}" = 1 ] && [ -n "$F" ] && { adb exec-out cat "$F" > apk_film.mp4; ls -l apk_film.mp4; }
 echo "---- the editor's own notes"; adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -vE "video layers|app start" | cut -c1-330 | tail -${NOTES_LINES:-60}
 exit $bad

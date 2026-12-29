@@ -65,6 +65,7 @@ jobs:
         env:
           APK: app-under-test.apk
           EXPORT: ${{ (matrix.cut != '' || steps.which.outputs.run != '') && '0' || '1' }}
+          PLAIN: ${{ matrix.cut != '' && '1' || '0' }}
           SHOW_PROJECT: ${{ steps.which.outputs.run }}
         with:
           api-level: ${{ matrix.api }}
@@ -81,5 +82,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar cf editor_check_${{ matrix.api }}${{ matrix.cut }}.tar apk_*.png || true
+          tar cf editor_check_${{ matrix.api }}${{ matrix.cut }}.tar apk_*.png $(ls apk_film.mp4 2>/dev/null) || true
           gh release upload studio-apk editor_check_${{ matrix.api }}${{ matrix.cut }}.tar --repo "$GITHUB_REPOSITORY" --clobber || true
