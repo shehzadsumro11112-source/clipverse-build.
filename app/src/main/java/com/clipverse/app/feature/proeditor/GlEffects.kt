@@ -38,7 +38,7 @@ precision mediump float;
 
 /** Base for the small full-frame GPU effects of the editor. */
 /** (only while the fault of 29 December 2026 is looked for) */
-internal object GlTry { @Volatile var reset = true; @Volatile var endPad = true; @Volatile var canvas = true }
+internal object GlTry { @Volatile var reset = true }
 
 private abstract class SimpleGlProgram(useHdr: Boolean, fragment: String) : BaseGlShaderProgram(useHdr, 1) {
     protected val program: GlProgram = try {

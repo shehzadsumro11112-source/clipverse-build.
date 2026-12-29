@@ -118,7 +118,8 @@ class ExportManager(context: Context) {
         val expected = layers.size
         val blendOnly = layers.count { it.blend != 0 }
         // Video layers are the riskiest part for the phone's encoder, so try them in up to 5 ways:
-        // 0 = a transparent picture fills the wait before a layer starts, 1 = a Media3 "gap" does,
+        // 0 = a transparent picture fills the wait before a layer starts and the rest after it. (1 = a Media3 "gap" does: not used any more, its pictures have another
+        //   size than the layer, see layerSize: the film could be finished with wrong pictures in it.)
         // (2, frames = true) = SOFTWARE compositing: the video layers are read frame by frame and drawn like pictures, so only ONE
         //   video decoder is needed. Slower, but it KEEPS every layer on phones where two video layers cannot run together.
         // (2, false) = export without separate video layers (blend layers still go through the blend effect). 3 = main video only.
@@ -126,7 +127,7 @@ class ExportManager(context: Context) {
         val modes: List<Pair<Int, Boolean>> = when {
             state.overlays.none { it.blend == 0 } -> listOf(2 to false, 3 to false)
             compat -> listOf(2 to true, 2 to false, 3 to false)
-            else -> listOf(0 to false, 1 to false, 2 to true, 2 to false, 3 to false)
+            else -> listOf(0 to false, 2 to true, 2 to false, 3 to false)
         }
         val attempts = ArrayList<ExportAttempt>()
         val probe = ArrayList<String>()
@@ -397,6 +398,7 @@ class ExportManager(context: Context) {
         val pip = pips.firstOrNull()
         // The layers are put on the main video in the size of the finished film (its short side in pixels); for 4K not in more pixels than the main video has, but at least 1080.
         val canvas = if (short <= 1080) short else minOf(short, maxOf(1080, state.clips.maxOfOrNull { minOf(it.width, it.height) } ?: 0))
+        val frame = outputAspect(state).let { a -> if (a >= 1f) Size((canvas * a).roundToInt(), canvas) else Size(canvas, (canvas / a).roundToInt()) }
 
         // --- video sequence: one EditedMediaItem per clip (trim + speed + volume)
         // Version 20: real overlap. The clips in state already overlap (hidden heads), so the sequence below has no gap and no black frame.
@@ -428,7 +430,8 @@ class ExportManager(context: Context) {
             // placed on the finished frame, like in the preview). Without an overlay they stay project-wide below.
             if (pip != null) {
                 videoFx += projectVideoEffects(state); clipGradeEffect(state, c)?.let { videoFx += it }                    // the filter of THIS clip
-                if (GlTry.canvas) videoFx += Presentation.createForShortSide(canvas)
+                // every picture of the main video has the size of the frame (see layerSize)
+                videoFx += Presentation.createForWidthAndHeight(frame.width, frame.height, Presentation.LAYOUT_SCALE_TO_FIT)
                 videoFx += clipLooks(state, onlyAt = state.clips.take(ci).sumOf { it.timelineMs })                          // and its effects, retouch, mask, animations: never on the layers
             }
             if (c.volume > 0f && song) audioFx += SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
@@ -463,13 +466,15 @@ class ExportManager(context: Context) {
             if (o.flipH) videoFx += ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build()
             // mask shape and / or green screen: makes pixels transparent, so the main video shows through
             overlayFxFor(o, withMask = true)?.let { videoFx += it }
+            val size = layerSize(o)
+            videoFx += Presentation.createForWidthAndHeight(size.width, size.height, Presentation.LAYOUT_STRETCH_TO_FIT)
             val item = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(o.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(o.startMs).setEndPositionMs(o.endMs).build()
                 ).build()
             ).setRemoveAudio(o.volume == 0f || !hasAudio(o.uri)).setEffects(Effects(audioFx, videoFx)).build()
             val restMs = state.totalMs - o.timelineEndMs
-            sequences += if (mode == 0) padSequence(item, o.timelineStartMs, restMs, o.volume > 0f && hasAudio(o.uri)) else delayedSequence(item, o.timelineStartMs, forceVideo = true, restMs = restMs)
+            sequences += if (mode == 0) padSequence(item, o.timelineStartMs, restMs, size, o.volume > 0f && hasAudio(o.uri)) else delayedSequence(item, o.timelineStartMs, forceVideo = true, restMs = restMs)
         }
 
         sequences += mainSequence
@@ -594,8 +599,7 @@ class ExportManager(context: Context) {
 
         val builder = Composition.Builder(sequences).setEffects(Effects(emptyList(), effects))
         if (pips.isNotEmpty()) {
-            val aspect = outputAspect(state)
-            val ps = PipCompositorSettings(layersTopFirst, if (aspect >= 1f) Size((canvas * aspect).roundToInt(), canvas) else Size(canvas, (canvas / aspect).roundToInt()))
+            val ps = PipCompositorSettings(layersTopFirst, layersTopFirst.map { layerSize(it) }, frame)
             pipSettings = ps
             builder.setVideoCompositorSettings(ps)
         }
@@ -615,6 +619,17 @@ class ExportManager(context: Context) {
         fxLibRangesOf(state.clips).filter { mine(it.startMs) }.let { if (it.isNotEmpty()) add(FxLibEffect(it, clock)) }
         maskRangesOf(state.clips).filter { mine(it.startMs) }.let { if (it.isNotEmpty()) add(ClipMaskEffect(it, clock)) }
         animRangesOf(state.clips).filter { mine(it.startMs) }.let { if (it.isNotEmpty()) add(ClipAnimEffect(it, clock)) }
+    }
+
+    /**
+     * The size of the pictures of a layer in the compositor: its own, at most 1920 on the long side. The empty pictures before and after it get the same size, and so do all
+     * pictures of the main video among each other: when the size changes inside one stream, Media3 1.8.1 throws away pictures that the compositor still needs and
+     * counts wrong from then on. Pictures of the main video then appeared inside the layer, or the export stood still (29 December 2026, cut with a transition below a layer).
+     */
+    private fun layerSize(o: OverlayClip): Size {
+        val w = o.width.coerceAtLeast(2); val h = o.height.coerceAtLeast(2); val k = minOf(1f, 1920f / maxOf(w, h))
+        fun even(v: Float) = ((v / 2f).roundToInt() * 2).coerceAtLeast(2)
+        return Size(even(w * k), even(h * k))
     }
 
     private val rates = HashMap<String, Int>()
@@ -647,8 +662,7 @@ class ExportManager(context: Context) {
      * (see [clockSequence]), inputs 1..n are the overlay layers (top-most first), the last input is the main video. Outside a layer's time
      * range its alpha is 0, which also hides the black "gap" frames Media3 makes before it starts.
      */
-    private class PipCompositorSettings(private val layers: List<OverlayClip>, frame: Size) : VideoCompositorSettings {
-        private var bg = frame
+    private class PipCompositorSettings(private val layers: List<OverlayClip>, private val layerSizes: List<Size>, private val frame: Size) : VideoCompositorSettings {
         private var sizes: List<Size> = emptyList()
         // Version 22.1: how often the compositor asked for each input. A layer that was never asked for is NOT in the exported file.
         private val calls = HashMap<Int, Int>()
@@ -657,8 +671,7 @@ class ExportManager(context: Context) {
         // the main video is the last video input (layers are inputs 1..n, drawn above it)
         override fun getOutputSize(inputSizes: List<Size>): Size {
             sizes = inputSizes
-            bg = inputSizes[(inputSizes.size - 1).coerceAtLeast(0)]
-            return bg
+            return frame
         }
 
         override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
@@ -670,13 +683,11 @@ class ExportManager(context: Context) {
                 if (visible) visibleCalls[inputId] = (visibleCalls[inputId] ?: 0) + 1
             }
             if (o == null) return StaticOverlaySettings.Builder().build()   // the main video: fills the frame
-            val sz = sizes.getOrNull(inputId)
-            val fgW = (sz?.width ?: 0).takeIf { it > 16 } ?: o.width.coerceAtLeast(1)
             // position, size, turn, opacity at this moment: keyframes, fades and animations are all in lookAt()
             val l = o.lookAt(presentationTimeUs / 1000L)
             // Media3's scale 1 = the layer in its own pixels on the pixels of the main picture. A layer is [scale] of the frame wide, as in the preview, and keeps its shape.
             // (Until 5.10.0 scale 1 was taken for "fills the frame": a layer with other pixels than the main video came out too big or too small, one with another shape squashed.)
-            val k = l.scale * bg.width / fgW.toFloat()
+            val k = l.scale * frame.width / layerSizes[inputId - 1].width.toFloat()
             return StaticOverlaySettings.Builder()
                 .setScale(k, k)
                 .setRotationDegrees(-l.rotation)
@@ -730,15 +741,16 @@ class ExportManager(context: Context) {
      * Like [delayedSequence], but the wait before the layer is a transparent picture (a video track all the way), and so is the rest of the film after it ([restMs]):
      * the compositor keeps the last picture of a stream that has ended, with the look it had then, so the layer would stay on the screen as a still picture.
      */
-    private fun padSequence(item: EditedMediaItem, startMs: Long, restMs: Long, hasAudio: Boolean): EditedMediaItemSequence {
-        fun pad(ms: Long) = EditedMediaItem.Builder(MediaItem.Builder().setUri(transparentPng()).setImageDurationMs(ms).build()).setDurationUs(ms * 1000L).setFrameRate(30).build()
+    private fun padSequence(item: EditedMediaItem, startMs: Long, restMs: Long, size: Size, hasAudio: Boolean): EditedMediaItemSequence {
+        fun pad(ms: Long) = EditedMediaItem.Builder(MediaItem.Builder().setUri(transparentPng()).setImageDurationMs(ms).build()).setDurationUs(ms * 1000L).setFrameRate(30)
+            .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(size.width, size.height, Presentation.LAYOUT_STRETCH_TO_FIT)))).build()
         val b = EditedMediaItemSequence.Builder()
         if (startMs > 0) {
             b.addItem(pad(startMs))
             if (hasAudio) b.experimentalSetForceAudioTrack(true)   // the picture has no sound: give it silence
         }
         b.addItem(item)
-        if (restMs >= 34L && GlTry.endPad) b.addItem(pad(restMs))
+        if (restMs >= 34L) b.addItem(pad(restMs))
         return b.build()
     }
 

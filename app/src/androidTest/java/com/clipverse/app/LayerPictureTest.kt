@@ -46,7 +46,7 @@ class LayerPictureTest {
         while (i < end) {
             val k = minOf(6, end - i); r.getFramesAtIndex(i, k, p).forEachIndexed { j, b -> seen++; if (coloured(b) > 45) wrong += i + j; b.recycle() }; i += k
         }
-        r.release(); say("$label: $n pictures in $took ms, ${em.report?.mode}, looked at $seen, wrong ${wrong.size} ${wrong.take(40)}"); return wrong.size
+        r.release(); say("$label: $n pictures in $took ms, ${em.report?.mode}, looked at $seen, wrong ${wrong.size} ${wrong.take(24)} ${em.report?.attempts?.filter { !it.ok }?.joinToString { it.label + ": " + it.detail }}"); return wrong.size
     }
 
     /** percent of strongly coloured points in the lower third of the layer (it lies in the middle: 25 to 75 % wide and high) */
@@ -58,10 +58,8 @@ class LayerPictureTest {
 
     @Test fun a_which() {
         val t = com.clipverse.app.feature.proeditor.GlTry; val w = ArrayList<String>()
-        for ((r, e, c) in listOf(Triple(true, true, true), Triple(false, true, true), Triple(false, false, true), Triple(false, true, false), Triple(true, false, true))) {
-            t.reset = r; t.endPad = e; t.canvas = c; w += "reset=$r endPad=$e canvas=$c: ${film("reset=$r endPad=$e canvas=$c", false, true, false)}"
-        }
-        t.reset = true; t.endPad = true; t.canvas = true; say(w.joinToString(" | ")); assertTrue(w.joinToString("\n"), w.all { it.endsWith(": 0") })
+        for ((r, l) in listOf(true to false, false to false, true to true, false to true, true to false)) { t.reset = r; w += "reset=$r looks=$l: ${film("reset=$r looks=$l", false, true, l)}" }
+        t.reset = true; say(w.joinToString(" | ")); assertTrue(w.joinToString("\n"), w.all { it.endsWith(": 0") })
     }
 
     @Test fun phoneDecoders() { val w = listOf(film("phone, one clip, looks", false, false, true), film("phone, cut, looks", false, true, true), film("phone, cut, plain", false, true, false), film("phone, cut, looks again", false, true, true)); assertTrue("wrong pictures: $w", w.all { it == 0 }) }
