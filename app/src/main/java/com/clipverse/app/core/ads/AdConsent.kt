@@ -20,6 +20,7 @@ import com.google.android.ump.ConsentInformation
 import com.google.android.ump.ConsentInformation.ConsentStatus
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -89,13 +90,26 @@ object AdConsent {
                 europe = true; i.reset()
                 params.setConsentDebugSettings(ConsentDebugSettings.Builder(activity).setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA).build())
             }
-            i.requestConsentInfoUpdate(activity, params.build(), { changed("answer"); ask(activity) }, { e -> changed("no answer: ${e.errorCode} ${e.message}") })
+            tries = 0
+            request(activity, params.build())
             changed("start")                                 // the answer of the last time counts at once
         }.onFailure { Log.w(TAG, "start", it) }
     }
 
+    private fun request(a: ComponentActivity, p: ConsentRequestParameters) {
+        info?.requestConsentInfoUpdate(a, p, { changed("answer"); ask(a) { again(a, p) } }, { e -> changed("no answer: ${e.errorCode} ${e.message}"); again(a, p) })
+    }
+
+    private var tries = 0
+
+    /** Google has to answer within 10 seconds, and a slow phone or a slow net can miss that at the start. In Europe no ad comes without the answer: it is asked again, three times at most. */
+    private fun again(a: ComponentActivity, p: ConsentRequestParameters) {
+        if (!look(a) || ++tries > 3) return
+        a.lifecycleScope.launch { delay(15_000L * tries * tries); if (!open && !coming) request(a, p) }
+    }
+
     /** Google's message, when it is needed. Nobody is asked while there are no ads for him anyway (the welcome gift): then at a later start. */
-    private fun ask(a: ComponentActivity) {
+    private fun ask(a: ComponentActivity, failed: () -> Unit) {
         val i = info ?: return
         if (i.consentStatus != ConsentStatus.REQUIRED || !i.isConsentFormAvailable || open || coming || Gift.adFree()) return
         coming = true
@@ -106,7 +120,7 @@ object AdConsent {
                     a.lifecycle.withResumed { open = true; form.show(a) { e -> open = false; changed(if (e == null) "answered" else "not shown: ${e.message}") } }
                 } finally { coming = false }
             }
-        }, { e -> coming = false; Log.w(TAG, "no message: ${e.errorCode} ${e.message}") })
+        }, { e -> coming = false; Log.w(TAG, "no message: ${e.errorCode} ${e.message}"); failed() })
     }
 
     /** Settings > Ad privacy choices */
