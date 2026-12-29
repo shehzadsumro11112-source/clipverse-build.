@@ -225,6 +225,7 @@ class PreviewController(context: Context) {
     private val mainListener: Player.Listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 this@PreviewController.isPlaying = isPlaying
+                movedTo = -1L                       // what stood still before does not count against a player that has just started
                 syncAudio()
             }
 
@@ -778,7 +779,7 @@ class PreviewController(context: Context) {
                     com.clipverse.app.core.util.CrashReport.crumb("play watchdog: transition helper off")
                 }
             }
-            if (round >= 2 && effectsOn) { goPlain(positionMs, true, forGood = true); watchPlay(round + 1); return@postDelayed }
+            if (round >= 2 && effectsOn) { goPlain(positionMs, true, forGood = ++stuckTimes >= 2); watchPlay(round + 1); return@postDelayed }
             if (round >= 1 && overlaySlots.isNotEmpty() && !overlayPreviewOff) {
                 overlayPreviewOff = true
                 overlaySlots.values.forEach { it.player.stop(); it.player.clearMediaItems(); it.key = "" }
@@ -794,15 +795,22 @@ class PreviewController(context: Context) {
     private var movedAt = 0L
     private var movedTo = -1L
     private var stops = 0
+    private var stoppedAt = 0L
+    /** how often the preview had to go on without the effects because they stood still: the first time the next filter or effect may try it again */
+    private var stuckTimes = 0
 
     /** While it plays, the playhead has to move. A pipeline that got stuck in the middle of the video (Android 10 emulator) is made anew on a new view, the second time it is left out. */
     private fun stoodStill(now: Long): Boolean {
         val t = android.os.SystemClock.uptimeMillis()
-        if (!isPlaying || now != movedTo || now >= totalMs - 300L || t - movedAt > 6000L) { movedTo = now; movedAt = t; return false }     // (more than 6 s: nobody has looked meanwhile)
+        if (!isPlaying || now != movedTo || now >= totalMs - 300L || t - movedAt > 6000L) {                // (more than 6 s: nobody has looked meanwhile)
+            if (stops > 0 && t - stoppedAt > 15_000L) stops = 0
+            movedTo = now; movedAt = t
+            return false
+        }
         if (t - movedAt < 2500L) return false
-        movedAt = t; stops++
+        movedAt = t; stoppedAt = t; stops++
         com.clipverse.app.core.util.CrashReport.crumb("the picture stands still at $now ($stops): " + debugInfo())
-        if (effectsOn && stops >= 2) goPlain(now, true, forGood = true)
+        if (effectsOn && stops >= 2) goPlain(now, true, forGood = ++stuckTimes >= 2)
         else { if (effectsOn) { picturesGetLost = true; hasFrame = false; viewVersion++ }; errorRetries = 0; rebuildMainPlayer(now); if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() } }
         watchPlay(0)
         return true

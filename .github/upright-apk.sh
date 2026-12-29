@@ -69,6 +69,7 @@ for k in Audio:Record Text:Templates Effects:Transitions; do tap "text=\"${k%:*}
 seen 'text="Captions"' || { say "NO first level of the bar"; bad=1; }
 
 [ "$SDK" -ge 29 ] || EXPORT=0          # (the film of the old Android is looked at in the other walk)
+export FILM_AT=3.2                    # after the layer has come (2 s) and before the cut (4 to 6 s): only the first clip has the filter
 export_film
 SHOW_PROJECT=; [ "$SDK" -ge 29 ] || SHOW_PROJECT=1
 ending
