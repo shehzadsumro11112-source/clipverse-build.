@@ -49,6 +49,17 @@ class ProjectNamesTest {
         assertEquals(1, s.overlays.size); assertEquals(500L, s.overlays[0].timelineStartMs); assertEquals(TrackPt(40L, .25f, -.5f), s.texts[0].trackPts[0])
     }
 
+    /** What 5.10.0 from Google Play really wrote (29 December 2026, on a test phone, with two test pictures); only the places of the two films are other ones here. */
+    @Test fun aRealProjectOfTheAppOnPlayOpens() {
+        val text = javaClass.getResource("/projects/play-5.10.0.json")!!.readText()
+            .replace(Regex("/data/user/0/com.clipverse.app/files/editor/[^\"]*mp4"), video.path).replace(Regex("content://[^\"]*"), Uri.fromFile(layer).toString())
+        json("p5").apply { parentFile!!.mkdirs(); writeText(text) }
+        val m = ProjectStore.meta(ctx, "p5"); assertNotNull(m); assertEquals("1229-01", m!!.name); assertEquals(video.path, m.sourcePath); assertEquals(14_021L, m.durationMs)
+        val s = ProjectStore.load(ctx, "p5")!!
+        assertEquals("9:16", s.crop); assertEquals(1, s.clips.size); assertEquals(14_021L, s.clips[0].endMs)
+        assertEquals(1, s.overlays.size); assertEquals(1080, s.overlays[0].width); assertEquals(9_021L, s.overlays[0].endMs)
+    }
+
     @Test fun aProjectOfATestCopyOpensToo() {
         ProjectStore.save(ctx, "p3", video.path, state())
         val long = mapOf("a" to "id", "b" to "name", "c" to "created", "d" to "saved", "e" to "sourcePath", "f" to "width", "g" to "height", "h" to "durationMs", "i" to "state")
