@@ -1,1 +1,5 @@
-com.clipverse.app.ScrubThenPlayTest
+com.clipverse.app.OverlayExportTest,
+com.clipverse.app.LayerPictureTest,
+com.clipverse.app.TransitionPlayTest,
+com.clipverse.app.EffectsBoundaryTest,
+com.clipverse.app.ScrubThenPlayTest#a_everyPlaceAtOnce

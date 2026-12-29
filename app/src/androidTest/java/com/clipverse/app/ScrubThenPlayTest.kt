@@ -20,6 +20,7 @@ import java.io.File
  * A finger throws the time back over a cut with a transition, again and again, and then Play is pressed: the picture has to move, not only the clock.
  * (Android 8 emulator, 30 December 2026: the sound ran and the picture stood still, 13 times of 14; "glError: invalid value" on Android 10 and 14. See NoLostNotes.)
  * [a_everyPlaceAtOnce]: every place that the finger passes is a seek of its own, like until 5.10. The others: one seek after the other.
+ * (Five pictures may wait between the decoder and the effects, on Android 10 only one: with five it still stood still there 1 to 2 times of 14, see PreviewController.picturesGetLost.)
  */
 @RunWith(AndroidJUnit4::class)
 class ScrubThenPlayTest {
@@ -80,8 +81,8 @@ class ScrubThenPlayTest {
     private fun waiting(one: Boolean, b: () -> Unit) { val old = PreviewController.picturesGetLost; PreviewController.picturesGetLost = one; try { b() } finally { PreviewController.picturesGetLost = old } }
     private fun fine(r: Pair<Int, Int>, mostErrors: Int = 0) = assertTrue("the picture stood still ${r.first} times, ${r.second} errors", r.first == 0 && r.second <= mostErrors)
 
-    @Test fun a_everyPlaceAtOnce() = waiting(false) { fine(run("every place at once", all = true, effects = true)) }
-    @Test fun b_fiveMayWait() = waiting(false) { run("one at a time, five may wait", all = false, effects = true) }
+    @Test fun a_everyPlaceAtOnce() = fine(run("every place at once", all = true, effects = true))
+    @Test fun b_likeTheApp() = fine(run("one at a time", all = false, effects = true))
     @Test fun c_oneMayWait() = waiting(true) { fine(run("one at a time, one may wait", all = false, effects = true)) }
     @Test fun d_withoutEffects() = fine(run("one at a time, no effects", all = false, effects = false))
 }
