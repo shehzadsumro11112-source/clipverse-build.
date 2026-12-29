@@ -1,1 +1,3 @@
-com.clipverse.app.ScrubThenPlayTest#d_withALayer
+com.clipverse.app.ScrubThenPlayTest,
+com.clipverse.app.TransitionPlayTest,
+com.clipverse.app.EffectsBoundaryTest

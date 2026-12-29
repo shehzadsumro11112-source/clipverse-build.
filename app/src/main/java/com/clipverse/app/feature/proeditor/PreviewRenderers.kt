@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.ColorInfo
@@ -20,11 +22,12 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.PlaybackVideoGraphWrapper
 import androidx.media3.exoplayer.video.VideoFrameReleaseControl
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The renderers of the preview's main player.
@@ -120,29 +123,50 @@ internal object NoLostNotes : VideoFrameProcessor.Factory {
     }
 }
 
-/** The one thread that draws (Media3 makes the same one itself when it gets none), with a door in front of its next task. */
-private class DrawThread : ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(), { Thread(it, "Effect:DefaultVideoFrameProcessor:GlThread") }) {
+/**
+ * The one thread that draws, with a door in front of its next task.
+ *
+ * It has a looper, unlike the thread that Media3 makes: Android tells a SurfaceTexture's owner about a new picture on the looper of the thread that made it, and without one on the app's
+ * MAIN thread. Then every single picture of the preview had to wait until the page was drawn (the timeline moves all the time while it plays), and while the main thread itself waited
+ * for the player (an old player that has to let go of the screen), both waited for each other: "Detaching surface timed out", a second or more of nothing.
+ */
+private class DrawThread : AbstractExecutorService() {
+    private val thread = HandlerThread("Effect:DefaultVideoFrameProcessor:GlThread", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+    private val handler = Handler(thread.looper)
+    private val waiting = AtomicInteger()              // tasks that have not begun yet
+    @Volatile private var ended = false
     @Volatile private var door: CountDownLatch? = null
     private var holder: Thread? = null
+
+    private fun put(command: Runnable) {
+        waiting.incrementAndGet()
+        if (ended || !handler.post { waiting.decrementAndGet(); command.run() }) { waiting.decrementAndGet(); throw RejectedExecutionException("the pipeline is closed") }
+    }
 
     /** Returns as soon as nothing is left to do; the thread then stands at the door until the caller gives it the next task. A thread that is busy for too long is not held. */
     fun hold() {
         val end = SystemClock.elapsedRealtime() + 400L
-        while (!isShutdown) {
+        while (!ended) {
             val reached = CountDownLatch(1); val open = CountDownLatch(1)
-            super.execute { reached.countDown(); open.await() }
+            put { reached.countDown(); open.await() }
             val there = try { reached.await(maxOf(0L, end - SystemClock.elapsedRealtime()), TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); false }
-            if (there && queue.isEmpty()) { holder = Thread.currentThread(); door = open; return }
+            if (there && waiting.get() == 0) { holder = Thread.currentThread(); door = open; return }
             open.countDown()                        // more came meanwhile: that first
             if (!there) return
         }
     }
 
     /** The first task of the emptying: from here on everything else is thrown away. */
-    override fun execute(command: Runnable) { super.execute(command); if (door != null && Thread.currentThread() === holder) letGo() }
+    override fun execute(command: Runnable) { put(command); if (door != null && Thread.currentThread() === holder) letGo() }
 
     fun letGo() { door?.countDown(); door = null; holder = null }
 
     /** The screen has to be free before the next player takes it. */
     fun end() { shutdown(); try { awaitTermination(500L, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } }
+
+    override fun shutdown() { ended = true; thread.quitSafely() }
+    override fun shutdownNow(): MutableList<Runnable> { ended = true; thread.quit(); return ArrayList() }
+    override fun isShutdown() = ended
+    override fun isTerminated() = !thread.isAlive
+    override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean { thread.join(maxOf(1L, unit.toMillis(timeout))); return !thread.isAlive }
 }

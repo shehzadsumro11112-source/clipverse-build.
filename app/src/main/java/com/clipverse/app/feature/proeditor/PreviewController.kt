@@ -816,7 +816,7 @@ class PreviewController(context: Context) {
             rebuildMainPlayer(positionMs)
             if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() }
             watchPlay(round + 1)
-        }, 3000L + 2000L * round)
+        }, 3000L + 2000L * round + if (newPlayerAt > 0L && round == 0) 2500L else 0L)        // (a slow phone needs its time to build the pipeline: beginning again would only make it longer)
     }
 
     private var movedAt = 0L
