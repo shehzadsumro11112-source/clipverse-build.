@@ -294,7 +294,8 @@ class PreviewController(context: Context) {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = applyClipParams()
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) {
+                if (playbackState != Player.STATE_BUFFERING) seekShown()
+                if (playbackState == Player.STATE_ENDED && !scrubbing) {
                     player.pause(); audioPlayer.pause(); voicePlayer.pause(); extraSlots.values.forEach { it.player.pause() }; overlaySlots.values.forEach { it.player.pause() }; positionMs = totalMs
                 }
             }
@@ -512,28 +513,35 @@ class PreviewController(context: Context) {
         syncAudio(force = true)
     }
 
-    /** While a finger scrubs the timeline: fast (keyframe) seeks, and no audio chasing. */
-    fun beginScrub() {
-        scrubbing = true
-        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+    /** While a finger moves the time: no audio chasing, and see [seekToGlobal] for which pictures are shown. */
+    fun beginScrub() { scrubbing = true }
+
+    /** While a finger moves the time, a layer under the playhead follows roughly (a player that is still busy with the last place is left alone). */
+    private fun scrubLayers(pos: Long) {
+        for (s in overlaySlots.values) {
+            val p = s.player
+            val t = ((pos - s.startMs) * s.speed).toLong()
+            if (t < 0L || p.playbackState != Player.STATE_READY || (p.duration != C.TIME_UNSET && t >= p.duration) || abs(p.currentPosition - t) < 150L) continue
+            p.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            p.seekTo(t)
+        }
     }
 
     /** Finger lifted: one exact seek to the final position, then the sounds catch up. */
     fun endScrub() {
         scrubbing = false
-        player.setSeekParameters(SeekParameters.EXACT)
+        overlaySlots.values.forEach { it.player.setSeekParameters(SeekParameters.EXACT) }
         seekToGlobal(positionMs)
     }
 
     // ---- one seek after the other
-    // A finger asks for 60 to 120 places a second, far more than a phone can draw: every new seek threw away the picture before it was shown. And two seeks in a row could break
-    // the effect pipeline of Media3 1.8.1 when the first one had changed the clip: the emptying for the second seek also throws away the order "use the new shader", the old one
-    // is deleted already, and from then on every picture is lost (the picture stands still while the sound runs: 13 of 14 tries on an Android 8 emulator, "glError: invalid
-    // value" on Android 10 and 14; InputSwitcher.switchToInput + VideoFrameProcessingTaskExecutor.flush; 30 December 2026).
-    // So the next seek waits until the picture of the one before is there, and only the newest wanted place counts.
+    // A finger asks for 60 to 120 places a second, far more than a phone can draw: every new seek threw away the picture before it was shown. So the next seek waits until the
+    // picture of the one before is there, and only the newest wanted place counts.
     private var seekBusy = false
     private var seekNext = -1L                                 // timeline ms, -1 = nothing waits
     private var redrawNext = false
+    private var seekRough = false                              // the last one showed the nearest key picture only
+    private var lastSought = 0L
     private val seekLate = Runnable { seeksLate++; seekShown() }          // the picture did not come: go on without it
     /** for tests: every wanted place at once, like until 5.10; and how many seeks were shown / not shown in time */
     internal var seekAll = false
@@ -542,13 +550,14 @@ class PreviewController(context: Context) {
 
     /** false: another seek is on its way, this one has to wait */
     private fun maySeek(): Boolean {
-        if (seekAll || !(scrubbing || effectsOn)) return true
+        if (seekAll || !(scrubbing || effectsOn) || player.playbackState == Player.STATE_IDLE) return true
         if (seekBusy) return false
         seekBusy = true
-        redrawHandler.postDelayed(seekLate, 350L)
+        redrawHandler.postDelayed(seekLate, 1500L)
         return true
     }
 
+    /** The picture of the last seek is on the screen (or the player says that it is ready: it was there already). */
     private fun seekShown() {
         if (!seekBusy) return
         seekBusy = false
@@ -556,7 +565,11 @@ class PreviewController(context: Context) {
         val n = seekNext
         val again = redrawNext
         seekNext = -1L; redrawNext = false
-        if (n >= 0L) seekToGlobal(n) else if (again) redrawPaused()
+        when {
+            n >= 0L -> seekToGlobal(n)
+            scrubbing && seekRough -> seekToGlobal(positionMs)      // the finger rests: now the exact picture
+            again -> redrawPaused()
+        }
     }
 
     /** A new player begins: nothing of the old one is waited for. */
@@ -733,7 +746,8 @@ class PreviewController(context: Context) {
             retryToken++                                    // a retry that still waits is not wanted any more
             rebuildMainPlayer(positionMs)
         }
-        if (positionMs >= totalMs - 50) seekToGlobal(0)
+        // Play begins where the playhead is, also when the player is still on its way there
+        if (positionMs >= totalMs - 50) { noSeeks(); seekToGlobal(0) } else if (seekNext >= 0L) { val n = seekNext; noSeeks(); seekToGlobal(n) }
         if (swapPending) pendingPlay = true else { player.playWhenReady = true; player.play() }      // a new player starts as soon as it has the screen
         watchPlay(0)
     }
@@ -819,6 +833,12 @@ class PreviewController(context: Context) {
         val target = ms.coerceIn(0, totalMs)
         if (swapPending) { pendingTarget = target; positionMs = target; return }     // a new player is about to start there
         if (!maySeek()) { seekNext = target; positionMs = target; return }
+        seekNext = -1L
+        if (!seekAll) {             // a finger that goes far sees the nearest key pictures (quick), one that goes slowly or rests the exact ones
+            seekRough = scrubbing && abs(target - lastSought) > 400L
+            player.setSeekParameters(if (seekRough) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
+        }
+        lastSought = target
         var acc = 0L
         for ((i, c) in clips.withIndex()) {
             if (target < acc + c.timelineMs || i == clips.lastIndex) {
@@ -829,7 +849,7 @@ class PreviewController(context: Context) {
                 positionMs = target
                 if (headAll.isNotEmpty()) refreshHeads()
                 applyFadeVolumes()
-                if (!scrubbing) syncAudio(force = true, at = target)
+                if (scrubbing) scrubLayers(target) else syncAudio(force = true, at = target)
                 return
             }
             acc += c.timelineMs

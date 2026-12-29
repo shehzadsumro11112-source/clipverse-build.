@@ -4,13 +4,26 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import android.os.Handler
+import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.media3.common.ColorInfo
+import androidx.media3.common.DebugViewProvider
+import androidx.media3.common.VideoFrameProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.DefaultVideoFrameProcessor
+import androidx.media3.effect.SingleInputVideoGraph
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.PlaybackVideoGraphWrapper
+import androidx.media3.exoplayer.video.VideoFrameReleaseControl
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * The renderers of the preview's main player.
@@ -41,6 +54,14 @@ internal class PreviewRenderers(context: Context, private val oneByOne: Boolean,
         out += object : MediaCodecVideoRenderer(builder) {
             override fun shouldDropBuffersToKeyframe(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
                 !effectsOn() && super.shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)
+
+            // like Media3 makes it itself, only with our frame processor
+            override fun createPlaybackVideoGraphWrapper(context: Context, videoFrameReleaseControl: VideoFrameReleaseControl): PlaybackVideoGraphWrapper =
+                PlaybackVideoGraphWrapper.Builder(context, videoFrameReleaseControl)
+                    .setEnablePlaylistMode(true)
+                    .setClock(clock)
+                    .setVideoGraphFactory(SingleInputVideoGraph.Factory(NoLostNotes))
+                    .build()
         }
     }
 }
@@ -54,4 +75,62 @@ private class OldRules(base: Context) : ContextWrapper(base) {
     private val info = ApplicationInfo(base.applicationInfo).apply { targetSdkVersion = 28 }
     override fun getApplicationContext(): Context = this
     override fun getApplicationInfo(): ApplicationInfo = info
+}
+
+/**
+ * The effect pipeline of Media3 1.8.1 without one fault. When the player goes to another clip, the pipeline deletes the shader that reads the decoder's pictures, makes a new one and
+ * leaves a note for itself: "from now on the new one" (ExternalTextureManager.setSamplingGlShaderProgram). When the next seek came at once, the pipeline was emptied before the note
+ * was read. The note was thrown away with everything else, the deleted shader stayed in use, and from then on every picture was lost: "glError: invalid value", or the preview
+ * stood still while the sound ran (13 of 14 quick scrubs over a cut on an Android 8 emulator, 30 December 2026).
+ * Here the drawing thread first finishes what it has begun, and is then held until the emptying starts. So nothing is in between, and no note gets lost.
+ */
+@OptIn(UnstableApi::class)
+internal object NoLostNotes : VideoFrameProcessor.Factory {
+    /** for tests: false = the pipeline as Media3 has it */
+    @Volatile var on = true
+
+    override fun create(
+        context: Context, debugViewProvider: DebugViewProvider, outputColorInfo: ColorInfo, renderFramesAutomatically: Boolean,
+        listenerExecutor: Executor, listener: VideoFrameProcessor.Listener
+    ): VideoFrameProcessor {
+        val thread = DrawThread()
+        val inner = try {
+            DefaultVideoFrameProcessor.Factory.Builder().setExecutorService(thread).build()
+                .create(context, debugViewProvider, outputColorInfo, renderFramesAutomatically, listenerExecutor, listener)
+        } catch (e: Throwable) { thread.shutdown(); throw e }
+        return object : VideoFrameProcessor by inner {
+            override fun flush() {
+                if (on) thread.hold()
+                try { inner.flush() } finally { thread.letGo() }
+            }
+            override fun release() { inner.release(); thread.end() }
+        }
+    }
+}
+
+/** The one thread that draws (Media3 makes the same one itself when it gets none), with a door in front of its next task. */
+private class DrawThread : ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(), { Thread(it, "Effect:DefaultVideoFrameProcessor:GlThread") }) {
+    @Volatile private var door: CountDownLatch? = null
+    private var holder: Thread? = null
+
+    /** Returns as soon as nothing is left to do; the thread then stands at the door until the caller gives it the next task. A thread that is busy for too long is not held. */
+    fun hold() {
+        val end = SystemClock.elapsedRealtime() + 400L
+        while (!isShutdown) {
+            val reached = CountDownLatch(1); val open = CountDownLatch(1)
+            super.execute { reached.countDown(); open.await() }
+            val there = try { reached.await(maxOf(0L, end - SystemClock.elapsedRealtime()), TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); false }
+            if (there && queue.isEmpty()) { holder = Thread.currentThread(); door = open; return }
+            open.countDown()                        // more came meanwhile: that first
+            if (!there) return
+        }
+    }
+
+    /** The first task of the emptying: from here on everything else is thrown away. */
+    override fun execute(command: Runnable) { super.execute(command); if (door != null && Thread.currentThread() === holder) letGo() }
+
+    fun letGo() { door?.countDown(); door = null; holder = null }
+
+    /** The screen has to be free before the next player takes it. */
+    fun end() { shutdown(); try { awaitTermination(500L, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { Thread.currentThread().interrupt() } }
 }
