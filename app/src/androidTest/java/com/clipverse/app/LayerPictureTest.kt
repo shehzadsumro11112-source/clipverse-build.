@@ -56,6 +56,14 @@ class LayerPictureTest {
         return 100 * c / n
     }
 
+    @Test fun a_which() {
+        val t = com.clipverse.app.feature.proeditor.GlTry; val w = ArrayList<String>()
+        for ((r, e, c) in listOf(Triple(true, true, true), Triple(false, true, true), Triple(false, false, true), Triple(false, true, false), Triple(true, false, true))) {
+            t.reset = r; t.endPad = e; t.canvas = c; w += "reset=$r endPad=$e canvas=$c: ${film("reset=$r endPad=$e canvas=$c", false, true, false)}"
+        }
+        t.reset = true; t.endPad = true; t.canvas = true; say(w.joinToString(" | ")); assertTrue(w.joinToString("\n"), w.all { it.endsWith(": 0") })
+    }
+
     @Test fun phoneDecoders() { val w = listOf(film("phone, one clip, looks", false, false, true), film("phone, cut, looks", false, true, true), film("phone, cut, plain", false, true, false), film("phone, cut, looks again", false, true, true)); assertTrue("wrong pictures: $w", w.all { it == 0 }) }
     @Test fun softwareDecoders() { val w = listOf(film("software, one clip, looks", true, false, true), film("software, cut, looks", true, true, true), film("software, cut, looks again", true, true, true)); assertTrue("wrong pictures: $w", w.all { it == 0 }) }
 }

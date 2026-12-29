@@ -428,7 +428,7 @@ class ExportManager(context: Context) {
             // placed on the finished frame, like in the preview). Without an overlay they stay project-wide below.
             if (pip != null) {
                 videoFx += projectVideoEffects(state); clipGradeEffect(state, c)?.let { videoFx += it }                    // the filter of THIS clip
-                videoFx += Presentation.createForShortSide(canvas)
+                if (GlTry.canvas) videoFx += Presentation.createForShortSide(canvas)
                 videoFx += clipLooks(state, onlyAt = state.clips.take(ci).sumOf { it.timelineMs })                          // and its effects, retouch, mask, animations: never on the layers
             }
             if (c.volume > 0f && song) audioFx += SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
@@ -738,7 +738,7 @@ class ExportManager(context: Context) {
             if (hasAudio) b.experimentalSetForceAudioTrack(true)   // the picture has no sound: give it silence
         }
         b.addItem(item)
-        if (restMs >= 34L) b.addItem(pad(restMs))
+        if (restMs >= 34L && GlTry.endPad) b.addItem(pad(restMs))
         return b.build()
     }
 

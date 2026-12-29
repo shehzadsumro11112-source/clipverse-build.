@@ -37,6 +37,9 @@ precision mediump float;
 """
 
 /** Base for the small full-frame GPU effects of the editor. */
+/** (only while the fault of 29 December 2026 is looked for) */
+internal object GlTry { @Volatile var reset = true; @Volatile var endPad = true; @Volatile var canvas = true }
+
 private abstract class SimpleGlProgram(useHdr: Boolean, fragment: String) : BaseGlShaderProgram(useHdr, 1) {
     protected val program: GlProgram = try {
         GlProgram(GL_VERTEX, fragment).also { p ->
@@ -71,6 +74,7 @@ private abstract class SimpleGlProgram(useHdr: Boolean, fragment: String) : Base
             setUniforms(presentationTimeUs)
             program.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            if (GlTry.reset) GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         } catch (e: Exception) {
             throw VideoFrameProcessingException(e, presentationTimeUs)
         }
@@ -951,6 +955,7 @@ private class OverlapProgram(
             runCatching { gp.setFloatsUniform("uCover", cover()) }
             gp.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            if (GlTry.reset) GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         } catch (e: Exception) {
             throw VideoFrameProcessingException(e, presentationTimeUs)
         }
