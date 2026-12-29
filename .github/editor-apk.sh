@@ -78,7 +78,8 @@ back_to_start() { seen 'content-desc="Previous clip"' && { adb shell input tap $
 
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60 || say "no feed"; sleep 4
 # the plus button has no words: it is in the middle of the lower bar. The door to the editor is the last thing on its page
-seen 'text="Home"'; Y=$(mid 'text="Home"' | cut -d' ' -f2); adb shell input tap 360 $((Y - 20)); await 'text="Record a video"' 30 || { say "NO create page"; bad=1; }
+plus() { seen 'text="Home"'; WH=$(page); Y=$(mid 'text="Home"' | cut -d' ' -f2); [ -n "$Y" ] && adb shell input tap $((${WH% *} / 2)) $((Y - 20)); await 'text="Record a video"' 24; }
+plus || plus || plus || { say "NO create page"; bad=1; }
 i=0; while [ $i -lt 8 ] && ! seen 'text="Open the Pro Editor"'; do adb shell input swipe 360 1150 360 450 300; sleep 1; i=$((i + 1)); done; sleep 1; shot 01_create
 tap 'text="Open the Pro Editor"'; tap 'text="New project"'; await 'text="00:14"' 40 || { say "the test video is not in the list"; bad=1; }; shot 02_pick
 tap 'text="00:14"'; tap 'text="Add (1)"'; await 'text="Import"' 60 && say "the editor is open" || { say "NO editor"; bad=1; shot 03_noeditor; }
