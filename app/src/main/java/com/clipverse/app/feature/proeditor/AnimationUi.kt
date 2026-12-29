@@ -73,7 +73,7 @@ import kotlinx.coroutines.withContext
  * Picking / sliding changes the project at once; the editor then plays that part of the clip in the preview.
  */
 
-private val ACyan = Color(0xFF00C8E0)
+private val ACyan = Color(0xFF9378FF)
 private val ASheetBg = Color(0xFF242424)
 private val AMuted = Color(0xFF9A9AA6)
 

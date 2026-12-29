@@ -60,6 +60,7 @@ class UprightEditorTest {
     private var state by mutableStateOf(EditorState())
     private var pos by mutableLongStateOf(0L)
     private var part by mutableStateOf<String?>(null)
+    private var tool by mutableStateOf<String?>(null)
     private val said = ArrayList<String>()
     private lateinit var a: ComponentActivity
 
@@ -114,7 +115,6 @@ class UprightEditorTest {
                     }
                     UprightPlayRow({ pos }, state.totalMs, false, true, false, false, { said += "play" }, {}, { said += "undo" }, {}, { said += "big" })
                     UprightTimeline(state, { pos }, scroll, act, Modifier.weight(0.4f).fillMaxWidth())
-                    val none = object : Any() {}
                     val sel = state.clips.firstOrNull { it.id == state.selectedClipId }
                     UprightToolbar(
                         when {
@@ -124,7 +124,15 @@ class UprightEditorTest {
                             else -> UprightTools("root", uprightRoot({ said += "edit" }, { said += "part $it"; part = it }, {}, {}, {}, {}, {}, {}))
                         }
                     )
-                    if (none.hashCode() == 0) Box(Modifier)
+                }
+                val c = state.clips.first(); val o = OverlayClip(9, uri("henna"), 12_000, 0, 3000, 720, 1280)
+                when (tool) {
+                    "speed" -> SpeedDialog(c, { said += "speed $it"; tool = null }, { tool = null })
+                    "volume" -> VolumeDialog(c, { said += "volume $it"; tool = null }, { tool = null })
+                    "layer" -> OverlayAnimDialog(o, {}, {}, {}, { tool = null })
+                    "adjust" -> OverlayAdjustDialog(o, {}, {}, {}, {}, { tool = null })
+                    "clipfx" -> ClipFxDialog(c, false, 0, {}, {}, {}, {}, {}, {}, {}, {}, { tool = null })
+                    "transition" -> TransitionSheet(c, state.clips[1], false, { said += "transition $it" }, {}, {}, {}, {}, { tool = null })
                 }
             }
         }
@@ -135,9 +143,9 @@ class UprightEditorTest {
         java.lang.reflect.Proxy.newProxyInstance(EditorActions::class.java.classLoader, arrayOf(EditorActions::class.java)) { _, m, _ -> said += "do ${m.name}"; null } as EditorActions
     }
 
-    private fun shot(name: String) {
-        val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-        PixelCopy.request(a.window, b, {}, Handler(Looper.getMainLooper())); ShadowLooper.idleMainLooper()
+    private fun shot(name: String, w: android.view.Window = a.window) {
+        val v = w.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        PixelCopy.request(w, b, {}, Handler(Looper.getMainLooper())); ShadowLooper.idleMainLooper()
         File(out ?: return, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
         println("SHOT $name ${v.width}x${v.height}")
     }
@@ -230,6 +238,14 @@ class UprightEditorTest {
         assertTrue("$said", "layer 9" in said && "gesture" in said); assertEquals("it holds on to the cut at 3 s", 3000L, state.overlays[0].timelineStartMs); assertEquals(p, pos)
         // its edges
         said.clear(); val o = state.overlays[0]; val e = midX + (o.timelineEndMs - pos) * ppm(); drag(e + 7 * px, y, e + 7 * px - 700 * ppm(), y); assertTrue("$said", abs(state.overlays[0].lengthMs - 1300) < 130)
+    }
+
+    /** the page of a tool is a panel at the bottom: what lies above it can still be seen */
+    @Test fun toolsOpenAtTheBottom() {
+        state = EditorState(clips = four, selectedClipId = 1L); open()
+        for (t in listOf("speed", "volume", "layer", "adjust", "clipfx", "transition")) {
+            tool = t; live(1500); val w = org.robolectric.shadows.ShadowDialog.getShownDialogs().last { it.isShowing }.window!!; shot("tool_$t", w); tool = null; live(900)
+        }
     }
 
     /** pictures of the page in its different states */

@@ -358,6 +358,7 @@ fun ProEditorScreen(
         replaceOverlayId = null
     }
     var replaceClipId by remember { mutableStateOf<Long?>(null) }
+    val portraitNow by rememberUpdatedState(androidx.compose.ui.platform.LocalConfiguration.current.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE)
     /** The picked videos / photos go where they were asked for. */
     fun takePicked(uris: List<Uri>) {
         val f = pickFor
@@ -365,7 +366,7 @@ fun ProEditorScreen(
         if (uris.isEmpty()) return
         val at = controller.positionMs
         when (f) {
-            PickFor.CLIP -> vm.addMedia(uris)
+            PickFor.CLIP -> if (portraitNow) vm.addMediaAt(uris, at) { begins -> scope.launch { withFrameNanos { }; withFrameNanos { }; controller.seekToGlobal(begins) } } else vm.addMedia(uris)
             PickFor.BIN -> vm.addToBin(uris)
             PickFor.LAYER -> uris.forEach { if (ImageToVideo.isImage(context, it)) vm.addImage(it, at) else vm.addOverlay(it, at) }
             PickFor.REPLACE -> replaceClipId?.let { vm.replaceClip(it, uris.first()) }

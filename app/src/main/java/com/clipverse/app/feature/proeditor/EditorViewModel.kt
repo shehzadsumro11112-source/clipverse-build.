@@ -1366,6 +1366,28 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** New clips for the main track at the cut nearest to [atMs] (at the very start: after the last clip). [onPlace] gets the time where they begin. */
+    fun addMediaAt(uris: List<Uri>, atMs: Long, onPlace: (Long) -> Unit) {
+        com.clipverse.app.core.util.CrashReport.crumb("addMediaAt")
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val new = loadMedia(uris)
+            if (new.isEmpty()) { toast("The video could not be loaded"); return@launch }
+            var begins = 0L
+            mutate { s ->
+                var acc = 0L
+                var idx = s.clips.size
+                if (atMs > 100L) for ((i, c) in s.clips.withIndex()) {
+                    if (atMs < acc + c.timelineMs / 2) { idx = i; break }
+                    acc += c.timelineMs
+                } else acc = s.totalMs
+                begins = acc
+                s.copy(clips = s.clips.toMutableList().apply { addAll(idx, new) }, selectedClipId = new.first().id, selectedTextId = null, selectedImageId = null, selectedOverlayId = null, selectedAudio = false)
+            }
+            onPlace(begins)
+        }
+    }
+
     fun addMedia(uris: List<Uri>) {
         com.clipverse.app.core.util.CrashReport.crumb("addMedia")
         if (uris.isEmpty()) return

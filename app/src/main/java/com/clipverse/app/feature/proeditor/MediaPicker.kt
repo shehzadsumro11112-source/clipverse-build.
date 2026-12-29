@@ -88,7 +88,7 @@ import kotlinx.coroutines.withContext
  */
 internal class PickItem(val uri: Uri, val durationMs: Long, val album: String)
 
-private val PickCyan = Color(0xFF19D3E6)
+private val PickCyan = Color(0xFF9378FF)
 
 private fun requestList(): Array<String> = when {
     Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")

@@ -87,7 +87,7 @@ import kotlin.math.roundToInt
  * The effect itself (TransitionEffect) lives in GlEffects.kt and is used by the preview and the export.
  */
 
-private val Cyan = Color(0xFF00C8E0)
+private val Cyan = Color(0xFF9378FF)
 private val SheetBg = Color(0xFF242424)
 private val Muted = Color(0xFF9A9AA6)
 

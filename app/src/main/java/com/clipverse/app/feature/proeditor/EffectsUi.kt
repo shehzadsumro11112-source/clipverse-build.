@@ -60,7 +60,7 @@ import androidx.compose.ui.unit.sp
  * Retro, Light, Bling, Nature, Distortion, Comic, Party, Basic); grid of pictures; strength slider. Changes show in the preview at once.
  */
 
-private val ECyan = Color(0xFF00C8E0)
+private val ECyan = Color(0xFF9378FF)
 private val EBg = Color(0xFF242424)
 private val EMuted = Color(0xFF9A9AA6)
 

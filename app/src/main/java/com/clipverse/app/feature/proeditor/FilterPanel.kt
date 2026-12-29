@@ -71,7 +71,7 @@ import kotlin.math.min
  */
 private val PanelBg = Color(0xFF14141C)
 private val ChipBg = Color(0xFF26262E)
-private val FpCyan = Color(0xFF19D3E6)
+private val FpCyan = Color(0xFF9378FF)
 private val FpDim = Color(0xFF8A8A94)
 
 /** The 9 classic filters have no CPU twin of their Media3 effects, so their tiles use these look values (same numbers as filterDefs at full strength). */

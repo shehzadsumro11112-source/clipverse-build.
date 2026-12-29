@@ -334,7 +334,7 @@ fun UprightTimeline(
                     ) {
                         Column(Modifier.alpha(if (carry != null) 0.35f else 1f)) {
                             Spacer(Modifier.height(Up.StripH + 10.dp))
-                            Lanes(state, ppm, positionMs, offsetNow, act)
+                            if (state.clips.isNotEmpty()) Lanes(state, ppm, positionMs, offsetNow, act)
                         }
                         MainTrack(
                             clips = shown, state = state, ppm = ppm, seen = seen, pull = pull, carry = carry, act = act,
@@ -397,8 +397,11 @@ fun UprightTimeline(
                 }
             }
         }
+        if (state.clips.isEmpty()) Text(
+            "Tap + to add a video", color = Up.Soft, fontSize = 13.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = Up.RulerH + Up.StripTop + 18.dp)
+        )
         // the playhead
-        if (carry == null) Canvas(Modifier.fillMaxSize()) {
+        if (carry == null && state.clips.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
             val top = (Up.RulerH - 4.dp).toPx()
             drawLine(Color(0x66000000), Offset(half, top), Offset(half, size.height), 4.dp.toPx(), StrokeCap.Round)
             drawLine(Color.White, Offset(half, top), Offset(half, size.height), 2.dp.toPx(), StrokeCap.Round)
@@ -560,17 +563,18 @@ private fun Edge(left: Boolean, name: String, modifier: Modifier, tall: Dp, onSt
                     var pulling = false
                     var sum = Offset.Zero
                     val least = 3.dp.toPx()                          // a finger on an edge means the edge: it follows almost at once
-                    while (true) {
-                        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (!c.pressed) { if (pulling) c.consume(); break }
-                        if (c.isConsumed) break
-                        val d = c.positionChange()
-                        sum += d
-                        if (!pulling && abs(sum.y) > viewConfiguration.touchSlop && abs(sum.y) > abs(sum.x) * 2) break          // up / down: the other tracks
-                        if (!pulling && abs(sum.x) > least) { pulling = true; start(); drag(sum.x); c.consume() }
-                        else if (pulling) { if (d.x != 0f) drag(d.x); c.consume() }
-                    }
-                    if (pulling) end()
+                    try {
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) { if (pulling) c.consume(); break }
+                            if (c.isConsumed) break
+                            val d = c.positionChange()
+                            sum += d
+                            if (!pulling && abs(sum.y) > viewConfiguration.touchSlop && abs(sum.y) > abs(sum.x) * 2) break          // up / down: the other tracks
+                            if (!pulling && abs(sum.x) > least) { pulling = true; start(); drag(sum.x); c.consume() }
+                            else if (pulling) { if (d.x != 0f) drag(d.x); c.consume() }
+                        }
+                    } finally { if (pulling) end() }          // also when the edge goes away under the finger: nothing may stay half pulled
                 }
             }
             .semantics { contentDescription = name },

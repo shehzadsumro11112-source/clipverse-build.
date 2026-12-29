@@ -94,7 +94,7 @@ fun TemplatesSheet(onPick: (EditorTemplate) -> Unit, onDismiss: () -> Unit) {
 /** Voice-over: record while the video plays. */
 @Composable
 fun VoiceDialog(recording: Boolean, hasVoice: Boolean, onStart: () -> Unit, onStop: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    ToolBox(
         onDismissRequest = { if (!recording) onDismiss() }, containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White,
         title = { Text("Voiceover") },
         text = {

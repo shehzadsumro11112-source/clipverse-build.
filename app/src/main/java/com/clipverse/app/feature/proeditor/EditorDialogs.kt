@@ -72,7 +72,7 @@ sealed interface EditorDialog {
 @Composable
 fun TrimDialog(clip: Clip, onApply: (Long, Long) -> Unit, onDismiss: () -> Unit) {
     var range by remember { mutableStateOf(clip.startMs.toFloat()..clip.endMs.toFloat()) }
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss, containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White,
         title = { Text("Trim") },
         text = {
@@ -98,7 +98,7 @@ fun TrimDialog(clip: Clip, onApply: (Long, Long) -> Unit, onDismiss: () -> Unit)
 @Composable
 fun SpeedDialog(clip: Clip, onApply: (Float) -> Unit, onDismiss: () -> Unit) {
     var v by remember { mutableFloatStateOf(clip.speed) }
-    SliderDialog("Speed", String.format(Locale.US, "%.2fx", v), v, 0.25f..4f, { v = (it * 20).toInt() / 20f }, { onApply(v) }, onDismiss)
+    SliderDialog("Speed", String.format(Locale.US, "%.2fx", v), v, 0.25f..4f, { v = (it * 20).toInt() / 20f }, { onApply(v) }, onDismiss, listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f))
 }
 
 @Composable
@@ -117,7 +117,7 @@ fun AudioVolumeDialog(volume: Float, onApply: (Float) -> Unit, onDismiss: () -> 
 @Composable
 fun FreezeDialog(onApply: (Float) -> Unit, onDismiss: () -> Unit) {
     var sec by remember { mutableFloatStateOf(2f) }
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss, containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White,
         title = { Text("Freeze frame") },
         text = {
@@ -154,7 +154,7 @@ fun AudioFadeDialog(fadeInMs: Long, fadeOutMs: Long, barMs: Long, onApply: (Long
     var fout by remember { mutableFloatStateOf((fadeOutMs.coerceAtMost(capMs)) / 1000f) }
     fun step(v: Float) = Math.round(v * 10f) / 10f
     val total = capMs / 1000f
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss, containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White,
         title = { Text("Fade") },
         text = {
@@ -183,15 +183,25 @@ fun AudioFadeDialog(fadeInMs: Long, fadeOutMs: Long, barMs: Long, onApply: (Long
 @Composable
 private fun SliderDialog(
     title: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit, onApply: () -> Unit, onDismiss: () -> Unit
+    onChange: (Float) -> Unit, onApply: () -> Unit, onDismiss: () -> Unit, quick: List<Float> = emptyList()          // values to tap instead of sliding
 ) {
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss, containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White,
         title = { Text(title) },
         text = {
             Column {
                 Text(valueText, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Accent)
                 Slider(value = value, onValueChange = onChange, valueRange = range, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
+                if (quick.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    quick.forEach { q ->
+                        val on = kotlin.math.abs(q - value) < 0.01f
+                        Text(
+                            (if (q % 1f == 0f) "${q.toInt()}" else "$q") + "x", color = Color.White, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1, softWrap = false,
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (on) Accent else Color(0xFF34344A)).clickable { onChange(q) }.padding(vertical = 9.dp)
+                        )
+                    }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onApply) { Text("Apply", color = Accent) } },
@@ -408,7 +418,8 @@ fun TextAnimDialog(item: TextItem, onApply: (Int, Int, Int, Long) -> Unit, onDis
     var aOut by remember { mutableStateOf(item.animOut) }
     var aLoop by remember { mutableStateOf(item.animLoop) }
     var ms by remember { mutableFloatStateOf(item.animMs.toFloat()) }
-    AlertDialog(
+    ToolBox(
+        scrolls = true,
         onDismissRequest = onDismiss, containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White,
         title = { Text("Animation") },
         text = {

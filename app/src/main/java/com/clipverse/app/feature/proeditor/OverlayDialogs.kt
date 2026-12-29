@@ -74,7 +74,7 @@ private val speedValues = listOf(0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f)
 @Composable
 fun OverlaySpeedDialog(overlay: OverlayClip, onSpeed: (Float) -> Unit, onDismiss: () -> Unit) {
     val current = speedValues.indices.minByOrNull { abs(speedValues[it] - overlay.speed) } ?: 3
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = { Text("Speed") },
@@ -90,7 +90,7 @@ fun OverlaySpeedDialog(overlay: OverlayClip, onSpeed: (Float) -> Unit, onDismiss
 /** Shape the overlay video is cut into. */
 @Composable
 fun OverlayMaskDialog(overlay: OverlayClip, onMask: (Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = { Text("Mask") },
@@ -115,7 +115,7 @@ fun ChromaKeyPanel(
     onSmooth: (Float) -> Unit,
     onClean: (Float) -> Unit
 ) {
-    val cyan = Color(0xFF00C8E0)
+    val cyan = Color(0xFF9378FF)
     val picked = listOf(overlay.chromaC1, overlay.chromaC2, overlay.chromaC3).firstOrNull { it != 0 }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(Color(0xFF1C1C1E))
@@ -287,7 +287,7 @@ fun OverlayAnimDialog(
     onDismiss: () -> Unit
 ) {
     val maxMs = minOf(2000L, overlay.lengthMs / 2).coerceAtLeast(300L).toFloat()
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = { Text("Animation") },

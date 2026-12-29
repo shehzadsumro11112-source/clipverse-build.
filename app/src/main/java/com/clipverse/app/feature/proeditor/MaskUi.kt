@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.sp
  * Invert, then Position / Size / Rotation / Feather sliders. Every change shows at once in the preview (ClipMaskEffect).
  */
 
-private val MCyan = Color(0xFF00C8E0)
+private val MCyan = Color(0xFF9378FF)
 private val MBg = Color(0xFF242424)
 private val MMuted = Color(0xFF9A9AA6)
 

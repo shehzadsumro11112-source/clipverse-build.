@@ -9,7 +9,7 @@ import androidx.compose.runtime.Composable
 /** Asks what the background should become, then the editor runs [BackgroundRemover] on the chosen clip. */
 @Composable
 fun BgRemoveDialog(onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss,
         title = { Text("Background Remove") },
         text = {

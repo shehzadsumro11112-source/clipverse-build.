@@ -55,7 +55,8 @@ fun ClipFxDialog(
     onKeyframes: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    ToolBox(
+        scrolls = true,
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = { Text("Clip effects") },
@@ -101,7 +102,7 @@ fun ClipFxDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BeatSyncDialog(onApply: (every: Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss,
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -122,7 +123,7 @@ fun BeatSyncDialog(onApply: (every: Int) -> Unit, onDismiss: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BlendDialog(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = { Text("Blend mode") },
@@ -155,7 +156,7 @@ fun ClipKeyframeDialog(
     var x by androidx.compose.runtime.remember(clip.id, relMs) { androidx.compose.runtime.mutableFloatStateOf(start.x) }
     var y by androidx.compose.runtime.remember(clip.id, relMs) { androidx.compose.runtime.mutableFloatStateOf(start.y) }
     val here = clip.keyframes.any { kotlin.math.abs(it.tMs - relMs) <= 80L }
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = { Text("Keyframe at ${formatTime(relMs)}") },

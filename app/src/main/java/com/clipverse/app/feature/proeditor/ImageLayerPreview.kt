@@ -179,7 +179,7 @@ fun ImageAdjustDialog(
     onMask: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = { Text("Picture") },
@@ -220,7 +220,7 @@ fun OverlayAdjustDialog(
     onDismiss: () -> Unit
 ) {
     val fadeMax = minOf(3000L, overlay.lengthMs / 2).coerceAtLeast(100L).toFloat()
-    AlertDialog(
+    ToolBox(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         title = { Text("Video layer") },

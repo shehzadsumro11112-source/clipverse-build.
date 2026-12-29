@@ -53,7 +53,8 @@ object SoundFx {
 
 @Composable
 fun SoundFxDialog(onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    ToolBox(
+        scrolls = true,
         onDismissRequest = onDismiss,
         title = { Text("Sound effects") },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { SoundFx.names.forEachIndexed { i, name -> TextButton(onClick = { onPick(i) }) { Text(name) } } } },
