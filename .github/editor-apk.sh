@@ -3,6 +3,7 @@
 # the upright layout, the saved project, an export.
 # Why it is here: on 29 December 2026 a user wrote that Play does nothing. R8 had removed a part of the player that is looked up by its name, so the preview was dead
 # in the Play build only; every test with the unshrunk app was fine.
+# SDK is the Android version of the phone. Below 29 there is no "hold and drag" from outside: there the layer comes in through "Add overlay".
 #   PKG  the app's id (default: the test copy)      APK  the file (default: the test copy that was just built)
 . .github/walk-lib.sh
 adb install -r -g "$APK" || exit 1
@@ -57,6 +58,8 @@ play() {
   B=$(clock); D=$(changed "apk_$1_a.png" "apk_$1_b.png" $((X - $3)) $((Y - $4 - 45)) $((X + $3)) $((Y - 50)))
   if [ "$B" -gt "$A" ] && [ "${D:-0}" -ge 3 ]; then say "$2: it PLAYS (clock $A -> $B s, $D % of the picture moves)"; else say "$2: Play does NOTHING (clock $A -> $B s, $D % of the picture moves)"; bad=1; fi
 }
+# an open keyboard covers the page
+nokeys() { adb shell dumpsys input_method | grep -q "mInputShown=true" && { adb shell input keyevent BACK; sleep 1; }; }
 back_to_start() { seen 'content-desc="Previous clip"' && { adb shell input tap $(mid 'content-desc="Previous clip"'); sleep 1; }; }
 
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Like"' 60 || say "no feed"; sleep 4
@@ -68,36 +71,45 @@ tap 'text="00:14"'; tap 'text="Add (1)"'; await 'text="Import"' 60 && say "the e
 sleep 5; shot 03_editor
 play 04_one "one video" 100 230
 
-# the second layer: into the Media panel, then held and dragged onto the track under the video
-back_to_start; tap 'text="Import"'; await 'text="00:09"' 30; tap 'text="00:09"'; tap 'text="Add (1)"'; sleep 4
-seen 'text="VIDEO 1"'; V=$(mid 'text="VIDEO 1"'); seen 'text="Video"'; T=$(mid 'text="Video"'); [ -n "$T" ] || { say "NO tile"; bad=1; }; shot 05_media
-adb shell input draganddrop ${T% *} ${T#* } 600 $((${V#* } + 90)) 2500; sleep 4; shot 06_layer
-seen 'text="Overlay"' && say "the layer lies on its track" || { say "NO layer"; bad=1; }
+# the second layer: into the Media panel, then held and dragged onto the track under the first video (that track has to come into view by itself)
+SDK=$(adb shell getprop ro.build.version.sdk | tr -dc 0-9); back_to_start
+if [ "$SDK" -ge 29 ]; then
+  tap 'text="Import"'; await 'text="00:09"' 30; tap 'text="00:09"'; tap 'text="Add (1)"'; sleep 4
+  seen 'text="VIDEO 1"'; V=$(mid 'text="VIDEO 1"'); T=$(mid 'text="Video"'); [ -n "$T" ] || { say "NO tile"; bad=1; }; shot 05_media
+  adb shell input draganddrop ${T% *} ${T#* } 600 $((${V#* } + 40)) 2500; sleep 4
+else
+  tap 'content-desc="Portrait editor"'; tap 'text="Add overlay"'; await 'text="00:09"' 30; tap 'text="00:09"'; shot 05_media; tap 'text="Add (1)"'; sleep 5; tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
+fi
+shot 06_layer; seen 'text="BROLL"' && say "the layer lies on its track" || { say "NO layer"; bad=1; }
 play 07_two "two layers" 100 230
 
 # up and down in the timeline: the lowest track has to come up, and the first one has to come back
 low() { seen 'text="TEXT"' && mid 'text="TEXT"' | cut -d' ' -f2 || echo 9999; }
-seen 'text="VIDEO 1"'; V=$(mid 'text="VIDEO 1"'); L0=$(low)
-adb shell input swipe 900 690 900 $((${V#* } - 10)) 500; sleep 2; L1=$(low); shot 08_down
-adb shell input swipe 900 $((${V#* })) 900 700 500; sleep 2; seen 'text="VIDEO 1"' && F=1 || F=0; shot 09_up
-[ "$L1" -lt 715 ] && [ "$F" = 1 ] && say "timeline: up and down work (TEXT $L0 -> $L1)" || { say "timeline: up and down do NOT work (TEXT $L0 -> $L1, first track back: $F)"; bad=1; }
+W=$(adb shell dumpsys window displays | grep -oE "cur=[0-9]+x[0-9]+" | head -1); H=${W#*x}; [ "$H" -gt 100 ] || H=720
+L0=$(low); adb shell input swipe 900 $((H - 30)) 900 $((H - 230)) 500; sleep 2; L1=$(low); shot 08_down
+adb shell input swipe 900 $((H - 220)) 900 $((H - 20)) 500; sleep 2; seen 'text="VIDEO 1"' && F=1 || F=0; shot 09_up
+[ "$L1" -lt "$H" ] && [ "$F" = 1 ] && say "timeline: up and down work (TEXT $L0 -> $L1)" || { say "timeline: up and down do NOT work (TEXT $L0 -> $L1, first track back: $F)"; bad=1; }
 
 # upright, like a phone is held
 back_to_start; tap 'content-desc="Portrait editor"'; sleep 6; shot 10_upright; play 11_upright "upright layout" 150 420; back_to_start
 tap 'content-desc="Landscape editor"' 6 || tap 'content-desc="Landscape"' 6; sleep 5
 
 # the page is made anew (here because the size of the letters changes): both videos start at the same time, like in a saved project that is opened
-adb shell settings put system font_scale 1.05; sleep 9; shot 13_anew; seen 'text="Overlay"' && say "the edit is still there" || { say "the edit is LOST"; bad=1; }
-back_to_start; play 14_anew "made anew" 100 230; adb shell settings put system font_scale 1.0; sleep 6
+adb shell settings put system font_scale 1.05; sleep 9; nokeys; shot 13_anew; seen 'text="BROLL"' && say "the edit is still there" || { say "the edit is LOST"; bad=1; }
+back_to_start; play 14_anew "made anew" 100 230; adb shell settings put system font_scale 1.0; sleep 8; nokeys
 
 # an export with both layers
 if [ "${EXPORT:-1}" = 1 ]; then
   back_to_start; tap 'text="Export"'; tap 'text="720p"'; sleep 3; i=0; ok=0
   while [ $i -lt 90 ]; do
     case "$(front)" in *AdActivity*) sleep 7; shot 15_ad; adb shell input keyevent BACK; sleep 2;; esac
+    if seen 'Export mode: '; then
+      M="$(grep -o 'Export mode: [A-Z_]*' u.xml | head -1), $(grep -o 'Layers in the file: [0-9]* of [0-9]*' u.xml | head -1)"; shot 16_report
+      case "$M" in *FULL*"1 of 1"|*FALLBACK*"1 of 1") say "$M";; *) say "NOT all is in the file: $M"; bad=1;; esac; tap 'text="OK"'; sleep 2
+    fi
     seen 'Post to My World' && { ok=1; break; }; i=$((i + 1)); sleep 3
   done
-  shot 16_exported; [ $ok = 1 ] && say "export: DONE" || { say "export: NOT done"; bad=1; }
+  shot 17_exported; [ $ok = 1 ] && say "export: DONE" || { say "export: NOT done"; bad=1; }
 fi
 
 adb logcat -d > all.log
@@ -108,5 +120,7 @@ adb root >/dev/null 2>&1; sleep 5; adb wait-for-device
 # the names in a saved project may never change, or an update loses the projects of the people (see ProjectNamesTest)
 K=$(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | head -c 200000 | python3 -c 'import json,sys; o=json.JSONDecoder().raw_decode(sys.stdin.read())[0]; print("".join(o), len(o.get("i",{}).get("overlays",[])))' 2>/dev/null)
 [ "$K" = "abcdefghi 1" ] && say "saved project: the names are right and the layer is in it" || { say "saved project: WRONG names or no layer ($K)"; bad=1; }
+# the file itself, as an example for the unit test (only the two test pictures are in it)
+[ -n "$SHOW_PROJECT" ] && { echo "PROJECT $(adb shell "cat /data/data/$P/files/projects/*/project.json" 2>/dev/null | head -c 6000)"; }
 echo "---- the editor's own notes"; adb shell cat /data/data/$P/files/breadcrumbs_prev.txt /data/data/$P/files/breadcrumbs.txt 2>/dev/null | grep -vE "video layers|app start" | cut -c1-330 | tail -${NOTES_LINES:-60}
 exit $bad

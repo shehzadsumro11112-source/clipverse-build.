@@ -17,6 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         api: [34, 29, 26]
+        cut: [""]
+        # "cut" = built without the rule that keeps the effect part of the player, like 5.10.0 was: the app has to notice it and play the plain picture
+        include:
+          - { api: 34, cut: cut }
+          - { api: 26, cut: cut }
     steps:
       - uses: actions/checkout@v4
       - name: Which app
@@ -38,6 +43,13 @@ jobs:
         if: steps.which.outputs.run == ''
         with:
           gradle-version: 8.11.1
+      - name: Without the rule
+        if: matrix.cut != ''
+        run: |
+          python3 - <<'P'
+          p = 'app/proguard-rules.pro'; s = open(p).read(); a = s.index('-keep class androidx.media3.effect.DefaultVideoFrameProcessor$Factory$Builder {'); b = s.index('}', a) + 1
+          open(p, 'w').write(s[:a] + s[b:]); print('the rule is out')
+          P
       - name: Build the shrunk test copy
         if: steps.which.outputs.run == ''
         run: |
@@ -52,6 +64,8 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           APK: app-under-test.apk
+          EXPORT: ${{ matrix.cut != '' && '0' || '1' }}
+          SHOW_PROJECT: ${{ steps.which.outputs.run }}
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
@@ -67,5 +81,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tar cf editor_check_${{ matrix.api }}.tar apk_*.png || true
-          gh release upload studio-apk editor_check_${{ matrix.api }}.tar --repo "$GITHUB_REPOSITORY" --clobber || true
+          tar cf editor_check_${{ matrix.api }}${{ matrix.cut }}.tar apk_*.png || true
+          gh release upload studio-apk editor_check_${{ matrix.api }}${{ matrix.cut }}.tar --repo "$GITHUB_REPOSITORY" --clobber || true

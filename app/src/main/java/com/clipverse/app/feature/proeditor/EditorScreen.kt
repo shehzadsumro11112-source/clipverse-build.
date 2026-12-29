@@ -797,6 +797,21 @@ fun ProEditorScreen(
     var portColumnH by remember { mutableFloatStateOf(1f) }
     var pTlViewH by remember { mutableFloatStateOf(1f) }
     val pTlScroll = rememberScrollState()
+    // A low screen shows little more than the first track. A picked-up tile brings the track under it into view, and a new layer brings its own track.
+    suspend fun reveal(bottom: androidx.compose.ui.unit.Dp) {
+        val view = if (land) timelineBox?.height ?: return else pTlViewH
+        val scroll = if (land) tlScroll else pTlScroll
+        val to = with(density) { (bottom + 4.dp).toPx() } - view
+        if (view > 1f && to > scroll.value) scroll.animateScrollTo(to.roundToInt())
+    }
+    LaunchedEffect(dragEntry != null) { if (dragEntry != null) reveal(TimelineLayout.RowsTop + TimelineLayout.AudioH) }
+    val layerRows = state.overlays.size to imageLaneMap(state.images).second
+    var rowsBefore by remember { mutableStateOf(layerRows) }
+    LaunchedEffect(layerRows) {
+        val (was, now) = rowsBefore to layerRows; rowsBefore = now
+        androidx.compose.runtime.withFrameNanos { }                    // the new track has its place first
+        if (now.first > was.first) reveal(TimelineLayout.imageTop(now.first)) else if (now.second > was.second) reveal(TimelineLayout.imageTop(now.first) + TimelineLayout.LaneH * now.second)
+    }
     BackHandler(enabled = bigPreview && land) { bigPreview = false }
     if (land) {
         // ---------------------------------------------------------------- landscape: the design layout
