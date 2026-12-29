@@ -88,8 +88,9 @@ private class OldRules(base: Context) : ContextWrapper(base) {
  */
 @OptIn(UnstableApi::class)
 internal object NoLostNotes : VideoFrameProcessor.Factory {
-    /** for tests: false = the pipeline as Media3 has it */
+    /** for tests: false = the pipeline as Media3 has it; and the newest pipeline */
     @Volatile var on = true
+    @Volatile var last: java.lang.ref.WeakReference<VideoFrameProcessor>? = null
 
     override fun create(
         context: Context, debugViewProvider: DebugViewProvider, outputColorInfo: ColorInfo, renderFramesAutomatically: Boolean,
@@ -100,6 +101,7 @@ internal object NoLostNotes : VideoFrameProcessor.Factory {
             DefaultVideoFrameProcessor.Factory.Builder().setExecutorService(thread).build()
                 .create(context, debugViewProvider, outputColorInfo, renderFramesAutomatically, listenerExecutor, listener)
         } catch (e: Throwable) { thread.shutdown(); throw e }
+        last = java.lang.ref.WeakReference(inner)
         return object : VideoFrameProcessor by inner {
             override fun flush() {
                 if (on) thread.hold()

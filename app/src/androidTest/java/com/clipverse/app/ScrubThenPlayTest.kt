@@ -78,9 +78,84 @@ class ScrubThenPlayTest {
         return frozen to errors
     }
 
+    // ---- what the inside of the pipeline looks like (names of Media3 1.8.1; only a build that is not shrunk has them)
+    private fun field(o: Any?, name: String): Any? {
+        var k: Class<*>? = o?.javaClass
+        while (k != null) { runCatching { val f = k!!.getDeclaredField(name); f.isAccessible = true; return f.get(o) }; k = k.superclass }
+        return null
+    }
+    private fun dump(title: String, o: Any?) {
+        val b = StringBuilder(); var k: Class<*>? = o?.javaClass
+        while (k != null && k != Any::class.java) {
+            for (f in k.declaredFields) {
+                if (java.lang.reflect.Modifier.isStatic(f.modifiers)) continue
+                val v = runCatching { f.isAccessible = true; f.get(o) }.getOrNull()
+                val t = when (v) { null -> "null"; is Number, is Boolean, is String -> "$v"; is Collection<*> -> "size ${v.size}"; is androidx.media3.common.util.ConditionVariable -> "open=${v.isOpen}"; else -> null }
+                if (t != null) b.append(f.name).append('=').append(t).append(' ')
+            }
+            k = k.superclass
+        }
+        say("DUMP $title ${o?.javaClass?.simpleName}: $b".take(880))
+    }
+    private fun inside(c: PreviewController) {
+        dump("counters", c.player.videoDecoderCounters)
+        val p = com.clipverse.app.feature.proeditor.NoLostNotes.last?.get(); dump("processor", p)
+        val sw = field(p, "inputSwitcher"); dump("textures", field(sw, "activeTextureManager"))
+        val input = (field(sw, "inputs") as? android.util.SparseArray<*>)?.get(1); val sampler = field(input, "samplingGlShaderProgram")
+        dump("sampler", sampler); dump("sampler pool", field(sampler, "outputTexturePool")); val gate = field(input, "gatedChainingListenerWrapper"); dump("sampler gate", gate); dump("sampler -> next", field(gate, "chainingGlShaderProgramListener"))
+        (field(p, "intermediateGlShaderPrograms") as? List<*>)?.forEachIndexed { i, s -> dump("program $i", s); dump("program $i pool", field(s, "outputTexturePool")); dump("program $i -> next", field(s, "outputListener")) }
+        dump("final", field(p, "finalShaderProgramWrapper"))
+        val r = (field(c.player, "renderers") as? Array<*>)?.firstOrNull { it is androidx.media3.exoplayer.video.MediaCodecVideoRenderer }
+        dump("renderer", r); val sink = field(r, "videoSink"); dump("sink", sink); val w = field(sink, "this\$0"); dump("wrapper", w)
+        val d = field(w, "defaultVideoSink"); dump("shown by", d); val rc = field(d, "videoFrameRenderControl"); dump("control", rc); dump("waiting pictures", field(rc, "presentationTimestampsUs")); dump("release", field(rc, "videoFrameReleaseControl"))
+    }
+
+    /** Like a person does it: four throws back to the start that run on, with a video layer in the project; a rest; Play. */
+    private fun throwsWithLayer(rounds: Int, one: Boolean = true): Pair<Int, Int> {
+        PreviewController.onePictureWaits = one
+        val host = inst.startActivitySync(Intent().setClassName(ctx.packageName, TestHostActivity::class.java.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as TestHostActivity
+        fun file(n: String): Uri { val f = File(ctx.cacheDir, "throw_$n"); inst.context.assets.open(n).use { i -> f.outputStream().use { o -> i.copyTo(o) } }; return Uri.fromFile(f) }
+        val u = file("main.mp4")
+        val clips = normalizeOverlaps(listOf(Clip(1, u, 13_990L, 0L, 4700L, 720, 1624, transition = 2, transitionMs = 600L), Clip(2, u, 13_990L, 4700L, 13_990L, 720, 1624)))
+        val layer = com.clipverse.app.feature.proeditor.OverlayClip(9, file("layer.mp4"), 9000, 0, 9000, 1080, 1920, timelineStartMs = 1833)
+        lateinit var c: PreviewController
+        val live = LiveClips().also { it.update(clips) }; val state = EditorState(clips = clips, overlays = listOf(layer))
+        main {
+            val t2 = android.view.TextureView(host); (host.tv.parent as android.widget.FrameLayout).addView(t2, android.widget.FrameLayout.LayoutParams(160, 280).apply { leftMargin = 330 })
+            c = PreviewController(ctx)
+            c.player.setVideoTextureView(host.tv); c.onPlayerChanged = { np -> np.setVideoTextureView(host.tv) }
+            c.setClips(clips); c.setHeads(clips); c.setOverlays(listOf(layer))
+            c.setEffects(previewEffects(state, { c.positionMs }, emptyList(), c.overlapFrames(), null, null, live))
+            c.overlayPlayerFor(9)?.setVideoTextureView(t2)
+        }
+        Thread.sleep(4000)
+        fun print(): Int { var s = 0; main { host.tv.getBitmap(80, 60)?.let { b -> val p = IntArray(80 * 60); b.getPixels(p, 0, 80, 0, 0, 80, 60); s = p.contentHashCode(); b.recycle() } }; return s }
+        var frozen = 0; var errors = 0; val rnd = java.util.Random(7)
+        val listener = object : androidx.media3.common.Player.Listener { override fun onPlayerError(error: androidx.media3.common.PlaybackException) { errors++; if (errors <= 3) say("SCRUB layer error: " + generateSequence(error as Throwable) { it.cause }.last()) } }
+        for (round in 1..rounds) {
+            main { c.player.removeListener(listener); c.player.addListener(listener); c.seekToGlobal(7000L + rnd.nextInt(5000)) }; Thread.sleep(700)
+            for (fling in 0..3) {
+                var at = 0L; main { c.pause(); c.beginScrub(); at = c.positionMs }
+                for (i in 0 until 10) { at = maxOf(0L, at - 380L); main { c.seekToGlobal(at) }; Thread.sleep(16) }
+                var v = 380.0; while (v > 8 && at > 0L) { v *= 0.93; at = maxOf(0L, at - v.toLong()); main { c.seekToGlobal(at) }; Thread.sleep(16) }
+                main { c.endScrub() }; Thread.sleep(if (fling < 3) 40L + rnd.nextInt(500) else 1200L + rnd.nextInt(1500))
+            }
+            main { if (!c.player.isPlaying) c.togglePlay() }
+            Thread.sleep(2300)
+            val pictures = HashSet<Int>(); for (i in 0..8) { pictures += print(); Thread.sleep(110) }
+            var info = ""; main { c.refreshPosition(); info = c.debugInfo().take(220) }
+            if (pictures.size <= 2) { frozen++; say("SCRUB layer round $round: STANDS STILL $info"); if (frozen <= 2) { inside(c); Thread.sleep(600); dump("counters 0.6 s later", c.player.videoDecoderCounters) } }
+            main { c.pause() }; Thread.sleep(200)
+        }
+        say("SCRUB with a layer (${if (one) "one" else "five"} may wait): $rounds rounds, stood still $frozen times, player errors $errors, late ${c.seeksLate}")
+        main { c.release(); host.finish() }; Thread.sleep(800); PreviewController.onePictureWaits = true
+        return frozen to errors
+    }
+
     private fun fine(r: Pair<Int, Int>) = assertTrue("the picture stood still ${r.first} times, ${r.second} errors", r.first == 0 && r.second == 0)
 
     @Test fun a_everyPlaceAtOnce() = fine(run("every place at once", all = true, effects = true))
     @Test fun b_likeTheApp() = fine(run("one at a time", all = false, effects = true))
     @Test fun c_withoutEffects() = fine(run("one at a time, no effects", all = false, effects = false))
+    @Test fun d_withALayer() = fine(throwsWithLayer(45))
 }
