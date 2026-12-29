@@ -461,6 +461,9 @@ void main() {
 }
 """
 
+/** The time for a shader that moves: it begins again every ten minutes. (The preview counts its pictures from a day earlier, see PreviewRenderers, and big numbers are rough on some GPUs.) */
+private fun secondsOf(presentationTimeUs: Long): Float = Math.floorMod(presentationTimeUs, 600_000_000L) / 1_000_000f
+
 private class GradeProgram(private val look: GradeLook, private val amount: Float, useHdr: Boolean) : SimpleGlProgram(useHdr, GRADE_FRAGMENT) {
     override fun setUniforms(presentationTimeUs: Long) {
         program.setFloatsUniform("uA", floatArrayOf(look.exposure, look.contrast, look.sat, look.vibrance))
@@ -470,7 +473,7 @@ private class GradeProgram(private val look: GradeLook, private val amount: Floa
         program.setFloatsUniform("uInvGamma", floatArrayOf(ig, ig, ig))
         program.setFloatsUniform("uSh", look.shadowTint)
         program.setFloatsUniform("uHi", look.highlightTint)
-        program.setFloatUniform("uTime", presentationTimeUs / 1_000_000f)
+        program.setFloatUniform("uTime", secondsOf(presentationTimeUs))
     }
 }
 
@@ -510,7 +513,7 @@ private class LiveGradeProgram(private val live: LiveGrade, useHdr: Boolean) : S
         program.setFloatsUniform("uInvGamma", floatArrayOf(ig, ig, ig))
         program.setFloatsUniform("uSh", l?.shadowTint ?: floatArrayOf(0f, 0f, 0f))
         program.setFloatsUniform("uHi", l?.highlightTint ?: floatArrayOf(0f, 0f, 0f))
-        program.setFloatUniform("uTime", presentationTimeUs / 1_000_000f)
+        program.setFloatUniform("uTime", secondsOf(presentationTimeUs))
     }
 }
 
@@ -1317,7 +1320,7 @@ private class AdjustExtraProgram(private val v: FloatArray, useHdr: Boolean) : S
         program.setFloatUniform("uFade", v[3])
         program.setFloatUniform("uVignette", v[4])
         program.setFloatUniform("uGrain", v[5])
-        program.setFloatUniform("uTime", (presentationTimeUs / 41_666L).toFloat() * 0.37f)   // grain moves ~24 times a second
+        program.setFloatUniform("uTime", Math.floorMod(presentationTimeUs / 41_666L, 4096L).toFloat() * 0.37f)   // grain moves ~24 times a second (small numbers: some GPUs count roughly)
     }
 }
 

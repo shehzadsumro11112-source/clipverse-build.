@@ -59,6 +59,11 @@ internal class PreviewRenderers(context: Context, private val oneByOne: Boolean,
             override fun shouldDropBuffersToKeyframe(earlyUs: Long, elapsedRealtimeUs: Long, isLastBuffer: Boolean): Boolean =
                 !effectsOn() && super.shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs, isLastBuffer)
 
+            // Media3 counts the times of the pictures from the place where the player began, so a place before it has times below zero. Android's software decoders do not write such a
+            // time on the picture (it keeps an old one or gets the phone's clock), and the preview waited seconds or for ever for the moment to show it (Android 8 emulator, every time
+            // the playhead went back over the place where the player had been made, 30 December 2026). So they are counted from a day earlier.
+            override fun getBufferTimestampAdjustmentUs(): Long = super.getBufferTimestampAdjustmentUs() + ONE_DAY_US
+
             // like Media3 makes it itself, only with our frame processor
             override fun createPlaybackVideoGraphWrapper(context: Context, videoFrameReleaseControl: VideoFrameReleaseControl): PlaybackVideoGraphWrapper =
                 PlaybackVideoGraphWrapper.Builder(context, videoFrameReleaseControl)
@@ -69,6 +74,8 @@ internal class PreviewRenderers(context: Context, private val oneByOne: Boolean,
         }
     }
 }
+
+private const val ONE_DAY_US = 86_400_000_000L
 
 /**
  * Between the decoder and the effects Media3 lets up to five pictures wait. A phone that throws a waiting picture away when the next one comes leaves the pipeline waiting for it: the

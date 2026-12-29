@@ -124,7 +124,8 @@ class ScrubThenPlayTest {
             val t2 = android.view.TextureView(host); (host.tv.parent as android.widget.FrameLayout).addView(t2, android.widget.FrameLayout.LayoutParams(160, 280).apply { leftMargin = 330 })
             c = PreviewController(ctx)
             c.player.setVideoTextureView(host.tv); c.onPlayerChanged = { np -> np.setVideoTextureView(host.tv) }
-            c.setClips(clips); c.setHeads(clips); c.setOverlays(listOf(layer))
+            // the player begins in the middle of the project: places before that had times below zero (see PreviewRenderers, ONE_DAY_US)
+            c.setClips(clips); c.setHeads(clips); c.setOverlays(listOf(layer)); c.seekToGlobal(5000)
             c.setEffects(previewEffects(state, { c.positionMs }, emptyList(), c.overlapFrames(), null, null, live))
             c.overlayPlayerFor(9)?.setVideoTextureView(t2)
         }
