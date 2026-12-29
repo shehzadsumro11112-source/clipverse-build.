@@ -8,6 +8,7 @@ import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.DebugViewProvider
+import androidx.media3.common.SurfaceInfo
 import androidx.media3.common.VideoFrameProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.DefaultVideoFrameProcessor
@@ -83,6 +84,7 @@ private class OldRules(base: Context) : ContextWrapper(base) {
  * was read. The note was thrown away with everything else, the deleted shader stayed in use, and from then on every picture was lost: "glError: invalid value", or the preview
  * stood still while the sound ran (13 of 14 quick scrubs over a cut on an Android 8 emulator, 30 December 2026).
  * Here the drawing thread first finishes what it has begun, and is then held until the emptying starts. So nothing is in between, and no note gets lost.
+ * (And the picture has the right size when the preview gets another one, see setOutputSurfaceInfo.)
  */
 @OptIn(UnstableApi::class)
 internal object NoLostNotes : VideoFrameProcessor.Factory {
@@ -102,6 +104,14 @@ internal object NoLostNotes : VideoFrameProcessor.Factory {
             override fun flush() {
                 if (on) thread.hold()
                 try { inner.flush() } finally { thread.letGo() }
+            }
+            // The same screen in another size (the big preview, a panel that opens): the way to it is made anew, like Android's own GLSurfaceView does it. Otherwise the next picture is
+            // drawn with the new size into a buffer of the old one and only a part of it is seen: once on Android 14, for good on Android 8 and 10 (emulators, 30 December 2026).
+            private var screen: SurfaceInfo? = null
+            override fun setOutputSurfaceInfo(outputSurfaceInfo: SurfaceInfo?) {
+                val was = screen; screen = outputSurfaceInfo
+                if (was != null && outputSurfaceInfo != null && was.surface == outputSurfaceInfo.surface && was != outputSurfaceInfo) inner.setOutputSurfaceInfo(null)
+                inner.setOutputSurfaceInfo(outputSurfaceInfo)
             }
             override fun release() { inner.release(); thread.end() }
         }

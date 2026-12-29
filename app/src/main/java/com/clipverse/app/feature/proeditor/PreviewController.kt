@@ -606,8 +606,8 @@ class PreviewController(context: Context) {
     }
 
     /**
-     * The preview has another size now (the big preview, a panel that opens, the bar above the timeline). The effect pipeline draws its first picture after that with the new size into
-     * a buffer that still has the old one, so a paused picture was far too big and cut off (Android 10 and 14 emulator, 30 December 2026). It is drawn again when the size stands.
+     * The preview has another size now (the big preview, a panel that opens, the bar above the timeline). The effect pipeline then draws the picture that comes next, also while the
+     * video is paused (and an old Android stretches it). When the size stands, the picture at the playhead is drawn again.
      */
     fun viewResized() {
         if (!effectsOn) return

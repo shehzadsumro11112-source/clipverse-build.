@@ -16,8 +16,8 @@ there && { say "the note did NOT go away"; bad=1; } || say "the note is gone aft
 
 adb shell input keyevent HOME; sleep 3; J=$(jobs | head -1 | tr -s ' '); ID=$(echo "$J" | sed -n 's/.*JOB #[^/]*\/\([0-9]*\).*/\1/p'); [ -n "$ID" ] && say "the job of the next day waits (number $ID)" || { say "NO job waits"; adb shell dumpsys jobscheduler | tr -d '\r' | grep -F "$P" | head -5; bad=1; }
 adb shell dumpsys jobscheduler | tr -d '\r' | grep -A45 -E "JOB #.*$P/androidx.work" | grep -E "atency|earliest" | head -2
-# a day later, five past eight in the evening in Karachi (15:05 UTC): the planned time (19:00 to 19:54) is over
-adb shell settings put global auto_time 0; sleep 1; adb shell date -u "$(date -u -d '+1 day' +%m%d)1505$(date -u -d '+1 day' +%Y)" >/dev/null; sleep 3; say "the phone's clock: $(adb shell date | tr -d '\r')"
+# a day later in Karachi (after midnight there it is still yesterday in UTC), five past eight in the evening (15:05 UTC): the planned time (19:00 to 19:54) is over
+adb shell settings put global auto_time 0; sleep 1; adb shell date -u "$(TZ=Asia/Karachi date -d '+1 day' +%m%d1505%Y)" >/dev/null; sleep 3; say "the phone's clock: $(adb shell date | tr -d '\r')"
 adb shell am kill $P; sleep 1; [ -n "$ID" ] && adb shell cmd jobscheduler run -f $P "$ID"; i=0; while [ $i -lt 25 ]; do there && break; i=$((i + 1)); sleep 2; done
 [ $i -lt 25 ] && say "the note of the next day came by itself: $(words)" || { say "NO note of the next day"; adb logcat -d | grep -E "WM-|DailyNote|JobScheduler" | tail -25 | cut -c1-220; bad=1; }
 adb shell cmd statusbar expand-notifications; sleep 4; shot 17_next_day
