@@ -26,6 +26,32 @@ class OverlayExportTest {
         return Uri.fromFile(f)
     }
 
+    /** When the last picture and the last piece of sound of the film begin (ms): both have to reach the end of the project, also when a layer stops earlier. */
+    private fun ends(film: File): Pair<Long, Long> {
+        val ex = android.media.MediaExtractor(); ex.setDataSource(film.path); var v = -1L; var a = -1L
+        for (t in 0 until ex.trackCount) {
+            val video = ex.getTrackFormat(t).getString(android.media.MediaFormat.KEY_MIME).orEmpty().startsWith("video/")
+            ex.selectTrack(t); ex.seekTo(0L, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC); var last = -1L
+            while (ex.sampleTime >= 0L) { last = maxOf(last, ex.sampleTime / 1000L); if (!ex.advance()) break }
+            ex.unselectTrack(t); if (video) v = last else a = last
+        }
+        ex.release(); return v to a
+    }
+
+    private fun wholeFilm(label: String, film: File, state: EditorState) {
+        val (v, a) = ends(film); android.util.Log.e("EXPORTREPORT", "FILM[$label] project ${state.totalMs} ms, last picture $v ms, last sound $a ms")
+        assertTrue("EXPORT [$label]: the picture stops at $v ms, the project has ${state.totalMs} ms (sound until $a ms)", v >= state.totalMs - 250L && v <= state.totalMs + 100L)
+    }
+
+    /** A layer in the middle of the film (1.5 s to 3.5 s of 6 s), with an effect on the main clip. */
+    @Test fun e6_short_layer_does_not_end_the_film() {
+        val main = Clip(id = 1, uri = asset("test.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 6000, width = 320, height = 240, fxLib = "Split4", fxAmount = 1f)
+        val ov = OverlayClip(id = 2, uri = asset("greenscreen.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 2000, width = 480, height = 270, timelineStartMs = 1500)
+        val state = EditorState(clips = listOf(main), overlays = listOf(ov)); val em = ExportManager(ctx); val out = File(ctx.cacheDir, "out_short.mp4"); out.delete()
+        runBlocking { em.exportToFile(state, ExportQuality.P720, false, out) { } }
+        assertTrue("mode ${em.report?.mode}: ${em.report?.attempts}", em.report?.mode == "FULL"); wholeFilm("short", out, state)
+    }
+
     private fun run(overlayAsset: String, chroma: Boolean, w: Int, h: Int, label: String) {
         val main = Clip(id = 1, uri = asset("test.mp4"), sourceDurationMs = 6000, startMs = 0, endMs = 6000, width = 320, height = 240)
         val ov = OverlayClip(id = 2, uri = asset(overlayAsset), sourceDurationMs = 6000, startMs = 0, endMs = 6000, width = w, height = h,
@@ -64,6 +90,7 @@ class OverlayExportTest {
         println(text)
         android.util.Log.e("EXPORTREPORT", text)
         assertTrue("EXPORT [$label] did not keep the overlay:\n$text", err == null && r != null && r.kept == 1 && out.length() > 1000)
+        wholeFilm(label, out, state)
     }
 
     @Test fun e4_user_transition_noaudio_layer() = runUser("user", false)

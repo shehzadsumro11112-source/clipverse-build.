@@ -1,0 +1,9 @@
+com.clipverse.app.OverlayExportTest,
+com.clipverse.app.EffectsBoundaryTest,
+com.clipverse.app.TransitionPlayTest,
+com.clipverse.app.StallTest,
+com.clipverse.app.ClipAnimTest,
+com.clipverse.app.FilterPreviewTest,
+com.clipverse.app.OverlayViewTest,
+com.clipverse.app.HeadFramesTest,
+com.clipverse.app.SegmentCutTest
