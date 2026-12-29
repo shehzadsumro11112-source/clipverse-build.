@@ -53,9 +53,9 @@ class ProjectNamesTest {
     @Test fun aRealProjectOfTheAppOnPlayOpens() {
         val text = javaClass.getResource("/projects/play-5.10.0.json")!!.readText()
             .replace(Regex("/data/user/0/com.clipverse.app/files/editor/[^\"]*mp4"), video.path).replace(Regex("content://[^\"]*"), Uri.fromFile(layer).toString())
-        json("p5").apply { parentFile!!.mkdirs(); writeText(text) }
-        val m = ProjectStore.meta(ctx, "p5"); assertNotNull(m); assertEquals("1229-01", m!!.name); assertEquals(video.path, m.sourcePath); assertEquals(14_021L, m.durationMs)
-        val s = ProjectStore.load(ctx, "p5")!!
+        val id = "p1798557941009"; json(id).apply { parentFile!!.mkdirs(); writeText(text) }
+        val m = ProjectStore.meta(ctx, id); assertNotNull(m); assertEquals("1229-01", m!!.name); assertEquals(video.path, m.sourcePath); assertEquals(14_021L, m.durationMs)
+        val s = ProjectStore.load(ctx, id)!!
         assertEquals("9:16", s.crop); assertEquals(1, s.clips.size); assertEquals(14_021L, s.clips[0].endMs)
         assertEquals(1, s.overlays.size); assertEquals(1080, s.overlays[0].width); assertEquals(9_021L, s.overlays[0].endMs)
     }
