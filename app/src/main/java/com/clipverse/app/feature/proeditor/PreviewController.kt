@@ -29,7 +29,7 @@ import kotlin.math.abs
 class PreviewController(context: Context) {
 
     private val buildCtx = context
-    private companion object {
+    internal companion object {
         /**
          * Only one picture at a time goes from the decoder to the effects (see PreviewRenderers). Always on Android 10, where a waiting picture got lost as soon as the effects were
          * slower than the decoder (emulator, 29 December 2026: Play stood still for seconds, a filter did not show while the video was paused); on every other phone after the

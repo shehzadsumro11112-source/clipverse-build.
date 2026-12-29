@@ -18,7 +18,8 @@ import java.io.File
 
 /**
  * A finger throws the time back over a cut with a transition, again and again, and then Play is pressed: the picture has to move, not only the clock.
- * (Android 8 emulator, 30 December 2026: the sound ran and the picture stood still.) [a] = every wanted place at once, like until 5.10; [b] = one at a time.
+ * (Android 8 emulator, 30 December 2026: the sound ran and the picture stood still.) Until 5.10 every place that the finger passed was a seek of its own.
+ * Then it stood still 13 times of 14 on Android 8; with one seek at a time never. [a], [b]: how many pictures may wait between the decoder and the effects.
  */
 @RunWith(AndroidJUnit4::class)
 class ScrubThenPlayTest {
@@ -43,7 +44,13 @@ class ScrubThenPlayTest {
         Thread.sleep(3500)
         fun print(): Int { var s = 0; main { host.tv.getBitmap(80, 60)?.let { b -> val p = IntArray(80 * 60); b.getPixels(p, 0, 80, 0, 0, 80, 60); s = p.contentHashCode(); b.recycle() } }; return s }
         var frozen = 0; var errors = 0; var shown = 0
-        val listener = object : androidx.media3.common.Player.Listener { override fun onPlayerError(error: androidx.media3.common.PlaybackException) { errors++ } }
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                errors++
+                val root = generateSequence(error as Throwable) { it.cause }.last()
+                if (errors <= 3) say("SCRUB error in $label: $root @ " + root.stackTrace.take(14).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
+            }
+        }
         for (round in 1..14) {
             main { c.player.removeListener(listener); c.player.addListener(listener) }
             // three quick throws back to the start, like a finger does it: 60 places a second
@@ -70,7 +77,8 @@ class ScrubThenPlayTest {
         return frozen to errors
     }
 
-    @Test fun a_everyPlaceAtOnce() { run("every place at once, effects", all = true, effects = true) }
-    @Test fun b_oneAtATime() { val (frozen, errors) = run("one at a time, effects", all = false, effects = true); assertTrue("the picture stood still $frozen times, $errors errors", frozen == 0 && errors <= 1) }
+    private fun waiting(one: Boolean, b: () -> Unit) { val old = PreviewController.picturesGetLost; PreviewController.picturesGetLost = one; try { b() } finally { PreviewController.picturesGetLost = old } }
+    @Test fun a_fiveMayWait() = waiting(false) { run("five may wait", all = false, effects = true) }
+    @Test fun b_oneMayWait() = waiting(true) { val (frozen, errors) = run("one may wait", all = false, effects = true); assertTrue("the picture stood still $frozen times, $errors errors", frozen == 0 && errors <= 1) }
     @Test fun c_withoutEffects() { val (frozen, _) = run("one at a time, no effects", all = false, effects = false); assertTrue("the picture stood still $frozen times", frozen == 0) }
 }

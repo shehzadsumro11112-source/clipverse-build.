@@ -31,8 +31,11 @@ XY=$(mid 'content-desc="Clip end"'); [ -n "$XY" ] && adb shell input swipe $XY $
 adb shell input tap $(mid 'content-desc="Undo"'); sleep 3; seen 'content-desc="Play"'; T2=$(total)
 [ "$T1" -lt "$T0" ] && [ "$T1" -ge $((T0 - 4)) ] && [ "$T2" = "$T0" ] && say "the right edge: $T0 -> $T1 s, and back ($T2 s)" || { say "the right edge does NOT work: $T0 -> $T1 -> $T2 s"; bad=1; }
 
+# quick throws back to the start while the clip is still chosen: an edge that passes under the finger must not be caught
+start; T3=$(total); [ "$T3" = "$T0" ] && say "quick throws leave the clip alone" || { say "a quick throw PULLED AN EDGE: $T0 -> $T3 s"; bad=1; }
+
 # a cut where the playhead is, the white button on it, a transition
-start; pull $((W * 9 / 10)) $((W * 9 / 10 - 5 * S)) 2000; seen 'content-desc="Play"'; C=$(clock); seen 'text="Split"' || tap 'text="Edit"'; tap 'text="Split"'; sleep 3; tap 'content-desc="Done"'; sleep 1; shot 35_split
+pull $((W * 9 / 10)) $((W * 9 / 10 - 5 * S)) 2000; seen 'content-desc="Play"'; C=$(clock); seen 'text="Split"' || tap 'text="Edit"'; tap 'text="Split"'; sleep 3; tap 'content-desc="Done"'; sleep 1; shot 35_split
 tap 'content-desc="Add transition"'; await 'text="Zoom Swipe"' 20 || { say "NO transitions"; bad=1; }; Q=$(mid 'text="Zoom Swipe"'); [ -n "$Q" ] && adb shell input tap ${Q% *} $((${Q#* } - 90)); sleep $((WAIT * 3)); shot 36_transition
 adb shell input keyevent BACK; sleep 2; seen 'content-desc="Transition Zoom Swipe"' && say "a transition on the cut at $C s" || { say "NO transition on the cut"; bad=1; shot 36_none; }
 

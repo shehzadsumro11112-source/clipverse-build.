@@ -54,14 +54,14 @@ jobs:
       contents: write
       actions: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         api: [34, 29]
         # the older features, the new ones of 5.7.0 (search, sheet, Save video, the ad under the feed), the camera, and the Pro Editor
         # (its player was dead in every Play build until 5.10.0, while all tests of the unshrunk app were fine)
-        walk: [apk-check, social-apk, camera-apk, editor-apk]
+        walk: [apk-check, social-apk, camera-apk, editor-apk, upright-apk]
     steps:
       - uses: actions/checkout@v4
       - name: Take the release APK
