@@ -26,8 +26,11 @@ import org.junit.runner.RunWith
 
 /**
  * "Continue with Google" on a real Android with Google Play services and no account on the phone: does a window of Google come, how soon, and is the
- * button free again when it is closed? .github/emu-before.sh can switch parts of Android off that are missing on some phones (before the app starts: a part
- * of Google cannot be switched off later without killing the app). The lines are in the log (ANIMTEST).
+ * button free again when it is closed? The file .github/emu-before.sh (not there by default) can switch parts of Android off that are missing on some phones,
+ * before the app starts (later it would kill the app):  adb root; sleep 5; adb wait-for-device
+ *   adb shell pm disable com.google.android.gms/.auth.api.credentials.credman.service.GoogleIdService     (Google's part of the system's sign-in)
+ *   adb shell pm disable com.android.credentialmanager                                                      (the system's sign-in page)
+ * The lines are in the log (ANIMTEST).
  */
 @RunWith(AndroidJUnit4::class)
 class GooglePhoneTest {
