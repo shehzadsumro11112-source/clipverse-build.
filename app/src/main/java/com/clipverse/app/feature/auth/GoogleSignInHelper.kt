@@ -116,7 +116,7 @@ internal object GoogleWays {
     }
 
     /** "Cancelled" is not always the person: Google also says it when it could not go on, and nobody closes a window that stood there for less than a second ([ms], 0 = there was none). */
-    fun byHand(message: String?, ms: Long): Boolean = ms > 900 && message.orEmpty().lowercase().let { "[16]" !in it && "reauth" !in it && "blocked" !in it }
+    fun byHand(message: String?, ms: Long): Boolean = ms > 900 && message.orEmpty().lowercase().let { "reauth" !in it && "blocked" !in it }
 }
 
 /**
@@ -179,7 +179,7 @@ object GoogleSignInHelper {
     private suspend fun system(a: ComponentActivity, front: Front): GoogleProof {
         val manager = CredentialManager.create(a)
         suspend fun ask(o: CredentialOption): GoogleProof {
-            val c = GoogleWays.watched(6000, front::alone) { manager.getCredential(a, GetCredentialRequest.Builder().addCredentialOption(o).build()).credential }
+            val c = GoogleWays.watched(5000, front::alone) { manager.getCredential(a, GetCredentialRequest.Builder().addCredentialOption(o).build()).credential }
             if (c is CustomCredential && c.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) return GoogleProof(GoogleIdTokenCredential.createFrom(c.data).idToken, null)
             throw IllegalStateException("credential ${c.type}")
         }

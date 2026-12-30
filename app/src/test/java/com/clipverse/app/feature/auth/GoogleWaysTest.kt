@@ -68,7 +68,7 @@ class GoogleWaysTest {
     }
 
     @Test fun nobodyClosesAWindowInHalfASecond() {
-        assertTrue(GoogleWays.byHand("activity is cancelled by the user.", 2500)); assertFalse("no window was there", GoogleWays.byHand(null, 0)); assertFalse("too quick", GoogleWays.byHand(null, 300))
+        assertTrue(GoogleWays.byHand("activity is cancelled by the user.", 2500)); assertTrue(GoogleWays.byHand("[16] Cancelled by user.", 2500)); assertFalse("no window was there", GoogleWays.byHand(null, 0)); assertFalse("too quick", GoogleWays.byHand(null, 300))
         assertFalse(GoogleWays.byHand("[16] Account reauth failed.", 5000)); assertFalse(GoogleWays.byHand("[16] Caller has been temporarily blocked due to too many canceled sign-in prompts.", 5000))
     }
 

@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -187,14 +189,19 @@ internal fun ColumnScope.JoinButtons(vm: AuthViewModel, onEmail: ((Boolean) -> U
 }
 
 /** The Google button with everything that belongs to it: what it is doing, a way out, what went wrong, and another way when Google's window did not open. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun GoogleBlock(vm: AuthViewModel) {
     val ctx = LocalContext.current; val s = vm.state
     DisposableEffect(vm) { onDispose { vm.cancelGoogle() } }          // the page is left: nobody waits for Google any more
-    GoogleButton(s.google, enabled = !s.loading, onCancel = vm::cancelGoogle) { vm.signInWithGoogle(findActivity(ctx) ?: ctx) }
-    s.error?.let { Text(it, color = CvColors.Error, fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
-    if (s.closed && !s.loading) Text("Google's window did not open? Try another way", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline,
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { vm.signInWithGoogle(findActivity(ctx) ?: ctx, another = true) }.padding(10.dp))
+    // on a low phone the words below the button would be out of sight
+    val here = remember { BringIntoViewRequester() }; LaunchedEffect(s.error, s.closed) { if (s.error != null || s.closed) { delay(120); here.bringIntoView() } }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(here)) {
+        GoogleButton(s.google, enabled = !s.loading, onCancel = vm::cancelGoogle) { vm.signInWithGoogle(findActivity(ctx) ?: ctx) }
+        s.error?.let { Text(it, color = CvColors.Error, fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
+        if (s.closed && !s.loading) Text("Google's window did not open? Try another way", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { vm.signInWithGoogle(findActivity(ctx) ?: ctx, another = true) }.padding(10.dp))
+    }
 }
 
 /** [doing] = what happens now ("Opening Google…"); null = nothing, it can be tapped. */
