@@ -1,7 +1,7 @@
 {
   "run": 52746017452,
   "track": "production",
-  "status": "completed",
+  "status": "check",
   "store": false,
   "name": "5.12.0 - Google sign-in repaired",
   "notes": "• Continue with Google works again on phones where it kept loading\n• When Google's window does not open, the app finds another way by itself\n• You can stop it any time, and your e-mail always works\n• Join in a few seconds and get your own founding member card (first 1,000 people)\n• Small repairs"
