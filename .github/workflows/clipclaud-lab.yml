@@ -1,0 +1,35 @@
+name: Work room (build and test)
+
+# Started by the owner's own assistant (ClipClaud), never by a push. It gets a machine on which this project is built and tested, also on
+# Android test phones. It can read this repository but not write to it, and it has none of the repository's secrets (no signing key).
+# The machine proves with GitHub's signature where it runs; the address of the assistant is not shown in the log.
+on:
+  workflow_dispatch:
+    inputs:
+      session:
+        description: "Filled in by ClipClaud"
+        required: true
+      server:
+        description: "Filled in by ClipClaud"
+        required: true
+
+run-name: Work room
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  room:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Build and test
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          S="$(jq -r '.inputs.server' "$GITHUB_EVENT_PATH")"
+          echo "::add-mask::$S"; echo "::add-mask::${S#https://}"
+          case "$S" in https://*) ;; *) echo "no address"; exit 1 ;; esac
+          curl -fsS --retry 6 --retry-all-errors --retry-delay 5 --max-time 60 -o "$RUNNER_TEMP/agent.mjs" "$S/lab/agent.mjs"
+          exec node "$RUNNER_TEMP/agent.mjs"
