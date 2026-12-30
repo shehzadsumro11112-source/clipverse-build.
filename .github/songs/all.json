@@ -1,0 +1,110 @@
+[
+ {
+  "id": "try_romantic",
+  "language": "hi",
+  "bpm": 92,
+  "key": "A minor",
+  "seconds": 42,
+  "caption": "Romantic South Asian film-style ballad, warm emotional male lead vocal with light ornaments, acoustic guitar arpeggios, soft tabla and dholak groove, bansuri flute fills, lush string section, big melodic singable chorus, modern polished studio production",
+  "lyrics": "[Intro - bansuri and guitar]\n\n[Verse]\nछत पे रखी है चाय की प्याली\nतेरे बिना है शाम ये ख़ाली\nभीगी हवा ने नाम लिया है\nमैंने भी दिल को थाम लिया है\n\n[Chorus]\nओ रे सनम, लौट के आ जा\nसूनी गली में दीप जला जा\nओ रे सनम, लौट के आ जा\nमेरी कहानी पूरी सुना जा"
+ },
+ {
+  "id": "try_dhol",
+  "language": "pa",
+  "bpm": 104,
+  "key": "D minor",
+  "seconds": 38,
+  "caption": "High energy Punjabi bhangra wedding dance song, punchy dhol drums, tumbi riff, claps, deep modern bass, powerful joyful male lead vocal with group hey shouts, catchy hook, festival mood, loud polished club mix",
+  "lyrics": "[Intro - dhol and tumbi]\n\n[Verse]\nਢੋਲ ਵੱਜਿਆ ਵਿਹੜੇ ਸਾਡੇ\nਯਾਰ ਖਲੋਤੇ ਖੱਬੇ ਸੱਜੇ\nਰਾਤ ਲੰਮੀ ਏ ਗੱਲ ਨਿੱਕੀ ਏ\nਖ਼ੁਸ਼ੀ ਸਾਡੀ ਸਭ ਤੋਂ ਮਿੱਠੀ ਏ\n\n[Chorus]\nਨੱਚੋ ਨੱਚੋ ਯਾਰੋ ਸਾਰੇ\nਅੱਜ ਜ਼ਮੀਨ ਤੇ ਆਏ ਤਾਰੇ\nਨੱਚੋ ਨੱਚੋ ਯਾਰੋ ਸਾਰੇ\nਢੋਲ ਬੁਲਾਵੇ ਵਾਜਾਂ ਮਾਰੇ"
+ },
+ {
+  "id": "hamare-ho",
+  "language": "hi",
+  "bpm": 84,
+  "key": "F major",
+  "seconds": 50,
+  "caption": "Soft Hindi lo-fi love song, intimate sweet female lead vocal close to the microphone, mellow electric piano, nylon guitar, vinyl warmth, slow relaxed hip hop drums, deep round bass, dreamy pads, catchy tender chorus, clean modern production",
+  "lyrics": "[Intro - soft electric piano]\n\n[Verse]\nचाँद गवाह है, रात गवाह\nतू है मेरी हर एक दुआ\nधीमे धीमे बात चली\nतेरी गली तक रात चली\n\n[Chorus]\nतुम जो हमारे, हमारे हो\nजैसे लहर के किनारे हो\nतुम जो हमारे, हमारे हो\nमेरे ही चाँद सितारे हो"
+ },
+ {
+  "id": "tu-nahi",
+  "language": "hi",
+  "bpm": 76,
+  "key": "C minor",
+  "seconds": 54,
+  "caption": "Heartbreaking Hindi film-style sad song, emotional raw male lead vocal with long held notes, grand piano, slow deep drums entering in the chorus, crying violin and strings, wide powerful chorus, modern polished studio production",
+  "lyrics": "[Intro - sad piano]\n\n[Verse]\nखाली है कमरा, चुप है घड़ी\nयाद तेरी दहलीज़ पे खड़ी\nआईना पूछे रोज़ मुझे\nकौन चुरा ले गया हँसी\n\n[Chorus]\nतू नहीं तो कुछ भी नहीं\nमेरी सुबह में धूप नहीं\nतू नहीं तो कुछ भी नहीं\nमैं हूँ मगर मैं मैं ही नहीं"
+ },
+ {
+  "id": "shor-macha",
+  "language": "hi",
+  "bpm": 122,
+  "key": "G minor",
+  "seconds": 42,
+  "caption": "Hindi dance party anthem, energetic male and female lead vocals, big club kick, dhol fills, claps, bright brass stabs, bouncing synth bass, crowd shouts, explosive catchy chorus, loud polished modern dance mix",
+  "lyrics": "[Intro - club beat and dhol]\n\n[Verse]\nबत्ती जली है, फ़र्श हिला\nआज नया हर यार मिला\nघड़ी उतारो, फ़िक्र भुलाओ\nहाथ उठा के साथ में गाओ\n\n[Chorus]\nशोर मचा दे, शोर मचा\nरात को आज तू भोर बना\nशोर मचा दे, शोर मचा\nपैरों को अपने मोर बना"
+ },
+ {
+  "id": "mehndi-rachi",
+  "language": "hi",
+  "bpm": 100,
+  "key": "D major",
+  "seconds": 46,
+  "caption": "Joyful South Asian wedding mehndi song, bright female lead vocal with a group of women answering, dholak groove, hand claps, harmonium, shehnai flourishes, small bells, warm bass, festive singable chorus, clean polished production",
+  "lyrics": "[Intro - dholak and claps]\n\n[Verse]\nहाथों में मेहंदी, आँख में काजल\nघर पे हमारे ख़ुशियों का बादल\nसखियाँ बुलाओ, ढोलक बजाओ\nआज की शाम को दुल्हन बनाओ\n\n[Chorus]\nमेहंदी रची रे, मेहंदी रची\nसारी हवेली आज सजी\nमेहंदी रची रे, मेहंदी रची\nघर में हमारे धूम मची"
+ },
+ {
+  "id": "apna-rasta",
+  "language": "hi",
+  "bpm": 90,
+  "key": "E minor",
+  "seconds": 44,
+  "caption": "Hard Hindi hip hop track, confident male rapper with tight rhythmic flow and a sung hook, heavy 808 bass, sharp trap drums, dark plucked strings riff, tabla rolls, cinematic hits, bold attitude, loud modern mix",
+  "lyrics": "[Intro - dark strings]\n\n[Verse - rap]\nछोटा सा शहर था, सपना बड़ा\nगिरा सौ बार मैं, फिर भी खड़ा\nलोगों ने बोला ये होगा नहीं\nमैंने भी बोला कि रुक जा अभी\n\n[Chorus]\nअपना रस्ता, अपनी चाल\nअपने दम पे करूँ कमाल\nअपना रस्ता, अपनी चाल\nदुनिया पूछे मेरा हाल"
+ },
+ {
+  "id": "yaar-mere",
+  "language": "hi",
+  "bpm": 104,
+  "key": "G major",
+  "seconds": 46,
+  "caption": "Happy Hindi friendship song, warm friendly male lead vocal with friends singing along in the chorus, strummed acoustic guitar, light drums, claps, whistle melody, bass guitar, road trip mood, catchy sing-along chorus, clean pop production",
+  "lyrics": "[Intro - acoustic guitar and whistle]\n\n[Verse]\nचार थे कप और एक थी चाय\nटूटी सी बाइक पे घूम के आए\nजेब थी खाली, दिल था अमीर\nयारी हमारी हाथ की लकीर\n\n[Chorus]\nयार मेरे, तू साथ रहे\nधूप हो या बरसात रहे\nयार मेरे, तू साथ रहे\nहाथ में तेरा हाथ रहे"
+ },
+ {
+  "id": "maa",
+  "language": "hi",
+  "bpm": 80,
+  "key": "C major",
+  "seconds": 52,
+  "caption": "Gentle Hindi song for a mother, tender warm male lead vocal, soft piano, acoustic guitar, bansuri flute, light strings, slow heartfelt melody, emotional comforting chorus, natural clean studio production",
+  "lyrics": "[Intro - piano and bansuri]\n\n[Verse]\nतेरे हाथ की रोटी जैसा\nस्वाद कहीं ना पाया वैसा\nथक के जब भी घर मैं आऊँ\nगोद में तेरी सो मैं जाऊँ\n\n[Chorus]\nमाँ, तेरी दुआ है साथ मेरे\nरौशन हुए दिन रात मेरे\nमाँ, तेरी दुआ है साथ मेरे\nरौशन हुए दिन रात मेरे"
+ },
+ {
+  "id": "hauli-hauli",
+  "language": "pa",
+  "bpm": 92,
+  "key": "A minor",
+  "seconds": 48,
+  "caption": "Romantic Punjabi pop song, sweet expressive female lead vocal with soft folk ornaments, acoustic guitar, light dholak and modern drums, warm bass, tumbi touches, smooth strings, catchy gentle chorus, polished studio production",
+  "lyrics": "[Intro - guitar and tumbi]\n\n[Verse]\nਅੱਖ ਤੇਰੀ ਨੇ ਗੱਲ ਕੀ ਆਖੀ\nਨੀਂਦਰ ਮੇਰੀ ਲੁੱਟ ਲਈ ਰਾਤੀਂ\nਖੂਹ ਦੇ ਕੰਢੇ ਠੰਢੀ ਛਾਂ\nਬੁੱਲ੍ਹਾਂ ਉੱਤੇ ਤੇਰਾ ਨਾਂ\n\n[Chorus]\nਸੋਹਣਿਆ ਵੇ ਹੌਲੀ ਹੌਲੀ\nਦਿਲ ਮੇਰੇ ਦਾ ਬੂਹਾ ਖੋਲ੍ਹੀਂ\nਸੋਹਣਿਆ ਵੇ ਹੌਲੀ ਹੌਲੀ\nਮੇਰੇ ਨਾਲ ਪੰਜਾਬੀ ਬੋਲੀਂ"
+ },
+ {
+  "id": "pair-na-rukde",
+  "language": "pa",
+  "bpm": 108,
+  "key": "E minor",
+  "seconds": 44,
+  "caption": "Loud Punjabi bhangra party song, strong joyful male lead vocal, huge dhol drums, tumbi riff, algoza flute, group shouts of hey and balle, deep modern bass, clap breaks, very catchy dance chorus, polished club mix",
+  "lyrics": "[Intro - dhol and tumbi]\n\n[Verse]\nਸ਼ਹਿਰ ਤੇਰੇ ਵਿੱਚ ਆਇਆ ਮੇਲਾ\nਛੱਡ ਦੇ ਸਾਰਾ ਕੰਮ ਝਮੇਲਾ\nਬੰਨ੍ਹ ਕੇ ਪੱਗਾਂ ਯਾਰ ਨੇ ਆਏ\nਨੱਚਣ ਨੂੰ ਤਿਆਰ ਨੇ ਆਏ\n\n[Chorus]\nਪੈਰ ਨਾ ਰੁਕਦੇ, ਪੈਰ ਨਾ ਰੁਕਦੇ\nਢੋਲ ਵੱਜੇ ਤਾਂ ਪੈਰ ਨਾ ਰੁਕਦੇ\nਅੱਧੀ ਰਾਤੀਂ ਤਾਰੇ ਝੁਕਦੇ\nਢੋਲ ਵੱਜੇ ਤਾਂ ਪੈਰ ਨਾ ਰੁਕਦੇ"
+ },
+ {
+  "id": "ishq-da-rang",
+  "language": "pa",
+  "bpm": 88,
+  "key": "D minor",
+  "seconds": 50,
+  "caption": "Soulful Punjabi folk fusion song, powerful high male lead vocal with rich ornaments, harmonium, tabla and dholak groove, hand claps, group voices answering in the chorus, electric guitar swells, deep bass, passionate uplifting mood, polished studio production",
+  "lyrics": "[Intro - harmonium]\n\n[Verse]\nਰੰਗ ਬਥੇਰੇ ਵੇਖੇ ਜੱਗ ਦੇ\nਕੱਚੇ ਸਾਰੇ ਮੈਨੂੰ ਲੱਗਦੇ\nਪੁੱਛ ਲੈ ਭਾਵੇਂ ਹੀਰ ਦੇ ਕੋਲੋਂ\nਪੁੱਛ ਲੈ ਭਾਵੇਂ ਰਾਂਝੇ ਕੋਲੋਂ\n\n[Chorus]\nਇਸ਼ਕ ਦਾ ਰੰਗ ਚੜ੍ਹਿਆ ਵੇ\nਮੈਂ ਤੇਰੇ ਬੂਹੇ ਖੜ੍ਹਿਆ ਵੇ\nਇਸ਼ਕ ਦਾ ਰੰਗ ਚੜ੍ਹਿਆ ਵੇ\nਨਾਂ ਤੇਰਾ ਦਿਲ ਤੇ ਪੜ੍ਹਿਆ ਵੇ"
+ }
+]
