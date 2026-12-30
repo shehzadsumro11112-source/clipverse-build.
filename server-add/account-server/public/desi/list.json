@@ -1,5 +1,6 @@
 {
  "groups": [
+  "Funny songs",
   "Hindi songs",
   "Punjabi songs",
   "Dhol",
@@ -14,6 +15,126 @@
  ],
  "artist": "ClipVerse Beats",
  "items": [
+  {
+   "id": "cv:song_khana_khul_gaya",
+   "title": "Khana Khul Gaya",
+   "artist": "ClipVerse AI Songs",
+   "group": "Funny songs",
+   "emoji": "🍗",
+   "c1": "#C2410C",
+   "c2": "#EAB308",
+   "file": "song_khana_khul_gaya.m4a",
+   "ms": 39114,
+   "best": 14100
+  },
+  {
+   "id": "cv:song_nahi_nikalna",
+   "title": "Nahi Nikalna",
+   "artist": "ClipVerse AI Songs",
+   "group": "Funny songs",
+   "emoji": "🥶",
+   "c1": "#1D4ED8",
+   "c2": "#7C3AED",
+   "file": "song_nahi_nikalna.m4a",
+   "ms": 42972,
+   "best": 18700
+  },
+  {
+   "id": "cv:song_chai_kis_ne_pi",
+   "title": "Chai Kis Ne Pi",
+   "artist": "ClipVerse AI Songs",
+   "group": "Funny songs",
+   "emoji": "☕",
+   "c1": "#7C2D12",
+   "c2": "#D97706",
+   "file": "song_chai_kis_ne_pi.m4a",
+   "ms": 42852,
+   "best": 15200
+  },
+  {
+   "id": "cv:song_kal_se_diet",
+   "title": "Kal Se Diet",
+   "artist": "ClipVerse AI Songs",
+   "group": "Funny songs",
+   "emoji": "🍔",
+   "c1": "#BE185D",
+   "c2": "#FB7185",
+   "file": "song_kal_se_diet.m4a",
+   "ms": 43200,
+   "best": 13799
+  },
+  {
+   "id": "cv:song_batti_gayi",
+   "title": "Batti Gayi",
+   "artist": "ClipVerse AI Songs",
+   "group": "Funny songs",
+   "emoji": "💡",
+   "c1": "#3F3F46",
+   "c2": "#CA8A04",
+   "file": "song_batti_gayi.m4a",
+   "ms": 41440,
+   "best": 17300
+  },
+  {
+   "id": "cv:song_password_de_de",
+   "title": "Password De De",
+   "artist": "ClipVerse AI Songs",
+   "group": "Funny songs",
+   "emoji": "📶",
+   "c1": "#0F766E",
+   "c2": "#1E3A8A",
+   "file": "song_password_de_de.m4a",
+   "ms": 46000,
+   "best": 22400
+  },
+  {
+   "id": "cv:song_kal_de_doonga",
+   "title": "Kal De Doonga",
+   "artist": "ClipVerse AI Songs",
+   "group": "Funny songs",
+   "emoji": "💸",
+   "c1": "#14532D",
+   "c2": "#65A30D",
+   "file": "song_kal_de_doonga.m4a",
+   "ms": 42407,
+   "best": 17599
+  },
+  {
+   "id": "cv:song_haye_meri_muchh",
+   "title": "Haye Meri Muchh",
+   "artist": "ClipVerse AI Songs",
+   "group": "Funny songs",
+   "emoji": "💈",
+   "c1": "#7F1D1D",
+   "c2": "#EA580C",
+   "file": "song_haye_meri_muchh.m4a",
+   "ms": 42756,
+   "best": 18800
+  },
+  {
+   "id": "cv:song_charger_kithe",
+   "title": "Charger Kithe",
+   "artist": "ClipVerse AI Songs",
+   "group": "Funny songs",
+   "emoji": "🔋",
+   "c1": "#4C1D95",
+   "c2": "#DB2777",
+   "file": "song_charger_kithe.m4a",
+   "ms": 38540,
+   "best": 18000
+  },
+  {
+   "id": "cv:song_ek_aur_le_le",
+   "title": "Ek Aur Le Le",
+   "artist": "ClipVerse AI Songs",
+   "group": "Funny songs",
+   "emoji": "📸",
+   "c1": "#0369A1",
+   "c2": "#EC4899",
+   "file": "song_ek_aur_le_le.m4a",
+   "ms": 40396,
+   "best": 15000
+  },
   {
    "id": "cv:song_o_re_sanam",
    "title": "O Re Sanam",

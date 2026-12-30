@@ -7,3 +7,7 @@ Twelve short sung songs for the page "Add sound" (files `server-add/account-serv
 - **Shown in the app as** "ClipVerse AI Songs", so everybody can see that the voice is made by a computer.
 - **How:** the branch `songtest` holds only these files and two workflows (`song-make.yml`, `song-listen.yml`). `make.sh` makes every song twice, `check.py` listens (Whisper: which words can be heard, Audiobox Aesthetics: how clean it sounds), `pick.py` takes the better version, `songpack.py` cuts it and sets the loudness.
 - Date: 27 December 2026.
+
+## Funny songs (30 December 2026)
+
+Ten comedy songs (group "Funny songs"), made the same way: words in `funny.json` (ClipVerse's own), packed by `funnypack.py`.
