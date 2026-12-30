@@ -42,3 +42,15 @@ jobs:
           AS=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
           "$AS" verify --min-sdk-version 24 --print-certs aab/from-play.apk 2>/dev/null | grep -iE "SHA-1|SHA-256" || (unzip -o -q aab/from-play.apk 'META-INF/*' -d x; for c in x/META-INF/*.RSA; do openssl pkcs7 -inform DER -in "$c" -print_certs | openssl x509 -noout -fingerprint -sha1; done)
           echo "known in the app's Firebase file:"; grep -o '"certificate_hash": "[0-9a-f]*"' app/google-services.json
+      - name: Does Firebase know these keys? (else Google refuses "Continue with Google"; only a question, nothing is changed)
+        if: always()
+        run: |
+          [ -f aab/from-play.apk ] || exit 0
+          AS=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          KEY=$(node -p "require('./app/google-services.json').client[0].api_key[0].current_key"); echo "::add-mask::$KEY"
+          LIST=$("$AS" verify --min-sdk-version 24 --print-certs aab/from-play.apk 2>/dev/null | grep "SHA-1" | grep -v "Source Stamp" | sed 's/.*digest: //')
+          for h in $LIST $(grep -o '"certificate_hash": "[0-9a-f]*"' app/google-services.json | grep -o '[0-9a-f]\{40\}') 0123456789012345678901234567890123456789; do
+            U=$(echo "$h" | tr a-f A-F)
+            A=$(curl -s -m 20 -H "X-Android-Package: com.clipverse.app" -H "X-Android-Cert: $U" "https://www.googleapis.com/identitytoolkit/v3/relyingparty/getProjectConfig?key=$KEY&androidPackageName=com.clipverse.app&sha1Cert=$U" | tr -d '\n' | tr -s ' ' | cut -c1-170)
+            echo "FIREBASE KEY $h: $A"
+          done
