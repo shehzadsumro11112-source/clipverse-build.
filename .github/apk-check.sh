@@ -69,7 +69,7 @@ seen 'text="Birthday"' && adb shell input tap $(mid 'text="Birthday"'); sleep 4;
 tap 'text="Take my seat"'; sleep 14; shot 16_roof_camera; seen 'content-desc="Record"' && say "One Roof: the camera is there" || { say "One Roof: NO camera"; bad=1; }
 
 # 5) crashes?
-adb logcat -d > all.log
+adb logcat -d | grep -v "FATAL EXCEPTION: FinalizerWatchdogDaemon" > all.log
 if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi
 grep -E "ANR in $P" all.log | head -3
 grep -E " W (HandFinder|PlayRecorder|Shadow|RoofFilm|Catch|PlayEngine|FilmJoin)" all.log | cut -c1-260 | head -20

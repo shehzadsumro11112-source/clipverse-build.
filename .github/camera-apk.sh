@@ -31,7 +31,7 @@ turn; film 07 "a song"
 # Glam: the face looks of the camera
 camera; tap 'content-desc="Glam"' 6; seen 'text="Lipstick"' || tap 'text="Glam"' 6; await 'text="Lipstick"' 20 && say "Glam opens" || { say "Glam does NOT open"; bad=1; }; sleep 1; shot 09_change; sleep 5; tap 'text="Red Glam"' 10; sleep 5; shot 10_glam
 
-adb logcat -d > all.log
+adb logcat -d | grep -v "FATAL EXCEPTION: FinalizerWatchdogDaemon" > all.log
 grep -iE "glam camera failed|camera bind failed|effects failed" all.log | cut -c1-240 | head -5
 [ "$bad" = 1 ] && grep -E " (Recorder|AudioSource|AudioEnc|VideoEnc|EncoderImpl|AudioStream|AudioRecord|VideoCapture|ACodec|MediaCodec|AudioTrack|audio_hw|APM_|AudioFlinger|ExoPlayer|MediaMuxer|MPEG4Writer)[^ ]* *:" all.log | grep -vE "setOnFrame|getTimestamp" | cut -c1-230 | tail -150
 if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi

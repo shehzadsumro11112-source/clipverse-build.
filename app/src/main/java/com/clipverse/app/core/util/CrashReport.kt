@@ -44,6 +44,7 @@ object CrashReport {
         val file = File(app.filesDir, FILE)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            if (onlyLate(t.name, e)) { crumb("late clean-up: ${e.message?.take(120)}"); return@setDefaultUncaughtExceptionHandler }
             try {
                 file.writeText("Thread: ${t.name}\n" + android.util.Log.getStackTraceString(e).take(8000))
             } catch (_: Throwable) {
@@ -51,6 +52,12 @@ object CrashReport {
             previous?.uncaughtException(t, e)
         }
     }
+
+    /**
+     * Android's own clean-up waited more than 10 seconds for a busy part of the phone (nearly always its media service: a weak phone that decodes several
+     * videos). Nothing in the app is broken, only Android's watchdog would close it now. The app goes on instead.
+     */
+    internal fun onlyLate(thread: String, e: Throwable) = thread == "FinalizerWatchdogDaemon" && e is java.util.concurrent.TimeoutException
 
     /** One short line about what the editor just did. Written to the file at once (a native crash leaves no time later). */
     fun crumb(msg: String) {

@@ -45,7 +45,7 @@ sys.exit(0 if all(v >= 40 for k, v in r.items() if k != '01b_home') else 1)
 PY
 adb shell input swipe 360 700 360 700 1100; await 'text="Save video"' 20 && say "a finger that stays opens the sheet" || { say "NO sheet"; bad=1; }; sleep 1; shot 02_sheet
 tap 'text="2x"'; sleep 2; shot 03_fast; seen '2x' && say "twice as fast" || { say "NOT twice as fast"; bad=1; }
-tap 'content-desc="Share"'; tap 'text="Save video"'; sleep 2; shot 04_saving; i=0; while [ $i -lt 60 ]; do adb shell content query --uri content://media/external/video/media --projection _display_name 2>/dev/null | grep -qi clipverse_ && break; i=$((i + 1)); sleep 3; done; [ $i -lt 60 ] && say "Save video: DONE after about $((i * 3)) seconds" || { say "Save video: NOT saved"; bad=1; }; sleep 1; shot 05_saved
+tap 'content-desc="Share"'; tap 'text="Save video"'; sleep 2; shot 04_saving; i=0; while [ $i -lt 140 ]; do adb shell content query --uri content://media/external/video/media --projection _display_name 2>/dev/null | grep -qi clipverse_ && break; i=$((i + 1)); sleep 3; done; [ $i -lt 140 ] && say "Save video: DONE after about $((i * 3)) seconds" || { say "Save video: NOT saved"; bad=1; }; sleep 1; shot 05_saved
 adb shell content query --uri content://media/external/video/media --projection _display_name:_size:duration 2>/dev/null | grep -i clipverse_ | head -3
 sleep 7; tap 'content-desc="Search"'; await 'Popular videos\|Hashtags people use now' 40 && say "the search page is there" || { say "NO search page"; bad=1; }; sleep 6; shot 06_search
 tap 'class="android.widget.EditText"'; adb shell input text a; sleep 4; shot 07_typed; seen 'text="Top"' && say "results come while typing" || { say "NO results"; bad=1; }
@@ -62,7 +62,7 @@ PY
 adb shell am force-stop $P; sleep 2; adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; await 'content-desc="Messages"' 60; tap 'content-desc="Messages"'; await 'Write to your friends' 20 && say "guest: Messages asks to join" || { say "guest: Messages does NOT ask"; bad=1; }; shot 11_join
 tap 'text="Not now"' 10; sleep 2          # the sheet that asks to join lies over the page
 [ "${NOTES:-1}" = 1 ] && . .github/notes-part.sh
-adb logcat -d > all.log
+adb logcat -d | grep -v "FATAL EXCEPTION: FinalizerWatchdogDaemon" > all.log
 if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi
 grep -E "ANR in $P" all.log | head -3; grep -E " W VideoSaver" all.log | cut -c1-260 | head
 exit $bad

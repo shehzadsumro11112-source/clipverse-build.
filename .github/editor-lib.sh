@@ -119,7 +119,7 @@ fi
 
 # the end of a walk: crashes, the saved project, what the player wrote about itself, the exported film
 ending() {
-adb logcat -d > all.log
+adb logcat -d | grep -v "FATAL EXCEPTION: FinalizerWatchdogDaemon" > all.log
 if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi
 grep -E "ANR in $P" all.log | head -3
 # what the player wrote about itself

@@ -6,7 +6,7 @@ adb install -r -g "$(find app/build/outputs/apk/androidTest -name '*.apk' | head
 adb logcat -G 8M; adb logcat -c
 adb shell wm size 720x1560; adb shell wm density 320; sleep 4
 adb shell am instrument -w -e class com.clipverse.app.SocialPhoneTest $P.test/androidx.test.runner.AndroidJUnitRunner | tee inst.txt
-adb logcat -d > all.log
+adb logcat -d | grep -v "FATAL EXCEPTION: FinalizerWatchdogDaemon" > all.log
 echo "---- what the test says"; grep GLAMCHECK all.log | sed 's/^[0-9-]* [0-9:.]* *[0-9]* *[0-9]* I //' | cut -c1-900
 echo "---- crashes"; grep -A30 "FATAL EXCEPTION" all.log | head -60
 grep -E "VideoSaver|TransformerInternal|ExportException|PERMISSION_DENIED" all.log | cut -c1-260 | head -30

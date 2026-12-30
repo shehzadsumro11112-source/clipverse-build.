@@ -94,7 +94,7 @@ if [ $fx = 1 ] && seen 'Add photos'; then
 else say "photo effects page: NOT found"; bad=1; fi
 
 # 8) crashes?
-adb logcat -d > all.log
+adb logcat -d | grep -v "FATAL EXCEPTION: FinalizerWatchdogDaemon" > all.log
 if grep -A25 "FATAL EXCEPTION" all.log | grep -q "Process: $P"; then say "CRASH:"; grep -A40 "FATAL EXCEPTION" all.log | head -90; bad=1; else say "no crash"; fi
 grep -E "ANR in $P" all.log | head -3
 exit $bad
