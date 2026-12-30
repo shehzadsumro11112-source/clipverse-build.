@@ -1,8 +1,5 @@
 package com.clipverse.app.feature.auth
 
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialException
-import androidx.credentials.exceptions.NoCredentialException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuthException
@@ -13,10 +10,12 @@ import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 
 /** All messages are English (the app is global). Returns null when the user simply cancelled. */
 fun friendlyAuthError(e: Throwable): String? = when (e) {
-    is GetCredentialCancellationException -> null
-    is NoCredentialException ->
-        "No Google account was found on this phone. Add a Google account in your phone settings and try again."
-    is GetCredentialException -> googleReason(e)
+    is GoogleClosed -> null
+    is GoogleFailed -> when {
+        e.best != null && GoogleWays.noNet(e.best) -> "No internet connection. Please check your network."
+        // what every way said stands in brackets: a picture of it tells the developer what is wrong
+        else -> "Google sign-in does not work on this phone right now. Please use your e-mail instead. (${e.codes})"
+    }
     is FirebaseAuthWeakPasswordException -> "Password must be at least 6 characters."
     is FirebaseAuthUserCollisionException -> "This email already has an account. Please log in instead."
     is FirebaseAuthInvalidUserException -> "No account was found for this email."
@@ -27,22 +26,4 @@ fun friendlyAuthError(e: Throwable): String? = when (e) {
         if (e.errorCode == "ERROR_OPERATION_NOT_ALLOWED") "This login method is not enabled yet."
         else "Login failed. Please try again."
     else -> "Something went wrong. Please try again."
-}
-
-/**
- * Google's own reason, in words that help the person; "Code 10" is for the developer:
- * "Developer console is not set up correctly" / code 10 = this app's signing SHA-1 is missing in Firebase
- * (for the Play Store copy: the "App signing key" SHA-1 from Play Console > App integrity).
- */
-private fun googleReason(e: GetCredentialException): String {
-    val msg = (e.message ?: "").lowercase()
-    return when {
-        "developer console" in msg || "[10]" in msg || " 10:" in msg || "10: " in msg ->
-            "Google sign-in is not available right now. Please use your e-mail instead. (Code 10)"
-        "network" in msg || "[7]" in msg ->
-            "No internet connection. Please check your network."
-        "reauth" in msg || "[16]" in msg ->
-            "Google needs you to sign in again on this phone. Open phone Settings > Google, then try again."
-        else -> "Google login failed (${e.type.substringAfterLast('.').take(40)}). Please use email, or try again later."
-    }
 }

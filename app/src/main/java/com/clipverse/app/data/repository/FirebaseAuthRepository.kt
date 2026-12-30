@@ -58,8 +58,8 @@ class FirebaseAuthRepository(
         auth.sendPasswordResetEmail(email.trim()).await()
     }
 
-    override suspend fun signInWithGoogle(idToken: String): Result<Unit> = safe {
-        auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, null)).await()
+    override suspend fun signInWithGoogle(idToken: String?, accessToken: String?): Result<Unit> = safe {
+        auth.signInWithCredential(GoogleAuthProvider.getCredential(idToken, accessToken)).await()
     }
 
     override fun signOut() {

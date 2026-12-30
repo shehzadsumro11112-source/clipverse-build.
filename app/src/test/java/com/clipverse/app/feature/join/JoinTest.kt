@@ -31,12 +31,18 @@ class JoinTest {
         assertTrue("a clock that was set back does not lock it", JoinInvite.due(1000L, t0, 1))
     }
 
-    @Test fun giftLastsSevenDays() {
-        val t0 = 1_800_000_000_000L; val before = Gift.madeAt
+    /** Older versions promised seven days without ads: who got the promise keeps it, new members see ads from the start. */
+    @Test fun onlyAnOldPromiseIsKept() {
+        val t0 = 1_800_000_000_000L; val before = Gift.madeAt; val old = Gift.promised; val p = ctx.getSharedPreferences("cv_join", android.content.Context.MODE_PRIVATE)
         try {
+            Gift.madeAt = { t0 }; p.edit().remove("promised").apply()
+            Gift.begin(ctx, ""); assertEquals("a new phone", "", p.getString("promised", null)); assertFalse("a new member", Gift.adFree(t0 + 60_000)); assertEquals(0L, Gift.until())
+            Gift.begin(ctx, "later"); assertEquals("asked only once, at the first start", "", p.getString("promised", null))
+            p.edit().remove("promised").apply(); Gift.begin(ctx, "old"); assertEquals("logged in when the update came", "old", p.getString("promised", null))
+            Gift.promised = { true }
             Gift.madeAt = { 0L }; assertFalse("no account, no gift", Gift.adFree(t0))
             Gift.madeAt = { t0 }; assertTrue(Gift.adFree(t0 + 60_000)); assertTrue("the last hour", Gift.adFree(t0 + 7 * day - 3600_000)); assertFalse("then ads again", Gift.adFree(t0 + 7 * day)); assertEquals(t0 + 7 * day, Gift.until())
-        } finally { Gift.madeAt = before }
+        } finally { Gift.madeAt = before; Gift.promised = old }
         assertTrue("made a moment ago", Gift.isNew(t0, t0 + 900)); assertFalse("an old account logs in again", Gift.isNew(t0 - 30 * day, t0)); assertFalse("no date", Gift.isNew(0, 0))
     }
 

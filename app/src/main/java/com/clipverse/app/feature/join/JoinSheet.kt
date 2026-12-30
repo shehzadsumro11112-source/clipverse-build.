@@ -177,9 +177,7 @@ internal fun JoinWords(ask: JoinAsk, vm: AuthViewModel, onEmail: (Boolean) -> Un
 /** Google first (nothing to type), e-mail below, then what people want to know before they join. The same block stands on every page that asks. */
 @Composable
 internal fun ColumnScope.JoinButtons(vm: AuthViewModel, onEmail: ((Boolean) -> Unit)?) {
-    val ctx = LocalContext.current; val s = vm.state
-    GoogleButton(s.loading) { vm.signInWithGoogle(findActivity(ctx) ?: ctx) }
-    s.error?.let { Text(it, color = CvColors.Error, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
+    GoogleBlock(vm)
     if (onEmail != null) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { onEmail(true) }) { Text("Use e-mail", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
         Box(Modifier.size(3.dp).clip(CircleShape).background(CvColors.TextSecondary))
@@ -188,11 +186,26 @@ internal fun ColumnScope.JoinButtons(vm: AuthViewModel, onEmail: ((Boolean) -> U
     Spacer(Modifier.height(if (onEmail != null) 4.dp else 16.dp)); Trust()
 }
 
+/** The Google button with everything that belongs to it: what it is doing, a way out, what went wrong, and another way when Google's window did not open. */
 @Composable
-internal fun GoogleButton(busy: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(27.dp)).background(Color.White).clickable(enabled = !busy, onClick = onClick), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = CvColors.Purple, strokeWidth = 3.dp)
-        else { Image(painterResource(R.drawable.ic_google_g), null, Modifier.size(22.dp)); Spacer(Modifier.width(12.dp)); Text("Continue with Google", color = Color(0xFF1F1F1F), fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+internal fun GoogleBlock(vm: AuthViewModel) {
+    val ctx = LocalContext.current; val s = vm.state
+    DisposableEffect(vm) { onDispose { vm.cancelGoogle() } }          // the page is left: nobody waits for Google any more
+    GoogleButton(s.google, enabled = !s.loading, onCancel = vm::cancelGoogle) { vm.signInWithGoogle(findActivity(ctx) ?: ctx) }
+    s.error?.let { Text(it, color = CvColors.Error, fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
+    if (s.closed && !s.loading) Text("Google's window did not open? Try another way", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { vm.signInWithGoogle(findActivity(ctx) ?: ctx, another = true) }.padding(10.dp))
+}
+
+/** [doing] = what happens now ("Opening Google…"); null = nothing, it can be tapped. */
+@Composable
+internal fun GoogleButton(doing: String?, enabled: Boolean, onCancel: () -> Unit, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(27.dp)).background(Color.White).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (doing != null) CircularProgressIndicator(Modifier.size(21.dp), color = CvColors.Purple, strokeWidth = 2.5.dp) else Image(painterResource(R.drawable.ic_google_g), null, Modifier.size(22.dp))
+            Spacer(Modifier.width(12.dp)); Text(doing ?: "Continue with Google", color = Color(0xFF1F1F1F), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+        if (doing != null) Icon(Icons.Filled.Close, "Cancel", tint = Color(0xFF5F6368), modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp).clip(CircleShape).clickable(onClick = onCancel).padding(11.dp).size(20.dp))
     }
 }
 
@@ -214,18 +227,19 @@ private fun Hero(ask: JoinAsk, k: Float = 1f) {
     }
 }
 
-/** What new members get. The card is only promised while there are founding members to come. */
+/** What new members get: the card with the own number. It is only promised while there are founding members to come. */
 @Composable
 internal fun GiftBox(modifier: Modifier = Modifier) {
-    val ctx = LocalContext.current; val card = rememberCard(null)
+    val card = rememberCard(null)
     val open by produceState(true) { value = try { (ServiceLocator.profiles.membersSoFar() ?: 0L) < Members.FIRST } catch (e: CancellationException) { throw e } catch (e: Exception) { true } }
+    if (!open) return
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF22113F)).border(BorderStroke(1.5.dp, GoldBrush), RoundedCornerShape(20.dp)).padding(start = 16.dp, end = 12.dp, top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("🎁 Your welcome gift", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text("$GIFT_DAYS days without ads", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-            if (open) Text("and a founding member card with your own number. First 1,000 people only.", color = CvColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp)
+            Text("A founding member card", color = Color.White, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.ExtraBold)
+            Text("with your own number, yours forever. First 1,000 people only.", color = CvColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp)
         }
-        if (open && card != null) { Spacer(Modifier.width(10.dp)); Image(card.asImageBitmap(), "Member card", Modifier.width(if (LocalConfiguration.current.screenWidthDp >= 380) 118.dp else 88.dp).aspectRatio(MemberCard.W / MemberCard.H.toFloat()).graphicsLayer { rotationZ = 5f; shadowElevation = 14f; shape = RoundedCornerShape(8.dp); clip = false }) }
+        if (card != null) { Spacer(Modifier.width(10.dp)); Image(card.asImageBitmap(), "Member card", Modifier.width(if (LocalConfiguration.current.screenWidthDp >= 380) 118.dp else 88.dp).aspectRatio(MemberCard.W / MemberCard.H.toFloat()).graphicsLayer { rotationZ = 5f; shadowElevation = 14f; shape = RoundedCornerShape(8.dp); clip = false }) }
     }
 }
 

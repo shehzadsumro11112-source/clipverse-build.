@@ -12,6 +12,7 @@ class ClipVerseApp : Application(), ImageLoaderFactory {
         super.onCreate()
         com.clipverse.app.core.util.CrashReport.install(this)
         ServiceLocator.init(this)
+        com.clipverse.app.feature.join.Gift.begin(this)
         com.clipverse.app.core.push.PushChannel.ensure(this)
         com.clipverse.app.core.ads.ExportAd.init(this)
         // Settings > Video quality

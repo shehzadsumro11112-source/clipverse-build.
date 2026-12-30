@@ -219,6 +219,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.google.googleid)
+    implementation(libs.play.services.auth)
     implementation(libs.coil.compose)
     // Pro editor: video-frame thumbnails on the timeline
     implementation(libs.coil.video)

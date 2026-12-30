@@ -52,9 +52,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.theme.CvColors
 import com.clipverse.app.core.ui.GradientButton
-import com.clipverse.app.core.util.findActivity
 import com.clipverse.app.feature.join.GiftBox
-import com.clipverse.app.feature.join.GoogleButton
+import com.clipverse.app.feature.join.GoogleBlock
 import com.clipverse.app.feature.join.JoinDoor
 import com.clipverse.app.feature.join.JoinInvite
 import com.clipverse.app.feature.join.Trust
@@ -112,8 +111,7 @@ fun AuthScreen(onDone: () -> Unit, vm: AuthViewModel = viewModel()) {
             Spacer(Modifier.height(18.dp))
             if (state.signUp) { GiftBox(); Spacer(Modifier.height(16.dp)) }
 
-            GoogleButton(state.loading) { vm.signInWithGoogle(findActivity(context) ?: context) }
-            state.error?.let { Text(it, color = CvColors.Error, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) }
+            GoogleBlock(vm)
             state.info?.let { Text(it, color = CvColors.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) }
 
             Spacer(Modifier.height(18.dp))
@@ -160,7 +158,7 @@ fun AuthScreen(onDone: () -> Unit, vm: AuthViewModel = viewModel()) {
             ) else Spacer(Modifier.height(14.dp))
 
             GradientButton(
-                text = if (state.signUp) "Create my account" else "Log in",
+                text = if (state.loading && state.google == null) "One moment…" else if (state.signUp) "Create my account" else "Log in",
                 onClick = { vm.submit(name, email, password) },
                 modifier = Modifier.fillMaxWidth()
             )

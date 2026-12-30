@@ -54,11 +54,13 @@ import kotlinx.coroutines.delay
  *    of a video, and never pauses one. There is one for the whole app ([Banner]).
  *  - [betweenVideos]: one interstitial after every [EVERY] videos, shown only when the person moves on from a video
  *    (never in the middle of one). An ad that is not ready is simply skipped; the next video starts at once.
- * New members see no ads in their first days ([Gift]).
+ * Everybody sees them, new members too. Only who was promised some days without ads by an older version ([Gift]) still has them.
  */
 object FeedAds {
     private const val TAG = "FeedAds"
     const val EVERY = 5
+    /** a guest is invited to join after the third video, so the invitation never takes the place of an ad */
+    private const val INVITE = 3
 
     private var ready: InterstitialAd? = null
     private var loading = false
@@ -86,14 +88,14 @@ object FeedAds {
      * shown first if one is ready; [then] runs right away otherwise, or when the ad is closed. Returns true while an
      * ad is being shown (the caller keeps the next video paused until [then]).
      */
-    fun betweenVideos(activity: Activity?, instead: () -> Boolean = { false }, then: () -> Unit): Boolean {
+    fun betweenVideos(activity: Activity?, invite: () -> Boolean = { false }, then: () -> Unit): Boolean {
         if (activity == null || showing || Gift.adFree()) { then(); return false }
         seen++
+        if (seen % EVERY == INVITE && invite()) { then(); return false }
         if (seen % EVERY != 0) {
             if (seen % EVERY == EVERY - 1) preload(activity)       // load it one video early
             then(); return false
         }
-        if (instead()) { then(); return false }                    // something else stands in the place of this ad
         val ad = ready
         if (ad == null) { preload(activity); then(); return false }
         ready = null
@@ -205,7 +207,7 @@ fun bannerThere(ctx: Context): Boolean = Banner.isThere(findActivity(ctx) as? Co
  */
 @Composable
 fun FeedBanner(modifier: Modifier = Modifier, onLoaded: (Boolean) -> Unit = {}) {
-    // the welcome gift: no ads in the first days. Asked again when somebody joins or logs out.
+    // days without ads that an older version promised. Asked again when somebody joins or logs out.
     val users = remember { runCatching { com.clipverse.app.core.di.ServiceLocator.auth.user }.getOrNull() }
     val uid = users?.collectAsState()?.value?.uid
     if (uid != null && remember(uid) { Gift.adFree() }) { LaunchedEffect(uid) { onLoaded(false) }; return }

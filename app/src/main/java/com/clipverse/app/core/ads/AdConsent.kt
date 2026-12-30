@@ -108,7 +108,7 @@ object AdConsent {
         a.lifecycleScope.launch { delay(15_000L * tries * tries); if (!open && !coming) request(a, p) }
     }
 
-    /** Google's message, when it is needed. Nobody is asked while there are no ads for him anyway (the welcome gift): then at a later start. */
+    /** Google's message, when it is needed. Nobody is asked while there are no ads for him anyway (days that an older version promised): then at a later start. */
     private fun ask(a: ComponentActivity, failed: () -> Unit) {
         val i = info ?: return
         if (i.consentStatus != ConsentStatus.REQUIRED || !i.isConsentFormAvailable || open || coming || Gift.adFree()) return

@@ -64,7 +64,7 @@ fun GuestPage(onEmail: (Boolean) -> Unit, onSettings: () -> Unit, vm: AuthViewMo
             Box(Modifier.widthIn(max = 330.dp).fillMaxWidth(.86f).aspectRatio(MemberCard.W / MemberCard.H.toFloat())) { if (card != null) Image(card.asImageBitmap(), "Member card with your name", Modifier.fillMaxSize().graphicsLayer { rotationZ = -3f }) }
             Spacer(Modifier.height(16.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Good("Your new videos are shown first in My World"); Good("Your likes, saved videos and followers, safe on every phone"); Good("$GIFT_DAYS days without ads as a welcome gift"); Good("A founding member card with your own number")
+                Good("Your new videos are shown first in My World"); Good("Your likes, saved videos and followers, safe on every phone"); Good("Follow people, comment and write to friends"); Good("A founding member card with your own number")
             }
             Spacer(Modifier.height(18.dp)); JoinButtons(vm, onEmail); Spacer(Modifier.height(10.dp))
         }
@@ -80,7 +80,7 @@ private fun Good(t: String) = Row(verticalAlignment = Alignment.CenterVertically
 fun GuestStrip(modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF22113F)).border(1.dp, GoldBrush, RoundedCornerShape(16.dp)).clickable { JoinDoor.open(JoinWhy.SPACE) }.padding(start = 12.dp, end = 10.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("🎁", fontSize = 20.sp)
-        Column(Modifier.weight(1f)) { Text("$GIFT_DAYS days without ads", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1); Text("Your gift when you join, free", color = CvColors.TextSecondary, fontSize = 12.sp, maxLines = 1) }
+        Column(Modifier.weight(1f)) { Text("Get your own member card", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1); Text("Join free, in a few seconds", color = CvColors.TextSecondary, fontSize = 12.sp, maxLines = 1) }
         Text("Join", color = Color(0xFF3A2407), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(50)).background(GoldBrush).padding(horizontal = 18.dp, vertical = 8.dp))
     }
 }

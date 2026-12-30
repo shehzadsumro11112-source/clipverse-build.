@@ -12,8 +12,8 @@ interface AuthRepository {
     suspend fun signUpWithEmail(name: String, email: String, password: String): Result<Unit>
     suspend fun sendPasswordReset(email: String): Result<Unit>
 
-    /** [idToken] comes from the Google account picker. */
-    suspend fun signInWithGoogle(idToken: String): Result<Unit>
+    /** One of the two comes from Google's window. */
+    suspend fun signInWithGoogle(idToken: String?, accessToken: String? = null): Result<Unit>
 
     fun signOut()
 

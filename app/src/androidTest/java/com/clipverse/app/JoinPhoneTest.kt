@@ -54,7 +54,7 @@ class JoinPhoneTest {
 
         see(By.desc("Like")).click(); text("Continue with Google"); shot("2_sheet"); text("Use e-mail").click(); text("Create my account"); val box = ui.findObjects(By.clazz("android.widget.EditText")); assertEquals("name, e-mail, password", 3, box.size)
         val mail = "emily.$now@example.com"; box[0].text = "Emily Carter"; box[1].text = mail; box[2].text = "test-$now"; ui.waitForIdle(1000); shot("3_form"); text("Create my account").click()
-        text("Welcome, Emily", 40); text("founding member No.", 40); Thread.sleep(2500); shot("4_welcome"); val told = text("founding member No.").text; say("page: $told"); assertTrue(told, "No. 9." in told); text("No ads until"); assertTrue("the gift has started", Gift.adFree())
+        text("Welcome, Emily", 40); text("founding member No.", 40); Thread.sleep(2500); shot("4_welcome"); val told = text("founding member No.").text; say("page: $told"); assertTrue(told, "No. 9." in told); assertFalse("new members see ads like everybody else", Gift.adFree() || ui.hasObject(By.textContains("No ads")))
 
         val uid = FirebaseAuth.getInstance().currentUser!!.uid; val me = db("GET", "users/$uid"); say("profile: ${me.optJSONObject("fields")?.toString()?.take(600)}")
         assertEquals("the number is written down", "9", me.f("founder", "integerValue")); assertEquals("Emily Carter", me.f("name", "stringValue")); assertTrue("the day of joining is there", me.f("joined", "timestampValue") != null); assertFalse("the e-mail is NOT where others can read it", "example.com" in me.toString())
@@ -67,7 +67,7 @@ class JoinPhoneTest {
 
         // the next one to join gets the next number, and somebody who comes back is not welcomed as new
         ins.runOnMainSync { ServiceLocator.auth.signOut() }; text("Your place in ClipVerse", 40); shot("8_guest"); text("I have an account").click(); text("Welcome back"); val b = ui.findObjects(By.clazz("android.widget.EditText")); assertEquals(2, b.size); b[0].text = mail; b[1].text = "test-$now"; ui.waitForIdle(1000); shot("9_login")
-        see(By.text("Log in")).click(); see(By.textContains("Founding member No. 9"), 40); Thread.sleep(2500); shot("10_back"); assertFalse("no second welcome", ui.hasObject(By.textContains("Welcome, Emily"))); assertTrue("still the same gift", Gift.adFree())
+        see(By.text("Log in")).click(); see(By.textContains("Founding member No. 9"), 40); Thread.sleep(2500); shot("10_back"); assertFalse("no second welcome", ui.hasObject(By.textContains("Welcome, Emily")))
         say("DONE: joined, liked, number 9 kept, came back")
     }
 }

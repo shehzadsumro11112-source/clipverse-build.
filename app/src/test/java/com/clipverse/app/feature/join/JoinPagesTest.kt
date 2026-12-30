@@ -110,8 +110,9 @@ class JoinPagesTest {
         val dec = 1_798_286_400_000L; val want = System.getenv("JOIN_PAGE")
         val all: List<Pair<String, @Composable () -> Unit>> = listOf(
             "like" to { JoinWords(JoinAsk(JoinWhy.LIKE, "Hina", "h1"), vm(), {}, {}) }, "post" to { JoinWords(JoinAsk(JoinWhy.POST, picture = frame), vm(), {}, {}) }, "break" to { JoinWords(JoinAsk(JoinWhy.BREAK), vm(), {}, {}) },
+            "opening" to { Busy("Opening Google…", null, false) }, "noway" to { Busy(null, "Google sign-in does not work on this phone right now. Please use your e-mail instead. (S-silent C-12500 T-8)", false) }, "closed" to { Busy(null, null, true) },
             "facts" to { PlainWords({}, {}) }, "guest" to { GuestPage({}, {}) }, "join" to { JoinDoor.signUp = true; AuthScreen({}, vm()) }, "login" to { JoinDoor.signUp = false; AuthScreen({}, vm()) },
-            "welcome" to { WelcomePage("Emily", CardOwner("Emily Carter", Member(34, dec), null), System.currentTimeMillis() + 7 * 86_400_000L, false, {}, {}) }, "posting" to { WelcomePage("Emily", CardOwner("Emily Carter", Member(34, dec), null), System.currentTimeMillis() + 7 * 86_400_000L, true, {}, {}) },
+            "welcome" to { WelcomePage("Emily", CardOwner("Emily Carter", Member(34, dec), null), 0L, false, {}, {}) }, "posting" to { WelcomePage("Emily", CardOwner("Emily Carter", Member(34, dec), null), 0L, true, {}, {}) },
             "card" to { CardPage(CardOwner("Emily Carter", Member(34, dec), null), true) {} }, "strip" to { GuestStrip() }
         )
         for ((n, c) in all) if (want == null || n in want.split(",")) for ((s, size, font) in listOf(Triple("n", NORMAL, 1f), Triple("l", LOW, 1f), Triple("s", SMALL, 1f), Triple("b", NORMAL, 1.4f))) {
@@ -120,6 +121,11 @@ class JoinPagesTest {
         }
     }
     @Composable private fun vm(): AuthViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    /** the login page in a moment that needs Google */
+    @Composable private fun Busy(doing: String?, error: String?, closed: Boolean) {
+        val m = vm(); androidx.compose.runtime.remember { JoinDoor.signUp = false; true }; AuthScreen({}, m)
+        androidx.compose.runtime.LaunchedEffect(Unit) { m.state = m.state.copy(loading = doing != null, google = doing, error = error, closed = closed) }
+    }
 
     /** A guest taps the heart: the sheet comes, and after joining the like is there without a second tap; the same with the plus. */
     @Test fun likeWaitsForTheLogin() {
@@ -136,7 +142,7 @@ class JoinPagesTest {
         val a = open { com.clipverse.app.core.navigation.AppNavigation() }; val old = Gift.justJoined; val gift = Gift.madeAt; Gift.justJoined = { true }; Gift.madeAt = { System.currentTimeMillis() }
         try {
             tap(a.window, "Like"); user.value = CvUser("me", "Emily Carter", "emily@example.invalid", null); live(1200); shot("w_1_making", top(a)); assertTrue("${texts(top(a))}", texts(top(a)).any { "Welcome, Emily!" in it }); assertTrue("the video waits", JoinDoor.welcoming)
-            live(6000); assertTrue("$done", done.count { Regex("like v\\d+ me true").matches(it) } == 1); shot("w_2_welcome", top(a)); println("SHOT ${texts(top(a))}"); assertTrue("${texts(top(a))}", texts(top(a)).any { "founding member No. 34" in it } && texts(top(a)).any { it.startsWith("No ads until") })
+            live(6000); assertTrue("$done", done.count { Regex("like v\\d+ me true").matches(it) } == 1); shot("w_2_welcome", top(a)); println("SHOT ${texts(top(a))}"); assertTrue("${texts(top(a))}", texts(top(a)).any { "founding member No. 34" in it } && texts(top(a)).none { "No ads" in it })
             tap(top(a), "Keep watching"); live(500); assertTrue("the video goes on", !JoinDoor.welcoming); assertEquals(a.window, top(a))
             // the bubble: joined, welcomed, then the comments are open
             user.value = null; live(900); val r = nodes(a.window).filter { !it.second.isEmpty && it.first == "0" }[1].second; val t = android.os.SystemClock.uptimeMillis(); for (k in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) { a.window.decorView.dispatchTouchEvent(MotionEvent.obtain(t, t + 40, k, r.exactCenterX(), r.exactCenterY(), 0)); ShadowLooper.idleMainLooper(40, TimeUnit.MILLISECONDS) }; live(900)

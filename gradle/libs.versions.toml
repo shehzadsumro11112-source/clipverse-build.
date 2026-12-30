@@ -12,6 +12,8 @@ firebaseBom = "33.7.0"
 coroutines = "1.9.0"
 credentials = "1.3.0"
 googleid = "1.1.1"
+# the older Google window (GoogleSignIn). Stay on 21.x: version 22 has no GoogleSignIn any more. It is the version that credentials 1.3.0 brings anyway
+playServicesAuth = "21.1.1"
 coil = "2.7.0"
 media3 = "1.8.1"
 okhttp = "4.12.0"
@@ -52,6 +54,7 @@ firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutines" }
 androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
 androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
+play-services-auth = { group = "com.google.android.gms", name = "play-services-auth", version.ref = "playServicesAuth" }
 google-googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 coil-video = { group = "io.coil-kt", name = "coil-video", version.ref = "coil" }

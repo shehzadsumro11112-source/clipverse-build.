@@ -1,4 +1,1 @@
-com.clipverse.app.ScrubThenPlayTest,
-com.clipverse.app.TransitionPlayTest,
-com.clipverse.app.EffectsBoundaryTest,
-com.clipverse.app.FilterPreviewTest
+com.clipverse.app.GooglePhoneTest

@@ -40,7 +40,7 @@ class JoinAsk(val why: JoinWhy, val name: String = "", val uid: String = "", val
         JoinWhy.BLOCK -> "A few seconds with Google, and you never see these videos again."
         JoinWhy.SPACE -> "Your videos, likes and followers, safe on every phone."
         JoinWhy.AI -> "They run on our own server, so they need an account. Everything else in the editor works without one."
-        JoinWhy.BREAK -> "Join in a few seconds and watch $GIFT_DAYS days without ads."
+        JoinWhy.BREAK -> "Join in a few seconds: follow people, like and post, and get your own member card."
         JoinWhy.CHAT -> "A few seconds with Google, then write a message or send a video."
     }
 }
@@ -85,7 +85,7 @@ object JoinDoor {
     internal fun take(): (() -> Unit)? = next.also { forget() }
 }
 
-/** The invitation between two videos: it stands in the place of the first advert, at most once a day and five times in all. */
+/** The invitation between two videos (never in the place of an advert): at most once a day and five times in all. */
 object JoinInvite {
     private fun p(ctx: Context) = ctx.getSharedPreferences("cv_join", Context.MODE_PRIVATE)
     internal fun due(now: Long, last: Long, times: Int) = times < 5 && (now - last > 20 * 3600_000L || now < last)
@@ -106,11 +106,23 @@ object JoinInvite {
     fun remember(ctx: Context) { if (!knows(ctx)) p(ctx).edit().putBoolean("member", true).apply() }
 }
 
-/** The welcome gift: [GIFT_DAYS] days without adverts, counted from the moment the account was made. Nothing has to be saved for it. */
+/**
+ * Up to version 5.11 a new member was promised [GIFT_DAYS] days without adverts. Now new members see adverts like everybody else (the adverts pay
+ * for the servers), but a promise is kept: the account that is logged in when this version starts for the first time keeps its days until they end.
+ */
 object Gift {
     internal var madeAt: () -> Long = { runCatching { FirebaseAuth.getInstance().currentUser?.metadata?.creationTimestamp }.getOrNull() ?: 0L }
+    private fun me() = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull().orEmpty()
+    @Volatile private var promisedTo = ""
+    internal var promised: () -> Boolean = { promisedTo.isNotEmpty() && me() == promisedTo }
 
-    fun until(): Long = madeAt().let { if (it <= 0L) 0L else it + GIFT_DAYS * 86_400_000L }
+    /** at the start of the app, before anybody can join: who was promised it? */
+    fun begin(ctx: Context, me: String = me()) {
+        val p = ctx.getSharedPreferences("cv_join", Context.MODE_PRIVATE)
+        promisedTo = p.getString("promised", null) ?: me.also { p.edit().putString("promised", it).apply() }
+    }
+
+    fun until(): Long = if (!promised()) 0L else madeAt().let { if (it <= 0L) 0L else it + GIFT_DAYS * 86_400_000L }
     fun adFree(now: Long = System.currentTimeMillis()): Boolean = now < until()
 
     /** an account that was made a moment ago (not somebody who came back) */

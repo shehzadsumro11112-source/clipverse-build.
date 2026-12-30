@@ -241,8 +241,8 @@ private fun FeedPager(
         vm.onPageSettled(current)
         if (current != lastPage) {
             lastPage = current
-            // now and then the invitation to join stands in the place of the ad
-            adPause = com.clipverse.app.core.ads.FeedAds.betweenVideos(com.clipverse.app.core.util.findActivity(ctx), instead = { !loggedIn && JoinInvite.take(ctx).also { if (it) JoinDoor.open(JoinWhy.BREAK) } }) { adPause = false }
+            // now and then a guest is invited to join, two videos before the ad
+            adPause = com.clipverse.app.core.ads.FeedAds.betweenVideos(com.clipverse.app.core.util.findActivity(ctx), invite = { !loggedIn && JoinInvite.take(ctx).also { if (it) JoinDoor.open(JoinWhy.BREAK) } }) { adPause = false }
         }
     }
     // speed: from the menu for this one video, or 2x as long as a finger stays on the edge
