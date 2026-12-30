@@ -243,8 +243,9 @@ internal fun GiftBox(modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF22113F)).border(BorderStroke(1.5.dp, GoldBrush), RoundedCornerShape(20.dp)).padding(start = 16.dp, end = 12.dp, top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("🎁 Your welcome gift", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text("Founding member card", color = Color.White, fontSize = 16.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Your own number, yours forever. First 1,000 people only.", color = CvColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp)
+            // short on purpose: on phones that are 360 dp wide every line more pushes "Not now" out of sight
+            Text("Founding member card", color = Color.White, fontSize = if (LocalConfiguration.current.screenWidthDp >= 380) 16.sp else 14.5.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Your own number. First 1,000 people only.", color = CvColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp)
         }
         if (card != null) { Spacer(Modifier.width(10.dp)); Image(card.asImageBitmap(), "Member card", Modifier.width(if (LocalConfiguration.current.screenWidthDp >= 380) 118.dp else 88.dp).aspectRatio(MemberCard.W / MemberCard.H.toFloat()).graphicsLayer { rotationZ = 5f; shadowElevation = 14f; shape = RoundedCornerShape(8.dp); clip = false }) }
     }
@@ -267,7 +268,7 @@ internal fun Trust(modifier: Modifier = Modifier) {
     var facts by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TrustSign(Icons.Filled.Lock, "Your e-mail\nstays private", Modifier.weight(1f)); TrustSign(Icons.Filled.CreditCardOff, "Free. No card,\nno phone number", Modifier.weight(1f)); TrustSign(Icons.Filled.DeleteOutline, "Leave any time,\nyour data goes too", Modifier.weight(1f))
+            TrustSign(Icons.Filled.Lock, "Your e-mail\nstays private", Modifier.weight(1f)); TrustSign(Icons.Filled.CreditCardOff, "Free. No card,\nno phone number", Modifier.weight(1f)); TrustSign(Icons.Filled.DeleteOutline, "Leave any time,\ndata goes too", Modifier.weight(1f))
         }
         Text("Is it safe? Read it in plain words", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline, modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { facts = true }.padding(8.dp))
         Rules()
