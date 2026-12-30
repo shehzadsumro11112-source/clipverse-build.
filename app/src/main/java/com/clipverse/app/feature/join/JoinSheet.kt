@@ -243,8 +243,8 @@ internal fun GiftBox(modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF22113F)).border(BorderStroke(1.5.dp, GoldBrush), RoundedCornerShape(20.dp)).padding(start = 16.dp, end = 12.dp, top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("🎁 Your welcome gift", color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text("A founding member card", color = Color.White, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.ExtraBold)
-            Text("with your own number, yours forever. First 1,000 people only.", color = CvColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp)
+            Text("Founding member card", color = Color.White, fontSize = 16.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Your own number, yours forever. First 1,000 people only.", color = CvColors.TextSecondary, fontSize = 12.5.sp, lineHeight = 16.sp)
         }
         if (card != null) { Spacer(Modifier.width(10.dp)); Image(card.asImageBitmap(), "Member card", Modifier.width(if (LocalConfiguration.current.screenWidthDp >= 380) 118.dp else 88.dp).aspectRatio(MemberCard.W / MemberCard.H.toFloat()).graphicsLayer { rotationZ = 5f; shadowElevation = 14f; shape = RoundedCornerShape(8.dp); clip = false }) }
     }

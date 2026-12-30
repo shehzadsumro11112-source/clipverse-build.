@@ -80,7 +80,7 @@ private fun Good(t: String) = Row(verticalAlignment = Alignment.CenterVertically
 fun GuestStrip(modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF22113F)).border(1.dp, GoldBrush, RoundedCornerShape(16.dp)).clickable { JoinDoor.open(JoinWhy.SPACE) }.padding(start = 12.dp, end = 10.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("🎁", fontSize = 20.sp)
-        Column(Modifier.weight(1f)) { Text("Get your own member card", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1); Text("Join free, in a few seconds", color = CvColors.TextSecondary, fontSize = 12.sp, maxLines = 1) }
+        Column(Modifier.weight(1f)) { Text("Your own member card", color = Color.White, fontSize = 14.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis); Text("Join free, in a few seconds", color = CvColors.TextSecondary, fontSize = 12.sp, maxLines = 1) }
         Text("Join", color = Color(0xFF3A2407), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(50)).background(GoldBrush).padding(horizontal = 18.dp, vertical = 8.dp))
     }
 }

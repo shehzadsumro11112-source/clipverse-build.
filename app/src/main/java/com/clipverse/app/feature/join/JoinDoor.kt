@@ -40,7 +40,7 @@ class JoinAsk(val why: JoinWhy, val name: String = "", val uid: String = "", val
         JoinWhy.BLOCK -> "A few seconds with Google, and you never see these videos again."
         JoinWhy.SPACE -> "Your videos, likes and followers, safe on every phone."
         JoinWhy.AI -> "They run on our own server, so they need an account. Everything else in the editor works without one."
-        JoinWhy.BREAK -> "Join in a few seconds: follow people, like and post, and get your own member card."
+        JoinWhy.BREAK -> "Join in a few seconds to like, follow and post."
         JoinWhy.CHAT -> "A few seconds with Google, then write a message or send a video."
     }
 }

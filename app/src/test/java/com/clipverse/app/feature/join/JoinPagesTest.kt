@@ -116,7 +116,7 @@ class JoinPagesTest {
             "card" to { CardPage(CardOwner("Emily Carter", Member(34, dec), null), true) {} }, "strip" to { GuestStrip() }
         )
         for ((n, c) in all) if (want == null || n in want.split(",")) for ((s, size, font) in listOf(Triple("n", NORMAL, 1f), Triple("l", LOW, 1f), Triple("s", SMALL, 1f), Triple("b", NORMAL, 1.4f))) {
-            if (s != "n" && n in listOf("card", "strip", "posting")) continue
+            if (s != "n" && n in listOf("card", "posting")) continue
             val a = open(size, font, c); live(if (n == "welcome") 2500 else 700); shot("p_${n}_$s", a.window); println("SHOT $n $s ${texts(a.window)}"); a.finish(); live(100)
         }
     }
