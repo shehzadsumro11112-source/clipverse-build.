@@ -68,8 +68,8 @@ class GoogleWaysTest {
     }
 
     @Test fun nobodyClosesAWindowInHalfASecond() {
-        assertTrue(GoogleWays.byHand("activity is cancelled by the user.", true, 2500)); assertFalse("no window was there", GoogleWays.byHand(null, false, 9000)); assertFalse("too quick", GoogleWays.byHand(null, true, 300))
-        assertFalse(GoogleWays.byHand("[16] Account reauth failed.", true, 5000)); assertFalse(GoogleWays.byHand("[16] Caller has been temporarily blocked due to too many canceled sign-in prompts.", true, 5000))
+        assertTrue(GoogleWays.byHand("activity is cancelled by the user.", 2500)); assertFalse("no window was there", GoogleWays.byHand(null, 0)); assertFalse("too quick", GoogleWays.byHand(null, 300))
+        assertFalse(GoogleWays.byHand("[16] Account reauth failed.", 5000)); assertFalse(GoogleWays.byHand("[16] Caller has been temporarily blocked due to too many canceled sign-in prompts.", 5000))
     }
 
     /** the whole path with a page: what worked and what stayed silent is remembered on this phone, and the newest tap counts */

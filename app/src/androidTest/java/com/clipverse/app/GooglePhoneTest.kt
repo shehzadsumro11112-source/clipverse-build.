@@ -42,7 +42,8 @@ class GooglePhoneTest {
     private fun page() {
         ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         assertTrue("the app is there", ui.wait(Until.hasObject(By.text("My Verse")), 60_000)); Thread.sleep(3000)
-        ui.findObject(By.text("My Verse")).click(); assertTrue("the guest page", ui.wait(Until.hasObject(By.text("Continue with Google")), 30_000)); Thread.sleep(1500)
+        // a phone that lost a part of Google says so in a window of its own
+        ui.findObject(By.text("Close app"))?.click(); ui.wait(Until.findObject(By.text("My Verse")), 20_000)!!.click(); assertTrue("the guest page", ui.wait(Until.hasObject(By.text("Continue with Google")), 30_000)); Thread.sleep(1500)
     }
 
     /** Taps the button and waits for a window that is not ours. Returns its page and the milliseconds, or "" when none came. */
@@ -70,11 +71,12 @@ class GooglePhoneTest {
     @Test fun aWindowAlwaysComes() {
         say("${Build.MANUFACTURER} ${Build.MODEL}, Play services ${runCatching { ctx.packageManager.getPackageInfo("com.google.android.gms", 0).versionName }.getOrNull()}")
         val bad = ArrayList<String>()
-        fun check(what: String, before: () -> Unit) { forget(); before(); page(); if (tap(what).isEmpty()) bad += what; close(what); GoogleSignInHelper.open = real }
+        fun safe(what: String, run: () -> Unit) = try { run() } catch (e: Throwable) { bad += what; say("$what: TROUBLE $e; ${top()} ${ui.findObjects(By.textContains(" ")).mapNotNull { it.text }.take(6)}"); for (i in 1..4) ui.pressBack() }
+        fun check(what: String, before: () -> Unit) { safe(what) { forget(); before(); page(); if (tap(what).isEmpty()) bad += what; close(what) }; GoogleSignInHelper.open = real }
         check("usual phone") { GoogleSignInHelper.maker = "Google" }
         check("Xiaomi") { GoogleSignInHelper.maker = "Xiaomi" }
         // after closing: the other way
-        if (ui.hasObject(By.textContains("Try another way"))) { if (tap("another way", "Google's window did not open? Try another way").isEmpty()) bad += "another way"; close("another way") }
+        safe("another way") { if (ui.hasObject(By.textContains("Try another way"))) { if (tap("another way", "Google's window did not open? Try another way").isEmpty()) bad += "another way"; close("another way") } }
         check("silent system window") { GoogleSignInHelper.maker = "Google"; GoogleSignInHelper.open = { a: ComponentActivity, w: GoogleWay -> if (w == GoogleWay.SYSTEM) GoogleWays.watched<GoogleProof>(6000, { a.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }) { awaitCancellation() } else real(a, w) } }
         if (Build.VERSION.SDK_INT >= 34) {
             check("Google's provider switched off") { GoogleSignInHelper.maker = "Google"; say(sh("su 0 pm disable $provider")) }; say(sh("su 0 pm enable $provider"))

@@ -115,8 +115,8 @@ internal object GoogleWays {
         else -> e.javaClass.simpleName.take(24)
     }
 
-    /** "Cancelled" is not always the person: Google also says it when it could not go on, and nobody closes a window in less than a second. */
-    fun byHand(message: String?, shown: Boolean, ms: Long): Boolean = shown && ms > 900 && message.orEmpty().lowercase().let { "[16]" !in it && "reauth" !in it && "blocked" !in it }
+    /** "Cancelled" is not always the person: Google also says it when it could not go on, and nobody closes a window that stood there for less than a second ([ms], 0 = there was none). */
+    fun byHand(message: String?, ms: Long): Boolean = ms > 900 && message.orEmpty().lowercase().let { "[16]" !in it && "reauth" !in it && "blocked" !in it }
 }
 
 /**
@@ -156,13 +156,13 @@ object GoogleSignInHelper {
         return proof
     }
 
-    /** Does anything stand in front of the app, and did it since the start? */
+    /** Does anything stand in front of the app, and how long did the last window stand there? */
     private class Front(private val a: ComponentActivity) : LifecycleEventObserver {
-        var shown = false; private set
-        private val t0 = SystemClock.elapsedRealtime()
-        val ms get() = SystemClock.elapsedRealtime() - t0
+        private var from = 0L; private var to = 0L
+        /** milliseconds of the last window, 0 = there was none */
+        val ms get() = if (from == 0L) 0L else (if (to >= from) to else SystemClock.elapsedRealtime()) - from
         fun alone() = a.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        override fun onStateChanged(source: androidx.lifecycle.LifecycleOwner, event: Lifecycle.Event) { if (event == Lifecycle.Event.ON_PAUSE) shown = true }
+        override fun onStateChanged(source: androidx.lifecycle.LifecycleOwner, event: Lifecycle.Event) { val t = SystemClock.elapsedRealtime(); if (event == Lifecycle.Event.ON_PAUSE) from = t else if (event == Lifecycle.Event.ON_RESUME && from > 0) to = t }
     }
 
     private suspend fun openWindow(a: ComponentActivity, w: GoogleWay): GoogleProof {
@@ -183,7 +183,7 @@ object GoogleSignInHelper {
             if (c is CustomCredential && c.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) return GoogleProof(GoogleIdTokenCredential.createFrom(c.data).idToken, null)
             throw IllegalStateException("credential ${c.type}")
         }
-        fun byHand(e: GetCredentialCancellationException) = GoogleWays.byHand(e.message, front.shown, front.ms)
+        fun byHand(e: GetCredentialCancellationException) = GoogleWays.byHand(e.message, front.ms)
         return try {
             // the quick picker: the accounts that are on the phone
             ask(GetGoogleIdOption.Builder().setFilterByAuthorizedAccounts(false).setServerClientId(WEB_CLIENT_ID).build())
@@ -199,7 +199,7 @@ object GoogleSignInHelper {
         withTimeoutOrNull(1500) { try { client.signOut().await() } catch (e: CancellationException) { throw e } catch (e: Exception) { } }      // else Google takes the last account without asking
         val back = window(a, ActivityResultContracts.StartActivityForResult()) { it.launch(client.signInIntent) }
         val who = try { GoogleSignIn.getSignedInAccountFromIntent(back.data).await() } catch (e: ApiException) {
-            throw if (e.statusCode == GoogleSignInStatusCodes.SIGN_IN_CANCELLED && GoogleWays.byHand(null, true, front.ms)) GoogleClosed() else e
+            throw if (e.statusCode == GoogleSignInStatusCodes.SIGN_IN_CANCELLED && GoogleWays.byHand(null, front.ms)) GoogleClosed() else e
         }
         return GoogleProof(who.idToken ?: throw IllegalStateException("no token"), null)
     }
@@ -210,8 +210,10 @@ object GoogleSignInHelper {
         if (r.hasResolution()) {
             val sender = (r.pendingIntent ?: throw IllegalStateException("no window")).intentSender
             val back = window(a, ActivityResultContracts.StartIntentSenderForResult()) { it.launch(IntentSenderRequest.Builder(sender).build()) }
-            if (back.resultCode != Activity.RESULT_OK && back.data == null) throw if (GoogleWays.byHand(null, true, front.ms)) GoogleClosed() else GoogleSilent()
-            r = try { client.getAuthorizationResultFromIntent(back.data) } catch (e: ApiException) { throw if (e.statusCode == CommonStatusCodes.CANCELED && GoogleWays.byHand(null, true, front.ms)) GoogleClosed() else e }
+            // without an account on the phone this window closes by itself after a moment: then the next way has to open, so it counts as closed by hand only later
+            val byHand = GoogleWays.byHand(null, front.ms - 1600)
+            if (back.resultCode != Activity.RESULT_OK && back.data == null) throw if (byHand) GoogleClosed() else IllegalStateException("closed by itself")
+            r = try { client.getAuthorizationResultFromIntent(back.data) } catch (e: ApiException) { throw if (e.statusCode == CommonStatusCodes.CANCELED && byHand) GoogleClosed() else e }
         }
         return GoogleProof(null, r.accessToken ?: throw IllegalStateException("no token"))
     }

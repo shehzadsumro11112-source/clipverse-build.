@@ -35,6 +35,14 @@ tap 'content-desc="Close"'; sleep 2; shot 01d_feed
 n=0; while [ $n -lt 9 ]; do swipe; sleep 3; n=$((n + 1)); [ $n -ge 5 ] && seen 'Enjoying ClipVerse' && break; done; seen 'Enjoying ClipVerse' && say "guest: the invitation came after $n videos" || say "guest: no invitation after $n videos (fewer videos in the feed?)"; shot 01e_invite; seen 'content-desc="Close"' && adb shell input tap $(mid 'content-desc="Close"'); sleep 2
 tap 'text="My Verse"'; await 'Your place in ClipVerse' 20 && say "guest: My Verse shows the invitation" || { say "guest: My Verse is WRONG"; bad=1; }; shot 01f_verse
 tap 'text="Use e-mail"'; await 'Join ClipVerse' 20 && say "guest: the join page opens" || { say "guest: NO join page"; bad=1; }; shot 01g_page; adb shell input keyevent BACK; sleep 2
+# "Continue with Google": a window of Google has to come (no account is on this phone), and the button is free again when it is closed
+if await 'Continue with Google' 16; then
+  adb shell input tap $(mid 'text="Continue with Google"'); i=0; while [ $i -lt 40 ] && front | grep -q "$P/"; do sleep 1; i=$((i + 1)); done
+  if front | grep -q "$P/"; then seen 'text="'; say "Google: NO window came: $(grep -o 'text="[^"]*Google[^"]*"' u.xml | tr '\n' ' ')"; bad=1; else say "Google: a window came after about $i s: $(front | sed 's/.*u0 //' | cut -c1-120)"; fi; sleep 5; shot 01h_google
+  n=0; while [ $n -lt 6 ] && ! seen 'text="Continue with Google"'; do adb shell input keyevent BACK; sleep 3; n=$((n + 1)); done
+  seen 'text="Continue with Google"' && say "Google: closed, the button is free again; another way offered: $(grep -c 'Try another way' u.xml)" || { say "Google: the button did NOT come back"; bad=1; }; shot 01i_closed
+  adb logcat -d | grep GoogleSignIn | cut -c1-220 | tail -8
+fi
 tap 'text="Home"'; sleep 8; shot 02_home
 
 # 2) Catch It: throw, give the phone to the next one, the film of both
