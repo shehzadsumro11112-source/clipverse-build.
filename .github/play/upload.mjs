@@ -167,13 +167,33 @@ export async function publish({ token, aab, release, log = console.log }) {
   }
 }
 
+/** Only the words of the store page, no new app version. (status "store" in release.json) */
+export async function publishStore({ token, words, log = console.log }) {
+  const auth = { authorization: `Bearer ${token}` };
+  const edit = await openEdit(auth);
+  const base = `${apiOf()}/edits/${edit.id}`;
+  try {
+    const lang = (await ask('Store page', `${base}/details`, { headers: auth })).defaultLanguage || 'en-US';
+    const now = await ask('Store text', `${base}/listings/${lang}`, { headers: auth });
+    log(`before: "${now.title}" | ${now.shortDescription}`);
+    await ask('New store text', `${base}/listings/${lang}`, { method: 'PUT', headers: auth, json: { language: lang, ...(now.video ? { video: now.video } : {}), ...words } });
+    let review = true;
+    try { await ask('Send', `${base}:commit`, { method: 'POST', headers: auth }); } catch (e) {
+      if (!/changesNotSentForReview/i.test(e.msg || '')) throw e;
+      await ask('Send', `${base}:commit?changesNotSentForReview=true`, { method: 'POST', headers: auth }); review = false;
+    }
+    log(`after: "${words.title}" | ${words.shortDescription}`);
+    return { lang, review };
+  } catch (e) { await ask('Close the edit', base, { method: 'DELETE', headers: auth }).catch(() => {}); throw e; }
+}
+
 async function main() {
   const dir = path.dirname(new URL(import.meta.url).pathname);
   const read = f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
   const release = read('release.json');
   const aab = process.argv[2];
-  const only = release.status === 'check';
-  if (!only && (!aab || !fs.existsSync(aab))) throw new Stop('The AAB of the release build was not found');
+  const only = release.status === 'check'; const words = release.status === 'store';
+  if (!only && !words && (!aab || !fs.existsSync(aab))) throw new Stop('The AAB of the release build was not found');
   const token = await login(read('google.json'));
   if (env.GITHUB_ACTIONS) console.log(`::add-mask::${token}`);
   console.log('LOGIN: Google knows this project');
@@ -184,6 +204,7 @@ async function main() {
     if (live && process.argv[2]) await fromPlay({ token, version: live, file: process.argv[2] }).catch(e => console.log(`(${e.message})`));
     return;
   }
+  if (words) { const r = await publishStore({ token, words: storeWords(fs.readFileSync(path.join(dir, 'store.txt'), 'utf8')) }); console.log(`STORE PAGE: new words for ${r.lang}${r.review ? ', sent to Google for review' : '. In Play Console: Publishing overview > Send for review'}`); return; }
   const r = await publish({ token, aab, release: { ...release, words: release.store === true ? storeWords(fs.readFileSync(path.join(dir, 'store.txt'), 'utf8')) : null } });
   if (release.store === true) console.log(`STORE TEXT: ${r.store ? 'the new words go with this release' : 'NOT changed'}`);
   console.log(`PLAY UPLOAD: version ${r.code} "${release.name}" is on ${r.track} as ${r.status}${r.status === 'completed' ? (r.review ? ' and was sent to Google for review' : '. In Play Console: Publishing overview > Send for review') : '. In Play Console: open the draft and roll it out'}`);

@@ -1,10 +1,16 @@
-ClipVerse: Short Video App
-Watch short videos, film with filters, edit and share with friends
+ClipVerse: Short Video Editor
+Video editor with captions, effects and 4K export. Film, edit and share shorts.
 ---
-ClipVerse is a free short-video app made in Pakistan by independent developer Shehzad Sumro. Watch short videos, make your own and share them with friends and family.
+ClipVerse is a video editor and short-video app in one. Film with filters, edit on a timeline and share your video with friends. It is made in Pakistan by independent developer Shehzad Sumro.
 
-WATCH
-Swipe through short videos without an account. Search for videos, people and hashtags. The For You page learns on your phone what you like.
+VIDEO EDITOR
+Cut, split and arrange your clips on a timeline with layers. Work upright or in landscape.
+• More than 480 transitions and more than 100 effects
+• Automatic captions: the app listens to your video and writes the words, and you can correct them
+• Text, stickers, masks and green screen
+• Music from your phone, or the sound of another video
+• Speed, reverse and noise reduction
+• Export in 720p, 1080p or 4K without a watermark
 
 FILM
 Record with 35 camera filters, some with flowers or glasses for your face. Pick a song or a Desi beat first and film to it. Glam Camera adds looks, lipstick and jewellery. Hide My Face covers your face and changes your voice.
@@ -17,11 +23,8 @@ PLAY TOGETHER
 GREET
 Make a wish video with a name in it for a birthday, a wedding, Eid or New Year.
 
-EDIT
-The Pro Editor has layers, transitions, effects, text, green screen and automatic captions. Export up to 4K without a watermark.
-
-TALK
-Write messages to friends and send them videos. You choose who can write to you.
+WATCH AND SHARE
+Swipe through short videos without an account. Search for videos, people and hashtags. Write messages to friends and send them videos. You choose who can write to you.
 
 STAY SAFE
 Safe Mode, private profiles, blocking and reporting are built in.

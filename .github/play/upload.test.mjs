@@ -33,7 +33,7 @@ const srv = http.createServer((q, s) => {
 await new Promise(r => srv.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 process.env.PLAY_TEST_BASE = base; process.env.ACTIONS_ID_TOKEN_REQUEST_URL = `${base}/gh?x=1`; process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN = 'ghtok';
-const { login, look, publish, storePage, storeWords } = await import('./upload.mjs');
+const { login, look, publish, storePage, storeWords, publishStore } = await import('./upload.mjs');
 const google = { projectNumber: '42', serviceAccount: 'play-upload@x.iam.gserviceaccount.com' };
 const aab = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aab-')), 'a.aab'); fs.writeFileSync(aab, Buffer.alloc(3_000_000, 7));
 const release = { track: 'production', status: 'draft', name: '5.2.0', notes: 'New' }; const log = () => {};
@@ -77,4 +77,10 @@ test('the words of the store page: they fit, they go with the release, and witho
 });
 test('looking at the store page changes nothing', async () => {
   for (const noStore of [false, true]) { fresh({ noStore }); const r = await storePage({ token: 'pass', log }); assert.equal(r.may, !noStore); assert.ok(!calls.some(c => c.includes(':commit'))); assert.ok(calls.at(-1).startsWith('DELETE')); }
+});
+
+test('only the store page: new words, no app version touched', async () => {
+  fresh({}); const words = storeWords(fs.readFileSync(new URL('./store.txt', import.meta.url), 'utf8')); const r = await publishStore({ token: 'pass', words, log });
+  assert.deepEqual(r, { lang: 'en-US', review: true }); assert.equal(play.words.title, 'ClipVerse: Short Video Editor'); assert.ok(calls.at(-1).endsWith(':commit')); assert.ok(!calls.some(c => c.includes('/tracks') || c.includes('/upload/')));
+  fresh({ noStore: true }); await assert.rejects(publishStore({ token: 'pass', words, log })); assert.ok(calls.at(-1).startsWith('DELETE'));
 });
