@@ -121,7 +121,7 @@ fun EarningsScreen(onBack: () -> Unit) {
 
             // 2. numbers: today's views, points, money
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                EarnStat("Real views today", todayViews.toString(), Modifier.weight(1f)); EarnStat("Total Points", points.toString(), Modifier.weight(1f)); EarnStat("Total money", dollars(mine?.money ?: 0.0), Modifier.weight(1f))
+                EarnStat("Views today", todayViews.toString(), Modifier.weight(1f)); EarnStat("Total Points", points.toString(), Modifier.weight(1f)); EarnStat("Total money", dollars(mine?.money ?: 0.0), Modifier.weight(1f))
             }
             if (!open) Text(
                 if (approved) "The earning program has not started yet. Points come only from real views on videos with Monetization ON."
