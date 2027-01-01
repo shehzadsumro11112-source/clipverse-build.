@@ -28,7 +28,7 @@ test('share page: preview tags, picture, app link', { skip: !ffmpeg && 'no ffmpe
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=10:duration=3', '-pix_fmt', 'yuv420p', mp4]);
   const docs = { 'videos/abc123': { url: mp4, title: 'My <b>trip</b>', user: 'ali', views: 1234, duration: 3, thumbAt: 1 }, 'videos/priv01': { url: mp4, title: 'Secret', uid: 'user02' }, 'users/user02': { private: true }, 'users/user01': { name: 'Ali', photo: 'https://x/p.jpg' } };
   const db = { collection: c => ({ doc: id => ({ get: async () => ({ exists: !!docs[`${c}/${id}`], data: () => docs[`${c}/${id}`] }) }) }) };
-  const share = createShare({ db, dir, ffmpeg, env: { SHARE_BASE: 'https://v.clipverse.click' }, doFetch: async () => { throw new Error('offline'); } });
+  const share = createShare({ db, dir, ffmpeg, env: { SHARE_BASE: 'https://v.clipverse.click' }, doFetch: async () => { throw new Error('offline'); }, sources: u => ({ images: [], videos: [u], times: [1] }) });
   const app = express(); share.mount(app);
   const srv = app.listen(0); const base = `http://127.0.0.1:${srv.address().port}`;
   try {

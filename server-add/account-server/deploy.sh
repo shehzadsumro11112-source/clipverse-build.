@@ -39,6 +39,8 @@ if [ -z "$(getv GEMINI_API_KEY "$ENV")" ] && [ -n "$(getv GEMINI_API_KEY "$OLD")
   setv GEMINI_API_KEY "$(getv GEMINI_API_KEY "$OLD")"
 fi
 mkdir -p "$DIR/data" && chmod 700 "$DIR/data"
+# the Firebase key file: only this user may read it
+KF="$(getv FIREBASE_SERVICE_ACCOUNT_FILE "$ENV")"; [ -O "$KF" ] && chmod 600 "$KF" || true
 # ClipClaud does not keep ClipVerse's Gmail any more
 if [ -f "$OLD" ] && grep -qE '^CV_MAIL_' "$OLD"; then sed -i '/^CV_MAIL_USER=/d;/^CV_MAIL_PASS=/d' "$OLD"; fi
 
@@ -143,7 +145,7 @@ fi
 
 # Messages: the rules of the database (who may read and write what); the old ones are kept, and rules changed by hand are not touched
 RULES="$(node "$DIR/tools/rules.js" 2>&1 || true)"
-say "Messages"
+say "Database rules (security)"
 printf '%s\n' "$RULES" | grep -v '^$' | tail -n 4
 case "$H" in *'"chat":true'*) echo "Notifications for messages are ON" ;; esac
 case "$H" in *'"adminTools":true'*) say "Admin Panel: taking videos away and putting them back is ON (app 5.10.0 and newer)" ;; esac
@@ -155,7 +157,7 @@ if [ -z "$PID" ] || [ "$(probe videos)" != 200 ]; then
   say "Private data check: could not be done now (no answer from the database)."
 else
   OPEN=""
-  for c in creator_applications users_private cv_password_codes videos_hidden videos_removed notifications visits reports chats; do
+  for c in creator_applications users_private cv_password_codes videos_hidden videos_removed notifications visits reports chats payouts api_usage tts_logs tts_usage; do
     if [ "$(probe "$c")" = 200 ]; then OPEN="$OPEN $c"; fi
   done
   if [ -n "$OPEN" ]; then say "WARNING: anyone can read this WITHOUT login:$OPEN  (send this line to Claude)"

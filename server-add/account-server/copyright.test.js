@@ -1,9 +1,10 @@
+import http from 'node:http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { frameSources, collectFrames, askGemini, createScanner, QuotaError, BusyError } from './copyright.js';
+import { openable, audioSources, frameSources, collectFrames, askGemini, createScanner, QuotaError, BusyError } from './copyright.js';
 import { createApp } from './app.js';
 
 test('pictures come from the right place for every host', () => {
@@ -129,11 +130,14 @@ test('sound is cut from a video; a video without sound gives nothing', async () 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'au-'));
   const bin = (await import('ffmpeg-static')).default;
   const withSound = path.join(dir, 's.mp4'), silent = path.join(dir, 'n.mp4');
-  execFileSync(bin, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=8:size=160x120:rate=10', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=8', '-shortest', '-pix_fmt', 'yuv420p', withSound]);
-  execFileSync(bin, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=8:size=160x120:rate=10', '-pix_fmt', 'yuv420p', silent]);
-  const a = await grabAudio(withSound, 0, 6);
+  execFileSync(bin, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=8:size=160x120:rate=10', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=8', '-shortest', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', withSound]);
+  execFileSync(bin, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=8:size=160x120:rate=10', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', silent]);
+  const srv = http.createServer((q, r) => r.end(fs.readFileSync(path.join(dir, path.basename(q.url))))); await new Promise(r => srv.listen(0, '127.0.0.1', r)); srv.unref(); const at = `http://127.0.0.1:${srv.address().port}/`;
+  const a = await grabAudio(at + 's.mp4', 0, 6);
   assert.ok(a && a.length > 4000);
-  assert.equal(await grabAudio(silent, 0, 6), null);
+  assert.equal(await grabAudio(at + 'n.mp4', 0, 6), null);
+  assert.equal(await grabAudio(withSound, 0, 6), null, 'a file of this computer is never opened');
+  srv.close();
 });
 
 test('music answer is read', async () => {
@@ -164,4 +168,11 @@ test('music scanner mutes copyrighted songs only, skips restored ones, tells the
   assert.deepEqual(muted, [['a', 'X - Y']]); // 'noname' (no song name) and 'weak' (0.6) stay
   assert.deepEqual(notes, [['u1', 'music_muted', 'a']]);
   assert.equal(sc.state().oldDone, true);
+});
+
+test('only ordinary links of the internet are opened', () => {
+  for (const u of ['file:///home/opc/clipverse-account/.env', '/etc/passwd', 'http://169.254.169.254/opc/v2/instance/', 'https://127.0.0.1/a.mp4', 'https://localhost/a', 'https://x.127.0.0.1.nip.io/a', 'concat:/etc/passwd|a', 'https://a.com:3200/x', 'javascript:1', '', null]) {
+    assert.equal(openable(u), false, String(u)); assert.deepEqual(frameSources(u, 5).videos, [], String(u)); assert.deepEqual(audioSources(u), [], String(u));
+  }
+  assert.equal(openable('https://pub-e1f1.r2.dev/videos/a/1-b.mp4'), true); assert.deepEqual(frameSources('https://cdn.example.com/a.mp4', 5).videos, ['https://cdn.example.com/a.mp4']);
 });

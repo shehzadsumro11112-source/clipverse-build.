@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from './app.js';
@@ -48,6 +49,17 @@ test('code by email, wrong codes count down, right code sets the password once; 
   } finally {
     srv.close();
   }
+});
+
+test('twenty wrong codes in the same moment: only five count', async () => {
+  const app = createApp({ db, auth, mailer: { sendMail: async () => {} }, env: { CV_MAIL_USER: 'u', CV_MAIL_PASS: 'p' } });
+  const email = 'guess@clipverse.test', k = crypto.createHash('sha256').update(email).digest('hex');
+  await db.collection('cv_password_codes').doc(k).set({ hash: crypto.createHmac('sha256', 'p').update(`${email}:123456`).digest('hex'), expires: Date.now() + 60000, tries: 0, sends: [] });
+  const srv = app.listen(0); await new Promise(r => srv.once('listening', r));
+  const all = await Promise.all(Array.from({ length: 20 }, (_, i) => fetch(`http://127.0.0.1:${srv.address().port}/password/confirm`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code: String(200000 + i), password: 'secret123' }) }).then(async r => ({ h: r.headers, e: (await r.json()).error }))));
+  srv.close();
+  assert.ok(all.filter(x => x.e === 'wrong_code').length <= 5, JSON.stringify(all.map(x => x.e)));
+  assert.equal(all[0].h.get('x-content-type-options'), 'nosniff'); assert.equal(all[0].h.get('x-frame-options'), 'DENY');
 });
 
 test('without the Gmail settings it says so (the app then uses the old reset email)', async () => {

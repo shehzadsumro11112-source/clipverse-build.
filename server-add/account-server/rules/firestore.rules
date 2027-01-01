@@ -13,6 +13,43 @@ service cloud.firestore {
       let after = request.resource.data.get(field, []).toSet();
       return before.difference(after).union(after.difference(before)).hasOnly([request.auth.uid]);
     }
+    // Comments are a list inside the video or post. Nobody can touch the words of somebody else:
+    // one more in my own name, my own heart on one of them, or my own ones away (with the answers to them).
+    function newComment(c) {
+      return c.uid == request.auth.uid && c.keys().hasOnly(['uid', 'user', 'name', 'text', 'time', 'ts', 're'])
+        && c.text is string && c.text.size() > 0 && c.text.size() <= 500
+        && c.get('user', c.get('name', '')) is string && c.get('user', c.get('name', '')).size() <= 100
+        && c.get('time', c.get('ts', 0)) is number && c.get('re', '') is string && c.get('re', '').size() <= 160;
+    }
+    function onlyMyHeart(old, now) {
+      let a = old.get('lk', []).toSet(); let b = now.get('lk', []).toSet();
+      return now.diff(old).affectedKeys().hasOnly(['lk']) && a.difference(b).union(b.difference(a)).hasOnly([request.auth.uid]) && now.get('lk', []).size() <= old.get('lk', []).size() + 1;
+    }
+    function goneIsMine(l, i) { return l.size() <= i || l[i].get('uid', '') == request.auth.uid || l[i].get('re', '').split('_')[0] == request.auth.uid; }
+    function allMine(l) {
+      return l.size() > 0 && l.size() <= 12 && goneIsMine(l, 0) && goneIsMine(l, 1) && goneIsMine(l, 2) && goneIsMine(l, 3) && goneIsMine(l, 4) && goneIsMine(l, 5)
+        && goneIsMine(l, 6) && goneIsMine(l, 7) && goneIsMine(l, 8) && goneIsMine(l, 9) && goneIsMine(l, 10) && goneIsMine(l, 11);
+    }
+    function commentsMine() {
+      let now = request.resource.data.get('comments', []); let old = resource.data.get('comments', []);
+      let plus = now.removeAll(old); let minus = old.removeAll(now);
+      return now.size() == old.size() + plus.size() - minus.size() && now.size() <= 3000
+        && ((plus.size() == 1 && minus.size() == 0 && newComment(plus[0])) || (plus.size() == 1 && minus.size() == 1 && onlyMyHeart(minus[0], plus[0])) || (plus.size() == 0 && allMine(minus)));
+    }
+    // the owner may also take away any comment under his own video, but not write in the name of others
+    function commentsOfOwner() {
+      let now = request.resource.data.get('comments', []); let old = resource.data.get('comments', []);
+      return (now.removeAll(old).size() == 0 && now.size() == old.size() - old.removeAll(now).size()) || commentsMine();
+    }
+    function short(k, max) { return request.resource.data.get(k, '') is string && request.resource.data.get(k, '').size() <= max; }
+    function shortIfNew(k, max) { return !changed().hasAny([k]) || short(k, max); }   // old profiles and posts stay as they are
+    // A video lies in one of the stores of ClipVerse, and in R2 in the folder of its owner. A new bucket must be written here too!
+    function goodVideoLink(uid) {
+      let u = request.resource.data.url;
+      return u is string && u.size() <= 600
+        && (u.matches('https://pub-e1f1eb2dcfcd401c99ce48819bdeb3c0[.]r2[.]dev/videos/' + uid + '/[A-Za-z0-9._-]+')
+          || u.matches('https://(clipverse[.]duckdns[.]org/uploads|video[.]clipverse[.]click|vz-[a-z0-9-]+[.]b-cdn[.]net|stream[.]mux[.]com|res[.]cloudinary[.]com/up8sahxs)/[A-Za-z0-9._/:%-]+'));
+    }
     function startsEmpty() { return request.resource.data.get('likedBy', []).size() == 0 && request.resource.data.get('comments', []).size() == 0; }
     // Safe Mode: is the person who asks a follower of this owner? did the owner block that person? may that person comment?
     function follows(owner) { return signedIn() && owner in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('following', []); }
@@ -28,7 +65,8 @@ service cloud.firestore {
 
     // Creator Applications (nobody can write down how much money he gets: only an admin can)
     match /creator_applications/{uid} {
-      allow create: if isOwner(uid) && request.resource.data.status == 'pending' && !request.resource.data.keys().hasAny(['money']);
+      allow create: if isOwner(uid) && request.resource.data.status == 'pending' && !request.resource.data.keys().hasAny(['money', 'points', 'paid'])
+        && request.resource.data.get('uid', uid) == uid && short('name', 100) && short('whatsapp', 40);
       allow read: if isOwner(uid) || isAdmin();
       allow update: if isAdmin();
     }
@@ -59,32 +97,39 @@ service cloud.firestore {
         && request.resource.data.get('monetized', false) == false
         && request.resource.data.get('views', 0) == 0
         && request.resource.data.get('savedBy', []).size() == 0
-        && startsEmpty()
+        && startsEmpty() && goodVideoLink(request.auth.uid) && request.resource.data.createdAt == request.time
+        && short('caption', 3000) && short('title', 300) && short('user', 100)
         && !request.resource.data.keys().hasAny(serverMarks());
       allow update: if (isOwner(resource.data.uid)
-          && !changed().hasAny(['uid', 'views', 'likedBy', 'savedBy'])
+          // not the link, the sound or the date either: they were checked when the video came
+          && !changed().hasAny(['uid', 'views', 'likedBy', 'savedBy', 'url', 'sound', 'createdAt'])
           && !changed().hasAny(serverMarks())
+          && shortIfNew('caption', 3000) && shortIfNew('title', 300) && shortIfNew('user', 100)
+          && (!changed().hasAny(['comments']) || commentsOfOwner())
           && (!changed().hasAny(['monetized']) || request.resource.data.monetized == false || isApproved(request.auth.uid)))
         || (onlyChanges(['views']) && request.resource.data.views == resource.data.views + 1)
         || (signedIn() && onlyChanges(['likedBy', 'comments', 'savedBy']) && onlyMyself('likedBy') && onlyMyself('savedBy')
-          && (!changed().hasAny(['comments']) || mayComment(resource.data.uid, resource.data.get('cmt', 'all'))));
+          && (!changed().hasAny(['comments']) || (commentsMine() && mayComment(resource.data.uid, resource.data.get('cmt', 'all')))));
       allow delete: if isOwner(resource.data.uid) || isAdmin();
     }
 
     // Users
     match /users/{uid} {
       allow read: if true;
-      allow create: if isOwner(uid) && !request.resource.data.keys().hasAny(['admin', 'verified', 'pro']);
-      allow update: if isOwner(uid) && !changed().hasAny(['admin', 'verified', 'pro']);
+            allow create: if isOwner(uid) && !request.resource.data.keys().hasAny(['admin', 'verified', 'pro'])
+        && request.resource.data.get('uid', uid) == uid && short('name', 100) && short('displayName', 100) && short('bio', 2000);
+      allow update: if isOwner(uid) && !changed().hasAny(['admin', 'verified', 'pro'])
+        && (!changed().hasAny(['uid']) || request.resource.data.uid == uid) && shortIfNew('name', 100) && shortIfNew('displayName', 100) && shortIfNew('bio', 2000)
+        && (!changed().hasAny(['founder']) || !('founder' in resource.data));   // the number of the member card is given once
       allow delete: if isAdmin();
 
       // Safe Mode: videos only for followers (blocked people are left out)
       match /followers_videos/{id} {
         allow read: if isOwner(uid) || isAdmin() || (follows(uid) && !blockedBy(uid));
-        allow create: if isOwner(uid) && request.resource.data.uid == uid;
-        allow update: if (isOwner(uid) && !changed().hasAny(['uid']))
+        allow create: if isOwner(uid) && request.resource.data.uid == uid && goodVideoLink(uid);
+        allow update: if (isOwner(uid) && !changed().hasAny(['uid', 'url', 'sound']) && (!changed().hasAny(['comments']) || commentsOfOwner()))
           || (follows(uid) && !blockedBy(uid) && ((onlyChanges(['views']) && request.resource.data.views == resource.data.views + 1)
-            || (onlyChanges(['likedBy', 'comments']) && onlyMyself('likedBy') && (!changed().hasAny(['comments']) || resource.data.get('cmt', 'all') != 'off'))));
+            || (onlyChanges(['likedBy', 'comments']) && onlyMyself('likedBy') && (!changed().hasAny(['comments']) || (commentsMine() && resource.data.get('cmt', 'all') != 'off')))));
         allow delete: if isOwner(uid) || isAdmin();
       }
       // Safe Mode: videos only for me (nobody else, not even an admin)
@@ -102,14 +147,18 @@ service cloud.firestore {
 
     // Reports
     match /reports/{id} {
-      allow create: if signedIn() && request.resource.data.by == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.by == request.auth.uid && id.split('_')[0] == request.auth.uid
+        && short('reason', 400) && short('comment', 1000) && short('vid', 400) && short('owner', 200) && short('kind', 20);
       allow read, delete: if isAdmin();
     }
 
     // Notifications
     match /notifications/{id} {
       allow create: if signedIn() && request.resource.data.from == request.auth.uid
-        && !(request.resource.data.get('type', '') in ['copyright', 'copyright_removed', 'music_muted', 'admin', 'system']);
+        && !(request.resource.data.get('type', '') in ['copyright', 'copyright_removed', 'music_muted', 'admin', 'system'])
+        && request.resource.data.keys().hasOnly(['to', 'from', 'fromName', 'type', 'vid', 'text', 'createdAt', 'read'])
+        && request.resource.data.to is string && request.resource.data.to.size() <= 128 && request.resource.data.createdAt == request.time
+        && short('type', 20) && short('fromName', 100) && short('vid', 400) && short('text', 200);
       allow read: if signedIn() && resource.data.to == request.auth.uid;
       allow update: if signedIn() && resource.data.to == request.auth.uid && onlyChanges(['read']);
       allow delete: if signedIn() && resource.data.to == request.auth.uid;
@@ -173,9 +222,9 @@ service cloud.firestore {
     // Verse Book Community Posts
     match /community_posts/{id} {
       allow read: if true;
-      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.text is string && request.resource.data.text.size() <= 1000 && startsEmpty();
-      allow update: if (isOwner(resource.data.uid) && !changed().hasAny(['uid', 'likedBy']))
-        || (signedIn() && onlyChanges(['likedBy', 'comments']) && onlyMyself('likedBy'));
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.text is string && request.resource.data.text.size() <= 1000 && startsEmpty() && short('name', 100) && request.resource.data.createdAt == request.time;
+      allow update: if (isOwner(resource.data.uid) && !changed().hasAny(['uid', 'likedBy', 'createdAt']) && shortIfNew('name', 100) && shortIfNew('text', 1000) && (!changed().hasAny(['comments']) || commentsOfOwner()))
+        || (signedIn() && onlyChanges(['likedBy', 'comments']) && onlyMyself('likedBy') && (!changed().hasAny(['comments']) || commentsMine()));
       allow delete: if isOwner(resource.data.uid) || isAdmin();
     }
 
@@ -187,14 +236,19 @@ service cloud.firestore {
 
     // ClipVerse Live
     match /lives/{id} {
+      function liveLink() { return request.resource.data.get('url', '') == '' || goodVideoLink(id); }
       allow read: if true;
-      allow create: if isOwner(id);
-      allow update: if signedIn();
+      allow create: if isOwner(id) && request.resource.data.get('uid', id) == id && request.resource.data.get('coins', 0) == 0 && short('name', 100) && short('title', 3000) && liveLink();
+      // the host runs his own room; a guest can only add the coins of one gift
+      allow update: if (isOwner(id) && !changed().hasAny(['coins']) && request.resource.data.get('uid', id) == id && short('name', 100) && short('title', 3000) && (!changed().hasAny(['url']) || liveLink()))
+        || (signedIn() && onlyChanges(['coins']) && (request.resource.data.coins - resource.data.get('coins', 0)) in [1, 5, 10, 50]);
       allow delete: if isOwner(id);
-      match /viewers/{d} { allow read: if true; allow write: if signedIn(); }
-      match /chat/{d} { allow read: if true; allow write: if signedIn(); }
-      match /gifts/{d} { allow read: if true; allow write: if signedIn(); }
-      match /rtc/{d} { allow read, write: if signedIn(); }
+      function mine() { return signedIn() && request.resource.data.uid == request.auth.uid && short('name', 100) && request.resource.data.t is number; }
+      match /viewers/{d} { allow read: if true; allow create, update: if isOwner(d) && request.resource.data.keys().hasOnly(['t', 'n']) && short('n', 100); allow delete: if isOwner(d) || isOwner(id); }
+      match /chat/{d} { allow read: if true; allow create: if mine() && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 't']) && request.resource.data.text is string && request.resource.data.text.size() <= 200; allow delete: if isOwner(id) || (signedIn() && resource.data.uid == request.auth.uid) || isAdmin(); }
+      match /gifts/{d} { allow read: if true; allow create: if mine() && request.resource.data.keys().hasOnly(['uid', 'name', 'gift', 'coins', 't']) && short('gift', 20) && request.resource.data.coins in [1, 5, 10, 50]; allow delete: if isOwner(id); }
+      // the connection between the host and one guest: nobody else sees it (it holds internet addresses)
+      match /rtc/{d} { allow read, delete: if isOwner(d) || isOwner(id); allow create: if isOwner(d); allow update: if isOwner(d) || (isOwner(id) && onlyChanges(['answer'])); }
     }
   }
 }

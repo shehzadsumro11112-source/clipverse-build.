@@ -78,7 +78,7 @@ if(/android/i.test(navigator.userAgent)){a.href=${JSON.stringify(intent)};}
 </script></body></html>`;
 }
 
-export function createShare({ db, dir, ffmpeg, env = process.env, doFetch = fetch, spawn = nodeSpawn, now = () => Date.now(), logo = null }) {
+export function createShare({ db, dir, ffmpeg, env = process.env, doFetch = fetch, spawn = nodeSpawn, now = () => Date.now(), logo = null, sources = frameSources }) {
   const thumbs = path.join(dir, 'thumbs');
   fs.mkdirSync(thumbs, { recursive: true });
   const base = () => String(env.SHARE_BASE || 'https://v.clipverse.click').replace(/\/$/, '');
@@ -114,6 +114,7 @@ export function createShare({ db, dir, ffmpeg, env = process.env, doFetch = fetc
     const out = path.join(thumbs, `tmp-${process.pid}-${Math.random().toString(36).slice(2)}.jpg`);
     const args = ['-v', 'error', '-y'];
     if (t != null) args.push('-ss', String(t));
+    if (/^https?:/.test(src)) args.push('-protocol_whitelist', 'http,https,tls,tcp,crypto');
     args.push('-i', src, '-frames:v', '1', '-filter_complex',
       '[0:v]split[a][b];[a]scale=1200:630:force_original_aspect_ratio=increase,crop=1200:630,boxblur=24:2,eq=brightness=-0.12[bg];[b]scale=-2:630[fg];[bg][fg]overlay=(W-w)/2:0',
       '-q:v', '4', out);
@@ -137,7 +138,7 @@ export function createShare({ db, dir, ffmpeg, env = process.env, doFetch = fetc
     if (now() - (failed.get(id) || 0) < 600_000) return null;
     const work = async () => {
       const at = Number(v.thumbAt) > 0 ? Number(v.thumbAt) : null;
-      const src = frameSources(v.url, v.duration);
+      const src = sources(v.url, v.duration);
       const tries = [];
       for (const img of src.images) tries.push([at != null && /image\.mux\.com/.test(img) ? img.replace(/time=[\d.]+/, `time=${at}`) : img, null]);
       for (const vid of src.videos) tries.push([vid, at ?? Math.min(1, Math.max(0, (Number(v.duration) || 2) / 4))]);

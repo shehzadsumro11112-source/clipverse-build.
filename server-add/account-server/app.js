@@ -15,7 +15,7 @@ import { MOODS } from './music.js';
 const CODE_MINUTES = 10;
 const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
-const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
+const EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9.-]{1,190}\.[a-z0-9-]{2,24}$/i;   // plain addresses only: no < > , ; \" ( )
 
 export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null, songs = null, share = null, wish = null, together = null, chat = null, sounds = null, adminTools = null }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
@@ -57,6 +57,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Strict-Transport-Security': 'max-age=15552000' }); next(); });
   app.use(express.json({ limit: '16kb' }));
   const err = (res, status, error, message) => res.status(status).json({ error, message });
 
@@ -156,7 +157,10 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
     }
   });
 
-  app.post('/password/confirm', async (req, res) => {
+  // One try after the other for the same email: many tries in the same moment must not slip past the limit of 5
+  const trying = new Map();
+  const inTurn = (k, f) => { const p = (trying.get(k) || Promise.resolve()).then(f, f); trying.set(k, p); return p.finally(() => { if (trying.get(k) === p) trying.delete(k); }); };
+  app.post('/password/confirm', (req, res) => inTurn(key(clean(req.body?.email)), async () => {
     try {
       const email = clean(req.body?.email);
       const code = String(req.body?.code || '').replace(/\D/g, '');
@@ -182,7 +186,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
       console.error('[confirm]', e.message);
       err(res, 500, 'server_error', 'Something went wrong. Please try again.');
     }
-  });
+  }));
 
   // Safe music for the app's editor (songs that are free to use and are never muted)
   if (safeMusic) {

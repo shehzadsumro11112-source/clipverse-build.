@@ -34,6 +34,15 @@ When unsure, answer false.
 Reply with JSON only:
 {"copyrighted": boolean, "confidence": number between 0 and 1, "kind": "film_tv" | "music_video" | "sports" | "news" | "other_app" | "none", "reason": "one short English sentence a normal user understands"}`;
 
+// The link of a video is written by people: this server opens only ordinary https links of the internet with it,
+// never a file of this computer, an address inside the network or another kind of link.
+export const openable = url => {
+  const s = String(url || '');
+  if (!/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\/[^\s"'<>|\\]*$/i.test(s)) return false;
+  return !/^https:\/\/[^/]*(localhost|\.internal|\.local|\.nip\.io|\.sslip\.io)(:|\/)/i.test(s);
+};
+const ONLY_WEB = ['-protocol_whitelist', 'http,https,tls,tcp,crypto'];
+
 export function frameSources(url, duration) {
   const d = Number(duration) || 0;
   const times = d > 3 ? [d * 0.15, d * 0.5, d * 0.85].map(t => Math.max(0.5, Math.round(t * 10) / 10)) : [1, 4, 8];
@@ -51,7 +60,7 @@ export function frameSources(url, duration) {
   if (r) return { images: [], videos: [url, `http://127.0.0.1:3000/uploads/videos/${r[1]}`, `https://clipverse.duckdns.org/uploads/videos/${r[1]}`], times };
   const o = ORACLE.exec(url);
   if (o) return { images: [], videos: [`http://127.0.0.1:3000/uploads/videos/${o[1]}`, url], times };
-  return { images: [], videos: [url], times };
+  return { images: [], videos: openable(url) ? [url] : [], times };
 }
 
 function ffmpegBin() {
@@ -62,7 +71,7 @@ function ffmpegBin() {
 export async function grabFrame(url, t, timeoutMs = 30000) {
   const bin = await ffmpegBin();
   return new Promise(resolve => {
-    const p = spawn(bin, ['-v', 'error', '-ss', String(t), '-i', url, '-frames:v', '1', '-vf', 'scale=480:-2', '-f', 'image2', '-c:v', 'mjpeg', '-q:v', '5', 'pipe:1'],
+    const p = spawn(bin, ['-v', 'error', ...ONLY_WEB, '-ss', String(t), '-i', url, '-frames:v', '1', '-vf', 'scale=480:-2', '-f', 'image2', '-c:v', 'mjpeg', '-q:v', '5', 'pipe:1'],
       { stdio: ['ignore', 'pipe', 'ignore'] });
     const chunks = [];
     const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
@@ -311,14 +320,14 @@ export function audioSources(url) {
   const m = MUX.exec(url);
   if (m) return [url, `https://stream.mux.com/${m[1]}/low.mp4`, `https://stream.mux.com/${m[1]}/medium.mp4`];
   const src = frameSources(url, 0);
-  return src.videos.length ? src.videos : [url];
+  return src.videos;
 }
 
 /** About `secs` seconds of sound as a small mono MP3 (null when the file has no sound). */
 export async function grabAudio(url, start, secs = 25, timeoutMs = 60000) {
   const bin = await ffmpegBin();
   return new Promise(resolve => {
-    const p = spawn(bin, ['-v', 'error', '-ss', String(start), '-t', String(secs), '-i', url, '-vn', '-ac', '1', '-ar', '22050', '-b:a', '40k', '-f', 'mp3', 'pipe:1'],
+    const p = spawn(bin, ['-v', 'error', ...ONLY_WEB, '-ss', String(start), '-t', String(secs), '-i', url, '-vn', '-ac', '1', '-ar', '22050', '-b:a', '40k', '-f', 'mp3', 'pipe:1'],
       { stdio: ['ignore', 'pipe', 'ignore'] });
     const chunks = [];
     const timer = setTimeout(() => p.kill('SIGKILL'), timeoutMs);
