@@ -95,6 +95,8 @@ class FirestoreVideoRepository(
 
     override suspend fun countView(videoId: String) {
         if (com.clipverse.app.core.util.TestPhone.here(com.clipverse.app.core.di.ServiceLocator.appContext)) return
+        // a public video: the server counts, and finds out which views are real. One for followers: only a number, never money.
+        if (VideoPlace.audience(videoId) == Audience.EVERYONE) { com.clipverse.app.core.util.ViewApi.begin(videoId); return }
         try {
             ref(videoId).update("views", FieldValue.increment(1)).await()
         } catch (e: CancellationException) {

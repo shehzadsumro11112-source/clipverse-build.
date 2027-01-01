@@ -47,6 +47,7 @@ import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.pay.BankDetails
 import com.clipverse.app.core.pay.Banks
 import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.core.util.ViewApi
 import com.clipverse.app.data.repository.CreatorApplication
 import com.clipverse.app.feature.library.EarnGreen
 import com.clipverse.app.feature.library.dollars
@@ -63,6 +64,9 @@ internal fun CreatorEarnings() {
     var list by remember { mutableStateOf<List<CreatorApplication>?>(null) }; var open by remember { mutableStateOf(false) }; var bad by remember { mutableStateOf(false) }; var look by remember { mutableStateOf(0) }
     var askOpen by remember { mutableStateOf(false) }; var money by remember { mutableStateOf<CreatorApplication?>(null) }; var bankOf by remember { mutableStateOf<CreatorApplication?>(null) }
     var ready by remember { mutableStateOf(true) }
+    var real by remember { mutableStateOf<Map<String, ViewApi.Creator>?>(null) }
+    LaunchedEffect(Unit) { real = ViewApi.creators() }
+    fun checked(uid: String): String { val c = (real ?: return "")[uid] ?: return "\nReal views: 0"; return "\nReal views: ${c.real}, for money: ${c.earn} (${c.earn / 1000L * 100L} points)" + if (c.odd > 0) "\nLook before you pay: ${c.odd} tries that look like cheating" else "" }
     LaunchedEffect(look) {
         try { list = repo.applications(); bad = false } catch (e: CancellationException) { throw e } catch (e: Exception) { bad = true }
         // refused = the database does not have the rules of version 5.8.0 yet
@@ -86,14 +90,14 @@ internal fun CreatorEarnings() {
             val wait = l.filter { it.status == "pending" }; val inside = l.filter { it.approved }
             Head("Waiting for you", wait.size); if (wait.isEmpty()) Small("Nobody is waiting.")
             wait.forEach { a ->
-                Person(a, "${a.followers} followers, ${a.views} views")
+                Person(a, "${a.followers} followers, ${a.views} views" + checked(a.uid))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("Approve", true) { act { repo.setStatus(a.uid, "approved") } }; Pill("Decline") { act { repo.setStatus(a.uid, "declined") } }
                     if (a.whatsapp.isNotBlank()) Pill("WhatsApp") { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${a.whatsapp.filter(Char::isDigit)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
                 }
             }
             Head("Approved creators", inside.size); if (inside.isEmpty()) Small("Nobody yet.")
-            inside.forEach { a -> Person(a, "Gets ${dollars(a.money)}"); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Set money") { money = a }; Pill("Bank details") { bankOf = a } } }
+            inside.forEach { a -> Person(a, "Gets ${dollars(a.money)}" + checked(a.uid)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Set money") { money = a }; Pill("Bank details") { bankOf = a } } }
         }
     }
 

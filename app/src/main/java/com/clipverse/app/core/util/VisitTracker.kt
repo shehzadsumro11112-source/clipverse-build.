@@ -77,7 +77,7 @@ object VisitTracker {
      * Made from Android's per-app id and scrambled (SHA-256), so it cannot be traced back to the phone.
      * Phones without that id get a random one kept in the app's storage.
      */
-    private fun deviceId(ctx: Context): String {
+    internal fun deviceId(ctx: Context): String {
         val p = ctx.getSharedPreferences("cv_visit", Context.MODE_PRIVATE)
         p.getString("id2", null)?.takeIf { it.isNotBlank() }?.let { return it }
         val androidId = try {

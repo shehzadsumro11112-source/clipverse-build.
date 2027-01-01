@@ -46,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.clipverse.app.core.di.ServiceLocator
 import com.clipverse.app.core.pay.BankDetails
 import com.clipverse.app.core.theme.CvColors
+import com.clipverse.app.core.util.ViewApi
 import com.clipverse.app.data.repository.CreatorApplication
 import com.clipverse.app.feature.profile.ProfileViewModel
 import kotlinx.coroutines.CancellationException
@@ -79,20 +80,16 @@ fun EarningsScreen(onBack: () -> Unit) {
         try { mine = ServiceLocator.earnings.mine(myUid); if (mine?.approved == true && ServiceLocator.earnings.open()) { bank = ServiceLocator.earnings.bank(myUid); open = true } }
         catch (e: CancellationException) { throw e } catch (e: Exception) { /* no internet: the page shows what it knows */ }
     }
+    // the real views come from the server: nobody can make them himself
+    var checked by remember(myUid) { mutableStateOf<ViewApi.Mine?>(null) }
+    LaunchedEffect(myUid) { if (myUid.isNotBlank()) checked = ViewApi.mine() }
     val approved = mine?.approved == true; val applied = mine != null
-    val earnViews = if (!approved) 0L else vm.videos.filter { it.monetized }.sumOf { it.views }   // only approved creators, only videos with Monetization ON
+    val earnViews = if (!approved) 0L else checked?.earn ?: 0L   // real views while approved, on videos with Monetization ON
     val points = earnViews / 1000L * 100L
     val okSubs = verscribers >= 500L; val okViews = views >= 5000L
     val canApply = myUid.isNotBlank() && okSubs && okViews && !applied
 
-    // today's views = views gained since the first time Earnings was opened today (saved on this phone)
-    val todayViews = remember(myUid, earnViews, vm.loading) {
-        if (myUid.isBlank() || vm.loading) 0L else {
-            val sp = ctx.getSharedPreferences("earnings_day", Context.MODE_PRIVATE); val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-            if (sp.getString("day_$myUid", "") != day) sp.edit().putString("day_$myUid", day).putLong("base_$myUid", earnViews).apply()
-            (earnViews - sp.getLong("base_$myUid", earnViews)).coerceAtLeast(0L)
-        }
-    }
+    val todayViews = checked?.today ?: 0L
 
     if (showBank) { BankForm(bank, onBack = { showBank = false }, onSaved = { bank = it; showBank = false }, save = { ServiceLocator.earnings.saveBank(myUid, it) }); return }
     if (showForm) ApplyFormDialog(onClose = { showForm = false }) { name, whatsapp ->
@@ -124,10 +121,10 @@ fun EarningsScreen(onBack: () -> Unit) {
 
             // 2. numbers: today's views, points, money
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                EarnStat("Views today", todayViews.toString(), Modifier.weight(1f)); EarnStat("Total Points", points.toString(), Modifier.weight(1f)); EarnStat("Total money", dollars(mine?.money ?: 0.0), Modifier.weight(1f))
+                EarnStat("Real views today", todayViews.toString(), Modifier.weight(1f)); EarnStat("Total Points", points.toString(), Modifier.weight(1f)); EarnStat("Total money", dollars(mine?.money ?: 0.0), Modifier.weight(1f))
             }
             if (!open) Text(
-                if (approved) "The earning program has not started yet. Points come only from views on videos with Monetization ON."
+                if (approved) "The earning program has not started yet. Points come only from real views on videos with Monetization ON."
                 else "Monetization is locked. Points start when you reach 500 Verscribers and 5000 Views, apply, and ClipVerse approves you. The earning program has not started yet.",
                 color = CvColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
@@ -160,7 +157,9 @@ fun EarningsScreen(onBack: () -> Unit) {
             // 5. Points
             EarnCard("⭐ Points") {
                 if (!open) { Text("No money yet: you get Points", color = CvColors.TextPrimary, fontSize = 15.sp); Spacer(Modifier.height(8.dp)) }
-                Text("1000 Views = 100 Points", color = EarnGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("1000 Real Views = 100 Points", color = EarnGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                checked?.let { Spacer(Modifier.height(8.dp)); Text("Your real views: ${it.real}", color = CvColors.TextPrimary, fontSize = 15.sp) }
+                Spacer(Modifier.height(8.dp)); Text("A real view: somebody with a Google login watches for 3 seconds or more. Each person counts once for each video. Your own views do not count.", color = CvColors.TextSecondary, fontSize = 14.sp)
                 if (!open) { Spacer(Modifier.height(8.dp)); Text("Points will be changed into money later", color = CvColors.TextSecondary, fontSize = 15.sp) }
             }
             if (!open) Text(

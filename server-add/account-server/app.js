@@ -17,7 +17,7 @@ const MAX_TRIES = 5;
 const MAX_SENDS_PER_HOUR = 5;
 const EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9.-]{1,190}\.[a-z0-9-]{2,24}$/i;   // plain addresses only: no < > , ; \" ( )
 
-export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null, songs = null, share = null, wish = null, together = null, chat = null, sounds = null, adminTools = null }) {
+export function createApp({ db, auth, mailer, env = process.env, scanner = null, music = null, safeMusic = null, stock = null, voice = null, songs = null, share = null, wish = null, together = null, chat = null, sounds = null, adminTools = null, views = null }) {
   const mailReady = () => !!(env.CV_MAIL_USER && env.CV_MAIL_PASS);
   const sender = () => env.CV_MAIL_FROM || env.CV_MAIL_USER;
   const col = () => db.collection('cv_password_codes');
@@ -72,6 +72,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
       ...(songs ? { songs: songs.state() } : {}),
       ...(chat ? { chat: true } : {}),
       ...(adminTools ? { adminTools: true } : {}),
+      ...(views ? { realViews: true } : {}),
       ...(sounds ? { beats: sounds.beats() } : {}),
       ...(mu ? { music: { on: true, checked: mu.checked, muted: mu.muted, oldDone: mu.oldDone } } : {}),
     });
@@ -273,6 +274,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
   if (together) together.mount(app);
   // Add sound: the most used sounds (the beats themselves are plain files, /desi; the website may read them too)
   app.use('/desi', (req, res, next) => { res.set('Access-Control-Allow-Origin', '*'); next(); });
+  if (views) views.mount(app);
   if (sounds) sounds.mount(app, rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false }));
   // Messages: the push to the other person's phone
   if (chat) chat.mount(app);
