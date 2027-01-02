@@ -78,7 +78,9 @@ PY
   # the movie tools and the effects from outside
   tap 'content-desc="Done"'; sleep 1; back_to_start; shot 17_plain; ptap 'text="Movie"'; await 'text="Sound mixer"' 15 && say "Movie opens" || { say "Movie does NOT open"; bad=1; }; shot 17_movie
   for n in 1 2 3; do seen 'text="Night drama"' && break; adb shell input swipe 780 560 780 260 400; sleep 1; done; tap 'text="Night drama"'; sleep 2
-  for n in 1 2 3; do seen 'text="2.39 : 1"' && break; adb shell input swipe 780 560 780 260 400; sleep 1; done; tap 'text="2.39 : 1"'; sleep 2; shot 17_bars; adb shell input keyevent BACK; sleep 3; shot 17_looks; play 17_film "with a film look and bars" 45 150
+  for n in 1 2 3; do seen 'text="2.39 : 1"' && break; adb shell input swipe 780 560 780 260 400; sleep 1; done; tap 'text="2.39 : 1"'; sleep 2; shot 17_bars
+  for n in 1 2 3; do adb shell input keyevent BACK; sleep 2; seen 'text="Film look"' || break; done; seen 'text="Sound mixer"' && { adb shell input keyevent BACK; sleep 2; }; shot 17_looks; play 17_film "with a film look and bars" 45 150
+  back_to_start; adb shell input tap $(mid 'content-desc="Undo"'); sleep 2; adb shell input tap $(mid 'content-desc="Undo"'); sleep 3; shot 17_undone          # the rest of the walk has the plain picture again
   ptap 'text="My effects"'; await 'text="Add from phone"' 15 && say "My effects opens" || { say "My effects does NOT open"; bad=1; }; shot 18_myfx; adb shell input keyevent BACK; sleep 2
   adb shell input tap 500 $SY; sleep 2; seen 'content-desc="Clip start"' || { adb shell input tap 500 $SY; sleep 2; }
   shot 20_before
