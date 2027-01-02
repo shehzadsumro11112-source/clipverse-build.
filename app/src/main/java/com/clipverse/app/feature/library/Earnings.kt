@@ -113,8 +113,8 @@ fun EarningsScreen(onBack: () -> Unit) {
             ) {
                 Text("💰", fontSize = 48.sp); Spacer(Modifier.height(12.dp))
                 Text("Creator Earning Program", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center); Spacer(Modifier.height(12.dp))
-                Text(if (open) "Withdrawals are open" else "Coming Soon", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(EarnGreen).padding(horizontal = 18.dp, vertical = 8.dp))
-                Spacer(Modifier.height(16.dp))
+                if (open) Text("Withdrawals are open", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(EarnGreen).padding(horizontal = 18.dp, vertical = 8.dp))
+                if (open) Spacer(Modifier.height(16.dp))
                 Text("55% to the creator, 45% to ClipVerse", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center); Spacer(Modifier.height(4.dp))
                 Text("Only the money that ads bring in is shared", color = Color(0xFFBFE8CF), fontSize = 14.sp, textAlign = TextAlign.Center)
             }
@@ -124,8 +124,8 @@ fun EarningsScreen(onBack: () -> Unit) {
                 EarnStat("Views today", todayViews.toString(), Modifier.weight(1f)); EarnStat("Total Points", points.toString(), Modifier.weight(1f)); EarnStat("Total money", dollars(mine?.money ?: 0.0), Modifier.weight(1f))
             }
             if (!open) Text(
-                if (approved) "The earning program has not started yet. Points come only from real views on videos with Monetization ON."
-                else "Monetization is locked. Points start when you reach 500 Verscribers and 5000 Views, apply, and ClipVerse approves you. The earning program has not started yet.",
+                if (approved) "Points come only from real views on videos with Monetization ON. Points are not money yet."
+                else "Monetization is locked. Points start when you reach 500 Verscribers and 5000 Views, apply, and ClipVerse approves you. Points are not money yet.",
                 color = CvColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
 
@@ -156,14 +156,14 @@ fun EarningsScreen(onBack: () -> Unit) {
 
             // 5. Points
             EarnCard("⭐ Points") {
-                if (!open) { Text("No money yet: you get Points", color = CvColors.TextPrimary, fontSize = 15.sp); Spacer(Modifier.height(8.dp)) }
+                if (!open) { Text("Your real views give you Points", color = CvColors.TextPrimary, fontSize = 15.sp); Spacer(Modifier.height(8.dp)) }
                 Text("1000 Real Views = 100 Points", color = EarnGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 checked?.let { Spacer(Modifier.height(8.dp)); Text("Your real views: ${it.real}", color = CvColors.TextPrimary, fontSize = 15.sp) }
                 Spacer(Modifier.height(8.dp)); Text("A real view: somebody with a Google login watches for 3 seconds or more. Each person counts once for each video. Your own views do not count.", color = CvColors.TextSecondary, fontSize = 14.sp)
                 if (!open) { Spacer(Modifier.height(8.dp)); Text("Points will be changed into money later", color = CvColors.TextSecondary, fontSize = 15.sp) }
             }
             if (!open) Text(
-                "We will tell every creator when the earning program begins.", color = CvColors.TextPrimary, fontSize = 15.sp, textAlign = TextAlign.Center,
+                "We will tell every creator when Points turn into money.", color = CvColors.TextPrimary, fontSize = 15.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CvColors.Surface).padding(18.dp)
             )
             // 6. What you can do now
