@@ -66,7 +66,7 @@ export function createApp({ db, auth, mailer, env = process.env, scanner = null,
     const mu = music ? music.state() : null;
     res.json({
       ok: true, mail: mailReady(), from: mailReady() ? sender().replace(/^[^@]*/, '…') : '',
-      copyright: st ? { on: true, checked: st.checked, hidden: st.hidden, removed: st.removed, oldDone: st.oldDone, paused: Date.now() < st.pauseUntil } : { on: false },
+      copyright: st ? { on: true, soft: true, checked: st.checked, hidden: st.hidden, removed: st.removed, oldDone: st.oldDone, paused: Date.now() < st.pauseUntil } : { on: false },
       stock: stock ? { on: true, videos: stock.hasKey() } : { on: false },
       voice: voice ? voice.ops() : [],
       ...(songs ? { songs: songs.state() } : {}),

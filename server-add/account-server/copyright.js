@@ -4,8 +4,8 @@ import { spawn } from 'node:child_process';
 
 // ClipVerse copyright check.
 // Every video gets a few still pictures looked at by Gemini. A clip from a film / drama / TV show, a music video,
-// a sports or news broadcast, or a re-upload carrying another app's watermark (TikTok, Instagram, YouTube, ...) counts
-// as copyrighted.
+// a sports or news broadcast counts as copyrighted when it is a plain copy and the check can say what it is (see mustHide).
+// Since January 2027 a little softer: own edits, reactions and videos with the watermark of another app stay public.
 //   - videos that were already on ClipVerse when the check started  -> moved to `videos_removed` (gone for everyone)
 //   - videos uploaded after that                                     -> moved to `videos_hidden` (only the uploader
 //     sees them, in their own profile) + a bell notification
@@ -20,19 +20,27 @@ const R2 = /^https?:\/\/[^/]+\/videos\/[A-Za-z0-9_-]+\/(\d{10,}-[0-9a-f]+\.mp4)(
 const PROMPT = `You check videos uploaded to ClipVerse, a short-video app, for copyright problems.
 You get a few still frames from ONE video, plus its title and caption.
 
-Answer "copyrighted": true only when the frames clearly show one of these:
-- a scene from a film, web series, TV drama, cartoon or TV show (professional production, film look, subtitles of a known film, a clip of famous actors acting a scene)
+Be fair to the uploader: only plain copies of somebody else's production are a problem.
+
+Answer "copyrighted": true only when nearly all frames are plain copies of one of these, with nothing of the uploader in them:
+- a scene from a film, web series, TV drama, cartoon or TV show
 - an official music video or a concert broadcast
 - a sports broadcast or a news channel broadcast (channel logo, score bar, ticker)
-- a re-upload from another app: a TikTok, Instagram/Reels, YouTube/Shorts, Likee, Snack Video, Moj, Josh, Facebook or Snapchat watermark/logo/@username burned into the picture
-- a screen recording of any of the above
+and you can say which one it is: the name of the film / show / song / match, or the channel whose logo is seen.
 
-Answer "copyrighted": false for content the person filmed or made themselves: selfies, vlogs, people talking, dancing, singing,
-pranks, cooking, games they play, travel, pets, their own edits of their own clips, even when music plays in the background.
+Answer "copyrighted": false for
+- everything the person filmed or made themselves: selfies, vlogs, people talking, dancing, singing, acting, pranks, cooking, games they play, travel, pets, own animations, AI videos
+- own work built on something else: reactions, comments, reviews, parody, memes, lip-sync, duets, split screens, photo or clip edits with own texts, a few seconds of a film inside an own video
+- a watermark, logo or @username of TikTok, Instagram, YouTube, CapCut or another app: many people bring their own videos from there (kind "other_app", copyrighted false)
+- music in the background
+- a video that only looks professional
 When unsure, answer false.
 
 Reply with JSON only:
-{"copyrighted": boolean, "confidence": number between 0 and 1, "kind": "film_tv" | "music_video" | "sports" | "news" | "other_app" | "none", "reason": "one short English sentence a normal user understands"}`;
+{"copyrighted": boolean, "confidence": number between 0 and 1, "kind": "film_tv" | "music_video" | "sports" | "news" | "other_app" | "none", "work": "name of the film, show, song, match or channel, else empty", "own_part": boolean (true when the uploader added something of their own), "reason": "one short English sentence a normal user understands"}`;
+
+/** When a video is hidden: only a plain copy of a film, show, music video or broadcast that the check can name and is very sure about. */
+export const mustHide = (res, minConf = 0.9) => !!(res && res.copyrighted && res.confidence >= minConf && res.kind !== 'other_app' && !res.ownPart && String(res.work || '').trim().length >= 2);
 
 // The link of a video is written by people: this server opens only ordinary https links of the internet with it,
 // never a file of this computer, an address inside the network or another kind of link.
@@ -156,6 +164,8 @@ export async function askGemini(frames, video, env, doFetch = fetch) {
     copyrighted: a.copyrighted === true,
     confidence: Math.max(0, Math.min(1, Number(a.confidence) || 0)),
     kind: String(a.kind || 'none').slice(0, 20),
+    work: String(a.work || '').slice(0, 100),
+    ownPart: a.own_part === true,
     reason: String(a.reason || '').slice(0, 160),
     model,
   };
@@ -213,7 +223,7 @@ export function createScanner({ store, env = process.env, dataDir, check, onGood
   if (!st) st = { startedAt: now(), newAfter: now(), oldCursor: null, oldDone: false, checked: 0, hidden: 0, removed: 0, pauseUntil: 0, tries: {} };
   const save = () => fs.writeFileSync(stateFile, JSON.stringify(st));
   save();
-  const minConf = Number(env.CR_MIN_CONFIDENCE) || 0.8;
+  const minConf = Number(env.CR_MIN_CONFIDENCE) || 0.9;
   const perTick = Math.max(1, Number(env.CR_PER_MINUTE) || 4);
 
   async function handle(v, isOld) {
@@ -230,7 +240,7 @@ export function createScanner({ store, env = process.env, dataDir, check, onGood
     delete st.tries[v.id];
     st.checked++;
     let action = 'ok';
-    if (res && res.copyrighted && res.confidence >= minConf) {
+    if (mustHide(res, minConf)) {
       const extra = { cr: { kind: res.kind, reason: res.reason, confidence: res.confidence, old: isOld } };
       if (isOld) {
         if (await store.move(v.id, 'videos_removed', extra)) {
@@ -306,14 +316,16 @@ Listen to the audio clip.
 Answer "music_copyrighted": true only when you recognise a specific, well-known commercially released song or music track
 and can name it (title and singer/band) — a famous film song or a chart hit
 (a professional studio recording by a singer/band/composer: film songs, Bollywood, Punjabi, Pakistani, English pop, rap,
-naat/qawwali studio recordings, TV/film soundtracks) playing as background or main sound.
+naat/qawwali studio recordings, TV/film soundtracks) and the original recording is the main sound: loud and clear for most of the clip.
 
 Answer false for: people talking, people singing themselves without a professional backing track, live street sound,
 ambient noise, pets, simple sound effects, silence, background/stock music, and any song you cannot name.
+Also answer false when the song is only quiet behind somebody who talks, when it plays by chance at a wedding, in a shop, a car or on a TV,
+when only a few seconds of it are heard, and for covers, remixes and karaoke that the person sings or plays.
 When unsure, answer false.
 
 Reply with JSON only:
-{"music_copyrighted": boolean, "confidence": number between 0 and 1, "song": "song name and artist if you recognise it, else empty", "reason": "one short English sentence a normal user understands"}`;
+{"music_copyrighted": boolean, "confidence": number between 0 and 1, "song": "song name and artist if you recognise it, else empty", "main_sound": boolean (true when the original recording is the main sound for most of the clip), "reason": "one short English sentence a normal user understands"}`;
 
 /** Files ffmpeg can read the sound from, best first. */
 export function audioSources(url) {
@@ -344,6 +356,7 @@ export async function askGeminiMusic(audio, video, env, doFetch = fetch) {
     music: a.music_copyrighted === true,
     confidence: Math.max(0, Math.min(1, Number(a.confidence) || 0)),
     song: String(a.song || '').slice(0, 100),
+    main: a.main_sound !== false,
     reason: String(a.reason || '').slice(0, 160),
     model,
   };
@@ -388,7 +401,7 @@ export function createMusicScanner({ store, env = process.env, dataDir, check, n
   if (!st) st = { startedAt: now(), newAfter: now(), oldCursor: null, oldDone: false, checked: 0, muted: 0, pauseUntil: 0, tries: {} };
   const save = () => fs.writeFileSync(stateFile, JSON.stringify(st));
   save();
-  const minConf = Number(env.MU_MIN_CONFIDENCE) || 0.9;
+  const minConf = Number(env.MU_MIN_CONFIDENCE) || 0.95;
   const needSong = env.MU_REQUIRE_SONG !== '0'; // only a song Gemini can name ("Title - Singer") is muted
   const perTick = Math.max(1, Number(env.MU_PER_MINUTE) || 2);
 
@@ -407,7 +420,7 @@ export function createMusicScanner({ store, env = process.env, dataDir, check, n
     delete st.tries[v.id];
     st.checked++;
     let action = 'ok';
-    if (res && res.music && res.confidence >= minConf && (!needSong || String(res.song || '').trim().length >= 3)) {
+    if (res && res.music && res.main !== false && res.confidence >= minConf && (!needSong || String(res.song || '').trim().length >= 3)) {
       if (await store.mute(v.id, { song: res.song, reason: res.reason, confidence: res.confidence })) {
         action = 'muted'; st.muted++;
         await store.notify(v.uid, 'music_muted', v.id, res.song || res.reason).catch(() => {});

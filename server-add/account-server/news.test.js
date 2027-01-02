@@ -59,7 +59,7 @@ test('phones that do not exist any more are forgotten; no name, no words', async
 test('the copyright check tells it for new videos that stay, never for hidden or old ones', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cr-')); const good = []; const moved = [];
   const list = [{ id: 'ok1', uid: 'a', createdMs: NOW + 1 }, { id: 'film1', uid: 'a', createdMs: NOW + 2 }]; const old = [{ id: 'old1', uid: 'a', createdMs: NOW - 9 }];
-  const sc = createScanner({ dataDir: dir, now: () => NOW, log: () => {}, onGood: async v => { good.push(v.id); if (v.id === 'ok1') throw new Error('push is down'); }, check: async v => (v.id === 'film1' ? { copyrighted: true, confidence: 1, kind: 'film', reason: 'x' } : { copyrighted: false, confidence: 1 }),
+  const sc = createScanner({ dataDir: dir, now: () => NOW, log: () => {}, onGood: async v => { good.push(v.id); if (v.id === 'ok1') throw new Error('push is down'); }, check: async v => (v.id === 'film1' ? { copyrighted: true, confidence: 1, work: 'Some Film', kind: 'film', reason: 'x' } : { copyrighted: false, confidence: 1 }),
     store: { listNew: async (a, n) => list.filter(v => v.createdMs > a).slice(0, n), listOld: async c => (c ? [] : old), move: async id => { moved.push(id); return true; }, notify: async () => {} } });
   await sc.tick(); await sc.tick(); assert.deepEqual(good, ['ok1']); assert.deepEqual(moved, ['film1']); assert.equal(sc.state().newAfter, NOW + 2);
 });

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openable, audioSources, frameSources, collectFrames, askGemini, createScanner, QuotaError, BusyError } from './copyright.js';
+import { openable, audioSources, frameSources, collectFrames, askGemini, createScanner, mustHide, QuotaError, BusyError } from './copyright.js';
 import { createApp } from './app.js';
 
 test('pictures come from the right place for every host', () => {
@@ -28,9 +28,9 @@ test('frames: a file that fails is skipped, the next one is used', async () => {
 });
 
 test('Gemini answer is read; 429 means "wait"', async () => {
-  const ok = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"copyrighted":true,"confidence":0.93,"kind":"film_tv","reason":"A scene from a Bollywood film."}' }] } }] }) });
+  const ok = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"copyrighted":true,"confidence":0.93,"kind":"film_tv","work":"Sholay","own_part":false,"reason":"A scene from a Bollywood film."}' }] } }] }) });
   const a = await askGemini([Buffer.alloc(600)], { title: 'x' }, { GEMINI_API_KEY: 'k' }, ok);
-  assert.deepEqual(a, { copyrighted: true, confidence: 0.93, kind: 'film_tv', reason: 'A scene from a Bollywood film.', model: 'gemini-flash-lite-latest' });
+  assert.deepEqual(a, { copyrighted: true, confidence: 0.93, kind: 'film_tv', work: 'Sholay', ownPart: false, reason: 'A scene from a Bollywood film.', model: 'gemini-flash-lite-latest' });
   await assert.rejects(askGemini([Buffer.alloc(600)], {}, { GEMINI_API_KEY: 'k' }, async () => ({ ok: false, status: 429, json: async () => ({}) })), e => e instanceof QuotaError && !(e instanceof BusyError));
   // first model busy, second one answers
   const asked = [];
@@ -63,23 +63,23 @@ test('old copyright videos are removed, new ones hidden + notified, originals le
     { id: 'o2', uid: 'b', createdMs: 200, title: 'my vlog' },
     { id: 'o3', uid: 'c', createdMs: 300, title: 'tiktok reupload' },
   ]);
-  const verdict = { 'film clip': [true, 0.9, 'film_tv'], 'tiktok reupload': [true, 0.95, 'other_app'], 'new movie': [true, 0.85, 'film_tv'], 'unsure': [true, 0.5, 'film_tv'] };
+  const verdict = { 'film clip': [true, 0.9, 'film_tv'], 'tiktok reupload': [true, 0.95, 'other_app'], 'new movie': [true, 0.95, 'film_tv'], 'unsure': [true, 0.5, 'film_tv'] };
   let quota = false;
   let busy = false;
   const check = async v => {
     if (busy) throw new BusyError('busy');
     if (quota) throw new QuotaError('Gemini 429');
     const x = verdict[v.title];
-    return x ? { copyrighted: x[0], confidence: x[1], kind: x[2], reason: 'r' } : { copyrighted: false, confidence: 0.1, kind: 'none', reason: '' };
+    return x ? { copyrighted: x[0], confidence: x[1], kind: x[2], work: 'Some Film', reason: 'r' } : { copyrighted: false, confidence: 0.1, kind: 'none', reason: '' };
   };
   const sc = createScanner({ store, dataDir: dir, check, now: () => t, env: { CR_PER_MINUTE: '2' }, log: () => {} });
   await sc.tick(); // o1 removed, o2 ok
-  await sc.tick(); // o3 removed
+  await sc.tick(); // o3: only the watermark of another app, stays
   store.videos.push({ id: 'n1', uid: 'd', createdMs: 2000, title: 'new movie' }, { id: 'n2', uid: 'e', createdMs: 2100, title: 'unsure' });
   t = 3000;
   const st = await sc.tick();
-  assert.deepEqual(store.moved, [['o1', 'videos_removed', 'film_tv'], ['o3', 'videos_removed', 'other_app'], ['n1', 'videos_hidden', 'film_tv']]);
-  assert.deepEqual(store.notes, [['a', 'copyright_removed', 'o1'], ['c', 'copyright_removed', 'o3'], ['d', 'copyright', 'n1']]);
+  assert.deepEqual(store.moved, [['o1', 'videos_removed', 'film_tv'], ['n1', 'videos_hidden', 'film_tv']]);
+  assert.deepEqual(store.notes, [['a', 'copyright_removed', 'o1'], ['d', 'copyright', 'n1']]);
   assert.equal(store.videos.some(v => v.id === 'n2'), true); // 0.5 sure: left alone
   assert.equal(st.checked, 5);
   // quota: pause 15 minutes, nothing lost
@@ -99,7 +99,7 @@ test('old copyright videos are removed, new ones hidden + notified, originals le
   // restart keeps the place
   const again = createScanner({ store, dataDir: dir, check, now: () => t, log: () => {} });
   assert.equal(again.state().hidden, 2);
-  assert.equal(again.state().removed, 2);
+  assert.equal(again.state().removed, 1);
 });
 
 test('/videos/hidden: only the logged-in uploader gets their hidden videos', async () => {
@@ -140,10 +140,17 @@ test('sound is cut from a video; a video without sound gives nothing', async () 
   srv.close();
 });
 
+test('only plain copies that the check can name are hidden', () => {
+  const film = { copyrighted: true, confidence: 0.95, kind: 'film_tv', work: 'Sholay' };
+  assert.equal(mustHide(film), true);
+  for (const x of [{ confidence: 0.85 }, { kind: 'other_app' }, { ownPart: true }, { work: '' }, { copyrighted: false }]) assert.equal(mustHide({ ...film, ...x }), false, JSON.stringify(x));
+  assert.equal(mustHide(null), false); assert.equal(mustHide({ skipped: 'error' }), false);
+});
+
 test('music answer is read', async () => {
   const ok = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"music_copyrighted":true,"confidence":0.9,"song":"Song - Singer","reason":"A released film song plays."}' }] } }] }) });
   const r = await askGeminiMusic(Buffer.alloc(5000), {}, { GEMINI_API_KEY: 'k' }, ok);
-  assert.deepEqual(r, { music: true, confidence: 0.9, song: 'Song - Singer', reason: 'A released film song plays.', model: 'gemini-flash-lite-latest' });
+  assert.deepEqual(r, { music: true, confidence: 0.9, song: 'Song - Singer', main: true, reason: 'A released film song plays.', model: 'gemini-flash-lite-latest' });
 });
 
 test('music scanner mutes copyrighted songs only, skips restored ones, tells the uploader', async () => {
@@ -162,10 +169,10 @@ test('music scanner mutes copyrighted songs only, skips restored ones, tells the
     async notify(to, type, vid) { notes.push([to, type, vid]); },
   };
   videos.push({ id: 'e', uid: 'u5', createdMs: 50, title: 'noname' });
-  const check = async v => ({ song: { music: true, confidence: 0.92, song: 'X - Y', reason: 'r' }, talk: { music: false, confidence: 0.1 }, weak: { music: true, confidence: 0.6, song: 'Z' }, noname: { music: true, confidence: 0.95, song: '', reason: 'studio song' } })[v.title];
+  const check = async v => ({ song: { music: true, confidence: 0.97, song: 'X - Y', reason: 'r' }, talk: { music: false, confidence: 0.1 }, weak: { music: true, confidence: 0.99, song: 'Z', main: false }, noname: { music: true, confidence: 0.95, song: '', reason: 'studio song' } })[v.title];
   const sc = createMusicScanner({ store, dataDir: dir, check, now: () => 1000, env: { MU_PER_MINUTE: '2' }, log: () => {} });
   await sc.tick(); await sc.tick(); await sc.tick(); await sc.tick();
-  assert.deepEqual(muted, [['a', 'X - Y']]); // 'noname' (no song name) and 'weak' (0.6) stay
+  assert.deepEqual(muted, [['a', 'X - Y']]); // 'noname' (no song name) and 'weak' (only in the background) stay
   assert.deepEqual(notes, [['u1', 'music_muted', 'a']]);
   assert.equal(sc.state().oldDone, true);
 });
