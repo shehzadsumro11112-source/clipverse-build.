@@ -147,6 +147,14 @@ class MovieTest {
         ProjectStore.delete(ctx, "p9"); assertTrue(lut.exists())
     }
 
+    @Test fun thePictureWaitsForTheSoundOnlyWhereThereIsSound() {
+        val p = SoundPace(listOf(0L until 60_000L, 120_000L until 180_000L)); val m = p.meter(0L)
+        m.configure(androidx.media3.common.audio.AudioProcessor.AudioFormat(48_000, 1, androidx.media3.common.C.ENCODING_PCM_16BIT)); m.flush()
+        assertTrue(!p.ahead(10_000)); assertTrue(p.ahead(20_000)); assertTrue("a silent clip", !p.ahead(90_000)); assertTrue("the sound of this part has not begun", !p.ahead(150_000))
+        m.queueInput(ByteBuffer.allocateDirect(48_000 * 2 * 10).order(ByteOrder.nativeOrder())); m.output            // ten seconds
+        assertTrue(!p.ahead(20_000)); assertTrue(p.ahead(30_000))
+    }
+
     /** a film of some gigabytes stays in the gallery; the app keeps a note */
     @Test fun aFilmIsNotCopied() {
         val files = com.clipverse.app.feature.editor.EditorFiles; val v = File(ctx.cacheDir, "a.mp4").apply { writeText("v") }

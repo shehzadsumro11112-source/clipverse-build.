@@ -446,6 +446,7 @@ class ExportManager(context: Context) {
         // the first sound decides how the whole mix is made, and many phones film with one microphone: with a song every clip becomes 48 kHz stereo, so the song stays as good as it is
         val song = mode < 3 && (state.audio != null || state.extraAudios.isNotEmpty())
         val soundOnly = HashMap<Long, EditedMediaItem>()
+        val pace = if (apart) SoundPace(state.clips.runningFold(0L) { t, c -> t + c.timelineMs }.zip(state.clips).filter { (_, c) -> c.volume > 0f && hasAudio(c.uri) }.map { (t, c) -> t until t + c.timelineMs }) else null
         val videoItems = state.clips.mapIndexed { ci, c ->
             val audioFx = mutableListOf<AudioProcessor>()
             val videoFx = mutableListOf<Effect>()
@@ -484,7 +485,7 @@ class ExportManager(context: Context) {
                 ).build()
             ).let { b ->
                 // the sound in a track of its own (see stillAtACut)
-                if (apart && c.volume > 0f && hasAudio(c.uri)) soundOnly[c.id] = b.setRemoveVideo(true).setEffects(Effects(audioFx, emptyList())).build()
+                if (pace != null && c.volume > 0f && hasAudio(c.uri)) soundOnly[c.id] = b.setRemoveVideo(true).setEffects(Effects(audioFx + pace.meter(state.clips.take(ci).sumOf { it.timelineMs }), emptyList())).build()
                 b.setRemoveVideo(false).setRemoveAudio(c.volume == 0f || apart).setEffects(Effects(if (apart) emptyList() else audioFx, videoFx)).build()
             }
         }
@@ -613,6 +614,7 @@ class ExportManager(context: Context) {
 
         // --- project-wide video effects: mirror, rotate, crop, filter, then resolution, overlays
         val effects = mutableListOf<Effect>()
+        pace?.let { effects += it.brake() }
         if (pip == null) {
             if (state.clips.any { it.keyframes.isNotEmpty() }) effects += clipMotionEffect(state.clips) { us -> us / 1000L }
             effects += projectVideoEffects(state)
