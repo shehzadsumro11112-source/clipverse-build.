@@ -157,11 +157,11 @@ class FilmPhoneTest {
         ex.release(); return l to rate
     }
 
-    private fun film(name: String, cuts: List<Pair<Long, Long>>, big: Boolean, fps: Int = 0, soft: Boolean = false) {
+    private fun film(name: String, cuts: List<Pair<Long, Long>>, big: Boolean, fps: Int = 0, vol: Float = 1f) {
         val src = File(ctx.filesDir, "film3h.mp4"); assumeTrue("no film", src.canRead() && src.length() > 0); val u = Uri.fromFile(src)
-        val cl = cuts.mapIndexed { i, (a, b) -> Clip(i + 1L, u, 10_800_000L, a, b, 320, 180) }; val total = cl.sumOf { it.timelineMs }
+        val cl = cuts.mapIndexed { i, (a, b) -> Clip(i + 1L, u, 10_800_000L, a, b, 320, 180, volume = vol) }; val total = cl.sumOf { it.timelineMs }
         val s = EditorState(clips = cl, crop = "16:9", texts = listOf(TextItem(9, "THE END", TextKind.TEXT, total - 60_000, total - 10_000, sizeFrac = .2f, y = .5f, styleIndex = 2)))
-        val f = export(s, name) { it.fps = fps; it.softFirst = soft; it.bigFrom = if (big) 0L else Long.MAX_VALUE }
+        val f = export(s, name) { it.fps = fps;  it.bigFrom = if (big) 0L else Long.MAX_VALUE }
         val r = MediaMetadataRetriever(); r.setDataSource(f.path); val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); r.release()
         val a = frame(f, total - 30_000, name).mean(.4f, .45f, .6f, .55f); val b = frame(f, total - 90_000).mean(.4f, .45f, .6f, .55f); val (ends, rate) = tracks(f); say("$name: $ms of $total ms, last minute $a, before it $b, picture and sound end at $ends ms, sound $rate Hz"); f.delete()
         ends.forEach { assertEquals("picture and sound run apart: $ends of $total", total.toDouble(), it.toDouble(), 1150.0) }
@@ -183,8 +183,9 @@ class FilmPhoneTest {
     @Test fun f_half_an_hour() = film("half_hour", listOf(0L to 900_000L, 5_000_000L to 5_900_000L), big = false)
     @Test fun g_half_an_hour_big_writer() = film("half_hour_big", listOf(0L to 900_000L, 5_000_000L to 5_900_000L), big = true)
     @Test fun h_three_hours() = film("three_hours", listOf(0L to 3_600_000L, 3_600_000L to 7_200_000L, 7_200_000L to 10_798_000L), big = true)
-    /** The same with Android's own decoders (the video decoder of the Android 14 emulator keeps every picture in the memory of the computer, no phone does). */
-    @Test fun k_three_hours_soft() = film("three_hours_soft", listOf(0L to 3_600_000L, 3_600_000L to 7_200_000L, 7_200_000L to 10_798_000L), big = true, soft = true)
+    /** One clip of an hour, with and without sound: shows what fills the memory of a phone. */
+    @Test fun m_one_hour_silent() = film("one_hour_silent", listOf(0L to 3_600_000L), big = true, vol = 0f)
+    @Test fun n_one_hour() = film("one_hour", listOf(0L to 3_600_000L), big = true)
     @Test fun i_sound_picture() {
         val src = File(ctx.filesDir, "film3h.mp4"); assumeTrue("no film", src.canRead() && src.length() > 0)
         val t0 = System.currentTimeMillis(); val l = runBlocking { SoundPicture.read(ctx, Uri.fromFile(src)) }; say("sound picture of three hours: ${l?.size} values in ${(System.currentTimeMillis() - t0) / 1000} s"); assertTrue((l?.size ?: 0) > 3 * 3600 * 39)

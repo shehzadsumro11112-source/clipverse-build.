@@ -85,7 +85,6 @@ class ExportManager(context: Context) {
     private var videoBitrate: Int = 0
     /** more than Android's own file writer can count */
     private var bigFile = false
-    internal var softFirst = false                          // (a test uses Android's own decoders from the start)
     internal var bigFrom = FilmSize.BIG_FILE               // (a test makes it small)
     /** Version 20: picture 2 of the overlap transitions (read from the files while exporting) */
     private var headFrames: ExportHeadFrames? = null
@@ -165,7 +164,7 @@ class ExportManager(context: Context) {
             probe += "transitions: ${cuts.size}, pictures read before the export: $got"
         }
         while (ways.isNotEmpty()) {
-            val way = ways.removeFirst().let { if (softFirst && !it.soft) Way(it.mode, it.frames, true, it.apart) else it }; val mode = way.mode; val frames = way.frames
+            val way = ways.removeFirst(); val mode = way.mode; val frames = way.frames
             val label = modeLabel(mode, frames) + (if (way.soft) ", Android's own decoders" else "") + if (way.apart) ", sound apart" else ""
             try {
                 pipSettings = null
