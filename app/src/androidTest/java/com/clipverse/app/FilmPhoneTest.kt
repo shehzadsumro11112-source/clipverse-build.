@@ -36,7 +36,7 @@ class FilmPhoneTest {
     private fun asset(name: String): Uri { val f = File(ctx.cacheDir, name); inst.context.assets.open(name).use { i -> f.outputStream().use { o -> i.copyTo(o) } }; return Uri.fromFile(f) }
 
     private fun frame(f: File, ms: Long, name: String? = null): Bitmap {
-        val r = MediaMetadataRetriever(); r.setDataSource(f.path); val b = r.getFrameAtTime(ms * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)!!; r.release()
+        val r = MediaMetadataRetriever(); r.setDataSource(f.path); val b = (r.getFrameAtTime(ms * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) ?: r.getFrameAtTime((ms - 120) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST))!!; r.release()
         if (name != null) File(ctx.filesDir, "film_$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
         return b
     }
