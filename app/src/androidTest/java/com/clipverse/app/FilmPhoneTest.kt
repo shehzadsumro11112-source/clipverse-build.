@@ -147,13 +147,24 @@ class FilmPhoneTest {
         frame(f, 5000); val l = loud(f, listOf(1000L, 3000L, 5000L)); say("big writer: loudness $l"); assertTrue("$l", l.any { it > 0.001 })
     }
 
+    /** when the last picture and the last piece of sound begin, and the sample rate */
+    private fun tracks(f: File): Pair<List<Long>, Int> {
+        val ex = MediaExtractor(); ex.setDataSource(f.path); var rate = 0
+        val l = (0 until ex.trackCount).map { t ->
+            val m = ex.getTrackFormat(t); if (m.getString(MediaFormat.KEY_MIME)!!.startsWith("audio/")) rate = m.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            ex.selectTrack(t); ex.seekTo(Long.MAX_VALUE / 4, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); var last = -1L; while (ex.sampleTime >= 0) { last = maxOf(last, ex.sampleTime / 1000); if (!ex.advance()) break }; ex.unselectTrack(t); last
+        }
+        ex.release(); return l to rate
+    }
+
     private fun film(name: String, cuts: List<Pair<Long, Long>>, big: Boolean, fps: Int = 0) {
         val src = File(ctx.filesDir, "film3h.mp4"); assumeTrue("no film", src.canRead() && src.length() > 0); val u = Uri.fromFile(src)
         val cl = cuts.mapIndexed { i, (a, b) -> Clip(i + 1L, u, 10_800_000L, a, b, 320, 180) }; val total = cl.sumOf { it.timelineMs }
         val s = EditorState(clips = cl, crop = "16:9", texts = listOf(TextItem(9, "THE END", TextKind.TEXT, total - 60_000, total - 10_000, sizeFrac = .2f, y = .5f, styleIndex = 2)))
         val f = export(s, name) { it.fps = fps; it.bigFrom = if (big) 0L else Long.MAX_VALUE }
         val r = MediaMetadataRetriever(); r.setDataSource(f.path); val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); r.release()
-        val a = frame(f, total - 30_000, name).mean(.4f, .45f, .6f, .55f); val b = frame(f, total - 90_000).mean(.4f, .45f, .6f, .55f); say("$name: $ms of $total ms, last minute $a, before it $b"); f.delete()
+        val a = frame(f, total - 30_000, name).mean(.4f, .45f, .6f, .55f); val b = frame(f, total - 90_000).mean(.4f, .45f, .6f, .55f); val (ends, rate) = tracks(f); say("$name: $ms of $total ms, last minute $a, before it $b, picture and sound end at $ends ms, sound $rate Hz"); f.delete()
+        ends.forEach { assertEquals("picture and sound run apart: $ends of $total", total.toDouble(), it.toDouble(), 1150.0) }
         assertEquals(total.toDouble(), ms.toDouble(), 1500.0); assertTrue("the text in the last minute $a $b", a > b + 30)
     }
 

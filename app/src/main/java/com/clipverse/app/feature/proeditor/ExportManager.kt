@@ -652,7 +652,9 @@ class ExportManager(context: Context) {
         effects += blendEffects                       // blended layers sit under the texts / stickers
         overlays.chunked(14).forEach { effects += OverlayEffect(ImmutableList.copyOf(it)) }        // Media3 refuses more than 15 in one effect
 
-        val builder = Composition.Builder(sequences).setEffects(Effects(emptyList(), effects))
+        // The writer for big files counts the time of the sound in 1/48000 s and rounds every piece: with 44.1 kHz the sound came 4 seconds late at the end of three hours. With 48 kHz nothing is rounded.
+        val sound = if (bigFile) listOf<AudioProcessor>(SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }) else emptyList()
+        val builder = Composition.Builder(sequences).setEffects(Effects(sound, effects))
         if (pips.isNotEmpty()) {
             val ps = PipCompositorSettings(layersTopFirst, layersTopFirst.map { layerSize(it) }, frame)
             pipSettings = ps
