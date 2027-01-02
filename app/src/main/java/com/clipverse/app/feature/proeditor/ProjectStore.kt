@@ -177,6 +177,7 @@ object ProjectStore {
             s.state.overlays.forEach { add(it.uri) }
             s.state.images.forEach { add(it.uri) }
             add(s.state.audio?.uri); s.state.extraAudios.forEach { add(it.uri) }; add(s.state.voice?.uri)
+            s.state.lutPath?.let { out += it }
         }
         return out
     }
@@ -196,7 +197,8 @@ object ProjectStore {
                 add(s.state.audio?.uri); s.state.extraAudios.forEach { add(it.uri) }; add(s.state.voice?.uri)
                 val appDir = ctx.filesDir.absolutePath
                 val library = runCatching { MusicLibrary.dir(ctx).absolutePath }.getOrDefault("\u0000")
-                for (p in mine) if (p !in stillUsed && p.startsWith(appDir) && !p.startsWith(library)) runCatching { File(p).delete() }
+                val effects = MyFx.dir(ctx).absolutePath
+                for (p in mine) if (p !in stillUsed && p.startsWith(appDir) && !p.startsWith(library) && !p.startsWith(effects)) runCatching { File(p).delete() }
             }
         }
     }

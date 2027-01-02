@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -202,13 +204,15 @@ fun UprightToolbar(tools: UprightTools, modifier: Modifier = Modifier) {
 
 /** First level. */
 fun uprightRoot(
-    onEdit: () -> Unit, onPart: (String) -> Unit, onCaptions: () -> Unit, onFilters: () -> Unit, onAdjust: () -> Unit, onStickers: () -> Unit, onRatio: () -> Unit, onStock: () -> Unit
+    onEdit: () -> Unit, onPart: (String) -> Unit, onCaptions: () -> Unit, onFilters: () -> Unit, onAdjust: () -> Unit, onStickers: () -> Unit, onRatio: () -> Unit, onStock: () -> Unit, onMovie: () -> Unit, onMyFx: () -> Unit
 ): List<CtxItem> = listOf(
     CtxItem("Edit", Icons.Filled.ContentCut, onClick = onEdit),
     CtxItem("Audio", Icons.Filled.MusicNote) { onPart("audio") },
     CtxItem("Text", Icons.Filled.TextFields) { onPart("text") },
     CtxItem("Overlay", Icons.Filled.Layers) { onPart("overlay") },
     CtxItem("Effects", Icons.Filled.AutoAwesome) { onPart("effects") },
+    CtxItem("My effects", Icons.Filled.CreateNewFolder, onClick = onMyFx),
+    CtxItem("Movie", Icons.Filled.Movie, onClick = onMovie),
     CtxItem("Captions", Icons.Filled.ClosedCaption, onClick = onCaptions),
     CtxItem("Filters", Icons.Filled.FilterVintage, onClick = onFilters),
     CtxItem("Adjust", Icons.Filled.Tune, onClick = onAdjust),

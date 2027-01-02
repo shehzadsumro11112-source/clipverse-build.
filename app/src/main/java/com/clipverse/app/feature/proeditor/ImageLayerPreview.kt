@@ -326,6 +326,7 @@ fun TextLayerView(
                 fontFamily = fontSpecs[item.fontIndex.coerceIn(0, fontSpecs.lastIndex)].compose,
                 fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
                 fontStyle = if (style.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                textAlign = if (item.center) androidx.compose.ui.text.style.TextAlign.Center else null,
                 modifier = Modifier
                     .graphicsLayer { rotationZ = item.rotation }
                     .then(if (selected) Modifier.border(1.5.dp, Color.White) else Modifier)

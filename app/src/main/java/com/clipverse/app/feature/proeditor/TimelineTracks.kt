@@ -141,19 +141,21 @@ private fun dragMs(pxPerMs: Float, currentMs: Long, onStart: () -> Unit, onChang
 @Composable
 fun SoundLane(
     item: AudioItem?, totalMs: Long, pxPerMs: Float, color: Color, icon: ImageVector, selected: Boolean,
-    onClick: () -> Unit, onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit
+    onClick: () -> Unit, onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit, win: TimeWindow = TimeWindow(0f, 0f)
 ) {
     val density = LocalDensity.current
     Box(Modifier.fillMaxWidth().height(TimelineLayout.AudioH)) {
         if (item != null) {
             val lenMs = min(item.durationMs, max(totalMs - item.startMs, 300L))
-            val width = with(density) { (lenMs * pxPerMs).toDp() }.coerceAtLeast(90.dp)
+            val whole = max(lenMs * pxPerMs, with(density) { 90.dp.toPx() })
+            val p = win.part(item.startMs * pxPerMs, whole)
+            val width = with(density) { p.width.toDp() }
             val drag = dragMs(pxPerMs, item.startMs, onGestureStart, onMove)
             val peaks = rememberWaveform(item)   // null for music; only a text-to-speech voice has a waveform
             val shownPart = (lenMs.toFloat() / item.durationMs.coerceAtLeast(1L)).coerceIn(0.02f, 1f)
             Row(
                 Modifier
-                    .offset { IntOffset((item.startMs * pxPerMs).roundToInt(), 0) }
+                    .offset { IntOffset(p.x.roundToInt(), 0) }
                     .width(width).height(TimelineLayout.AudioH)
                     .clip(RoundedCornerShape(8.dp)).background(color)
                     .then(
@@ -177,8 +179,8 @@ fun SoundLane(
                     .then(
                         if (item.fadeInMs > 0L || item.fadeOutMs > 0L) Modifier.drawBehind {
                             val ramp = Color.Black.copy(alpha = 0.28f)
-                            val fi = (item.fadeInMs * pxPerMs).coerceIn(0f, size.width)
-                            val fo = (item.fadeOutMs * pxPerMs).coerceIn(0f, size.width)
+                            val fi = if (p.cut > 0f) 0f else (item.fadeInMs * pxPerMs).coerceIn(0f, size.width)
+                            val fo = if (p.cut + p.width < whole - 1f) 0f else (item.fadeOutMs * pxPerMs).coerceIn(0f, size.width)
                             if (fi > 0f) drawPath(androidx.compose.ui.graphics.Path().apply {
                                 moveTo(0f, 0f); lineTo(fi, 0f); lineTo(0f, size.height); close()
                             }, ramp)
@@ -209,19 +211,20 @@ fun SoundLane(
 fun OverlayLane(
     overlay: OverlayClip, selected: Boolean, pxPerMs: Float,
     onSelect: () -> Unit, onGestureStart: () -> Unit,
-    onMove: (Long) -> Unit, onResize: (Long, Long) -> Unit
+    onMove: (Long) -> Unit, onResize: (Long, Long) -> Unit, win: TimeWindow = TimeWindow(0f, 0f)
 ) {
     val density = LocalDensity.current
     Box(Modifier.fillMaxWidth().height(TimelineLayout.AudioH)) {
         run {
-            val width = with(density) { (overlay.lengthMs * pxPerMs).toDp() }.coerceAtLeast(64.dp)
+            val p = win.part(overlay.timelineStartMs * pxPerMs, max(overlay.lengthMs * pxPerMs, with(density) { 64.dp.toPx() }))
+            val width = with(density) { p.width.toDp() }
             val shape = RoundedCornerShape(8.dp)
             val body = dragMs(pxPerMs, overlay.timelineStartMs, { onSelect(); onGestureStart() }, onMove)
             val left = dragMs(pxPerMs, overlay.timelineStartMs, onGestureStart) { onResize(it, overlay.timelineEndMs) }
             val right = dragMs(pxPerMs, overlay.timelineEndMs, onGestureStart) { onResize(overlay.timelineStartMs, it) }
             Box(
                 Modifier
-                    .offset { IntOffset((overlay.timelineStartMs * pxPerMs).roundToInt(), 0) }
+                    .offset { IntOffset(p.x.roundToInt(), 0) }
                     .width(width).height(TimelineLayout.AudioH)
             ) {
                 Row(
@@ -246,7 +249,7 @@ fun OverlayLane(
                         Modifier.matchParentSize().drawBehind {
                             val r = 5.dp.toPx()
                             overlay.keyframes.forEach { k ->
-                                val cx = k.tMs * pxPerMs
+                                val cx = k.tMs * pxPerMs - p.cut
                                 val cy = size.height / 2f
                                 val d = androidx.compose.ui.graphics.Path().apply {
                                     moveTo(cx, cy - r); lineTo(cx + r, cy); lineTo(cx, cy + r); lineTo(cx - r, cy); close()
@@ -268,14 +271,14 @@ fun OverlayLane(
 @Composable
 fun AudioLane(
     audio: AudioItem?, totalMs: Long, pxPerMs: Float, selected: Boolean = false,
-    onClick: () -> Unit, onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit
-) = SoundLane(audio, totalMs, pxPerMs, AudioColor, Icons.Filled.MusicNote, selected, onClick, onRemove, onGestureStart, onMove)
+    onClick: () -> Unit, onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit, win: TimeWindow = TimeWindow(0f, 0f)
+) = SoundLane(audio, totalMs, pxPerMs, AudioColor, Icons.Filled.MusicNote, selected, onClick, onRemove, onGestureStart, onMove, win)
 
 @Composable
 fun VoiceLane(
     voice: AudioItem?, totalMs: Long, pxPerMs: Float,
-    onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit
-) = SoundLane(voice, totalMs, pxPerMs, VoiceColor, Icons.Filled.Mic, false, {}, onRemove, onGestureStart, onMove)
+    onRemove: () -> Unit, onGestureStart: () -> Unit, onMove: (Long) -> Unit, win: TimeWindow = TimeWindow(0f, 0f)
+) = SoundLane(voice, totalMs, pxPerMs, VoiceColor, Icons.Filled.Mic, false, {}, onRemove, onGestureStart, onMove, win)
 
 /**
  * Text lanes (inside the sliding content): every text / caption / sticker is a bar from its start to its end time.
@@ -285,22 +288,23 @@ fun VoiceLane(
 fun TextLanes(
     texts: List<TextItem>, selectedId: Long?, pxPerMs: Float,
     onSelect: (TextItem) -> Unit, onGestureStart: () -> Unit,
-    onMove: (Long, Long) -> Unit, onResize: (Long, Long, Long) -> Unit
+    onMove: (Long, Long) -> Unit, onResize: (Long, Long, Long) -> Unit, win: TimeWindow = TimeWindow(0f, 0f)
 ) {
     val density = LocalDensity.current
     val (lanes, count) = textLanes(texts)
     Box(Modifier.fillMaxWidth().height(TimelineLayout.LaneH * max(1, count))) {
-        texts.forEach { t -> androidx.compose.runtime.key(t.id) {
+        texts.forEach { t -> if (t.id == selectedId || win.wide == 0f || win.has(t.startMs * pxPerMs, (t.endMs - t.startMs) * pxPerMs + 200f)) androidx.compose.runtime.key(t.id) {
             val lane = lanes[t.id] ?: 0
             val selected = t.id == selectedId
-            val widthDp = with(density) { ((t.endMs - t.startMs) * pxPerMs).toDp() }.coerceAtLeast(56.dp)
+            val p = win.part(t.startMs * pxPerMs, max((t.endMs - t.startMs) * pxPerMs, with(density) { 56.dp.toPx() }))
+            val widthDp = with(density) { p.width.toDp() }
             val shape = RoundedCornerShape(8.dp)
             val body = dragMs(pxPerMs, t.startMs, { onSelect(t); onGestureStart() }) { onMove(t.id, it) }
             val left = dragMs(pxPerMs, t.startMs, onGestureStart) { onResize(t.id, it, t.endMs) }
             val right = dragMs(pxPerMs, t.endMs, onGestureStart) { onResize(t.id, t.startMs, it) }
             Box(
                 Modifier
-                    .offset { IntOffset((t.startMs * pxPerMs).roundToInt(), with(density) { (TimelineLayout.LaneH * lane).roundToPx() }) }
+                    .offset { IntOffset(p.x.roundToInt(), with(density) { (TimelineLayout.LaneH * lane).roundToPx() }) }
                     .width(widthDp).height(TimelineLayout.LaneH - 4.dp)
             ) {
                 Row(
@@ -337,7 +341,7 @@ fun TextLanes(
 fun ImageLanes(
     images: List<ImageLayer>, selectedId: Long?, pxPerMs: Float,
     onSelect: (Long) -> Unit, onGestureStart: () -> Unit,
-    onMove: (Long, Long) -> Unit, onResize: (Long, Long, Long) -> Unit
+    onMove: (Long, Long) -> Unit, onResize: (Long, Long, Long) -> Unit, win: TimeWindow = TimeWindow(0f, 0f)
 ) {
     val density = LocalDensity.current
     val (lanes, count) = imageLaneMap(images)
@@ -345,14 +349,15 @@ fun ImageLanes(
         images.forEach { l -> androidx.compose.runtime.key(l.id) {
             val lane = lanes[l.id] ?: 0
             val selected = l.id == selectedId
-            val widthDp = with(density) { ((l.endMs - l.startMs) * pxPerMs).toDp() }.coerceAtLeast(56.dp)
+            val p = win.part(l.startMs * pxPerMs, max((l.endMs - l.startMs) * pxPerMs, with(density) { 56.dp.toPx() }))
+            val widthDp = with(density) { p.width.toDp() }
             val shape = RoundedCornerShape(8.dp)
             val body = dragMs(pxPerMs, l.startMs, { onSelect(l.id); onGestureStart() }) { onMove(l.id, it) }
             val left = dragMs(pxPerMs, l.startMs, onGestureStart) { onResize(l.id, it, l.endMs) }
             val right = dragMs(pxPerMs, l.endMs, onGestureStart) { onResize(l.id, l.startMs, it) }
             Box(
                 Modifier
-                    .offset { IntOffset((l.startMs * pxPerMs).roundToInt(), with(density) { (TimelineLayout.LaneH * lane).roundToPx() }) }
+                    .offset { IntOffset(p.x.roundToInt(), with(density) { (TimelineLayout.LaneH * lane).roundToPx() }) }
                     .width(widthDp).height(TimelineLayout.LaneH - 4.dp)
             ) {
                 Row(

@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -232,9 +233,10 @@ fun TextInputDialog(
 /** 720p Free / 1080p Go Pro / 4K Go Pro. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExportOptionsSheet(isPro: Boolean, onPick: (ExportQuality) -> Unit, onDismiss: () -> Unit, onSettings: (fps: Int, high: Boolean) -> Unit = { _, _ -> }) {
+fun ExportOptionsSheet(isPro: Boolean, onPick: (ExportQuality) -> Unit, onDismiss: () -> Unit, onSettings: (fps: Int, high: Boolean) -> Unit = { _, _ -> }, totalMs: Long = 0L, aspect: Float = 9f / 16f) {
     var fps by remember { mutableStateOf(0) }
     var high by remember { mutableStateOf(false) }
+    val free = androidx.compose.ui.platform.LocalContext.current.let { c -> remember { FilmSize.free(c) } }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel, contentColor = Color.White) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Export", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -243,18 +245,25 @@ fun ExportOptionsSheet(isPro: Boolean, onPick: (ExportQuality) -> Unit, onDismis
             if (fps == 60) Text("60 fps keeps the smoothness of videos filmed at 60 fps. Videos filmed at 30 fps stay 30 fps.", color = Color(0xFF9A9AAE), fontSize = 12.sp)
             Text("Quality", color = Color(0xFF9A9AAE), fontSize = 13.sp)
             ChipRow(listOf("Standard" to 0, "High (bigger file)" to 1), if (high) 1 else 0) { high = it == 1; onSettings(fps, high) }
+            if (FilmSize.isFilm(totalMs)) Text(
+                "This is a film of ${formatTime(totalMs)}. The export can take as long as the film or longer. Charge the phone, and keep ClipVerse open.",
+                color = Color(0xFFFFC83D), fontSize = 12.sp
+            )
             ExportQuality.values().forEach { q ->
                 val locked = q.isPro && !isPro
+                val size = FilmSize.bytes(totalMs, FilmSize.videoBits(q.shortSide, aspect, fps, high, totalMs))
+                val room = totalMs <= 0L || free >= FilmSize.needs(totalMs, size)
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF26263A)).clickable { onPick(q) }.padding(16.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF26263A)).clickable(enabled = room) { onPick(q) }.padding(16.dp).alpha(if (room) 1f else 0.5f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(q.label, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            if (q.isPro || isPro) "No watermark" else "With ClipVerse watermark",
+                            (if (q.isPro || isPro) "No watermark" else "With ClipVerse watermark") + if (totalMs > 0L) "  •  about ${FilmSize.words(size)}" else "",
                             color = Color(0xFF9A9AAE), fontSize = 13.sp
                         )
+                        if (!room) Text("Not enough room: ${FilmSize.words(FilmSize.needs(totalMs, size))} needed, ${FilmSize.words(free)} free", color = Color(0xFFFF6B6B), fontSize = 12.sp)
                     }
                     if (q.isPro) Icon(Icons.Filled.WorkspacePremium, null, tint = Color(0xFFFFC83D))
                     Spacer(Modifier.width(8.dp))
@@ -270,14 +279,20 @@ fun ExportOptionsSheet(isPro: Boolean, onPick: (ExportQuality) -> Unit, onDismis
 
 /** 0-100% bar while Transformer renders. */
 @Composable
-fun ExportProgressDialog(progress: Int, onCancel: () -> Unit) {
+fun ExportProgressDialog(progress: Int, onCancel: () -> Unit, film: Boolean = false) {
+    val since = remember { android.os.SystemClock.elapsedRealtime() }
     AlertDialog(
         onDismissRequest = {}, containerColor = Panel, titleContentColor = Color.White, textContentColor = Color.White,
         title = { Text("Exporting...") },
         text = {
+            // the screen stays on: Android stops apps that work behind a dark screen
+            val view = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.DisposableEffect(view) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Accent)
                 Text("$progress%", fontWeight = FontWeight.Bold)
+                FilmSize.left(progress, android.os.SystemClock.elapsedRealtime() - since)?.let { Text(it, color = Color(0xFF9A9AAE), fontSize = 13.sp) }
+                if (film) Text("Keep ClipVerse open and the phone on the charger. The screen stays on.", color = Color(0xFFFFC83D), fontSize = 13.sp)
             }
         },
         confirmButton = { TextButton(onClick = onCancel) { Text("Cancel", color = Color(0xFFFF6B6B)) } }

@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -252,6 +253,7 @@ fun ProEditorScreen(
     LaunchedEffect(state.audio) { controller.setAudio(state.audio) }
     LaunchedEffect(state.extraAudios) { controller.setExtraAudios(state.extraAudios) }
     LaunchedEffect(state.voice) { controller.setVoice(state.voice) }
+
     // Version 32.1: filters are LIVE. A colour look is one shared effect whose settings change in place (no rebuild of the video
     // effect chain, no new shader), so a tap or a slider move shows on the very next frame; a paused picture is redrawn at once.
     val filterPanelOpen = tab == ToolTab.FILTERS || tab == ToolTab.ADJUST
@@ -421,10 +423,13 @@ fun ProEditorScreen(
         exportProgress = 0
         dialog = EditorDialog.Exporting
         exportJob = scope.launch {
+            var film: java.io.File? = null
             try {
-                val out = EditorFiles.newFile(context, "video", "mp4")
+                val out = (if (proNow) withContext(Dispatchers.IO) { FilmSize.place(vm.state.value.totalMs) } else null) ?: EditorFiles.newFile(context, "video", "mp4")
+                film = out
                 vm.exporter.exportToFile(vm.state.value, q, watermark = !proNow, out = out) { exportProgress = it }
-                exportedFile = out
+                exportedFile = out; film = null
+                if (FilmSize.inGallery(out)) { runCatching { vm.exporter.saveToGallery(out) }; vm.toast("Saved to your gallery (Movies/ClipVerse)") }
                 retryWithoutAds = false
                 exportReport = vm.exporter.report      // Version 22.1: shown after EVERY export (mode, reason, layers in the file)
             } catch (e: CancellationException) {
@@ -437,6 +442,7 @@ fun ProEditorScreen(
                 vm.toast("Export failed (" + why + "). Please try again.")
                 exportReport = vm.exporter.report
             } finally {
+                film?.delete()                     // half a film is of no use and big
                 dialog = null
                 // bring the preview back
                 val st = vm.state.value
@@ -722,6 +728,18 @@ fun ProEditorScreen(
             onXfEnd = { transformClipId?.let { vm.setClipXf(it, xfLive) } }
         )
     }
+    val edgeWish = remember { mutableStateOf<Pair<Uri, Long>?>(null) }
+    LaunchedEffect(Unit) {
+        // only the newest wish counts: a finger is faster than the pictures
+        androidx.compose.runtime.snapshotFlow { edgeWish.value }.conflate().collect { w -> edgePicture = if (w == null) null else ThumbnailStore.exact(context, w.first, w.second) ?: edgePicture }
+    }
+    val landMoves = remember(controller) {
+        ClipMoves(
+            begin = { controller.pause(); controller.beginScrub() }, end = controller::endScrub,
+            trim = { id, from, to, at -> controller.seekToGlobal(at); vm.setTrim(id, from, to); controller.endScrub() },
+            look = { uri, ms -> edgeWish.value = uri?.let { it to ms.coerceAtLeast(0L) } }, move = vm::moveClip
+        )
+    }
     val timelineView: @Composable (Modifier) -> Unit = { m ->
         TimelineView(
             clips = state.clips, selectedClipId = state.selectedClipId,
@@ -742,6 +760,7 @@ fun ProEditorScreen(
             },
             modifier = m,
             dropMap = dropMap,
+            clipMoves = landMoves,
             onAddClip = { actions.addClip() },
             onCutClick = { transitionClipId = it },
             overlays = state.overlays,
@@ -831,11 +850,6 @@ fun ProEditorScreen(
         if (now.first > was.first) reveal(TimelineLayout.imageTop(now.first)) else if (now.second > was.second) reveal(TimelineLayout.imageTop(now.first) + TimelineLayout.LaneH * now.second)
     }
     // ---- upright: what the timeline and the bar at the bottom can do
-    val edgeWish = remember { mutableStateOf<Pair<Uri, Long>?>(null) }
-    LaunchedEffect(Unit) {
-        // only the newest wish counts: a finger is faster than the pictures
-        androidx.compose.runtime.snapshotFlow { edgeWish.value }.conflate().collect { w -> edgePicture = if (w == null) null else ThumbnailStore.exact(context, w.first, w.second) ?: edgePicture }
-    }
     val uprightActs = remember(controller) {
         UprightActions(
             scrubStart = { controller.pause(); controller.beginScrub() }, scrub = controller::seekToGlobal, scrubEnd = controller::endScrub,
@@ -876,7 +890,8 @@ fun ProEditorScreen(
         else -> UprightTools("root", uprightRoot(
             onEdit = { vm.targetClip(controller.positionMs)?.let { vm.selectClip(it.id) } ?: vm.toast("Add a video first") },
             onPart = { sub = it }, onCaptions = captions, onFilters = { tab = ToolTab.FILTERS }, onAdjust = { tab = ToolTab.ADJUST },
-            onStickers = stickers, onRatio = { cropSheet = true }, onStock = { actions.stockMedia() }
+            onStickers = stickers, onRatio = { cropSheet = true }, onStock = { actions.stockMedia() },
+            onMovie = { tab = ToolTab.MOVIE }, onMyFx = { tab = ToolTab.MYFX }
         ))
     }
     // how the edges and the carrying work is said the first three times that somebody chooses a clip
@@ -1088,37 +1103,12 @@ fun ProEditorScreen(
     }
 
     // ================================================================ sheets + dialogs
-    tab?.takeIf { it != ToolTab.FILTERS && it != ToolTab.ADJUST }?.let { t -> ToolSheet(t, state, isPro, actions, onDismiss = { tab = null }, title = if (!land && t == ToolTab.OVERLAY) "Stickers" else t.label) }
+    tab?.takeIf { it != ToolTab.FILTERS && it != ToolTab.ADJUST && it != ToolTab.MOVIE && it != ToolTab.MYFX }?.let { t -> ToolSheet(t, state, isPro, actions, onDismiss = { tab = null }, title = if (!land && t == ToolTab.OVERLAY) "Stickers" else t.label) }
+
+    MoviePages(tab, { tab = it }, state, vm, controller)
 
     // ---- Version 19: transition picker for a cut
-    transitionClipId?.let { tid ->
-        val idx = state.clips.indexOfFirst { it.id == tid }
-        val lc = state.clips.getOrNull(idx)
-        if (lc != null && idx < state.clips.lastIndex) {
-            // live preview: after a pick or a slider move, play the cut (debounced, so a slider drag does not restart it all the time)
-            LaunchedEffect(tid, lc.transition, lc.transitionMs) {
-                if (lc.transition == 0) return@LaunchedEffect
-                delay(300)
-                val cutMs = state.clips.take(idx + 1).sumOf { it.timelineMs }
-                val ov = overlapCutsOf(state.clips).firstOrNull { it.endMs == cutMs && it.nextId == state.clips[idx + 1].id } ?: return@LaunchedEffect
-                controller.seekToGlobal((ov.startMs - 700L).coerceAtLeast(0L))
-                if (!controller.isPlaying) controller.togglePlay()
-                delay(ov.lenMs + 1400L)
-                controller.pause()
-            }
-            TransitionSheet(
-                leftClip = lc,
-                rightClip = state.clips.getOrNull(idx + 1),
-                applyAll = transitionApplyAll,
-                onPick = { vm.setTransition(tid, it, transitionApplyAll) },
-                onDuration = { vm.setTransitionDuration(tid, it, transitionApplyAll) },
-                onApplyAll = { on -> transitionApplyAll = on; if (on) vm.applyTransitionToAll(tid) },
-                onMatchingFx = { fx -> vm.setClipFx(tid, fx) },
-                onToast = vm::toast,
-                onDismiss = { transitionClipId = null; controller.pause() }
-            )
-        } else { transitionClipId = null }
-    }
+    transitionClipId?.let { TransitionPage(it, state, vm, controller, transitionApplyAll, { on -> transitionApplyAll = on }) { transitionClipId = null } }
 
     if (overlayPickerOpen) {
         OverlayPickerSheet(
@@ -1374,24 +1364,7 @@ fun ProEditorScreen(
             )
         }
     }
-    overlayTool?.let { (id, tool) ->
-        state.overlays.firstOrNull { it.id == id }?.let { o ->
-            val close = { overlayTool = null }
-            when (tool) {
-                1 -> OverlaySpeedDialog(o, onSpeed = { vm.setOverlaySpeed(id, it) }, onDismiss = close)
-                2 -> OverlayMaskDialog(o, onMask = { vm.setOverlayMask(id, it) }, onDismiss = close)
-                3 -> Unit      // Version 22: Chroma key is now a bottom panel + a picker on the preview (see below), not a dialog
-                4 -> OverlayAnimDialog(
-                    o,
-                    onIn = { vm.setOverlayAnim(id, it, null) },
-                    onOut = { vm.setOverlayAnim(id, null, it) },
-                    onMs = { vm.setOverlayAnimMs(id, it) },
-                    onDismiss = close
-                )
-                else -> Unit
-            }
-        }
-    }
+    overlayTool?.let { (id, tool) -> OverlayToolPage(id, tool, state, vm) { overlayTool = null } }
     imageAdjustId?.let { id ->
         state.images.firstOrNull { it.id == id }?.let { l ->
             ImageAdjustDialog(
@@ -1542,7 +1515,7 @@ fun ProEditorScreen(
                 onDismiss = { dialog = null }
             )
         }
-        EditorDialog.ExportOptions -> ExportOptionsSheet(isPro, onPick = ::startExport, onDismiss = { dialog = null }, onSettings = { f, h -> vm.exporter.fps = f; vm.exporter.highQuality = h })
+        EditorDialog.ExportOptions -> ExportOptionsSheet(isPro, onPick = ::startExport, onDismiss = { dialog = null }, onSettings = { f, h -> vm.exporter.fps = f; vm.exporter.highQuality = h }, totalMs = state.totalMs, aspect = outputAspect(state))
         is EditorDialog.TextAnim -> state.texts.firstOrNull { it.id == d.itemId }?.let { t ->
             TextAnimDialog(t, onApply = { i, o, l, ms -> vm.setTextAnim(t.id, i, o, l, ms); dialog = null }, onDismiss = { dialog = null })
         }
@@ -1557,7 +1530,7 @@ fun ProEditorScreen(
                 }
             }
         )
-        EditorDialog.Exporting -> ExportProgressDialog(exportProgress, onCancel = { exportJob?.cancel() })
+        EditorDialog.Exporting -> ExportProgressDialog(exportProgress, onCancel = { exportJob?.cancel() }, film = FilmSize.isFilm(state.totalMs))
         null -> {}
     }
 }
@@ -1662,6 +1635,7 @@ private fun PreviewCard(
                 }
             }
             val density = LocalDensity.current
+            val areaW = maxWidth; val areaH = maxHeight
             val shortPx = with(density) { min(maxWidth.toPx(), maxHeight.toPx()) }
             val texts = state.texts
             // only the texts that are on screen right now; the list changes a few times in a video, not 60x per second
@@ -1673,29 +1647,35 @@ private fun PreviewCard(
                 androidx.compose.runtime.key(l.id) {
                     ImageLayerView(
                         layer = l, controller = controller, selected = state.selectedImageId == l.id,
-                        areaW = maxWidth, areaH = maxHeight,
+                        areaW = areaW, areaH = areaH,
                         onSelect = { onSelectImage(l.id) }, onGestureStart = onOverlayGestureStart,
                         onTransform = { dx, dy, z, t -> onImageTransform(l.id, dx, dy, z, t) },
                         onResizeScale = { d -> onImageResize(l.id, d) }
                     )
                 }
             }
+            // cinema bars: over the layers, under the texts (as in the export)
+            val bar = Movie.barPart(state.bars, aspect)
+            if (bar > 0f) {
+                val up = Modifier.zIndex(1f).fillMaxWidth().height(maxHeight * bar).background(Color.Black)
+                Box(up.align(Alignment.TopCenter)); Box(up.align(Alignment.BottomCenter))
+            }
             activeTexts.forEach { t ->
-                androidx.compose.runtime.key(t.id) {
+                androidx.compose.runtime.key(t.id) { Box(Modifier.zIndex(if (bar > 0f) 2f else 0f)) {
                     TextLayerView(
                         item = t, selected = state.selectedTextId == t.id, shortPx = shortPx,
-                        areaW = maxWidth, areaH = maxHeight,
+                        areaW = areaW, areaH = areaH,
                         onSelect = { onSelectText(t.id) }, onGestureStart = onOverlayGestureStart,
                         onTransform = { dx, dy, z, r -> onTextTransform(t.id, dx, dy, z, r) },
                         positionProvider = { controller.positionMs }
                     )
-                }
+                } }
             }
             state.overlays.forEach { o ->
                 key(o.id) {
                     OverlayPreview(
                         controller = controller, overlay = o, selected = o.id == state.selectedOverlayId,
-                        areaW = maxWidth, areaH = maxHeight,
+                        areaW = areaW, areaH = areaH,
                         onSelect = { onSelectOverlay(o.id) }, onGestureStart = onOverlayGestureStart,
                         onTransform = { dx, dy, z, t -> onOverlayTransform(o.id, dx, dy, z, t, controller.positionMs) },
                         onResizeScale = { onOverlayResize(o.id, it, controller.positionMs) }
@@ -1704,16 +1684,16 @@ private fun PreviewCard(
             }
             // Chroma key open: the round picker + "Drag to select color" on top of everything; drag anywhere to pick
             chromaOverlay?.let { co ->
-                key("chroma${co.id}") {
+                key("chroma${co.id}") { Box(Modifier.zIndex(3f)) {
                     ChromaPickerLayer(
-                        controller = controller, overlay = co, areaW = maxWidth, areaH = maxHeight,
+                        controller = controller, overlay = co, areaW = areaW, areaH = areaH,
                         onGestureStart = onOverlayGestureStart,
                         onPick = { argb -> onChromaPick(co.id, argb) }
                     )
-                }
+                } }
             }
             // Transform open: pinch / drag the main video (on top of everything, takes all touches)
-            transformXf?.let { xf -> ClipTransformLayer(xf, onStart = onXfStart, onChange = onXfChange, onEnd = onXfEnd) }
+            transformXf?.let { xf -> Box(Modifier.zIndex(3f)) { ClipTransformLayer(xf, onStart = onXfStart, onChange = onXfChange, onEnd = onXfEnd) } }
             // the preview had to leave something out: say so, or people think that their work is gone
             if (controller.plain && showsEffects(state)) Text(
                 "Filters and effects are not shown here. Your export has them.", color = Color.White, fontSize = 9.sp, lineHeight = 11.sp,

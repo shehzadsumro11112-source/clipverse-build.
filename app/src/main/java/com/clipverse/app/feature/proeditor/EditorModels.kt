@@ -242,7 +242,8 @@ data class TextItem(
     val wordIndex: Int = -1,      // which word of the group this item is for
     val hiScale: Float = 1.2f,    // size of the spoken word (1.0 = same as the others); the pop is 2 steps: 1.4 then 1.2
     val curve: Float = 0f,        // curved text: -1..1 (0 = straight, 1 = half circle arching up, -1 = smiling down)
-    val track: List<TrackPt>? = null   // motion tracking: how far it moves with the followed object (null / empty = still)
+    val track: List<TrackPt>? = null,  // motion tracking: how far it moves with the followed object (null / empty = still)
+    val center: Boolean = false        // lines under each other stand in the middle (credits)
 ) {
     /** Points of the motion-tracking path (old saves read null). */
     val trackPts: List<TrackPt> get() = track ?: emptyList()
@@ -328,7 +329,9 @@ data class EditorState(
     val overlays: List<OverlayClip> = emptyList(),   // picture-in-picture videos (several layers)
     val selectedOverlayId: Long? = null,
     val selectedAudio: Boolean = false,
-    val coverMs: Long = 0L          // cover frame of the video (timeline time); 0 = not chosen
+    val coverMs: Long = 0L,         // cover frame of the video (timeline time); 0 = not chosen
+    val duck: Float = 0f,           // how much the music goes down while somebody speaks (0 = not at all), see Duck
+    val bars: Float = 0f            // cinema bars: the shape that is left between them (2.39 = wide screen), 0 = none
 ) {
     val totalMs: Long get() = clips.sumOf { it.timelineMs }
     /** The music bar the toolbar works on: an extra track when one is selected, else track 1. */
@@ -563,7 +566,7 @@ val featuredFilterNames = listOf("Crystal Touch", "Cinematic", "Apricot Harvest"
 
 fun formatTime(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
-    return String.format(Locale.US, "%02d:%02d", s / 60, s % 60)
+    return if (s < 3600) String.format(Locale.US, "%02d:%02d", s / 60, s % 60) else String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
 }
 
 // ---------------------------------------------------------------- auto captions hook

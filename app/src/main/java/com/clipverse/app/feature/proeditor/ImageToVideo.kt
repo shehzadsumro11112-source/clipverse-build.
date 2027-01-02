@@ -74,8 +74,9 @@ object ImageToVideo {
     suspend fun make(ctx: Context, uri: Uri): Uri? {
         val app = ctx.applicationContext
         val png = withContext(Dispatchers.IO) {
+            val used = ProjectStore.usedPaths(app)                   // a project may be opened again after a month
             File(app.filesDir, "imgclips").apply { mkdirs() }.listFiles()?.forEach {
-                if (System.currentTimeMillis() - it.lastModified() > 3L * 24 * 3600 * 1000) it.delete()
+                if (it.path !in used && System.currentTimeMillis() - it.lastModified() > 3L * 24 * 3600 * 1000) it.delete()
             }
             prepare(app, uri)
         } ?: return null

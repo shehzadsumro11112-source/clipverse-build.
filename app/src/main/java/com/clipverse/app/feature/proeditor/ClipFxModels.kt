@@ -148,7 +148,8 @@ object LutLoader {
     private val cache = HashMap<String, Array<Array<IntArray>>>()
 
     fun load(path: String): Array<Array<IntArray>>? {
-        cache[path]?.let { return it }
+        val key = java.io.File(path).let { "$path:${it.length()}:${it.lastModified()}" }          // another file can have the same name
+        cache[key]?.let { return it }
         return runCatching {
             var size = 0
             val vals = ArrayList<Float>()
@@ -168,7 +169,8 @@ object LutLoader {
                 )
                 i += 3
             }
-            cache[path] = cube
+            if (cache.size > 6) cache.clear()
+            cache[key] = cube
             cube
         }.getOrNull()
     }

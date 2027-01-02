@@ -25,12 +25,12 @@ import kotlin.math.pow
 
 /**
  * How loud a sound is all along its file, for the picture of the sound in its bar (so a cut or a clip can be put on a beat by eye).
- * Every file is read once, on the phone, in the background; the first ten minutes of it.
+ * Every file is read once, on the phone, in the background; the first three hours of it.
  */
 internal object SoundPicture {
     /** values for one second */
     const val PerSecond = 40
-    private const val MOST_MS = 600_000L
+    private const val MOST_MS = 10_800_000L
     private val known = object : LinkedHashMap<String, FloatArray>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?) = size > 8
     }
@@ -75,10 +75,10 @@ internal fun rememberSoundPicture(uri: Uri): FloatArray? {
 }
 
 /** One thin line every three dp, as high as the sound is loud there. Only the part of the bar between [left] and [right] (what is on the screen) is drawn. */
-internal fun DrawScope.soundLines(loud: FloatArray, inMs: Long, ppm: Float, left: Float, right: Float) {
+internal fun DrawScope.soundLines(loud: FloatArray, inMs: Long, ppm: Float, left: Float, right: Float, whole: Float = size.width) {
     val step = 3.dp.toPx(); val wide = 1.6.dp.toPx(); val k = SoundPicture.PerSecond / 1000f
     var x = floor(max(0f, left) / step) * step
-    val end = min(size.width, right)
+    val end = min(whole, right)
     while (x < end) {
         val a = ((inMs + x / ppm) * k).toInt().coerceAtLeast(0); val b = ((inMs + (x + step) / ppm) * k).toInt()
         var m = 0f

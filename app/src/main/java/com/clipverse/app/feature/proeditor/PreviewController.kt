@@ -347,6 +347,10 @@ class PreviewController(context: Context) {
         seekToGlobal(resume.coerceAtMost((totalMs - 1).coerceAtLeast(0)))
     }
 
+    /** "Lower the music while somebody speaks" (null = off) */
+    internal var duck: Duck? = null
+        set(v) { field = v; applyFadeVolumes() }
+
     fun setAudio(a: AudioItem?) {
         hasAudio = a != null
         audioItem = a
@@ -1016,14 +1020,16 @@ class PreviewController(context: Context) {
      */
     private fun applyFadeVolumes(onlyFaded: Boolean = false) {
         val pos = positionMs
+        val low = duck?.gainAt(pos) ?: 1f                    // the music gives way while somebody speaks; a made voice does not
+        val ducks = duck != null
         audioItem?.let { a ->
-            if (!onlyFaded || a.fadeInMs > 0L || a.fadeOutMs > 0L)
-                audioPlayer.volume = (a.volume * a.fadeGainAt(pos, totalMs)).coerceIn(0f, 1f)
+            if (!onlyFaded || a.fadeInMs > 0L || a.fadeOutMs > 0L || ducks)
+                audioPlayer.volume = (a.volume * a.fadeGainAt(pos, totalMs) * if (a.waveform) 1f else low).coerceIn(0f, 1f)
         }
         extraSlots.values.forEach { slot ->
             val a = slot.item ?: return@forEach
-            if (!onlyFaded || a.fadeInMs > 0L || a.fadeOutMs > 0L)
-                slot.player.volume = (a.volume * a.fadeGainAt(pos, totalMs)).coerceIn(0f, 1f)
+            if (!onlyFaded || a.fadeInMs > 0L || a.fadeOutMs > 0L || ducks)
+                slot.player.volume = (a.volume * a.fadeGainAt(pos, totalMs) * if (a.waveform) 1f else low).coerceIn(0f, 1f)
         }
         voiceItem?.let { a ->
             if (!onlyFaded || a.fadeInMs > 0L || a.fadeOutMs > 0L)

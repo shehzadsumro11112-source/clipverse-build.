@@ -121,7 +121,7 @@ class UprightEditorTest {
                             sel != null -> UprightTools("clip", uprightClip(sel, noActions, {}, {}, {})) { act.selectClip(null) }
                             part == "audio" -> UprightTools("audio", uprightAudio(noActions)) { part = null }
                             part == "effects" -> UprightTools("effects", uprightEffects(noActions, false)) { part = null }
-                            else -> UprightTools("root", uprightRoot({ said += "edit" }, { said += "part $it"; part = it }, {}, {}, {}, {}, {}, {}))
+                            else -> UprightTools("root", uprightRoot({ said += "edit" }, { said += "part $it"; part = it }, {}, {}, {}, {}, {}, {}, {}, {}))
                         }
                     )
                 }

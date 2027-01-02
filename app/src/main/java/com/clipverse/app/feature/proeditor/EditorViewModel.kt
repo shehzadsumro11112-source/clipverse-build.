@@ -123,6 +123,95 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { st -> f(st).let { n -> val c = normalizeOverlaps(n.clips); if (c === n.clips) n else n.copy(clips = c) } }
     }
 
+    /** One change of the movie tools (one step for Undo; steps with the same [key] that follow each other count as one). */
+    fun change(key: String?, f: (EditorState) -> EditorState) = mutate(key, f)
+
+    /** Rolling credits: black is put after the film, and the names go over it. */
+    fun addCredits(text: String) {
+        if (_state.value.clips.isEmpty()) { toast("Add a video first"); return }
+        viewModelScope.launch {
+            toast("Making the credits...")
+            val ctx = getApplication<Application>()
+            val black = withContext(Dispatchers.IO) {
+                runCatching {
+                    val b = android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLACK) }
+                    File(ctx.cacheDir, "black.png").also { f -> f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; b.recycle() }
+                }.getOrNull()
+            }
+            val clip = black?.let { ImageToVideo.make(ctx, Uri.fromFile(it)) }?.let { withContext(Dispatchers.IO) { readClip(it) } }
+            if (clip == null) { toast("The credits could not be made"); return@launch }
+            mutate { s ->
+                val roll = Movie.credits(text, s.totalMs, outputAspect(s)) { ids.getAndIncrement() }
+                if (roll.items.isEmpty()) return@mutate s
+                var rest = roll.lengthMs + 300L
+                val more = ArrayList<Clip>()
+                while (rest > 0L) { val len = minOf(rest, clip.sourceDurationMs); more += clip.copy(id = ids.getAndIncrement(), startMs = 0L, endMs = maxOf(len, 300L)); rest -= len }
+                s.copy(clips = s.clips + more, texts = s.texts + roll.items, selectedClipId = null, selectedTextId = null, selectedOverlayId = null, selectedImageId = null, selectedAudio = false)
+            }
+            toast("Credits added at the end")
+        }
+    }
+
+    // ------------------------------------------------------------ my effects (brought in from outside)
+
+    private val _myFx = MutableStateFlow<List<MyFx.Item>>(emptyList())
+    val myFx = _myFx.asStateFlow()
+    private val _fxBusy = MutableStateFlow<Int?>(null)
+    val fxBusy = _fxBusy.asStateFlow()                    // null = nothing is read now, else how many are in already
+
+    fun refreshMyFx() { viewModelScope.launch { _myFx.value = withContext(Dispatchers.IO) { MyFx.list(getApplication<Application>()) } } }
+
+    fun importMyFx(uris: List<Uri>) {
+        if (uris.isEmpty() || _fxBusy.value != null) return
+        _fxBusy.value = 0
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val d = try { withContext(Dispatchers.IO) { MyFx.import(ctx, uris) { _fxBusy.value = it } } } finally { _fxBusy.value = null }
+            _myFx.value = withContext(Dispatchers.IO) { MyFx.list(ctx) }
+            toast(when {
+                d.noRoom -> "Your phone is full. ${d.added} added."
+                d.added == 0 -> "This file cannot be used. Use a video, PNG, GIF, sound, .cube or .zip."
+                d.refused.isNotEmpty() -> "${d.added} added, ${d.refused.size} could not be used"
+                else -> if (d.added == 1) "Effect added" else "${d.added} effects added"
+            })
+        }
+    }
+
+    fun deleteMyFx(i: MyFx.Item) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>(); val path = i.file.path; val s = _state.value
+            val used = s.lutPath == path || s.overlays.any { it.uri.path == path } || s.audio?.uri?.path == path || s.extraAudios.any { it.uri.path == path } ||
+                withContext(Dispatchers.IO) { path in ProjectStore.usedPaths(ctx) }
+            if (used) { toast("This effect is used in one of your projects"); return@launch }
+            withContext(Dispatchers.IO) { i.file.delete() }
+            refreshMyFx()
+        }
+    }
+
+    fun useMyFx(i: MyFx.Item, atMs: Long) {
+        val s0 = _state.value
+        if (s0.clips.isEmpty()) { toast("Add a video first"); return }
+        val uri = Uri.fromFile(i.file)
+        when (i.kind) {
+            MyFx.Kind.LUT -> { mutate { it.copy(lutPath = i.file.path, lutName = i.name) }; toast("Colour look is on") }
+            MyFx.Kind.PICTURE -> addImage(uri, atMs, cover = true)
+            MyFx.Kind.GIF -> addGif(uri, atMs)
+            MyFx.Kind.SOUND -> {
+                if (s0.audio != null && (!com.clipverse.app.core.pro.ProAccess.isPaidPro || s0.extraAudios.size + 1 >= MAX_TRACKS)) { toast("No free audio track. Remove one first."); return }
+                viewModelScope.launch {
+                    val len = withContext(Dispatchers.IO) { MusicLibrary.durationOf(i.file) }
+                    if (len <= 0L) { toast("The sound could not be loaded"); return@launch }
+                    mutate { s ->
+                        val item = AudioItem(ids.getAndIncrement(), uri, i.name, durationMs = len, startMs = atMs.coerceIn(0L, maxOf(0L, s.totalMs - 300L)))
+                        if (s.audio == null) s.copy(audio = item) else s.copy(extraAudios = s.extraAudios + item)
+                    }
+                    toast("Sound added")
+                }
+            }
+            else -> addOverlay(uri, atMs, fx = i.kind)
+        }
+    }
+
     /** Call once when a drag starts, so the whole drag is one undo step. */
     fun beginGesture() { lastKey = null; pushUndo() }
 
@@ -1492,7 +1581,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         Triple(out, bmp.width, bmp.height)
     }.getOrNull()
 
-    fun addImage(uri: Uri, atMs: Long) {
+    fun addImage(uri: Uri, atMs: Long, cover: Boolean = false) {
         com.clipverse.app.core.util.CrashReport.crumb("addImage")
         viewModelScope.launch {
             val made = withContext(Dispatchers.IO) { importPicture(uri) }
@@ -1500,7 +1589,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             mutate { s ->
                 val start = atMs.coerceIn(0L, maxOf(0L, s.totalMs - 500L))
                 val end = minOf(start + 3000L, maxOf(start + 500L, s.totalMs))
-                val layer = ImageLayer(ids.getAndIncrement(), Uri.fromFile(made.first), made.second, made.third, start, end)
+                // a frame or a light leak of a pack that has (about) the shape of the film goes over all of it
+                val k = MyFx.cover(made.second, made.third, outputAspect(s)); val same = cover && made.third / made.second.toFloat() * outputAspect(s) * k < 1.25f && k < 1.25f
+                val layer = ImageLayer(ids.getAndIncrement(), Uri.fromFile(made.first), made.second, made.third, start, if (same) s.totalMs else end, scale = if (same) k else 0.45f)
                 s.copy(
                     images = s.images + layer, selectedImageId = layer.id,
                     selectedClipId = null, selectedTextId = null, selectedOverlayId = null
@@ -1615,14 +1706,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 if (r < 0f) r += 360f
                 it.copy(
                     x = (it.x + dx).coerceIn(0f, 1f), y = (it.y + dy).coerceIn(0f, 1f),
-                    scale = (it.scale * zoom).coerceIn(0.05f, 2f), rotation = r
+                    scale = (it.scale * zoom).coerceIn(0.05f, 4f), rotation = r
                 )
             }
         })
     }
 
     fun scaleImage(id: Long, dScale: Float) = _state.update { s ->
-        s.copy(images = s.images.map { if (it.id == id) it.copy(scale = (it.scale + dScale).coerceIn(0.05f, 2f)) else it })
+        s.copy(images = s.images.map { if (it.id == id) it.copy(scale = (it.scale + dScale).coerceIn(0.05f, 4f)) else it })
     }
 
     // ------------------------------------------------------------ video overlay (picture-in-picture)
@@ -1632,7 +1723,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Adds [uri] as a new overlay video layer starting at [atMs] (up to [TimelineLayout.MaxOverlays] layers). */
-    fun addOverlay(uri: Uri, atMs: Long) {
+    fun addOverlay(uri: Uri, atMs: Long, fx: MyFx.Kind? = null) {
         com.clipverse.app.core.util.CrashReport.crumb("addOverlay")
         if (_state.value.overlays.size >= TimelineLayout.MaxOverlays) { toast("Up to ${TimelineLayout.MaxOverlays} video layers"); return }
         viewModelScope.launch {
@@ -1643,7 +1734,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 val len = minOf(c.sourceDurationMs, maxOf(300L, s.totalMs - start))
                 val o = OverlayClip(
                     ids.getAndIncrement(), uri, c.sourceDurationMs, 0L, len, c.width, c.height, timelineStartMs = start,
-                    scale = 0.5f - 0.08f * s.overlays.size
+                    scale = when (fx) {
+                        MyFx.Kind.SCREEN, MyFx.Kind.VIDEO -> MyFx.cover(c.width, c.height, outputAspect(s)).coerceAtMost(4f)      // over the whole picture
+                        MyFx.Kind.GREEN, MyFx.Kind.BLUE -> 1f
+                        else -> 0.5f - 0.08f * s.overlays.size
+                    },
+                    blend = if (fx == MyFx.Kind.SCREEN) 1 else 0, chroma = fx == MyFx.Kind.GREEN || fx == MyFx.Kind.BLUE, chromaKey = if (fx == MyFx.Kind.BLUE) 1 else 0
                 )
                 s.copy(
                     overlays = s.overlays + o,
@@ -1858,7 +1954,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             if (it.id != id) it else it.withEdit(atMs) { l ->
                 l.copy(
                     x = (l.x + dx).coerceIn(0f, 1f), y = (l.y + dy).coerceIn(0f, 1f),
-                    scale = (l.scale * zoom).coerceIn(0.1f, 1.5f),
+                    scale = (l.scale * zoom).coerceIn(0.1f, 4f),
                     rotation = ((l.rotation + turn) % 360f + 360f) % 360f      // two-finger twist
                 )
             }
@@ -1867,7 +1963,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Corner handle drag: change the width by [dScale] (fraction of the frame width). */
     fun resizeOverlayScale(id: Long, dScale: Float, atMs: Long = 0L) = _state.update { s ->
-        s.copy(overlays = s.overlays.map { if (it.id == id) it.withEdit(atMs) { l -> l.copy(scale = (l.scale + dScale).coerceIn(0.1f, 1.5f)) } else it })
+        s.copy(overlays = s.overlays.map { if (it.id == id) it.withEdit(atMs) { l -> l.copy(scale = (l.scale + dScale).coerceIn(0.1f, 4f)) } else it })
     }
 
     // ------------------------------------------------------------ audio / music library

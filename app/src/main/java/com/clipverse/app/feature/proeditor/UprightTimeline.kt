@@ -130,9 +130,6 @@ internal object Up {
     const val DpPerSecond = 64f
 }
 
-/** Compose cannot measure a part that is wider than about 260,000 pixels: a long video is shown smaller instead of closing the app. */
-internal const val MOST_TIMELINE_PX = 200_000f
-
 /** What the upright timeline can ask for. Times are timeline ms unless a name says otherwise. */
 class UprightActions(
     val scrubStart: () -> Unit = {},
@@ -172,7 +169,7 @@ class UprightActions(
 private val LocalRunning = staticCompositionLocalOf<() -> Boolean> { { false } }
 
 /** The edge of a clip under a finger. [from] .. [to] = the used part of its file (source ms). */
-private class Pull(
+internal class Pull(
     val id: Long, val left: Boolean, val from: Long, val to: Long,
     val from0: Long, val speed: Float, val offset0: Float, val finger: Float, val done: Boolean = false
 ) {
@@ -181,7 +178,7 @@ private class Pull(
 }
 
 /** A clip that is carried to another place: all clips are small squares then. [finger] and [left] are pixels from the start of the track. */
-private data class Carry(val id: Long, val order: List<Long>, val finger: Float, val left: Float)
+internal data class Carry(val id: Long, val order: List<Long>, val finger: Float, val left: Float)
 
 /**
  * The timeline of the upright editor: the playhead stands still in the middle and the tracks run under it, from the first to the last picture.
@@ -327,22 +324,23 @@ fun UprightTimeline(
                         .pointerInput(Unit, scrubber)
                         .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { act.selectClip(null) }
                 ) {
-                    val totalPx = max(1, (max(totalMs, shown.sumOf { it.timelineMs }) * ppm).roundToInt())
                     // what is on the screen only has to be known roughly (it decides which small pictures exist)
                     val seed by remember { derivedStateOf { (offsetLast() / 240f).roundToInt() } }
                     val seen = -seed * 240f - 360f to -seed * 240f + wide + 360f
+                    val win = timeWindow(max(totalMs, shown.sumOf { it.timelineMs }) * ppm, seen.first, seen.second)
                     Box(
                         Modifier.padding(top = Up.StripTop, bottom = 14.dp).layout { m, c ->
-                            val p = m.measure(Constraints(totalPx, totalPx, 0, c.maxHeight))
-                            layout(c.maxWidth, p.height) { p.place(offsetNow().roundToInt(), 0) }
+                            val w = max(1, win.wide.roundToInt())
+                            val p = m.measure(Constraints(w, w, 0, c.maxHeight))
+                            layout(c.maxWidth, p.height) { p.place((offsetNow() + win.from).roundToInt(), 0) }
                         }
                     ) {
                         Column(Modifier.alpha(if (carry != null) 0.35f else 1f)) {
                             Spacer(Modifier.height(Up.StripH + 10.dp))
-                            if (state.clips.isNotEmpty()) Lanes(state, ppm, wide, positionMs, offsetNow, act)
+                            if (state.clips.isNotEmpty()) Lanes(state, ppm, wide, win, positionMs, offsetNow, act)
                         }
                         MainTrack(
-                            clips = shown, state = state, ppm = ppm, seen = seen, pull = pull, carry = carry, act = act,
+                            clips = shown, state = state, ppm = ppm, seen = seen, win = win, pull = pull, carry = carry, act = act,
                             onPull = { id, left ->
                                 val c = clipsNow.firstOrNull { it.id == id }
                                 if (c != null) {
@@ -391,7 +389,7 @@ fun UprightTimeline(
                             },
                             onDrop = { carry?.let { c -> carry = null; act.moveClip(c.id, c.order.indexOf(c.id)) } }
                         )
-                        if (state.clips.isNotEmpty() && carry == null) SideTiles(state, act)
+                        if (state.clips.isNotEmpty() && carry == null && win.from == 0f) SideTiles(state, act)
                     }
                     // always at hand at the right side: one more clip for the main track
                     if (pull == null && carry == null) Box(
@@ -428,7 +426,7 @@ fun UprightTimeline(
 }
 
 /** The edge follows the finger by [ms] (timeline ms), inside the file and never shorter than 0.3 s. */
-private fun pulled(p: Pull, clip: Clip?, ms: Float): Pull {
+internal fun pulled(p: Pull, clip: Clip?, ms: Float): Pull {
     val c = clip ?: return p
     val d = (ms * p.speed).toLong()
     val least = (300 * p.speed).toLong().coerceAtLeast(1L)
@@ -444,7 +442,7 @@ internal fun playheadAfter(pos: Long, clipStart: Long, oldLen: Long, newLen: Lon
 }
 
 /** The carried clip takes the place that is under the finger; [tick] when it changes its place. */
-private fun carried(c: Carry, cell: Float, tick: () -> Unit): Carry {
+internal fun carried(c: Carry, cell: Float, tick: () -> Unit): Carry {
     val now = c.order.indexOf(c.id)
     val to = floor((c.finger - c.left) / cell).toInt().coerceIn(0, c.order.lastIndex)
     if (to == now) return c
@@ -456,20 +454,21 @@ private fun carried(c: Carry, cell: Float, tick: () -> Unit): Carry {
 
 @Composable
 private fun MainTrack(
-    clips: List<Clip>, state: EditorState, ppm: Float, seen: Pair<Float, Float>, pull: Pull?, carry: Carry?, act: UprightActions,
+    clips: List<Clip>, state: EditorState, ppm: Float, seen: Pair<Float, Float>, win: TimeWindow, pull: Pull?, carry: Carry?, act: UprightActions,
     onPull: (Long, Boolean) -> Unit, onPulling: (Float) -> Unit, onPulled: () -> Unit,
     onHold: (Float) -> Unit, onCarry: (Float) -> Unit, onDrop: () -> Unit
 ) {
     val density = LocalDensity.current
     val hold by rememberUpdatedState(onHold)
+    val winNow by rememberUpdatedState(win)
     val move by rememberUpdatedState(onCarry)
     val drop by rememberUpdatedState(onDrop)
     Box(
         Modifier.fillMaxWidth().height(Up.StripH).pointerInput(Unit) {
-            detectDragGesturesAfterLongPress(onDragStart = { hold(it.x) }, onDragEnd = { drop() }, onDragCancel = { drop() }) { c, d -> c.consume(); move(d.x) }
+            detectDragGesturesAfterLongPress(onDragStart = { hold(it.x + winNow.from) }, onDragEnd = { drop() }, onDragCancel = { drop() }) { c, d -> c.consume(); move(d.x) }
         }
     ) {
-        if (carry != null) { CarryRow(carry, state.clips); return@Box }
+        if (carry != null) { CarryRow(carry, state.clips, from = win.from); return@Box }
         var x = 0f
         clips.forEach { c ->
             val left = x
@@ -477,7 +476,7 @@ private fun MainTrack(
             x += w
             if (left + w >= seen.first && left <= seen.second) key(c.id) {
                 ClipPictures(
-                    c, left, w, ppm, seen, chosen = c.id == state.selectedClipId,
+                    c, left, w, ppm, seen, win, chosen = c.id == state.selectedClipId,
                     onClick = { act.selectClip(if (c.id == state.selectedClipId) null else c.id) }
                 )
             }
@@ -488,9 +487,10 @@ private fun MainTrack(
             val c = clips[at]
             val left = clips.take(at).sumOf { it.timelineMs } * ppm
             val w = c.timelineMs * ppm
+            val p = win.part(left, w)
             key("frame", c.id) {
                 Box(
-                    Modifier.offset { IntOffset(left.roundToInt(), 0) }.width(with(density) { w.toDp() }).height(Up.StripH).zIndex(1f)
+                    Modifier.offset { IntOffset(p.x.roundToInt(), 0) }.width(with(density) { p.width.toDp() }).height(Up.StripH).zIndex(1f)
                         .drawBehind {
                             val t = 2.dp.toPx()
                             drawLine(Color.White, Offset(0f, t / 2), Offset(size.width, t / 2), t); drawLine(Color.White, Offset(0f, size.height - t / 2), Offset(size.width, size.height - t / 2), t)
@@ -501,8 +501,8 @@ private fun MainTrack(
                         modifier = Modifier.padding(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xAA000000)).padding(horizontal = 4.dp, vertical = 1.dp)
                     )
                 }
-                Edge(true, "Clip start", Modifier.offset { IntOffset((left - Up.HandleW.toPx()).roundToInt(), 0) }.zIndex(2f), Up.StripH, { onPull(c.id, true) }, onPulling, onPulled)
-                Edge(false, "Clip end", Modifier.offset { IntOffset((left + w).roundToInt(), 0) }.zIndex(2f), Up.StripH, { onPull(c.id, false) }, onPulling, onPulled)
+                Edge(true, "Clip start", Modifier.offset { IntOffset((left - win.from - Up.HandleW.toPx()).roundToInt(), 0) }.zIndex(2f), Up.StripH, { onPull(c.id, true) }, onPulling, onPulled)
+                Edge(false, "Clip end", Modifier.offset { IntOffset((left - win.from + w).roundToInt(), 0) }.zIndex(2f), Up.StripH, { onPull(c.id, false) }, onPulling, onPulled)
             }
         }
         // the small white button on every cut
@@ -512,7 +512,7 @@ private fun MainTrack(
                 cut += c.timelineMs * ppm
                 val here = cut
                 if (i < clips.lastIndex && at != i && at != i + 1 && here in seen.first..seen.second) key("cut", c.id) {
-                    CutButton(c.transition, { act.cut(c.id) }, Modifier.offset { IntOffset((here - 17.dp.toPx()).roundToInt(), 0) }.zIndex(1f))
+                    CutButton(c.transition, { act.cut(c.id) }, Modifier.offset { IntOffset((here - win.from - 17.dp.toPx()).roundToInt(), 0) }.zIndex(1f))
                 }
             }
         }
@@ -521,21 +521,22 @@ private fun MainTrack(
 
 /** The pictures of one clip. Only those near the screen exist. */
 @Composable
-private fun ClipPictures(clip: Clip, left: Float, width: Float, ppm: Float, seen: Pair<Float, Float>, chosen: Boolean, onClick: () -> Unit) {
+private fun ClipPictures(clip: Clip, left: Float, width: Float, ppm: Float, seen: Pair<Float, Float>, win: TimeWindow, chosen: Boolean, onClick: () -> Unit) {
     val density = LocalDensity.current
     val one = with(density) { Up.StripH.toPx() }
     val gap = with(density) { 1.dp.toPx() }
     val count = max(1, ceil(width / one).toInt())
     val first = max(0, floor((seen.first - left) / one).toInt())
     val last = min(count - 1, ceil((seen.second - left) / one).toInt())
+    val p = win.part(left, width)
     Box(
-        Modifier.offset { IntOffset((left + gap).roundToInt(), 0) }.width(with(density) { (width - 2 * gap).coerceAtLeast(2f).toDp() }).height(Up.StripH)
+        Modifier.offset { IntOffset((p.x + gap).roundToInt(), 0) }.width(with(density) { (p.width - 2 * gap).coerceAtLeast(2f).toDp() }).height(Up.StripH)
             .clip(RoundedCornerShape(if (chosen) 0.dp else 5.dp)).background(Up.Tile)
             .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onClick)
     ) {
         for (i in first..last) {
             val ms = (clip.startMs + (i + 0.5f) * one / ppm * clip.speed).toLong().coerceIn(clip.startMs, max(clip.startMs, clip.endMs - 1))
-            FrameThumb(clip.uri, ms, clip.startMs, Modifier.offset { IntOffset((i * one).roundToInt(), 0) }.size(Up.StripH))
+            FrameThumb(clip.uri, ms, clip.startMs, Modifier.offset { IntOffset((i * one - p.cut).roundToInt(), 0) }.size(Up.StripH))
         }
         Row(Modifier.align(Alignment.BottomStart).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             if (clip.speed != 1f) Tag(String.format(Locale.US, if (clip.speed * 10 % 10 == 0f) "%.0fx" else "%.1fx", clip.speed), Color(0xAA000000))
@@ -545,17 +546,17 @@ private fun ClipPictures(clip: Clip, left: Float, width: Float, ppm: Float, seen
     }
 }
 
-private fun seconds(ms: Long) = String.format(Locale.US, "%.1fs", ms / 1000f)
+internal fun seconds(ms: Long) = if (ms < 600_000L) String.format(Locale.US, "%.1fs", ms / 1000f) else formatTime(ms)
 
 @Composable
-private fun Tag(text: String, bg: Color) = Text(
+internal fun Tag(text: String, bg: Color) = Text(
     text, color = Color.White, fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1, softWrap = false,
     modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(bg).padding(horizontal = 4.dp, vertical = 1.dp)
 )
 
 /** A white edge to pull. */
 @Composable
-private fun Edge(left: Boolean, name: String, modifier: Modifier, tall: Dp, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit) {
+internal fun Edge(left: Boolean, name: String, modifier: Modifier, tall: Dp, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit) {
     val start by rememberUpdatedState(onStart)
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onEnd)
@@ -613,17 +614,17 @@ private val CutSign: ImageVector by lazy {
 
 /** While a clip is carried: every clip is one small square; the carried one is under the finger. */
 @Composable
-private fun CarryRow(c: Carry, clips: List<Clip>) {
+internal fun CarryRow(c: Carry, clips: List<Clip>, tall: Dp = Up.StripH, from: Float = 0f) {
     val density = LocalDensity.current
-    val cell = with(density) { (Up.StripH + Up.Gap).toPx() }
-    val size = with(density) { Up.StripH.toPx() }
+    val cell = with(density) { (tall + Up.Gap).toPx() }
+    val size = with(density) { tall.toPx() }
     clips.forEach { clip ->
         key(clip.id) {
             val mine = clip.id == c.id
             val home = c.left + (c.order.indexOf(clip.id)) * cell + (cell - size) / 2
             val x by animateFloatAsState(if (mine) c.finger - size / 2 else home, if (mine) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(160), label = "place")
             Box(
-                Modifier.offset { IntOffset(x.roundToInt(), if (mine) -8.dp.roundToPx() else 0) }.zIndex(if (mine) 2f else 1f).size(Up.StripH)
+                Modifier.offset { IntOffset((x - from).roundToInt(), if (mine) -8.dp.roundToPx() else 0) }.zIndex(if (mine) 2f else 1f).size(tall)
                     .clip(RoundedCornerShape(7.dp)).background(Up.Tile).then(if (mine) Modifier.border(2.dp, Color.White, RoundedCornerShape(7.dp)) else Modifier)
             ) {
                 FrameThumb(clip.uri, clip.startMs, clip.startMs, Modifier.fillMaxSize())
@@ -678,16 +679,16 @@ private fun textIcon(kind: TextKind) = when (kind) {
 }
 
 @Composable
-private fun Lanes(state: EditorState, ppm: Float, wide: Float, positionMs: () -> Long, offsetNow: () -> Float, act: UprightActions) {
+private fun Lanes(state: EditorState, ppm: Float, wide: Float, win: TimeWindow, positionMs: () -> Long, offsetNow: () -> Float, act: UprightActions) {
     // a moved bar holds on to the playhead and to the cuts
     val stops: () -> List<Long> = { ArrayList<Long>().apply { add(positionMs()); var t = 0L; add(t); state.clips.forEach { t += it.timelineMs; add(t) } } }
     state.overlays.forEach { o ->
         key("layer", o.id) {
             Lane {
                 Bar(
-                    o.timelineStartMs, o.timelineEndMs, ppm, LayerColor, o.id == state.selectedOverlayId, "Overlay  " + seconds(o.lengthMs), Icons.Filled.Layers, stops,
+                    o.timelineStartMs, o.timelineEndMs, ppm, win, LayerColor, o.id == state.selectedOverlayId, "Overlay  " + seconds(o.lengthMs), Icons.Filled.Layers, stops,
                     thumb = { m -> FrameThumb(o.uri, o.startMs, o.startMs, m) },
-                    deco = if (o.keyframes.isEmpty()) Modifier else Modifier.drawBehind {
+                    deco = if (o.keyframes.isEmpty()) null else { _ ->
                         val r = 5.dp.toPx()
                         o.keyframes.forEach { k ->
                             val x = k.tMs * ppm; val y = size.height / 2f
@@ -705,7 +706,7 @@ private fun Lanes(state: EditorState, ppm: Float, wide: Float, positionMs: () ->
             state.images.filter { lane[it.id] == n }.forEach { l ->
                 key("photo", l.id) {
                     Bar(
-                        l.startMs, l.endMs, ppm, PhotoColor, l.id == state.selectedImageId, "Photo", null, stops,
+                        l.startMs, l.endMs, ppm, win, PhotoColor, l.id == state.selectedImageId, "Photo", null, stops,
                         thumb = { m -> coil.compose.AsyncImage(l.uri, null, contentScale = ContentScale.Crop, modifier = m) },
                         onSelect = { act.selectPhoto(l.id) }, onStart = act.gestureStart, onMove = { act.movePhoto(l.id, it) }, onResize = { a, b -> act.resizePhoto(l.id, a, b) }
                     )
@@ -713,19 +714,19 @@ private fun Lanes(state: EditorState, ppm: Float, wide: Float, positionMs: () ->
             }
         }
     }
-    if (state.audio == null && state.extraAudios.isEmpty()) EmptyLane("Add audio", Icons.Filled.MusicNote, offsetNow, act.addAudio)
+    if (state.audio == null && state.extraAudios.isEmpty()) EmptyLane("Add audio", Icons.Filled.MusicNote, win, offsetNow, act.addAudio)
     (listOfNotNull(state.audio?.let { 0L to it }) + state.extraAudios.map { it.id to it }).forEach { (id, a) ->
         key("sound", id) {
             val loud = rememberSoundPicture(a.uri)
             Lane {
                 Bar(
-                    a.startMs, a.startMs + a.barLengthMs(state.totalMs), ppm, SoundColor, state.selectedAudio && (state.selectedExtraId ?: 0L) == id, a.name, Icons.Filled.MusicNote, stops,
-                    deco = Modifier.drawBehind {
-                        if (loud != null) { val off = -offsetNow() - a.startMs * ppm; soundLines(loud, a.inMs, ppm, off, off + wide) }
+                    a.startMs, a.startMs + a.barLengthMs(state.totalMs), ppm, win, SoundColor, state.selectedAudio && (state.selectedExtraId ?: 0L) == id, a.name, Icons.Filled.MusicNote, stops,
+                    deco = { w ->
+                        if (loud != null) { val off = -offsetNow() - a.startMs * ppm; soundLines(loud, a.inMs, ppm, off, off + wide, w) }
                         val ramp = Color.Black.copy(alpha = 0.3f)
-                        val fi = (a.fadeInMs * ppm).coerceIn(0f, size.width); val fo = (a.fadeOutMs * ppm).coerceIn(0f, size.width)
+                        val fi = (a.fadeInMs * ppm).coerceIn(0f, w); val fo = (a.fadeOutMs * ppm).coerceIn(0f, w)
                         if (fi > 0f) drawPath(Path().apply { moveTo(0f, 0f); lineTo(fi, 0f); lineTo(0f, size.height); close() }, ramp)
-                        if (fo > 0f) drawPath(Path().apply { moveTo(size.width, 0f); lineTo(size.width - fo, 0f); lineTo(size.width, size.height); close() }, ramp)
+                        if (fo > 0f) drawPath(Path().apply { moveTo(w, 0f); lineTo(w - fo, 0f); lineTo(w, size.height); close() }, ramp)
                     },
                     onSelect = { act.selectSound(id) }, onStart = act.gestureStart, onMove = { act.moveSound(id, it) }, onResize = { s, e -> act.resizeSound(id, s, e) }
                 )
@@ -736,20 +737,20 @@ private fun Lanes(state: EditorState, ppm: Float, wide: Float, positionMs: () ->
         val loud = rememberSoundPicture(v.uri)
         Lane {
             Bar(
-                v.startMs, v.startMs + v.barLengthMs(state.totalMs), ppm, VoiceColor, false, v.name.ifBlank { "Voice" }, Icons.Filled.Mic, stops,
-                deco = Modifier.drawBehind { if (loud != null) { val off = -offsetNow() - v.startMs * ppm; soundLines(loud, v.inMs, ppm, off, off + wide) } },
+                v.startMs, v.startMs + v.barLengthMs(state.totalMs), ppm, win, VoiceColor, false, v.name.ifBlank { "Voice" }, Icons.Filled.Mic, stops,
+                deco = { w -> if (loud != null) { val off = -offsetNow() - v.startMs * ppm; soundLines(loud, v.inMs, ppm, off, off + wide, w) } },
                 onSelect = {}, onStart = act.gestureStart, onMove = act.moveVoice, onResize = null, onRemove = act.removeVoice
             )
         }
     }
-    if (state.texts.isEmpty()) EmptyLane("Add text", Icons.Filled.TextFields, offsetNow, act.addText)
+    if (state.texts.isEmpty()) EmptyLane("Add text", Icons.Filled.TextFields, win, offsetNow, act.addText)
     else {
         val (lane, count) = textLanes(state.texts)
         for (n in 0 until count) Lane {
-            state.texts.filter { lane[it.id] == n }.forEach { t ->
+            state.texts.filter { lane[it.id] == n && (it.id == state.selectedTextId || win.has(it.startMs * ppm, (it.endMs - it.startMs) * ppm)) }.forEach { t ->          // (the words of a whole film are thousands of bars)
                 key("text", t.id) {
                     Bar(
-                        t.startMs, t.endMs, ppm, textColor(t.kind), t.id == state.selectedTextId, t.text, textIcon(t.kind), stops,
+                        t.startMs, t.endMs, ppm, win, textColor(t.kind), t.id == state.selectedTextId, t.text, textIcon(t.kind), stops,
                         onSelect = { act.selectText(t.id) }, onStart = act.gestureStart, onMove = { act.moveText(t.id, it) }, onResize = { a, b -> act.resizeText(t.id, a, b) }
                     )
                 }
@@ -766,10 +767,10 @@ private fun Lane(content: @Composable () -> Unit) {
 
 /** An empty track, as long as the project; its words stay on the screen. */
 @Composable
-private fun EmptyLane(label: String, icon: ImageVector, offsetNow: () -> Float, onClick: () -> Unit) {
+private fun EmptyLane(label: String, icon: ImageVector, win: TimeWindow, offsetNow: () -> Float, onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(Up.BarH).clip(RoundedCornerShape(6.dp)).background(Up.LaneBg).clickable(onClick = onClick), contentAlignment = Alignment.CenterStart) {
         Row(
-            Modifier.offset { IntOffset(max(0f, 8.dp.toPx() - offsetNow()).roundToInt(), 0) }.padding(horizontal = 10.dp),
+            Modifier.offset { IntOffset(max(0f, 8.dp.toPx() - offsetNow() - win.from).roundToInt(), 0) }.padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(icon, null, tint = Up.Soft, modifier = Modifier.size(15.dp))
@@ -782,9 +783,9 @@ private fun EmptyLane(label: String, icon: ImageVector, offsetNow: () -> Float, 
 /** One bar on a track. Tap = choose, hold = move it in time, pull an edge of the chosen one = shorter / longer. */
 @Composable
 private fun Bar(
-    from: Long, to: Long, ppm: Float, color: Color, chosen: Boolean, label: String, icon: ImageVector?, stops: () -> List<Long>,
+    from: Long, to: Long, ppm: Float, win: TimeWindow, color: Color, chosen: Boolean, label: String, icon: ImageVector?, stops: () -> List<Long>,
     onSelect: () -> Unit, onStart: () -> Unit, onMove: ((Long) -> Unit)?, onResize: ((Long, Long) -> Unit)?,
-    thumb: (@Composable (Modifier) -> Unit)? = null, deco: Modifier = Modifier, onRemove: (() -> Unit)? = null
+    thumb: (@Composable (Modifier) -> Unit)? = null, deco: (androidx.compose.ui.graphics.drawscope.DrawScope.(Float) -> Unit)? = null, onRemove: (() -> Unit)? = null
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -808,13 +809,15 @@ private fun Bar(
     }
     val seen = remember { BringIntoViewRequester() }
     LaunchedEffect(chosen) { if (chosen) runCatching { withFrameNanos { }; seen.bringIntoView() } }
-    val x = (from * ppm).roundToInt()
+    val x = (from * ppm - win.from).roundToInt()
     val wide = ((to - from) * ppm).coerceAtLeast(with(density) { 6.dp.toPx() })
+    val p = win.part(from * ppm, wide)
     val shape = RoundedCornerShape(if (chosen) 0.dp else 6.dp)
     Row(
-        Modifier.offset { IntOffset(x, if (held) -2.dp.roundToPx() else 0) }.width(with(density) { wide.toDp() }).height(Up.BarH).zIndex(if (chosen) 1f else 0f)
+        Modifier.offset { IntOffset(p.x.roundToInt(), if (held) -2.dp.roundToPx() else 0) }.width(with(density) { p.width.toDp() }).height(Up.BarH).zIndex(if (chosen) 1f else 0f)
             .bringIntoViewRequester(seen).alpha(if (held) 0.85f else 1f)
-            .clip(shape).background(color).then(deco)
+            .clip(shape).background(color)
+            .then(if (deco == null) Modifier else Modifier.drawBehind { if (p.cut == 0f) deco(wide) else { drawContext.transform.translate(-p.cut, 0f); deco(wide); drawContext.transform.translate(p.cut, 0f) } })
             .then(if (chosen) Modifier.border(2.dp, Color.White, shape) else Modifier)
             .pointerInput(Unit) {
                 var at = 0L
@@ -855,7 +858,7 @@ private fun TimeRuler(totalMs: Long, ppm: Float, offsetNow: () -> Float, modifie
     val style = remember { TextStyle(color = Color(0xFF8A8A9C), fontSize = 10.sp) }
     Canvas(modifier) {
         val perSec = ppm * 1000f
-        val step = intArrayOf(1, 2, 5, 10, 15, 30, 60, 120, 300, 600).firstOrNull { it * perSec >= 60.dp.toPx() } ?: 1200
+        val step = intArrayOf(1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800).firstOrNull { it * perSec >= 60.dp.toPx() } ?: 3600
         val zero = offsetNow()
         val from = max(0, floor(-zero / perSec / step).toInt() - 1)
         val to = min(ceil(totalMs / 1000f / step).toInt() + 1, ceil((size.width - zero) / perSec / step).toInt() + 1)

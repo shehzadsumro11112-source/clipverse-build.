@@ -72,7 +72,7 @@ object BeatDetector {
             var rate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
             val hop = (rate * 0.012f).toInt().coerceAtLeast(64)
-            val values = ArrayList<Float>()
+            var values = FloatArray(4096); var count = 0          // (a film of three hours has almost a million of them)
             var acc = 0.0; var cnt = 0
             val info = MediaCodec.BufferInfo()
             var inDone = false; var outDone = false
@@ -98,7 +98,7 @@ object BeatDetector {
                         for (c in 0 until ch) m += abs(ob.get().toInt()).toFloat()
                         val v = m / ch / 32768f
                         acc += v * v; cnt++
-                        if (cnt >= hop) { values += sqrt(acc / cnt).toFloat(); acc = 0.0; cnt = 0 }
+                        if (cnt >= hop) { if (count == values.size) values = values.copyOf(count * 2); values[count++] = sqrt(acc / cnt).toFloat(); acc = 0.0; cnt = 0 }
                     }
                     codec.releaseOutputBuffer(oi, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outDone = true
@@ -107,7 +107,7 @@ object BeatDetector {
                     rate = nf.getInteger(MediaFormat.KEY_SAMPLE_RATE); ch = nf.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
                 }
             }
-            return values.toFloatArray() to (hop * 1000f / rate)
+            return values.copyOf(count) to (hop * 1000f / rate)
         } finally {
             runCatching { codec?.stop() }; runCatching { codec?.release() }; runCatching { ex.release() }
         }

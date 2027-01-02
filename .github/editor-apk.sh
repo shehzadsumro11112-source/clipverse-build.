@@ -64,7 +64,24 @@ look() {
 if [ -z "$SHOW_PROJECT" ] && [ "$SDK" -ge 29 ]; then
   # the first video is chosen: its strip lies under the word TRACKS
   updown $((H - 160)) $((H - 70)); back_to_start; seen 'text="TRACKS"'; WH=$(page); SY=$(($(mid 'text="TRACKS"' | cut -d' ' -f2) + 95)); CX=$(( (${WH% *} + 168) / 2 ))
-  adb shell input tap 500 $SY; sleep 2; shot 20_before
+  # since 5.14: the white edges of the chosen video in the first track, a finger that pulls them, and Undo
+  total() { python3 - <<'PY'
+import re
+m = re.search(r'text="\d\d:\d\d / (\d\d):(\d\d)"', open('u.xml', encoding='utf-8', errors='ignore').read()); print(int(m[1]) * 60 + int(m[2]) if m else -1)
+PY
+  }
+  back_to_start; seen 'content-desc="Clip start"' || { adb shell input tap 500 $SY; sleep 2; seen 'content-desc="Clip start"'; }; T0=$(total); XY=$(mid 'content-desc="Clip start"'); shot 19_edges
+  if [ -n "$XY" ]; then
+    adb shell input swipe $XY $((${XY% *} + 260)) ${XY#* } 1500; sleep 4; seen 'content-desc="Play"'; T1=$(total); shot 19_pulled; adb shell input tap $(mid 'content-desc="Undo"'); sleep 3; seen 'content-desc="Play"'; T2=$(total)
+    [ "$T1" -lt "$T0" ] && [ "$T2" = "$T0" ] && say "landscape: the edge of the first video is pulled ($T0 -> $T1 s, and back)" || { say "landscape: the edge does NOT work ($T0 -> $T1 -> $T2 s)"; bad=1; }
+  else say "landscape: NO edges on the chosen video"; bad=1; fi
+  # the movie tools and the effects from outside
+  tap 'content-desc="Done"'; sleep 1; back_to_start; shot 17_plain; ptap 'text="Movie"'; await 'text="Sound mixer"' 15 && say "Movie opens" || { say "Movie does NOT open"; bad=1; }; shot 17_movie
+  for n in 1 2 3; do seen 'text="Night drama"' && break; adb shell input swipe 780 560 780 260 400; sleep 1; done; tap 'text="Night drama"'; sleep 2
+  for n in 1 2 3; do seen 'text="2.39 : 1"' && break; adb shell input swipe 780 560 780 260 400; sleep 1; done; tap 'text="2.39 : 1"'; sleep 2; shot 17_bars; adb shell input keyevent BACK; sleep 3; shot 17_looks; play 17_film "with a film look and bars" 45 150
+  ptap 'text="My effects"'; await 'text="Add from phone"' 15 && say "My effects opens" || { say "My effects does NOT open"; bad=1; }; shot 18_myfx; adb shell input keyevent BACK; sleep 2
+  adb shell input tap 500 $SY; sleep 2; seen 'content-desc="Clip start"' || { adb shell input tap 500 $SY; sleep 2; }
+  shot 20_before
   ptap 'text="Effects"'; tap 'text="4 Screens"'; sleep $((WAIT * 3)); shot 21_panel; tap 'content-desc="Done"'; sleep 2; shot 21_effect; look 20_before 21_effect "an effect"
   back_to_start; play 22_effect "with an effect" 45 150; shot 23_before
   ptap 'text="Original"'; sleep 2; ptap 'text="All"'; ptap 'Black &amp; White'; sleep 4; shot 23_filter; look 23_before 23_filter "a filter"

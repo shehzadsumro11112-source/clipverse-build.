@@ -59,6 +59,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import java.io.File
 import kotlin.coroutines.resume
@@ -82,6 +83,9 @@ class ExportManager(context: Context) {
     var fps: Int = 0
     var highQuality: Boolean = false
     private var videoBitrate: Int = 0
+    /** more than Android's own file writer can count */
+    private var bigFile = false
+    internal var bigFrom = FilmSize.BIG_FILE               // (a test makes it small)
     /** Version 20: picture 2 of the overlap transitions (read from the files while exporting) */
     private var headFrames: ExportHeadFrames? = null
 
@@ -99,6 +103,7 @@ class ExportManager(context: Context) {
     internal var softDecoders: Boolean = false
     /** for tests: the first way ends with this */
     internal var failFirst: Exception? = null
+    private var duck: Duck? = null                     // where the music goes down because somebody speaks
     @Volatile private var pipSettings: PipCompositorSettings? = null
 
     /** Renders the project (watermark for free users) into [out]. Never drops a layer silently: see [report]. */
@@ -112,10 +117,14 @@ class ExportManager(context: Context) {
         com.clipverse.app.core.util.CrashReport.crumb("export start")
         note = null
         report = null
+        duck = Duck.of(context, state)
         val compat = forceCompat
         forceCompat = false
         ExportProbe.reset()
-        videoBitrate = if (highQuality) minOf(50_000_000, (quality.shortSide * quality.shortSide * 16 / 9 * 30 * 0.35).toInt()) else 0
+        val film = FilmSize.isFilm(state.totalMs)
+        val bits = FilmSize.videoBits(quality.shortSide, outputAspect(state), fps, highQuality, state.totalMs)
+        videoBitrate = if (highQuality || film) bits.toInt() else 0
+        bigFile = FilmSize.bytes(state.totalMs, bits) > bigFrom
         val layers = state.overlays.take(TimelineLayout.MaxOverlays)
         val expected = layers.size
         val blendOnly = layers.count { it.blend != 0 }
@@ -488,6 +497,7 @@ class ExportManager(context: Context) {
             val fx = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
             if (a.volume != 1f) fx += volumeProcessor(a.volume)
             fadeProcessorOrNull(a, minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L)))?.let { fx += it }   // after the volume processor
+            if (!a.waveform) duck?.let { fx += DuckProcessor(it, a.startMs) }
             val item = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
@@ -505,6 +515,7 @@ class ExportManager(context: Context) {
             val fx = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
             if (a.volume != 1f) fx += volumeProcessor(a.volume)
             fadeProcessorOrNull(a, len)?.let { fx += it }
+            if (!a.waveform) duck?.let { fx += DuckProcessor(it, a.startMs) }
             val item = EditedMediaItem.Builder(
                 MediaItem.Builder().setUri(a.uri).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(a.inMs).setEndPositionMs(a.inMs + len).build()
@@ -557,6 +568,7 @@ class ExportManager(context: Context) {
             ).setRemoveVideo(true).let { b ->
                 val vfx = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
                 if (a.voiceFx != 0) vfx += SonicAudioProcessor().apply { setSpeed(1f); setPitch(voiceFxPitchOf(a.voiceFx)) }
+                if (a.volume != 1f) vfx += volumeProcessor(a.volume)
                 fadeProcessorOrNull(a, minOf(a.durationMs, (state.totalMs - a.startMs).coerceAtLeast(300L)))?.let { vfx += it }
                 if (vfx.isNotEmpty()) b.setEffects(Effects(vfx, emptyList())) else b
             }.build()
@@ -583,9 +595,10 @@ class ExportManager(context: Context) {
                 if (!(frames || o.blend != 0)) return@forEach
                 val room = (state.totalMs - o.timelineStartMs).coerceAtLeast(300L)
                 val clamped = o.copy(endMs = o.startMs + (minOf(o.lengthMs, room) * o.speed).toLong())
-                val w = (o.scale * frameW).roundToInt().coerceIn(16, 2048)
+                val want = (o.scale * frameW).coerceAtLeast(1f)
+                val w = want.roundToInt().coerceIn(16, 2048)
                 val h = (w * o.height / o.width.coerceAtLeast(1).toFloat()).roundToInt().coerceIn(16, 2048)
-                val layer = VideoFrameOverlay(context, clamped, w, h)
+                val layer = VideoFrameOverlay(context, clamped, w, h, grow = want / w, frame = Size(frameW.roundToInt(), (frameW / aspect).roundToInt()))
                 if (o.blend != 0 || o.chroma) blendEffects += BlendEffect(layer) else overlays += layer      // a keyed layer needs the blend shader
             }
         }
@@ -594,12 +607,14 @@ class ExportManager(context: Context) {
             val ov = imageLayerOverlay(lay, state, short)
             if (ov is TimedImageOverlay && l.blend != 0) blendEffects += BlendEffect(ov) else ov?.let { overlays += it }
         }
-        if (mode < 3) state.texts.filter { it.kind != TextKind.CAPTION }.forEach { overlays += TimedTextOverlay(it, it.sizeFrac * short) }
+        val bar = Movie.barPart(state.bars, outputAspect(state))
+        if (mode < 3 && bar > 0f) { overlays += CinemaBar(bar, top = true); overlays += CinemaBar(bar, top = false) }
+        if (mode < 3) Movie.lanes(state.texts.filter { it.kind != TextKind.CAPTION }).forEach { lane -> overlays += TextLaneOverlay(lane.map { TimedText(it, it.sizeFrac * short) }) }
         val caps = state.texts.filter { it.kind == TextKind.CAPTION }
         if (mode < 3 && caps.isNotEmpty()) overlays += CaptionTrackOverlay(caps, short)
         if (watermark) overlays += watermarkOverlay(short)
         effects += blendEffects                       // blended layers sit under the texts / stickers
-        if (overlays.isNotEmpty()) effects += OverlayEffect(ImmutableList.copyOf(overlays))
+        overlays.chunked(14).forEach { effects += OverlayEffect(ImmutableList.copyOf(it)) }        // Media3 refuses more than 15 in one effect
 
         val builder = Composition.Builder(sequences).setEffects(Effects(emptyList(), effects))
         if (pips.isNotEmpty()) {
@@ -692,11 +707,13 @@ class ExportManager(context: Context) {
             // Media3's scale 1 = the layer in its own pixels on the pixels of the main picture. A layer is [scale] of the frame wide, as in the preview, and keeps its shape.
             // (Until 5.10.0 scale 1 was taken for "fills the frame": a layer with other pixels than the main video came out too big or too small, one with another shape squashed.)
             val k = l.scale * frame.width / layerSizes[inputId - 1].width.toFloat()
+            val size = layerSizes[inputId - 1]
+            val (ax, ox) = Movie.anchor(l.x * 2f - 1f, size.width * k / frame.width); val (ay, oy) = Movie.anchor(1f - l.y * 2f, size.height * k / frame.height)
             return StaticOverlaySettings.Builder()
                 .setScale(k, k)
                 .setRotationDegrees(-l.rotation)
-                .setBackgroundFrameAnchor(l.x * 2f - 1f, 1f - l.y * 2f)
-                .setOverlayFrameAnchor(0f, 0f)
+                .setBackgroundFrameAnchor(ax, ay)
+                .setOverlayFrameAnchor(ox, oy)
                 .setAlphaScale(if (visible) l.opacity else 0f)
                 .build()
         }
@@ -881,7 +898,8 @@ class ExportManager(context: Context) {
             suspendCancellableCoroutine<Unit> { cont ->
                 val builder = Transformer.Builder(context)
                 // default is 10 s without a new sample; two video decoders + a shader can start slower than that on some phones
-                builder.setMaxDelayBetweenMuxerSamplesMs(45_000L)
+                builder.setMaxDelayBetweenMuxerSamplesMs(if (bigFile) 120_000L else 45_000L)
+                if (bigFile && !audioOnly && single == null) builder.setMuxerFactory(androidx.media3.transformer.InAppMp4Muxer.Factory())
                 // a decoder that cannot be opened (another app or the preview still has it) is replaced by the next one of the phone
                 val decoders = androidx.media3.transformer.DefaultDecoderFactory.Builder(context).setEnableDecoderFallback(true)
                 if (soft || softDecoders) decoders.setMediaCodecSelector(androidx.media3.exoplayer.mediacodec.MediaCodecSelector.PREFER_SOFTWARE)
@@ -913,6 +931,9 @@ class ExportManager(context: Context) {
 
     /** Copies the file into the public gallery: Movies/ClipVerse (Android 10+; older phones: the app's own Movies folder). */
     suspend fun saveToGallery(file: File): Uri? = withContext(Dispatchers.IO) {
+        if (FilmSize.inGallery(file)) return@withContext withTimeoutOrNull(30_000L) {          // a film is there already: the gallery only has to hear about it
+            suspendCancellableCoroutine { c -> android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("video/mp4")) { _, uri -> if (c.isActive) c.resume(uri) } }
+        }
         if (android.os.Build.VERSION.SDK_INT < 29) {
             val dir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: return@withContext null
             val copy = File(dir, "ClipVerse_${System.currentTimeMillis()}.mp4")
@@ -956,20 +977,47 @@ internal class TimedImageOverlay(private val frames: List<android.graphics.Bitma
 }
 
 /** Text that is only visible between item.startMs..item.endMs of the export timeline. */
-private class TimedTextOverlay(private val item: TextItem, private val sizePx: Float) : TextOverlay() {
+/** One of the two black bars of [Movie.bars]: two black points, pulled to the size of the bar. */
+private class CinemaBar(private val part: Float, private val top: Boolean) : BitmapOverlay() {
+    private val black = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLACK) }
+    private var look: OverlaySettings = StaticOverlaySettings.Builder().build()
+    override fun configure(videoSize: Size) {
+        super.configure(videoSize)
+        val y = if (top) 1f else -1f
+        look = StaticOverlaySettings.Builder().setScale(videoSize.width / 2f, videoSize.height * part / 2f).setBackgroundFrameAnchor(0f, y).setOverlayFrameAnchor(0f, y).build()
+    }
+    override fun getBitmap(presentationTimeUs: Long) = black
+    override fun getOverlaySettings(presentationTimeUs: Long) = look
+}
+
+/** The texts of one lane (see [Movie.lanes]): only one of them is on the screen at a time, so they need one overlay and not one each. */
+private class TextLaneOverlay(private val texts: List<TimedText>) : TextOverlay() {
+    private val hidden = SpannableString(" ")
+    private val away = StaticOverlaySettings.Builder().setAlphaScale(0f).build()
+    private var frame = Size(1, 1)
+    override fun configure(videoSize: Size) { super.configure(videoSize); frame = videoSize }
+    private fun now(us: Long): TimedText? { val ms = us / 1000; return texts.firstOrNull { ms >= it.item.startMs && ms < it.item.endMs } }
+    override fun getText(presentationTimeUs: Long): SpannableString = now(presentationTimeUs)?.getText(presentationTimeUs) ?: hidden
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        val t = now(presentationTimeUs) ?: return away
+        return t.getOverlaySettings(presentationTimeUs, getTextureSize(presentationTimeUs), frame)
+    }
+}
+
+private class TimedText(val item: TextItem, private val sizePx: Float) {
     private val visible = buildSpan(item, sizePx)
     private val hidden = SpannableString(" ")
     private val typed = HashMap<Int, SpannableString>()
     private val isWordCaption = item.kind == TextKind.CAPTION && item.hiStart >= 0
     private val animated = item.isMoving   // animations or a motion-tracking path
     // NDC: y = +1 is the top of the frame, so flip our 0(top)..1(bottom) value
-    private fun settingsFor(scale: Float, alpha: Float = 1f, dx: Float = 0f, dy: Float = 0f) = StaticOverlaySettings.Builder()
-        .setBackgroundFrameAnchor((item.x + dx) * 2f - 1f, 1f - 2f * (item.y + dy)).setOverlayFrameAnchor(0f, 0f)
-        .setScale(scale, scale).setAlphaScale(alpha)
-        .setRotationDegrees(-item.rotation).build()
-    private val settings = settingsFor(1f)
+    private fun settingsFor(own: Size, frame: Size, scale: Float, alpha: Float = 1f, dx: Float = 0f, dy: Float = 0f): OverlaySettings {
+        val (ax, ox) = Movie.anchor((item.x + dx) * 2f - 1f, own.width * scale / frame.width); val (ay, oy) = Movie.anchor(1f - 2f * (item.y + dy), own.height * scale / frame.height)
+        return StaticOverlaySettings.Builder().setBackgroundFrameAnchor(ax, ay).setOverlayFrameAnchor(ox, oy)
+            .setScale(scale, scale).setAlphaScale(alpha).setRotationDegrees(-item.rotation).build()
+    }
 
-    override fun getText(presentationTimeUs: Long): SpannableString {
+    fun getText(presentationTimeUs: Long): SpannableString {
         val ms = presentationTimeUs / 1000
         if (ms !in item.startMs until item.endMs) return hidden
         if (animated && item.animIn == 6) {                       // typewriter: only the first letters
@@ -982,17 +1030,17 @@ private class TimedTextOverlay(private val item: TextItem, private val sizePx: F
         return visible
     }
 
-    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+    fun getOverlaySettings(presentationTimeUs: Long, own: Size, frame: Size): OverlaySettings {
         if (animated) {
             val a = textAnimAt(item, presentationTimeUs / 1000)
-            return settingsFor(a.scale, a.alpha, a.dx, a.dy)
+            return settingsFor(own, frame, a.scale, a.alpha, a.dx, a.dy)
         }
-        if (!isWordCaption) return settings
+        if (!isWordCaption) return settingsFor(own, frame, 1f)
         val t = (presentationTimeUs / 1000 - item.startMs).toFloat()
-        if (t < 0f || t > 180f) return settings
+        if (t < 0f || t > 180f) return settingsFor(own, frame, 1f)
         val k = t / 180f
         val scale = 0.8f + 0.2f * k + 0.12f * kotlin.math.sin(Math.PI * k).toFloat()
-        return settingsFor(scale)
+        return settingsFor(own, frame, scale)
     }
 
     private fun buildSpan(item: TextItem, px: Float): SpannableString {
@@ -1024,6 +1072,7 @@ private class TimedTextOverlay(private val item: TextItem, private val sizePx: F
             else -> android.graphics.Typeface.NORMAL
         }
         s.setSpan(StyleSpan(face), 0, s.length, flag)
+        if (item.center) s.setSpan(android.text.style.AlignmentSpan.Standard(android.text.Layout.Alignment.ALIGN_CENTER), 0, s.length, flag)
         style.bg?.let { s.setSpan(BackgroundColorSpan(it.toArgb()), 0, s.length, flag) }
         return s
     }
@@ -1058,7 +1107,9 @@ internal class VideoFrameOverlay(
     context: android.content.Context,
     private val o: OverlayClip,
     private val w: Int,
-    private val h: Int
+    private val h: Int,
+    private val grow: Float = 1f,                 // the picture is read with at most 2048 points; a layer that is wider is drawn this much bigger
+    private val frame: Size = Size(w, h)
 ) : BitmapOverlay(), BlendSource {
     override val mode: Int get() = o.blend
     override val chroma: OverlayFx? = if (o.chroma) overlayFxFor(o, withMask = false) else null
@@ -1066,7 +1117,7 @@ internal class VideoFrameOverlay(
     override fun place(presentationTimeUs: Long): BlendPlace? {
         if (presentationTimeUs < startUs || presentationTimeUs >= endUs) return null
         val l = o.lookAt(presentationTimeUs / 1000L)
-        return BlendPlace(l.x, l.y, l.scale / o.scale.coerceAtLeast(0.01f), l.rotation, l.opacity)
+        return BlendPlace(l.x, l.y, grow * l.scale / o.scale.coerceAtLeast(0.01f), l.rotation, l.opacity)
     }
     private val retriever = android.media.MediaMetadataRetriever().apply { runCatching { setDataSource(context, o.uri) } }
     private val blank = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
@@ -1112,11 +1163,12 @@ internal class VideoFrameOverlay(
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
         if (presentationTimeUs < startUs || presentationTimeUs >= endUs) return hidden
         val l = o.lookAt(presentationTimeUs / 1000L)
-        val k = l.scale / o.scale.coerceAtLeast(0.01f)
+        val k = grow * l.scale / o.scale.coerceAtLeast(0.01f)
+        val (ax, ox) = Movie.anchor(l.x * 2f - 1f, w * k / frame.width); val (ay, oy) = Movie.anchor(1f - l.y * 2f, h * k / frame.height)
         return StaticOverlaySettings.Builder()
             .setScale(k, k)
             .setRotationDegrees(-l.rotation)
-            .setBackgroundFrameAnchor(l.x * 2f - 1f, 1f - l.y * 2f).setOverlayFrameAnchor(0f, 0f)
+            .setBackgroundFrameAnchor(ax, ay).setOverlayFrameAnchor(ox, oy)
             .setAlphaScale(l.opacity).build()
     }
 }

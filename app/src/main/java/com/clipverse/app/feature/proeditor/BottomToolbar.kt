@@ -1,5 +1,7 @@
 package com.clipverse.app.feature.proeditor
 
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -96,7 +98,9 @@ enum class ToolTab(val label: String, val icon: ImageVector) {
     FILTERS("Filters", Icons.Filled.Tune),
     ADJUST("Adjust", Icons.Filled.Brightness6),
     RATIO("Ratio", Icons.Filled.CropFree),
-    AI("AI", Icons.Filled.SmartToy)
+    AI("AI", Icons.Filled.SmartToy),
+    MOVIE("Movie", Icons.Filled.Movie),
+    MYFX("My effects", Icons.Filled.CreateNewFolder)
 }
 
 /** Everything the option sheets can trigger. EditorScreen implements it. */
@@ -219,7 +223,7 @@ fun ToolSheet(tab: ToolTab, state: EditorState, isPro: Boolean, actions: EditorA
                 ToolTab.CAPTIONS -> CaptionOptions(state, isPro, actions)
                 ToolTab.FILTERS -> FilterOptions(state, actions)
                 ToolTab.ADJUST -> AdjustOptions(state, actions)
-                ToolTab.RATIO -> Unit
+                ToolTab.RATIO, ToolTab.MOVIE, ToolTab.MYFX -> Unit          // pages of their own
                 ToolTab.AI -> ActionGrid(
                     listOf(
                         Act("Generate media", Icons.Filled.AutoAwesome, onClick = actions::generateMedia),
