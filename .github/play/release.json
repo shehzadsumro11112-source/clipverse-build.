@@ -1,8 +1,8 @@
 {
-  "run": 52746017452,
+  "run": 53295431930,
   "track": "production",
-  "status": "store",
+  "status": "completed",
   "store": false,
-  "name": "5.12.0 - Google sign-in repaired",
-  "notes": "• Continue with Google works again on phones where it kept loading\n• When Google's window does not open, the app finds another way by itself\n• You can stop it any time, and your e-mail always works\n• Join in a few seconds and get your own founding member card (first 1,000 people)\n• Small repairs"
+  "name": "5.14.0 - Movie tools and long films",
+  "notes": "• Pull the white edges of any video, also in the first track, and carry clips to another place\n• Edit long films, up to 3 hours\n• New Movie tools: sound mixer, music that goes down while you speak, film looks, cinema bars, fades and rolling credits\n• My effects: add your own effect videos, LUTs, PNG, GIF, sounds or a whole pack\n• Exports no longer stop when the picture stands still at a cut\n• Views are counted more fairly, with a new earnings page"
 }
