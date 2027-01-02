@@ -203,7 +203,7 @@ fun ProEditorScreen(
                 if (!vm.openProject(projectId)) {
                     Toast.makeText(context, "This project's videos are gone from the phone", Toast.LENGTH_LONG).show()
                     vm.projectId = null
-                    vm.addVideos(listOf(Uri.fromFile(sourceFile)))
+                    vm.addVideos(listOf(com.clipverse.app.feature.editor.EditorFiles.uriOf(sourceFile)))
                 }
                 draftReady = true
                 vm.refreshLibrary()
@@ -214,8 +214,8 @@ fun ProEditorScreen(
             val firstPhoto = com.clipverse.app.core.pro.PendingExtras.firstIsPhoto
             com.clipverse.app.core.pro.PendingExtras.uris = emptyList()
             com.clipverse.app.core.pro.PendingExtras.firstIsPhoto = false
-            if (extras.isEmpty() && !firstPhoto) vm.addVideos(listOf(Uri.fromFile(sourceFile)))
-            else vm.addInitial(Uri.fromFile(sourceFile), firstPhoto, extras)
+            if (extras.isEmpty() && !firstPhoto) vm.addVideos(listOf(com.clipverse.app.feature.editor.EditorFiles.uriOf(sourceFile)))
+            else vm.addInitial(com.clipverse.app.feature.editor.EditorFiles.uriOf(sourceFile), firstPhoto, extras)
             draftReady = true
         } else draftReady = true
         vm.refreshLibrary()

@@ -6,7 +6,7 @@ adb install -r -g "$(find app/build/outputs/apk/androidTest -name '*.apk' | head
 adb logcat -G 8M
 adb push film3h.mp4 /data/local/tmp/film3h.mp4 >/dev/null
 adb shell "run-as $P mkdir -p files; cat /data/local/tmp/film3h.mp4 | run-as $P sh -c 'cat > files/film3h.mp4'"; adb shell rm /data/local/tmp/film3h.mp4; adb shell run-as $P ls -l files
-for t in $(grep -o 'fun [a-f]_[a-z_]*' app/src/androidTest/java/com/clipverse/app/FilmPhoneTest.kt | cut -d' ' -f2); do
+for t in $(grep -o 'fun [a-z]_[a-z_]*' app/src/androidTest/java/com/clipverse/app/FilmPhoneTest.kt | cut -d' ' -f2 | grep -E "^${ONLY:-[a-z]}_"); do
   adb logcat -c
   timeout 3000 adb shell am instrument -w -e class com.clipverse.app.FilmPhoneTest#$t $P.test/androidx.test.runner.AndroidJUnitRunner > inst.txt
   adb logcat -d > all.log

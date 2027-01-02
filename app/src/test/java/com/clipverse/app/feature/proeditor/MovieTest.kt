@@ -147,6 +147,16 @@ class MovieTest {
         ProjectStore.delete(ctx, "p9"); assertTrue(lut.exists())
     }
 
+    /** a film of some gigabytes stays in the gallery; the app keeps a note */
+    @Test fun aFilmIsNotCopied() {
+        val files = com.clipverse.app.feature.editor.EditorFiles; val v = File(ctx.cacheDir, "a.mp4").apply { writeText("v") }
+        assertEquals(Uri.fromFile(v), files.uriOf(v)); assertNull(files.refer(ctx, Uri.fromFile(v)))
+        val note = File(files.dir(ctx), "film_1.ref").apply { writeText("content://media/external/video/media/77") }
+        assertEquals("content://media/external/video/media/77", files.uriOf(note).toString())
+        ProjectStore.save(ctx, "p8", note.path, EditorState(clips = listOf(clip(1, 2000)))); files.clear(ctx); assertTrue("the note of a saved project stays", note.exists())
+        ProjectStore.delete(ctx, "p8"); files.clear(ctx); assertTrue(!note.exists())
+    }
+
     @Test fun filmSizes() {
         assertTrue(FilmSize.isFilm(3 * 3_600_000L)); assertTrue(!FilmSize.isFilm(60_000L))
         for (side in listOf(480, 720, 1080)) { val b = FilmSize.videoBits(side, 16f / 9f, 30, false, 3 * 3_600_000L); println("SHOT film $side: $b bits/s = ${FilmSize.bytes(3 * 3_600_000L, b) / 1_000_000} MB") }

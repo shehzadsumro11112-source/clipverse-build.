@@ -100,8 +100,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 val srcUri = if (photo) (com.clipverse.app.feature.proeditor.ImageToVideo.make(ctx, uri)
                     ?: throw IllegalStateException("photo")) else uri
                 com.clipverse.app.core.pro.PendingExtras.firstIsPhoto = photo
-                val file = EditorFiles.copyIn(ctx, srcUri, "video_${System.currentTimeMillis()}.mp4")
-                val info = withContext(Dispatchers.IO) { VideoPrep.readInfo(ctx, Uri.fromFile(file)) }
+                val film = if (photo || quick) null else withContext(Dispatchers.IO) { EditorFiles.refer(ctx, srcUri) }
+                if (film == null && withContext(Dispatchers.IO) { EditorFiles.sizeOf(ctx, srcUri) > ctx.filesDir.usableSpace - 200_000_000L }) {
+                    loadError = "There is not enough free space on your phone for this video."; busy = false; return@launch
+                }
+                val file = film ?: EditorFiles.copyIn(ctx, srcUri, "video_${System.currentTimeMillis()}.mp4")
+                val info = withContext(Dispatchers.IO) { VideoPrep.readInfo(ctx, EditorFiles.uriOf(file)) }
                 if (info == null) {
                     file.delete()
                     loadError = "This video could not be opened. Please choose another one."

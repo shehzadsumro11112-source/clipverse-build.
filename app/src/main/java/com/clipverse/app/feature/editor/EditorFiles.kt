@@ -20,6 +20,25 @@ object EditorFiles {
         out
     }
 
+    // ---- films: a video of some gigabytes is not copied. The app keeps a small note ("film_123.ref") that says where the film lies in the gallery.
+    private const val REF = "ref"
+    const val FILM_BYTES = 400_000_000L
+
+    fun sizeOf(ctx: Context, uri: Uri): Long = runCatching { ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: 0L
+
+    /** The note for a big video of the gallery that the app may still read tomorrow; null = copy it like every other video. */
+    fun refer(ctx: Context, uri: Uri): File? {
+        if (uri.scheme != "content" || sizeOf(ctx, uri) < FILM_BYTES) return null
+        val kept = runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
+        val need = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_VIDEO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        val gallery = uri.authority == "media" && "picker" !in uri.path.orEmpty() && androidx.core.content.ContextCompat.checkSelfPermission(ctx, need) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!kept && !gallery) return null
+        return File(dir(ctx), "film_${System.currentTimeMillis()}.$REF").apply { writeText(uri.toString()) }
+    }
+
+    /** Where the video of this file really is. */
+    fun uriOf(f: File): Uri = if (f.extension != REF) Uri.fromFile(f) else runCatching { Uri.parse(f.readText().trim()) }.getOrDefault(Uri.fromFile(f))
+
     fun newFile(ctx: Context, prefix: String, ext: String): File =
         File(dir(ctx), "${prefix}_${System.currentTimeMillis()}.$ext")
 

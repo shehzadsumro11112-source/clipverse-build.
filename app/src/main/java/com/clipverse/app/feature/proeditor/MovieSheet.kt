@@ -160,7 +160,7 @@ internal fun MyFxTools(items: List<MyFx.Item>, busy: Int?, lut: String?, onAdd: 
     }
     Text(
         if (items.isEmpty()) "Add effects that you downloaded: videos on black or green (fire, dust, light leaks, smoke), colour looks (.cube), PNG, GIF, sounds, or a whole pack (.zip). Files made for other editing programs cannot be opened."
-        else "Tap to put it at the white line. Hold to delete.",
+        else "Tap to add it at the playhead. Hold to delete.",
         color = Muted, fontSize = 12.sp, lineHeight = 16.sp
     )
     BoxWithConstraints {

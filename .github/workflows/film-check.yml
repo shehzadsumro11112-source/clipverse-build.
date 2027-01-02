@@ -51,7 +51,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             sh .github/heap.sh
-            API=${{ matrix.api }} sh .github/film-check.sh
+            API=${{ matrix.api }} ONLY=$(cat .github/film-only.txt 2>/dev/null) sh .github/film-check.sh
       - name: Keep the pictures
         if: always()
         env:

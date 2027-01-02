@@ -69,7 +69,10 @@ class FilmPhoneTest {
 
     private fun export(s: EditorState, name: String, q: ExportQuality = ExportQuality.P720, set: (ExportManager) -> Unit = {}): File {
         val out = File(ctx.cacheDir, "$name.mp4"); out.delete(); val em = ExportManager(ctx).also(set); val t = System.currentTimeMillis()
-        runBlocking { em.exportToFile(s, q, false, out) { } }
+        var last = -5; val line = StringBuilder()
+        try { runBlocking { em.exportToFile(s, q, false, out) { p -> if (p >= last + 5) { last = p; line.append("$p%@${(System.currentTimeMillis() - t) / 1000}s/${out.length() / 1_000_000}MB ") } } } }
+        catch (e: Throwable) { say("$name STOPPED after ${(System.currentTimeMillis() - t) / 1000} s, ${out.length()} bytes: $line"); throw e }
+        if (s.totalMs > 60_000) say("$name: $line")
         say("$name: ${em.report?.mode} ${em.report?.attempts?.map { "${it.label}=${it.ok} ${it.detail}" }} ${out.length()} bytes in ${(System.currentTimeMillis() - t) / 1000} s note=${em.note}")
         assertEquals("$name ${em.report?.attempts}", "FULL", em.report?.mode); return out
     }
@@ -139,23 +142,27 @@ class FilmPhoneTest {
 
     /** The writer for files of more than 4 GB, with a small film. */
     @Test fun e_big_file_writer() {
-        val f = export(EditorState(clips = listOf(main())), "big") { it.bigFrom = 0L }
+        val f = export(EditorState(clips = listOf(Clip(1, asset("mainaudio.mp4"), 6000, 0, 6000, 320, 240))), "big") { it.bigFrom = 0L }
         val r = MediaMetadataRetriever(); r.setDataSource(f.path); val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); r.release(); say("big writer: $ms ms"); assertEquals(6000.0, ms.toDouble(), 250.0)
-        frame(f, 5000); assertTrue(loud(f, listOf(3000L))[0] >= 0.0)
+        frame(f, 5000); val l = loud(f, listOf(1000L, 3000L, 5000L)); say("big writer: loudness $l"); assertTrue("$l", l.any { it > 0.001 })
     }
 
-    /** Three hours: three pieces of a film, a text in the last minute. (The file is made by the workflow; without it nothing is tested here.) */
-    @Test fun f_three_hours() {
-        val src = listOf("/sdcard/Android/data/${ctx.packageName}/files/film3h.mp4", "${ctx.filesDir}/film3h.mp4").map(::File).firstOrNull { it.canRead() && it.length() > 0 }; assumeTrue("no film", src != null)
-        val u = Uri.fromFile(src!!); val h = 3_600_000L
-        val cl = listOf(Clip(1, u, 3 * h, 0, h, 320, 180), Clip(2, u, 3 * h, h, 2 * h, 320, 180), Clip(3, u, 3 * h, 2 * h, 3 * h - 2000, 320, 180))
-        val total = cl.sumOf { it.timelineMs }
-        val t0 = System.currentTimeMillis(); val loudness = runBlocking { SoundPicture.read(ctx, u) }; say("sound picture of three hours: ${loudness?.size} values in ${(System.currentTimeMillis() - t0) / 1000} s")
-        assertTrue("sound picture ${loudness?.size}", (loudness?.size ?: 0) > 3 * 3600 * 39)
+    private fun film(name: String, cuts: List<Pair<Long, Long>>, big: Boolean, fps: Int = 0) {
+        val src = File(ctx.filesDir, "film3h.mp4"); assumeTrue("no film", src.canRead() && src.length() > 0); val u = Uri.fromFile(src)
+        val cl = cuts.mapIndexed { i, (a, b) -> Clip(i + 1L, u, 10_800_000L, a, b, 320, 180) }; val total = cl.sumOf { it.timelineMs }
         val s = EditorState(clips = cl, crop = "16:9", texts = listOf(TextItem(9, "THE END", TextKind.TEXT, total - 60_000, total - 10_000, sizeFrac = .2f, y = .5f, styleIndex = 2)))
-        val f = export(s, "three_hours", ExportQuality.values().first()) { it.fps = 10 }
+        val f = export(s, name) { it.fps = fps; it.bigFrom = if (big) 0L else Long.MAX_VALUE }
         val r = MediaMetadataRetriever(); r.setDataSource(f.path); val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); r.release()
-        val a = frame(f, total - 30_000, "three_hours").mean(.4f, .45f, .6f, .55f); val b = frame(f, total - 90_000).mean(.4f, .45f, .6f, .55f); say("three hours: $ms of $total ms, last minute $a, before it $b")
+        val a = frame(f, total - 30_000, name).mean(.4f, .45f, .6f, .55f); val b = frame(f, total - 90_000).mean(.4f, .45f, .6f, .55f); say("$name: $ms of $total ms, last minute $a, before it $b"); f.delete()
         assertEquals(total.toDouble(), ms.toDouble(), 1500.0); assertTrue("the text in the last minute $a $b", a > b + 30)
+    }
+
+    /** Films: made by the workflow (three hours, one picture a second). Short ones first, they show what stops a long one. */
+    @Test fun f_half_an_hour() = film("half_hour", listOf(0L to 900_000L, 5_000_000L to 5_900_000L), big = false)
+    @Test fun g_half_an_hour_big_writer() = film("half_hour_big", listOf(0L to 900_000L, 5_000_000L to 5_900_000L), big = true)
+    @Test fun h_three_hours() = film("three_hours", listOf(0L to 3_600_000L, 3_600_000L to 7_200_000L, 7_200_000L to 10_798_000L), big = true)
+    @Test fun i_sound_picture() {
+        val src = File(ctx.filesDir, "film3h.mp4"); assumeTrue("no film", src.canRead() && src.length() > 0)
+        val t0 = System.currentTimeMillis(); val l = runBlocking { SoundPicture.read(ctx, Uri.fromFile(src)) }; say("sound picture of three hours: ${l?.size} values in ${(System.currentTimeMillis() - t0) / 1000} s"); assertTrue((l?.size ?: 0) > 3 * 3600 * 39)
     }
 }
