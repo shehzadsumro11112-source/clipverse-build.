@@ -136,7 +136,9 @@ class ExportManager(context: Context) {
         // (2, false) = export without separate video layers (blend layers still go through the blend effect). 3 = main video only.
         // The last two LEAVE LAYERS OUT: the report then says so in red.
         // A way that ends because the phone's own video decoder gave up is first tried once more with Android's own (software) decoders: slower, but nothing is left out.
-        class Way(val mode: Int, val frames: Boolean = false, val soft: Boolean = false)
+        class Way(val mode: Int, val frames: Boolean = false, val soft: Boolean = false, val apart: Boolean = false)
+        val apart = withContext(Dispatchers.IO) { stillAtACut(state) }
+        if (apart) com.clipverse.app.core.util.CrashReport.crumb("export: picture stands still at a cut, sound goes apart")
         val ways = ArrayDeque(when {
             state.overlays.none { it.blend == 0 } -> listOf(Way(2), Way(3))
             compat -> listOf(Way(2, true), Way(2), Way(3))
@@ -163,11 +165,11 @@ class ExportManager(context: Context) {
         }
         while (ways.isNotEmpty()) {
             val way = ways.removeFirst(); val mode = way.mode; val frames = way.frames
-            val label = modeLabel(mode, frames) + if (way.soft) ", Android's own decoders" else ""
+            val label = modeLabel(mode, frames) + (if (way.soft) ", Android's own decoders" else "") + if (way.apart) ", sound apart" else ""
             try {
                 pipSettings = null
                 ExportProbe.reset()
-                val composition = withContext(Dispatchers.IO) { buildComposition(state, quality, watermark, mode, frames) }
+                val composition = withContext(Dispatchers.IO) { buildComposition(state, quality, watermark, mode, frames, apart || way.apart) }
                 failFirst?.let { failFirst = null; throw it }
                 withContext(Dispatchers.Main) { runTransformer(composition, out.absolutePath, onProgress, soft = way.soft) }
                 // The export "succeeded". Make sure the compositor really asked for every video layer: a layer it never saw is NOT in the file.
@@ -190,7 +192,8 @@ class ExportManager(context: Context) {
                 android.util.Log.e("ClipVerseExport", "export mode $mode (frames=$frames soft=${way.soft}) failed", e)
                 com.clipverse.app.core.util.CrashReport.crumb("export: $label failed: " + describe(e))
                 runCatching { out.delete() }
-                if (!way.soft && decoderGaveUp(e)) { ways.addFirst(Way(mode, frames, soft = true)); delay(500) }
+                if (!way.soft && decoderGaveUp(e)) { ways.addFirst(Way(mode, frames, soft = true, apart = way.apart)); delay(500) }
+                else if (!way.apart && !apart && generateSequence(e as Throwable?) { it.cause }.any { "no output sample" in it.message.orEmpty() }) ways.addFirst(Way(mode, frames, way.soft, apart = true))
             }
         }
         headFrames?.close()
@@ -200,6 +203,30 @@ class ExportManager(context: Context) {
             expected = expected, kept = 0, attempts = attempts, probe = probe
         )
         throw lastError ?: IllegalStateException("Export failed")
+    }
+
+    /**
+     * Does the picture of a clip stand still before the cut, while the sound goes on? (The sound of a file is longer than its picture, or a screen was recorded on which nothing moved.)
+     * Media3 writes the sound at most half a second ahead of the picture, and the next picture comes from the next clip, which begins only when the sound of this one is written:
+     * the two wait for each other and the export ends with an error (2 January 2027, film of three hours). Then the sound of the clips gets a track of its own.
+     */
+    private fun stillAtACut(s: EditorState): Boolean = s.clips.dropLast(1).any { c -> c.volume > 0f && hasAudio(c.uri) && c.endMs - lastPicture(c.uri, c.startMs, c.endMs) > 300L * c.speed }
+
+    /** When the last picture before [endMs] begins (ms of the file). */
+    private fun lastPicture(uri: Uri, startMs: Long, endMs: Long): Long {
+        val ex = MediaExtractor()
+        return try {
+            ex.setDataSource(context, uri, null)
+            val t = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("video/") } ?: return endMs
+            ex.selectTrack(t); ex.seekTo(endMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            var last = startMs; var n = 0; var after = 0
+            while (ex.sampleTime >= 0L && n++ < 20_000 && after < 8) {                 // (pictures are not always stored in their order: look at a few more)
+                val ms = ex.sampleTime / 1000L
+                if (ms < endMs) last = maxOf(last, ms) else after++
+                if (!ex.advance()) break
+            }
+            last
+        } catch (e: Exception) { endMs } finally { runCatching { ex.release() } }
     }
 
     private val audioKnown = HashMap<String, Boolean>()
@@ -400,7 +427,7 @@ class ExportManager(context: Context) {
 
     // ------------------------------------------------------------ composition
 
-    private fun buildComposition(state: EditorState, q: ExportQuality, watermark: Boolean, mode: Int = 0, frames: Boolean = false): Composition {
+    private fun buildComposition(state: EditorState, q: ExportQuality, watermark: Boolean, mode: Int = 0, frames: Boolean = false, apart: Boolean = false): Composition {
         val short = q.shortSide
 
         // The overlay video (if any) is clamped to the project length.
@@ -418,6 +445,7 @@ class ExportManager(context: Context) {
         val overlapCuts = overlapCutsOf(state.clips)
         // the first sound decides how the whole mix is made, and many phones film with one microphone: with a song every clip becomes 48 kHz stereo, so the song stays as good as it is
         val song = mode < 3 && (state.audio != null || state.extraAudios.isNotEmpty())
+        val soundOnly = HashMap<Long, EditedMediaItem>()
         val videoItems = state.clips.mapIndexed { ci, c ->
             val audioFx = mutableListOf<AudioProcessor>()
             val videoFx = mutableListOf<Effect>()
@@ -454,11 +482,15 @@ class ExportManager(context: Context) {
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
                 ).build()
-            ).setRemoveAudio(c.volume == 0f).setEffects(Effects(audioFx, videoFx)).build()
+            ).let { b ->
+                // the sound in a track of its own (see stillAtACut)
+                if (apart && c.volume > 0f && hasAudio(c.uri)) soundOnly[c.id] = b.setRemoveVideo(true).setEffects(Effects(audioFx, emptyList())).build()
+                b.setRemoveVideo(false).setRemoveAudio(c.volume == 0f || apart).setEffects(Effects(if (apart) emptyList() else audioFx, videoFx)).build()
+            }
         }
         // the first clip is muted and a later one is not: without this the whole export fails ("The preceding MediaItem does not contain any audio track")
         val heard = state.clips.map { it.volume > 0f && hasAudio(it.uri) }
-        val mainSequence = EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).apply { if (heard.firstOrNull() == false && heard.any { it }) experimentalSetForceAudioTrack(true) }.build()
+        val mainSequence = EditedMediaItemSequence.Builder(*videoItems.toTypedArray()).apply { if (!apart && heard.firstOrNull() == false && heard.any { it }) experimentalSetForceAudioTrack(true) }.build()
         val sequences = mutableListOf<EditedMediaItemSequence>()
 
         // --- overlay video sequences (picture-in-picture layers): layer i = input i + 1 (input 0 is the clock).
@@ -491,6 +523,10 @@ class ExportManager(context: Context) {
         }
 
         sequences += mainSequence
+        if (soundOnly.isNotEmpty()) sequences += EditedMediaItemSequence.Builder().apply {
+            if (state.clips.first().id !in soundOnly) experimentalSetForceAudioTrack(true)
+            state.clips.forEach { c -> soundOnly[c.id]?.let { addItem(it) } ?: addGap(c.timelineMs * 1000L) }
+        }.build()
 
         // --- background music sequence (starts at 0, trimmed to the video length)
         if (mode < 3) state.audio?.let { a ->

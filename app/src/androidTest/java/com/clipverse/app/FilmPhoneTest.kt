@@ -157,6 +157,17 @@ class FilmPhoneTest {
         assertEquals(total.toDouble(), ms.toDouble(), 1500.0); assertTrue("the text in the last minute $a $b", a > b + 30)
     }
 
+    /** The picture stands still before the cut while the sound goes on: the export must not wait for ever, and picture and sound stay together. */
+    @Test fun e_still_before_a_cut() {
+        val src = File(ctx.filesDir, "film3h.mp4"); assumeTrue("no film", src.canRead() && src.length() > 0); val u = Uri.fromFile(src)
+        fun c(id: Long, a: Long, vol: Float = 1f, speed: Float = 1f) = Clip(id, u, 10_800_000L, a, a + 8000, 320, 180, volume = vol, speed = speed)
+        // the tone of the film: two seconds loud, two seconds soft
+        val f = export(EditorState(clips = listOf(c(1, 0), c(2, 5_000_000L), c(3, 60_000L, vol = 0f), c(4, 90_002_000L / 10 - 200L, speed = 2f)), crop = "16:9"), "still")
+        val l = loud(f, listOf(1000L, 3000L, 9000L, 11_000L, 20_000L)); val r = MediaMetadataRetriever(); r.setDataSource(f.path); val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); r.release()
+        say("still: $ms ms, loudness $l"); assertEquals(28_000.0, ms.toDouble(), 1100.0); assertTrue("$l", l[0] > l[1] * 5 && l[2] > l[3] * 5 && l[4] < 0.001)
+        export(EditorState(clips = listOf(c(1, 0), c(2, 5_000_000L)), crop = "16:9", overlays = listOf(OverlayClip(5, asset("greenscreen.mp4"), 6000, 0, 3000, 480, 270, timelineStartMs = 6000, scale = .4f))), "still_layer")
+    }
+
     /** Films: made by the workflow (three hours, one picture a second). Short ones first, they show what stops a long one. */
     @Test fun f_half_an_hour() = film("half_hour", listOf(0L to 900_000L, 5_000_000L to 5_900_000L), big = false)
     @Test fun g_half_an_hour_big_writer() = film("half_hour_big", listOf(0L to 900_000L, 5_000_000L to 5_900_000L), big = true)
