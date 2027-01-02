@@ -20,7 +20,7 @@ stands() { _a=-2; for _n in 1 2 3 4 5 6; do sleep 1; seen 'content-desc="Play"';
 # (on the ruler above the first track: a finger that comes down on a white edge pulls it, and that is right)
 RY=$((SY - DP * 49 / 10))
 start() { for _s in 1 2 3 4; do adb shell input swipe $((W / 6)) ${1:-$RY} $((W * 5 / 6)) ${1:-$RY} 160; done; stands; [ "$(clock)" = 0 ]; }
-finish() { for _s in 1 2 3 4; do adb shell input swipe $((W * 5 / 6)) $RY $((W / 6)) $RY 160; done; stands; }
+finish() { for _s in 1 2 3 4 5 6 7 8; do adb shell input swipe $((W * 5 / 6)) $RY $((W / 6)) $RY 160; done; stands; }
 
 play 31_one "upright, one video" 90 300
 start && say "a finger brings the time back to the start" || { say "the time does NOT go back to the start ($(clock) s)"; bad=1; }
